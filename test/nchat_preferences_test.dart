@@ -10,6 +10,7 @@ import 'package:kumaanime/features/nchat/repositories/conversation_cache.dart';
 import 'package:kumaanime/features/nchat/home/models/search.dart';
 import 'package:kumaanime/features/nchat/home/services/saved_messages.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/media/preferences.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/repositories/settings_repository.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
@@ -61,6 +62,38 @@ void main() {
     await box.close();
     await dir.delete(recursive: true);
   });
+  test('local transfer settings preserve legacy quality without syncing gallery consent', () async {
+    int quality(bool video) => MediaPreferences.resolveQuality(prefs, 'one', video: video);
+    await prefs.update({'compressImages': false, 'videoUploadQuality': 2});
+    expect(quality(false), 2);
+    expect(quality(true), 1);
+    await prefs.update({'videoUploadQuality': 1});
+    expect(quality(true), 0);
+    expect(await prefs.update({'photoTransferQuality': 3}), isFalse);
+    expect(await prefs.update({'videoTransferQuality': -1}), isFalse);
+    expect(await prefs.update({'saveToGallery': true}, room: 'one'), isFalse);
+    final patch = {
+      ...MediaPreferences.qualityPatch(1, video: false),
+      ...MediaPreferences.qualityPatch(2, video: true),
+      'stripMetadata': true,
+      'saveToGallery': true,
+    };
+    expect(await prefs.update(patch), isTrue);
+    expect(server.revisions, isEmpty);
+    expect(SettingsRecord.from(SettingsRecord(1, patch).encode()).values, isEmpty);
+    prefs.attach(box, 'second');
+    expect(quality(false), 0);
+    expect(quality(true), 0);
+    expect(prefs.flag('saveToGallery'), isFalse);
+    expect(prefs.flag('stripMetadata'), isFalse);
+    prefs.attach(box, 'first');
+    expect(quality(false), 1);
+    expect(quality(true), 2);
+    expect(prefs.flag('saveToGallery'), isTrue);
+    expect(prefs.flag('stripMetadata'), isTrue);
+    expect(prefs.flag('compressImages'), isTrue);
+  });
+
   test('room mute and quiet hours use the current revision and local timezone after resume', () async {
     final offset = DateTime.now().timeZoneOffset.inMinutes;
     final stale = offset == 0 ? 60 : 0;

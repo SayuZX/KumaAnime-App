@@ -81,6 +81,10 @@ abstract final class PreferenceSchema {
     'maxDownloadMB': 25,
     'thumbnailQuality': 0,
     'videoUploadQuality': 0,
+    'photoTransferQuality': 0,
+    'videoTransferQuality': 0,
+    'stripMetadata': false,
+    'saveToGallery': false,
     'motionPercent': 100,
     'callHistoryReadThrough': 0,
     'wallpaper': "dots",
@@ -149,6 +153,10 @@ abstract final class PreferenceSchema {
     'maxDownloadMB',
     'thumbnailQuality',
     'videoUploadQuality',
+    'photoTransferQuality',
+    'videoTransferQuality',
+    'stripMetadata',
+    'saveToGallery',
     'disableAnimations',
     'largeText',
     'boldText',
@@ -246,6 +254,9 @@ abstract final class PreferenceSchema {
         (perRoom ? !room.contains(key) : roomOnly.contains(key)))
       return false;
     if (value == null) return true;
+    if (key == 'photoTransferQuality' || key == 'videoTransferQuality') {
+      return value is int && value >= 0 && value <= 2;
+    }
     return switch (defaults[key]) {
       bool _ => value is bool,
       int _ => value is int,
