@@ -20,6 +20,7 @@ import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/social/xpService.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/features/nchat/backup/restored_history.dart';
 import 'package:kumaanime/features/nchat/invitations/space_link.dart';
@@ -644,19 +645,32 @@ class ChatService {
     return _db
         .collection('users')
         .where(NovaField.documentId, whereIn: ids)
-        .snapshots()
+        .snapshots(serverOnly: true)
         .where((_) => owner == uid)
-        .map(
-          (snapshot) => {
+        .map((snapshot) {
+          final cards = {
             for (final doc in snapshot.docs)
               doc.id: _userCard(doc.id, doc.data()),
-          },
-        );
+          };
+          for (final id in ids) {
+            if (!cards.containsKey(id)) SocialService.instance.redactUserProfile(id);
+          }
+          return cards;
+        }).handleError((Object error, StackTrace stack) {
+          if (owner == uid && error is FirebaseException &&
+              const {'permission-denied', 'unauthenticated'}.contains(error.code)) {
+            for (final id in ids) {
+              SocialService.instance.redactUserProfile(id);
+            }
+          }
+          Error.throwWithStackTrace(error, stack);
+        });
   }
 
   Future<Map<String, Map<String, String>>> _memberCards(
-    List<String> ids,
-  ) async {
+    List<String> ids, {
+    bool throwOnError = false,
+  }) async {
     final me = uid;
     if (me == null || ids.isEmpty) return const {};
     final cards = <String, Map<String, String>>{};
@@ -665,7 +679,7 @@ class ChatService {
         final snap = await _db
             .collection('users')
             .where(NovaField.documentId, whereIn: batch)
-            .get();
+            .get(serverOnly: throwOnError);
         if (me != uid) return const {};
         for (final doc in snap.docs) {
           cards[doc.id] = _userCard(doc.id, doc.data());
@@ -673,14 +687,18 @@ class ChatService {
       }
     } catch (err) {
       Logs.messages.log("memberInfos failed: $err");
+      if (throwOnError) rethrow;
       return const {};
     }
     return cards;
   }
 
-  Future<List<Map<String, String>>> memberInfos(List<String> uids) async {
+  Future<List<Map<String, String>>> memberInfos(
+    List<String> uids, {
+    bool throwOnError = false,
+  }) async {
     final unique = uids.where(SocialService.validProfileUid).toSet().toList();
-    final cards = await _memberCards(unique);
+    final cards = await _memberCards(unique, throwOnError: throwOnError);
     return [
       for (final id in unique)
         if (cards.containsKey(id)) cards[id]!,
@@ -1288,19 +1306,19 @@ class ChatService {
             .where(UserFields.displayName, isGreaterThanOrEqualTo: q)
             .where(UserFields.displayName, isLessThan: upper)
             .limit(20)
-            .get(),
+            .get(serverOnly: throwOnError),
         _db
             .collection('users')
             .where(UserFields.username, isGreaterThanOrEqualTo: q)
             .where(UserFields.username, isLessThan: upper)
             .limit(20)
-            .get(),
+            .get(serverOnly: throwOnError),
         _db
             .collection('users')
             .where(UserFields.nickname, isGreaterThanOrEqualTo: q)
             .where(UserFields.nickname, isLessThan: upper)
             .limit(20)
-            .get(),
+            .get(serverOnly: throwOnError),
       ]);
       final merged = <Map<String, String>>[];
       final seen = <String>{};
@@ -1319,20 +1337,21 @@ class ChatService {
     }
   }
 
-  Map<String, String> _userCard(String docId, Map<dynamic, dynamic> data) {
+  Map<String, String> _userCard(String docId, Map<dynamic, dynamic> data, {bool remember = true}) {
     final profileData = data is Map<String, dynamic>
         ? data
         : Map<String, dynamic>.from(data);
     final founder = UserIdentity.isFounder(data);
     final verified = UserIdentity.isVerified(data);
-    final profile =
-        SocialService.instance.rememberUserProfile(docId, data) ??
-        UserProfile();
+    final profile = remember
+        ? SocialService.instance.rememberUserProfile(docId, data) ?? UserProfile()
+        : UserProfile.fromMap(data);
+    final xp = UserRead.integer(data, 'xp', -1);
     return {
       'uid': docId,
-      'nickname': UserRead.nameOf(data),
-      'username': UserRead.str(data, UserFields.username),
-      'avatar': UserRead.avatarOf(data),
+      'nickname': profile.resolvedName.isEmpty ? docId : profile.resolvedName,
+      'username': profile.username,
+      'avatar': profile.avatar,
       'status': profile.visibleStatus,
       'badge': UserRead.str(data, UserFields.badge),
       'role': UserRead.str(data, UserFields.role),
@@ -1343,7 +1362,7 @@ class ChatService {
       'onlineUntil': nchatOnlineUntil(profileData)?.toIso8601String() ?? '',
       'verified': verified ? 'true' : 'false',
       'founder': founder ? 'true' : 'false',
-      'level': UserRead.integer(data, 'level').toString(),
+      'level': (xp >= 0 ? XpService.instance.calculateLevel(xp) : UserRead.integer(data, 'level')).toString(),
       'clanId': UserRead.str(data, 'clanId'),
       'clanTag': UserRead.str(data, 'clanId').isEmpty
           ? ''
@@ -1382,25 +1401,12 @@ class ChatService {
   }) {
     final owner = uid;
     if (owner == null) return Stream.value(null);
-    try {
-      return _db
-          .collection('users')
-          .doc(targetUid)
-          .snapshots(serverOnly: true)
-          .where((_) => owner == uid)
-          .map((snap) {
-            final data = snap.data();
-            if (onCard != null) {
-              onCard(_userCard(targetUid, data ?? const {}));
-            } else if (data != null) {
-              SocialService.instance.rememberUserProfile(targetUid, data);
-            }
-            return data;
-          });
-    } on FirebaseException catch (error) {
-      Logs.messages.log('Presence unavailable: ${error.code}');
-      return Stream.value(null);
-    }
+    return SocialService.instance.watchProfileDocument(targetUid)
+        .where((_) => owner == uid)
+        .map((data) {
+          onCard?.call(_userCard(targetUid, data ?? const {}, remember: false));
+          return data;
+        });
   }
 
   Future<void> updatePresence(bool online) async {
@@ -1873,40 +1879,33 @@ class ChatService {
   }
 
   Future<List<Map<String, String>>> contacts({int limit = 30}) async {
-    if (!available) return [];
-    try {
-      await _loadPrefs();
-      final snap = await _conversations
-          .where('participants', arrayContains: uid)
-          .get();
-      final convs =
-          snap.docs.map((d) => Conversation.fromMap(d.data(), d.id)).toList()
-            ..sort(
-              (a, b) => (b.lastMessageAt ?? DateTime(0)).compareTo(
-                a.lastMessageAt ?? DateTime(0),
-              ),
-            );
-      final peers = <String>[];
-      for (final conv in convs) {
-        if (conv.kind != 'direct' || conv.isHiddenFor(uid!)) continue;
-        final other = conv.otherParticipant(uid!);
-        if (other.isEmpty || other == uid) continue;
-        if (_blocked.contains(other) || _ignored.contains(other)) continue;
-        if (peers.contains(other)) continue;
-        peers.add(other);
-        if (peers.length >= limit) break;
-      }
-      if (peers.isEmpty) return [];
-      final out = await memberInfos(peers);
-      for (final card in out) {
-        _rememberPeerName(card['uid']!, card['nickname'] ?? '');
-      }
-      await _savePeerNames();
-      return out;
-    } catch (err) {
-      Logs.messages.log("contacts failed: $err");
-      return [];
+    final owner = uid;
+    if (!available || owner == null) return [];
+    await _loadPrefs();
+    if (uid != owner) return [];
+    final snap = await _conversations
+        .where('participants', arrayContains: owner)
+        .get(serverOnly: true);
+    if (uid != owner) return [];
+    final convs = snap.docs.map((d) => Conversation.fromMap(d.data(), d.id)).toList()
+      ..sort((a, b) => (b.lastMessageAt ?? DateTime(0)).compareTo(a.lastMessageAt ?? DateTime(0)));
+    final peers = <String>{};
+    for (final conv in convs) {
+      if (conv.kind != 'direct' || conv.isHiddenFor(owner)) continue;
+      final other = conv.otherParticipant(owner);
+      if (other.isEmpty || other == owner) continue;
+      if (_blocked.contains(other) || _ignored.contains(other)) continue;
+      peers.add(other);
+      if (peers.length >= limit) break;
     }
+    if (peers.isEmpty) return [];
+    final out = await memberInfos(peers.toList(), throwOnError: true);
+    if (uid != owner) return [];
+    for (final card in out) {
+      _rememberPeerName(card['uid']!, card['nickname'] ?? '');
+    }
+    await _savePeerNames();
+    return out;
   }
 
   Future<List<Conversation>> searchConversations(String query) async {

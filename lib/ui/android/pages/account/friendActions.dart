@@ -12,13 +12,13 @@ String friendshipFailure(AppLocalizations loc, Object? error) {
     return switch (error.code) {
       'resource-exhausted' => loc.friendsCooldown,
       'already-exists' || 'failed-precondition' => loc.friendsChanged,
-      'not-found' || 'permission-denied' => loc.friendsUnavailable,
+      'not-found' when error.message != 'unknown_endpoint' => loc.friendsUnavailable,
+      'permission-denied' => loc.friendsUnavailable,
       'unauthenticated' => loc.friendsSignIn,
-      'unavailable' || 'deadline-exceeded' => loc.loginErrorNetwork,
-      _ => loc.friendsActionFailed,
+      _ => novaErrorText(loc, error, fallback: loc.friendsActionFailed),
     };
   }
-  return loc.friendsActionFailed;
+  return error == null ? loc.friendsActionFailed : novaErrorText(loc, error, fallback: loc.spLoadFailed);
 }
 
 class ProfileFriendButton extends StatelessWidget {

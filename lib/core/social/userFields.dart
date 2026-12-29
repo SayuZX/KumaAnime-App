@@ -1,3 +1,16 @@
+import 'package:kumaanime/core/database/nova_store.dart' show Timestamp;
+
+DateTime? profileDate(Object? value) => switch (value) {
+  Timestamp timestamp => timestamp.toDate(),
+  DateTime date => date,
+  int epoch when epoch > 0 && epoch < 8640000000000000 =>
+    DateTime.fromMillisecondsSinceEpoch(
+      epoch < 100000000000 ? epoch * 1000 : epoch,
+    ),
+  String raw => DateTime.tryParse(raw),
+  _ => null,
+};
+
 class UserFields {
   UserFields._();
 

@@ -114,30 +114,4 @@ class NChatStandingService {
       return const [];
     }
   }
-
-  static int? _orbsValue(Object? raw) {
-    if (raw is int) return raw;
-    if (raw is num) {
-      if (raw.isNaN || raw.isInfinite) return null;
-      return raw.toInt();
-    }
-    if (raw is String) return int.tryParse(raw.trim());
-    return null;
-  }
-
-  Future<int> orbs() async {
-    if (!available) return SocialService.instance.orbsBalance;
-    try {
-      final wallet = await _db.collection('orb_wallets').doc(uid).get();
-      final walletBalance = _orbsValue(wallet.data()?['balance']);
-      if (walletBalance != null) return walletBalance;
-
-      final user = await _db.collection('users').doc(uid).get();
-      return _orbsValue(user.data()?['orbs']) ??
-          SocialService.instance.orbsBalance;
-    } catch (err) {
-      Logs.messages.log('[NCHAT] orbs fetch failed: $err');
-      return SocialService.instance.orbsBalance;
-    }
-  }
 }

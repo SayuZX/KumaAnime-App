@@ -44,18 +44,21 @@ class _Movement extends StatelessWidget {
 }
 
 class _Portrait extends StatelessWidget {
-  const _Portrait(this.entry, {this.size = 40, this.ring});
+  const _Portrait(this.entry, {required this.user, this.size = 40, this.ring});
   final RankEntry entry;
+  final bool user;
   final double size;
   final Color? ring;
 
   @override
   Widget build(BuildContext context) {
     final settings = NChatSettings.instance;
+    final reduced = settings.flag('dataSaver') || settings.flag('lowBandwidth');
     return FluentAvatar(
-      avatar: settings.flag('dataSaver') || settings.flag('lowBandwidth')
-          ? ''
-          : entry.avatar,
+      userId: user && !reduced ? entry.id : null,
+      draftPhoto: true,
+      frameId: reduced ? '' : entry.frame,
+      avatar: reduced ? '' : entry.avatar,
       name: entry.name,
       size: size,
       ring: ring,
@@ -69,7 +72,9 @@ class RankPodium extends StatelessWidget {
     required this.items,
     required this.digits,
     required this.onOpen,
+    required this.user,
   });
+  final bool user;
   final List<RankEntry> items;
   final NumberFormat digits;
   final ValueChanged<RankEntry> onOpen;
@@ -118,6 +123,7 @@ class RankPodium extends StatelessWidget {
                                 const SizedBox(height: AppSpacing.xs),
                                 _Portrait(
                                   item,
+                                  user: user,
                                   size: first ? 56 : 44,
                                   ring: color,
                                 ),
@@ -226,7 +232,7 @@ class RankLine extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.sm),
             if (!stacked) ...[
-              _Portrait(entry),
+              _Portrait(entry, user: user),
               const SizedBox(width: AppSpacing.sm),
             ],
             Expanded(

@@ -6,7 +6,6 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/services/watchSessionTracker.dart';
-import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -701,18 +700,6 @@ class CatalogSession extends ChangeNotifier {
     _tracking.presence(item, active: playing);
   }
 
-  Future<void> _claim(WatchSessionTracker session, int ms, double speed) async {
-    final reward = await session.completeSession(
-      finalPositionMs: ms,
-      speed: speed,
-    );
-    if (reward.awarded && _owner == _tracking.owner)
-      SocialService.instance.applyServerEpisodeReward(
-        orbsAwarded: reward.orbsAwarded,
-        balance: reward.balance,
-      );
-  }
-
   void _tick() {
     final snap = controls.snapshot;
     if (_pip != snap.isPip) {
@@ -745,8 +732,9 @@ class CatalogSession extends ChangeNotifier {
         isPlaying: snap.isPlaying && !jumped,
         speed: snap.speed,
       );
-      if (tracker.isLocallyEligible())
-        unawaited(_claim(tracker, ms, snap.speed));
+      if (tracker.isLocallyEligible()) {
+        unawaited(tracker.completeSession(finalPositionMs: ms, speed: snap.speed));
+      }
     }
     _lastProgressMs = ms;
     if (snap.isPlaying &&

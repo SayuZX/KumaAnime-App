@@ -1,3 +1,5 @@
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+
 class RankTier {
   final String name;
   final String emoji;
@@ -11,6 +13,12 @@ class BadgeDef {
   final String name;
   final String emoji;
   final String description;
+
+  String label(AppLocalizations loc) => switch (id) {
+    'member_1m' => loc.profileMemberMonth,
+    'member_1y' => loc.profileMemberYear,
+    _ => name,
+  };
 
   const BadgeDef({
     required this.id,
@@ -138,8 +146,9 @@ class RankSystem {
     final earned = <BadgeDef>[];
     if (ageDays >= 30) earned.add(loyaltyBadges[0]);
     if (ageDays >= 365) earned.add(loyaltyBadges[1]);
+    final ids = granted.map((id) => id.trim().toLowerCase()).toSet();
     for (final badge in [...specialBadges, ...eventBadges]) {
-      if (granted.contains(badge.id)) earned.add(badge);
+      if (ids.contains(badge.id)) earned.add(badge);
     }
     return earned;
   }

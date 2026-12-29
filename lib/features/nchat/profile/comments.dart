@@ -95,12 +95,16 @@ class _CommentsState extends State<_Comments> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   String? _replyId;
+  String? _draft;
   bool _busy = false;
   bool _follow = false;
   bool _expanded = false;
   late final _revision = SocialService.instance
       .watchProfileDocument(widget.repo.uid)
-      .map((doc) => doc == null ? null : (revision: doc['socialRevision']))
+      .map((doc) => doc == null ? null : (
+        revision: doc['socialRevision'],
+        allowed: doc['profileAccess']?['boardPrivacy'],
+      ))
       .distinct();
 
   @override
@@ -120,6 +124,7 @@ class _CommentsState extends State<_Comments> {
     }
     setState(() => _busy = true);
     final ok = await widget.repo.save(context, 'comment', {
+      'clientCommentId': _draft ??= ProfileRepository.draftId(),
       'id': widget.post,
       'body': body,
       if (_replyId != null) 'parent': _replyId,
@@ -127,6 +132,7 @@ class _CommentsState extends State<_Comments> {
     if (!mounted) return;
     if (ok) {
       _text.clear();
+      _draft = null;
       _replyId = null;
       _follow = true;
       _expanded = true;

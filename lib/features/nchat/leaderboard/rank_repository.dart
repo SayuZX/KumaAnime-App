@@ -48,6 +48,7 @@ class RankEntry {
       movement = data['movement'] as int?,
       value = data['value'] as int,
       avatar = MonetizationRead.str(data['avatar']),
+      frame = MonetizationRead.str(data['frame']),
       handle = MonetizationRead.str(data['handle']),
       mine = data['mine'] == true,
       verified = data['verified'] == true,
@@ -56,7 +57,7 @@ class RankEntry {
       clanTag = MonetizationRead.str(data['clanTag']),
       badge = MonetizationRead.str(data['badge']);
 
-  final String id, name, avatar, handle, role, clanTag, badge;
+  final String id, name, avatar, frame, handle, role, clanTag, badge;
   final bool mine, verified;
   final int position, value, level;
   final int? movement;
@@ -120,6 +121,15 @@ class RankRepository {
         'offset': offset,
       },
     );
-    return RankPage(result);
+    try {
+      final page = RankPage(result);
+      if (page.rows.any((row) => row.id.isEmpty || row.position < 1) ||
+          page.next != null && (page.rows.isEmpty || page.next != offset + page.rows.length)) {
+        throw const NovaMemberException('internal', 'invalid_response');
+      }
+      return page;
+    } on TypeError {
+      throw const NovaMemberException('internal', 'invalid_response');
+    }
   }
 }

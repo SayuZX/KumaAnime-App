@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:kumaanime/core/database/nova_store.dart';
+import 'package:kumaanime/core/social/xpService.dart';
 
 enum ClanMemberRole {
   leader,
@@ -406,10 +407,11 @@ class UserLevel {
 
   factory UserLevel.fromMap(String uid, Map<String, dynamic> map) {
     final clanId = _str(map['clanId']);
+    final xp = _int(map['xp']);
     return UserLevel(
       uid: uid,
-      xp: _int(map['xp']),
-      level: _int(map['level']),
+      xp: xp,
+      level: map['xp'] is num && xp >= 0 ? XpService.instance.calculateLevel(xp) : _int(map['level']),
       clanId: clanId.isEmpty ? null : clanId,
       clanTag: clanId.isEmpty ? '' : _str(map['clanTag']),
       clanRole: clanId.isEmpty

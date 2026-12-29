@@ -1,8 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 
 /// A profile can be replaced in place in the desktop split view. Discard the
@@ -14,6 +15,7 @@ mixin PeerProfile<T extends StatefulWidget> on State<T> {
   Timer? _expiry;
   Map<String, dynamic>? _document;
   Map<String, dynamic>? get peerDocument => _document;
+  VoidCallback? get onPeerPrivacyChanged => null;
 
   bool _enabled = false;
 
@@ -41,8 +43,8 @@ mixin PeerProfile<T extends StatefulWidget> on State<T> {
     }
     if (!_enabled || _subscription != null) return;
     _scheduleExpiry();
-    _subscription = ChatService.instance
-        .watchPresence(uid)
+    _subscription = SocialService.instance
+        .watchProfileDocument(uid)
         .listen(
           _update,
           onError: (Object error) {
@@ -55,7 +57,14 @@ mixin PeerProfile<T extends StatefulWidget> on State<T> {
   }
 
   void _update(Map<String, dynamic>? data) {
+    if (!mounted || !_enabled) return;
+    final previous = _document;
     setState(() => _document = data);
+    if (previous == null || data == null ||
+        !mapEquals(previous['profileAccess'] as Map?, data['profileAccess'] as Map?) ||
+        data['profileAccess'] == null && previous['socialRevision'] != data['socialRevision']) {
+      onPeerPrivacyChanged?.call();
+    }
     _scheduleExpiry();
   }
 

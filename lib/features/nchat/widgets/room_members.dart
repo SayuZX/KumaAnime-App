@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:kumaanime/core/app/logging.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/nchat/models/mention.dart';
@@ -137,6 +138,7 @@ class RoomMembers {
             }
             final previous = _cards[uid];
             if (previous == null ||
+                previous.keys.any((key) => key != 'onlineUntil' && key != 'online' && !card.containsKey(key)) ||
                 card.entries.any(
                   (entry) =>
                       entry.key != 'onlineUntil' &&
@@ -152,9 +154,13 @@ class RoomMembers {
         onError: (Object error) {
           if (!identical(_batches[index], ids)) return;
           Logs.messages.log('Room members unavailable: ${error.runtimeType}');
+          final denied = error is FirebaseException &&
+              const {'permission-denied', 'unauthenticated'}.contains(error.code);
           for (final id in ids) {
             _until.remove(id);
+            if (denied) _cards.remove(id);
           }
+          if (denied) _publish();
           _scheduleExpiry();
         },
       );

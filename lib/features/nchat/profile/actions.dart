@@ -62,7 +62,7 @@ Future<void> shareNovaProfile(String uid, {BuildContext? context}) async {
     );
   } on Exception {
     if (context != null && context.mounted)
-      AppNotification.error(AppLocalizations.of(context).ncActionFailed);
+      AppNotification.error(AppLocalizations.of(context).ncShareFailed);
   }
 }
 
@@ -72,7 +72,7 @@ Future<void> copyProfileValue(BuildContext context, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
     if (context.mounted) AppNotification.success(loc.accountCopied);
   } on PlatformException {
-    if (context.mounted) AppNotification.error(loc.ncActionFailed);
+    if (context.mounted) AppNotification.error(loc.novaClipboardFailed);
   }
 }
 
@@ -261,7 +261,9 @@ class _ProfileActionsState extends State<ProfileActions> {
       await work();
     } on Exception catch (error) {
       if (_current)
-        AppNotification.error(failure ?? profileFailure(context, error));
+        AppNotification.error(failure == null
+            ? profileFailure(context, error)
+            : novaErrorText(AppLocalizations.of(context), error, fallback: failure));
     } on StateError {
       if (_current)
         AppNotification.error(
@@ -307,8 +309,12 @@ class _ProfileActionsState extends State<ProfileActions> {
       confirmLabel: loc.msgReport,
       maxLines: 3,
     );
-    if (!_current || reason == null || reason.isEmpty) return;
-    await _chat.reportMessage(_room, 'user_$_uid', reason);
+    if (!_current || reason == null) return;
+    if (reason.trim().isEmpty || reason.runes.length > 500) {
+      AppNotification.warning(reason.trim().isEmpty ? loc.msgReportReasonHint : loc.epTextTooLong);
+      return;
+    }
+    await _chat.reportMessage(_room, 'user_$_uid', reason.trim());
     if (_current) AppNotification.success(loc.msgReportSent);
   }
 
@@ -331,7 +337,9 @@ class _ProfileActionsState extends State<ProfileActions> {
           'nickname': name.isEmpty ? null : name,
         }, room: _room) &&
         _current) {
-      AppNotification.error(loc.ncActionFailed);
+      AppNotification.error(_settings.syncError == null
+          ? loc.ncActionFailed
+          : novaErrorText(loc, _settings.syncError!, fallback: loc.ncActionFailed));
     }
   }
 
@@ -339,7 +347,10 @@ class _ProfileActionsState extends State<ProfileActions> {
     final ids = _settings.list('favorites').toSet();
     if (!ids.remove(_room)) ids.add(_room);
     if (!await _settings.update({'favorites': ids.toList()}) && _current) {
-      AppNotification.error(AppLocalizations.of(context).ncActionFailed);
+      final loc = AppLocalizations.of(context);
+      AppNotification.error(_settings.syncError == null
+          ? loc.ncActionFailed
+          : novaErrorText(loc, _settings.syncError!, fallback: loc.ncActionFailed));
     }
   }
 

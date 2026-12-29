@@ -238,6 +238,7 @@ void main() {
             if (scale <= 1.5)
               RankPodium(
                 items: page.rows.take(3).toList(),
+                user: true,
                 digits: digits,
                 onOpen: (row) => opened.add(row.id),
               ),

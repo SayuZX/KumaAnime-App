@@ -160,7 +160,7 @@ class _AccountSettingState extends State<AccountSetting> {
             runSpacing: AppSpacing.sm,
             children: [
               for (final badge in badges)
-                FluentPill(label: '${badge.emoji} ${badge.name}'),
+                FluentPill(label: '${badge.emoji} ${badge.label(loc)}'),
             ],
           ),
         ],

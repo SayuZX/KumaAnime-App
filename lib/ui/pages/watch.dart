@@ -371,13 +371,7 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
 
     if (!reward.awarded) {
       Logs.player.log('[WATCH] reward denied: ${reward.reason}');
-      return;
     }
-
-    SocialService.instance.applyServerEpisodeReward(
-      orbsAwarded: reward.orbsAwarded,
-      balance: reward.balance,
-    );
   }
 
   void _restoreViewport() {

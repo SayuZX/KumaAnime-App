@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
+import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
@@ -163,32 +164,7 @@ class NChatSubscriptionBenefitBadge extends StatelessWidget {
   }
 }
 
-class _SubscriberProjectionCache {
-  static final Map<String, Future<Map<String, dynamic>?>> _values = {};
-
-  static String? _owner;
-
-  static Future<Map<String, dynamic>?> read(String uid) {
-    final owner = NovaStore.instance.currentUid;
-    if (owner != _owner) {
-      _values.clear();
-      _owner = owner;
-    }
-    if (_values.length >= 256 && !_values.containsKey(uid)) {
-      _values.remove(_values.keys.first);
-    }
-    return _values.putIfAbsent(
-      uid,
-      () => NovaStore.instance
-          .collection('users')
-          .doc(uid)
-          .get()
-          .then((snap) => snap.data()),
-    );
-  }
-}
-
-class NChatSubscriberBadgeForUser extends StatelessWidget {
+class NChatSubscriberBadgeForUser extends StatefulWidget {
   final String uid;
   final double size;
 
@@ -199,10 +175,27 @@ class NChatSubscriberBadgeForUser extends StatelessWidget {
   });
 
   @override
+  State<NChatSubscriberBadgeForUser> createState() => _SubscriberBadgeState();
+}
+
+class _SubscriberBadgeState extends State<NChatSubscriberBadgeForUser> {
+  late Stream<Map<String, dynamic>?> _profile = SocialService.instance.watchProfileDocument(widget.uid);
+
+  @override
+  void didUpdateWidget(NChatSubscriberBadgeForUser oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.uid != oldWidget.uid) {
+      _profile = SocialService.instance.watchProfileDocument(widget.uid);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (uid.isEmpty) return const SizedBox.shrink();
-    return FutureBuilder<Map<String, dynamic>?>(
-      future: _SubscriberProjectionCache.read(uid),
+    if (widget.uid.isEmpty || !TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
+    final size = widget.size;
+    return StreamBuilder<Map<String, dynamic>?>(
+      key: ValueKey(widget.uid),
+      stream: _profile,
       builder: (context, snapshot) {
         final data = snapshot.data;
         final role = nchatSubscriberRoleFrom(data);

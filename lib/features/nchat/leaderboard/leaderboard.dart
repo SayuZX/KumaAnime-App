@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart' show NovaMemberException;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/quests/period.dart';
 import 'package:kumaanime/features/nchat/quests/quest_repository.dart'
     show localizedQuestText;
-import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanDetailPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatQuestsPage.dart';
@@ -76,7 +76,8 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
   String _scope = 'global', _term = '';
   final _search = TextEditingController();
   final _entries = <RankEntry>[];
-  bool _busy = false, _failed = false, _dirty = false;
+  bool _busy = false, _dirty = false, _loading = false;
+  Object? _error;
   int _generation = 0;
   Timer? _reset;
   StreamSubscription<NovaSnapshot>? _watch;
@@ -102,18 +103,14 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
 
   void _subscribe() {
     _watch?.cancel();
-    final settings = NChatSettings.instance;
-    if (!_foreground ||
-        settings.flag('lowBandwidth') ||
-        settings.flag('dataSaver'))
-      return;
+    if (!_foreground) return;
     final kind = _kind;
     _watch = _repository
         .revisions(kind)
         .listen(
           (_) {
             if (!_current || !_foreground || _kind != kind) return;
-            if (_busy || ModalRoute.isCurrentOf(context) != true) {
+            if (_loading || ModalRoute.isCurrentOf(context) != true) {
               _dirty = true;
               return;
             }
@@ -121,14 +118,26 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
           },
           onError: (Object error) {
             if (_current && _kind == kind) {
-              setState(() {
-                _failed = true;
-                _entries.clear();
-                _page = null;
-              });
+              _failed(error);
             }
           },
         );
+  }
+
+  void _failed(Object error) {
+    final denied = switch (error) {
+      FirebaseException(code: 'permission-denied' || 'unauthenticated') ||
+      NovaMemberException(code: 'permission-denied' || 'unauthenticated') => true,
+      _ => false,
+    };
+    setState(() {
+      _error = error;
+      if (denied) {
+        _entries.clear();
+        _page = null;
+        _reset?.cancel();
+      }
+    });
   }
 
   @override
@@ -147,7 +156,7 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
     _foreground = active;
     _subscribe();
     if (active && _current) {
-      if (_busy) {
+      if (_loading) {
         _dirty = true;
       } else {
         _load(live: true);
@@ -170,8 +179,9 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
         _entries.clear();
         _page = null;
       }
+      _loading = true;
       _busy = !live;
-      _failed = false;
+      _error = null;
     });
     try {
       final page = await _repository.load(_query, offset);
@@ -202,21 +212,11 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
         _entries.addAll(page.rows);
         _page = page;
       });
-    } on Exception {
-      if (_current && generation == _generation) {
-        setState(() {
-          _failed = true;
-          if (live ||
-              (_page?.resetAt ?? 0) > 0 &&
-                  _page!.clock.until(_page!.resetAt).isNegative) {
-            _entries.clear();
-            _page = null;
-          }
-        });
-      }
+    } on Exception catch (error) {
+      if (_current && generation == _generation) _failed(error);
     } finally {
       if (_current && generation == _generation) {
-        setState(() => _busy = false);
+        setState(() => _loading = _busy = false);
         if (_dirty && _foreground && ModalRoute.isCurrentOf(context) == true) {
           unawaited(_load(live: true));
         }
@@ -285,8 +285,8 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
               if (entry.mine) 'participants': [widget.uid],
             }, entry.id),
           );
-        } on FirebaseException {
-          if (_current) AppNotification.error(loc.ncActionFailed);
+        } on FirebaseException catch (error) {
+          if (_current) AppNotification.error(novaErrorText(loc, error, fallback: loc.novaRankLoadFailed));
         }
     }
   }
@@ -480,11 +480,14 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                                 end: page.resetAt,
                               ),
                           ],
-                          if (_failed)
+                          if (_error case final error?)
                             AndroidStateView.error(
-                              body: loc.novaRankLoadFailed,
+                              body: novaErrorText(loc, error, fallback: loc.novaRankLoadFailed),
                               compact: true,
-                              onAction: _load,
+                              onAction: () {
+                                _subscribe();
+                                return _load();
+                              },
                             ),
                           if (_busy)
                             const Padding(
@@ -500,6 +503,7 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                               ),
                               child: RankPodium(
                                 items: _entries.take(skip).toList(),
+                                user: _kind == 'user',
                                 digits: digits,
                                 onOpen: (item) => _visit(_open(item)),
                               ),
@@ -508,7 +512,7 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  if (page != null && _entries.isEmpty && !_failed)
+                  if (page != null && _entries.isEmpty && _error == null)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: AndroidStateView.empty(

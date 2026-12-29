@@ -38,7 +38,6 @@ class _AndroidRankAchievementsPageState
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final social = SocialService.instance;
-    final created = social.accountCreatedAt;
     final media = MediaQuery.of(context);
     final width = media.size.width - media.padding.horizontal;
     final inset = ((width - 720) / 2).clamp(AppSpacing.gutter(width), double.infinity);
@@ -54,12 +53,16 @@ class _AndroidRankAchievementsPageState
           SliverPadding(
             padding: EdgeInsets.fromLTRB(inset + media.padding.left, AppSpacing.md,
                 inset + media.padding.right, media.padding.bottom + AppSpacing.xxl),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate(
-                created == null
-                    ? [_emptyState(loc)]
-                    : _content(loc, social, created),
-              ),
+            sliver: ListenableBuilder(
+              listenable: social.profileNotifier,
+              builder: (context, _) {
+                final created = social.accountCreatedAt;
+                return SliverList.list(
+                  children: created == null
+                      ? [_emptyState(loc)]
+                      : _content(loc, social, created),
+                );
+              },
             ),
           ),
         ],
@@ -135,7 +138,7 @@ class _AndroidRankAchievementsPageState
           spacing: 8,
           runSpacing: 8,
           children: badges
-              .map((badge) => FluentPill(label: '${badge.emoji} ${badge.name}'))
+              .map((badge) => FluentPill(label: '${badge.emoji} ${badge.label(loc)}'))
               .toList(),
         ),
       const SizedBox(height: 24),
@@ -181,7 +184,7 @@ class _AndroidRankAchievementsPageState
           const SizedBox(height: 12),
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: progress),
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppAnimations.slow,
+            duration: AppAnimations.disabled(context) ? Duration.zero : AppAnimations.slow,
             curve: AppAnimations.curve,
             builder: (context, value, _) => FluentProgressBar(value: value, height: 6),
           ),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:intl/intl.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/social/socialService.dart';
@@ -367,7 +368,7 @@ class _SpaceMembersState extends State<SpaceMembers> {
   final _subscriptions =
       <StreamSubscription<Map<String, Map<String, String>>>>[];
   final _loaded = <String>{};
-  final Set<String> _failed = {};
+  final _failed = <String, Object>{};
   late List<String> _ids;
   int _limit = _pageSize;
   Timer? _clock;
@@ -496,8 +497,19 @@ class _SpaceMembersState extends State<SpaceMembers> {
             _loaded.addAll(batch);
             _expire();
           },
-          onError: (Object _) {
-            if (mounted) setState(() => _failed.add(batch.first));
+          onError: (Object error) {
+            if (!mounted || ChatService.instance.uid != _me) return;
+            _failed[batch.first] = error;
+            if (error is FirebaseException &&
+                const {'permission-denied', 'unauthenticated'}.contains(error.code)) {
+              for (final uid in batch) {
+                _cards.remove(uid);
+                _expires.remove(uid);
+                _loaded.remove(uid);
+              }
+              widget.online.value = null;
+            }
+            _expire();
           },
         ),
       );
@@ -577,11 +589,10 @@ class _SpaceMembersState extends State<SpaceMembers> {
                 child: Center(child: AppLoading()),
               );
             if (_failed.isNotEmpty)
-              return NovaFeedback(
-                message: loc.ncChatSyncFailed,
-                actionLabel: loc.retry,
-                onAction: () => setState(_reset),
-                error: true,
+              return NovaErrorState(
+                error: _failed.values.first,
+                fallback: loc.ncChatSyncFailed,
+                onRetry: () => setState(_reset),
                 compact: true,
               );
             if (visible.isEmpty)

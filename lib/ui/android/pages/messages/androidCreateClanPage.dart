@@ -5,6 +5,7 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
+import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanSettingsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanWidgets.dart';
@@ -49,7 +50,7 @@ class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
 
   void _watchBalance() {
     _wallet?.cancel();
-    _wallet = _service.watchRegistrationBalance().listen((balance) {
+    _wallet = SocialService.instance.watchOrbBalance().listen((balance) {
       if (mounted) setState(() { _balance = balance; _walletFailed = false; });
     }, onError: (Object error) {
       if (mounted) setState(() { _balance = null; _walletFailed = true; });

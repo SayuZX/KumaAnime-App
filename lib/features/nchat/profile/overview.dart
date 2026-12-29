@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/auth/models/user_badge.dart';
-import 'package:kumaanime/core/database/nova_store.dart';
+import 'package:kumaanime/features/content/tracking/tracking.dart' show NovaContentLibraryPage;
 import 'package:kumaanime/core/social/rankSystem.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
@@ -19,16 +19,7 @@ import 'content.dart';
 import 'repository.dart';
 import 'wishlist.dart';
 
-DateTime? profileDate(Object? value) => switch (value) {
-  Timestamp timestamp => timestamp.toDate(),
-  DateTime date => date,
-  int epoch when epoch > 0 && epoch < 8640000000000000 =>
-    DateTime.fromMillisecondsSinceEpoch(
-      epoch < 100000000000 ? epoch * 1000 : epoch,
-    ),
-  String raw => DateTime.tryParse(raw),
-  _ => null,
-};
+export 'package:kumaanime/core/social/userFields.dart' show profileDate;
 
 class ProfileActivity extends StatefulWidget {
   const ProfileActivity({super.key, required this.document});
@@ -49,7 +40,8 @@ class _ProfileActivityState extends State<ProfileActivity> {
   Widget build(BuildContext context) {
     _expiry?.cancel();
     final data = UserRead.nested(widget.document, 'liveActivity');
-    if (data.isEmpty || widget.document['shareActivity'] == false)
+    if (data.isEmpty || widget.document['shareActivity'] == false ||
+        UserRead.nested(widget.document, 'nchatPrefs')['presence'] == 'offline')
       return const SizedBox.shrink();
     final loc = AppLocalizations.of(context);
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -147,16 +139,13 @@ class ProfileOverview extends StatelessWidget {
       final badge = UserBadge.fromString(id.toUpperCase());
       addBadge(id, badge?.displayLabel ?? id.replaceAll('_', ' '));
     }
-    if ((repo.self || hasAccountTools) && created != null) {
+    if ((repo.self || hasAccountTools || document['achievementsVisible'] == true) &&
+        created != null) {
       for (final badge in RankSystem.earnedBadges(
         ageDays: DateTime.now().difference(created).inDays,
         granted: profile.badges.toSet(),
       )) {
-        addBadge(badge.id, switch (badge.id) {
-          'member_1m' when loc.localeName.startsWith('en') => '1 month member',
-          'member_1y' when loc.localeName.startsWith('en') => '1 year member',
-          _ => badge.name,
-        });
+        addBadge(badge.id, badge.label(loc));
       }
     }
     final benefits = nchatSubscriberBadgeIdsFrom(document);
@@ -178,6 +167,21 @@ class ProfileOverview extends StatelessWidget {
         if (showFavorites)
           ProfileFavorites(repo: repo, revision: document['socialRevision']),
         ProfileActivity(document: document),
+        if (repo.self && repo.current)
+          FluentTile(
+            icon: AppIcons.clock01,
+            title: loc.nciHistory,
+            description: '${loc.trackingWatched} · ${loc.trackingRead}',
+            trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => ProfileSession(
+                  repo: repo,
+                  child: const NovaContentLibraryPage.history(),
+                ),
+              ),
+            ),
+          ),
         if (roles.isNotEmpty || showSubscription) ...[
           FluentOverline(loc.ncRoles, padding: _sectionInsets),
           Wrap(
@@ -319,9 +323,9 @@ class _LevelProgress extends StatelessWidget {
     final service = XpService.instance;
     final xp = UserRead.integer(document, 'xp', -1);
     if (xp < 0 && document['level'] is! num) return const SizedBox.shrink();
-    final level = document['level'] is num
-        ? UserRead.integer(document, 'level')
-        : service.calculateLevel(xp);
+    final level = xp >= 0
+        ? service.calculateLevel(xp)
+        : UserRead.integer(document, 'level');
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.lg),
       child: Column(

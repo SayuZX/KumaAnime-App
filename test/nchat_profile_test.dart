@@ -178,6 +178,7 @@ void main() {
           'reacted': true,
         },
       ];
+      final loc = lookupAppLocalizations(const Locale('en'));
       final unavailable = {'wishlist', 'board'};
       final repo = _ProfileFixture(
         'writer',
@@ -215,7 +216,7 @@ void main() {
         await tester.runAsync(() => precacheImage(provider, element));
       }
       await tester.pumpAndSettle();
-      expect(find.textContaining('Couldn’t load'), findsOneWidget);
+      expect(find.text(loc.novaServiceUnavailable), findsOneWidget);
       expect(find.textContaining("Couldn't save"), findsNothing);
       await captureNova(tester, '10-favorites-read-error-393');
       await tester.tap(find.text('Retry'));
@@ -228,7 +229,7 @@ void main() {
       expect(commands, [ProfileCommand.edit]);
       await tester.tap(find.text('Board'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Couldn’t load'), findsOneWidget);
+      expect(find.text(loc.novaServiceUnavailable), findsOneWidget);
       expect(find.textContaining("Couldn't save"), findsNothing);
       await captureNova(tester, '09-board-read-error-393');
       await tester.tap(find.text('Retry'));
@@ -285,7 +286,7 @@ void main() {
       );
       await tester.pumpWidget(_board(repo));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Couldn’t load'), findsOneWidget);
+      expect(find.text(loc.novaServiceUnavailable), findsOneWidget);
       expect(find.text(loc.ncActionFailed), findsNothing);
       expect(find.textContaining('private_database_detail'), findsNothing);
       await _press(tester, find.text(loc.retry));
@@ -295,13 +296,41 @@ void main() {
       expect(find.text('online again'), findsOneWidget);
       await tester.pumpWidget(_host(ProfileFavorites(repo: repo, revision: 1)));
       await tester.pumpAndSettle();
-      expect(find.text(loc.spNoConnection), findsOneWidget);
+      expect(find.text(loc.novaRequestTimeout), findsOneWidget);
       expect(find.text(loc.ncActionFailed), findsNothing);
       await _press(tester, find.text(loc.retry));
       expect(find.text(loc.spHidden), findsOneWidget);
       expect(find.text(loc.retry), findsNothing);
     },
   );
+
+  testWidgets('refresh keeps a valid page on timeout, replaces it on retry and redacts on denial', (tester) async {
+    final loc = lookupAppLocalizations(const Locale('en'));
+    var reads = 0;
+    final repo = _ProfileFixture('reader', reply: (_, _) {
+      switch (++reads) {
+        case 1:
+          return {'items': [_post('First showing')]};
+        case 2:
+          throw TimeoutException('internal');
+        case 3:
+          return {'items': [_post('Late showing', id: 'late')]};
+        default:
+          throw const NovaMemberException('permission-denied', 'revoked');
+      }
+    });
+    await tester.pumpWidget(_board(repo));
+    await tester.pumpAndSettle();
+    await _press(tester, find.byTooltip(loc.cbRefresh));
+    expect(find.text('First showing'), findsOneWidget);
+    expect(find.text(loc.novaRequestTimeout), findsOneWidget);
+    await _press(tester, find.text(loc.retry));
+    expect(find.text('First showing'), findsNothing);
+    expect(find.text('Late showing'), findsOneWidget);
+    await _press(tester, find.byTooltip(loc.cbRefresh));
+    expect(find.text('Late showing'), findsNothing);
+    expect(find.text(loc.spHidden), findsOneWidget);
+  });
 
   testWidgets(
     'a new revision rejects old responses and a revoked page clears previously visible posts',
@@ -369,7 +398,7 @@ void main() {
           if (action == 'deletePost') {
             expect(data['version'], 2);
             posts.clear();
-            return {};
+            return {'ok': true};
           }
           expect(action, 'savePost');
           writes.add({...data});
@@ -391,7 +420,7 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 280);
       await tester.pumpAndSettle();
       await _press(tester, find.text('Post'));
-      expect(find.text(loc.ncActionFailed), findsOneWidget);
+      expect(find.text(loc.novaServiceUnavailable), findsOneWidget);
       expect(find.text('Friday screening'), findsOneWidget);
       expect(find.textContaining('db_path'), findsNothing);
       await tester.binding.handlePopRoute();
@@ -410,7 +439,7 @@ void main() {
       await _press(tester, find.text(loc.msgEdit));
       await tester.enterText(find.byType(TextFormField), 'Saturday screening');
       await _press(tester, find.text(loc.epSave));
-      expect(find.text(loc.ncActionFailed), findsOneWidget);
+      expect(find.text(loc.novaInvalidResponse), findsOneWidget);
       expect(find.text('Saturday screening'), findsOneWidget);
       await _press(tester, find.text(loc.epSave));
       expect(writes.last['version'], 1);

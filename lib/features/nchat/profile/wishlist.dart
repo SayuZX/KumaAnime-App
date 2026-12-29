@@ -63,6 +63,7 @@ Future<bool> editWish(
     final chosen = selection ?? await chooseContent(context);
     if (chosen == null) return false;
     data = {
+      'clientWishId': ProfileRepository.draftId(),
       'shared': chosen.shared,
       'progress': chosen.progress,
       'total': chosen.total,

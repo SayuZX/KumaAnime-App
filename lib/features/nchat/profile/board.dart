@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -213,21 +212,9 @@ class _PostEditorState extends State<_PostEditor> {
   bool _busy = false;
   bool _confirming = false;
   String? _failure;
-  late final String _clientPostId = _draftId();
+  late final String _clientPostId = ProfileRepository.draftId();
   Completer<void>? _upload;
   final _progress = ValueNotifier<double?>(null);
-
-  static String _draftId() {
-    final random = Random.secure();
-    const alphabet =
-        '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    return String.fromCharCodes(
-      List.generate(
-        20,
-        (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
-      ),
-    );
-  }
 
   @override
   void initState() {

@@ -41,8 +41,9 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
     UserFields.username,
     widget.entry.username,
   );
-  String get _avatar =>
-      _profile == null ? widget.entry.avatar : UserRead.avatarOf(_profile!);
+  String get _avatar => _profile == null || _status == 'blocked'
+      ? ''
+      : UserRead.avatarOf(_profile!);
 
   @override
   void didChangeDependencies() {
@@ -219,6 +220,8 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
                 size: 44,
                 userId: _uid,
                 inChat: true,
+                draftPhoto: true,
+                frameId: UserRead.str(data, UserFields.avatarFrameId),
                 online: online,
               ),
               const SizedBox(width: AppSpacing.md),
@@ -265,7 +268,7 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
                           '@$username'
                         else if (name != _uid)
                           _uid,
-                        if (!online && _status == 'accepted')
+                        if (!online && _status == 'accepted' && data.containsKey('online'))
                           loc.nchatAccountStatusOffline,
                       ].join(' · '),
                       maxLines: 1,

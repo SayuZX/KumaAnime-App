@@ -93,18 +93,6 @@ class ClanService {
     }
   }
 
-  Stream<int> watchRegistrationBalance() {
-    final owner = uid;
-    if (owner == null) return Stream.value(0);
-    return _db
-        .collection('orb_wallets')
-        .doc(owner)
-        .snapshots()
-        .where((_) => owner == uid)
-        .map((snapshot) => (snapshot.data()?['balance'] as num?)?.toInt() ?? 0)
-        .distinct();
-  }
-
   Stream<UserLevel?> watchUserLevel(String userId) {
     if (!available || userId.isEmpty) return Stream.value(null);
     return _db.collection('users').doc(userId).snapshots().map((doc) {

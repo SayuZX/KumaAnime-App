@@ -258,6 +258,7 @@ Future<void> _post(
   if (!tracking.member) return;
   final repo = ProfileRepository(tracking.owner!);
   final loc = AppLocalizations.of(context);
+  final draft = ProfileRepository.draftId();
   var privacy = 'private';
   var busy = false;
   final result = await AppBottomSheet.show<bool>(
@@ -286,6 +287,7 @@ Future<void> _post(
                 : () async {
                     update(() => busy = true);
                     final ok = await repo.save(sheet, 'savePost', {
+                      'clientPostId': draft,
                       'shared': {
                         'type': 'nova',
                         'ref': item.id,
@@ -453,14 +455,16 @@ enum _Section {
 }
 
 class NovaContentLibraryPage extends StatefulWidget {
-  const NovaContentLibraryPage({super.key});
+  const NovaContentLibraryPage({super.key}) : _initial = _Section.all;
+  const NovaContentLibraryPage.history({super.key}) : _initial = _Section.watching;
+  final _Section _initial;
   @override
   State<NovaContentLibraryPage> createState() => _LibraryState();
 }
 
 class _LibraryState extends State<NovaContentLibraryPage> {
   final tracking = ContentTracking.instance;
-  _Section section = _Section.all;
+  late _Section section = widget._initial;
 
   @override
   void initState() {

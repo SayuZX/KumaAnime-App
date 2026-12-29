@@ -259,6 +259,12 @@ void main() {
     });
   });
 
+  test('clan cards use current reward XP even if a previous level was cached', () {
+    final projected = UserLevel.fromMap('reader', {'xp': 900, 'level': 2});
+    expect(projected.level, 3);
+    expect(UserLevel.fromMap('old', {'level': 2}).level, 2);
+  });
+
   test('UserLevel drops a stale tag when the clan id is empty', () {
     final level = UserLevel.fromMap('u1', {
       'clanId': '',

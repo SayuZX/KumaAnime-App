@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart' show NovaMemberException;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/logic/cosmetics.dart';
@@ -53,22 +54,29 @@ class _CosmeticPickerSheetState extends State<_CosmeticPickerSheet> {
   bool _unlocking = false;
 
   Future<void> _tryUnlock(AppLocalizations loc, CosmeticItem item) async {
+    final social = SocialService.instance;
+    final owner = social.memberUid;
     final confirmed = await AppDialog.confirm(
       context,
       title: loc.epUnlock,
       body: '${item.emoji} ${item.name}\n${loc.epUnlockCost} $_premiumCost 💎',
       confirmLabel: loc.epUnlock,
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted || owner != social.memberUid) return;
     setState(() => _unlocking = true);
-    final ok = await SocialService.instance.unlockCosmetic(item.id);
-    if (!mounted) return;
-    if (ok) {
+    try {
+      await social.unlockCosmetic(item.id);
+      if (!mounted || owner != social.memberUid) return;
       AppNotification.success(loc.epUnlocked);
       Navigator.of(context).pop(item.id);
-    } else {
-      setState(() => _unlocking = false);
-      AppNotification.warning(loc.epNotEnoughOrbs);
+    } on Exception catch (error) {
+      if (!mounted || owner != social.memberUid) return;
+      AppNotification.warning(switch (error) {
+        NovaMemberException(message: 'insufficient_orbs') => loc.epNotEnoughOrbs,
+        _ => novaErrorText(loc, error, fallback: loc.epApplyFailed),
+      });
+    } finally {
+      if (mounted) setState(() => _unlocking = false);
     }
   }
 

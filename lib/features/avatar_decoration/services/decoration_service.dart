@@ -112,7 +112,7 @@ class DecorationService {
         final plate = row['nameplateId'] as String?;
         return (
           avatar: (
-            id: row['id'] as String,
+            id: row['id'] as String? ?? 'none',
             until: (row['validUntil'] as Timestamp?)?.toDate(),
           ),
           nameplate: plate == null

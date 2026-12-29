@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:kumaanime/core/app/logging.dart';
@@ -23,6 +24,14 @@ class ProfileRepository {
   // this device as soon as the write is acknowledged, even if live is offline.
   static final _changes =
       StreamController<({String uid, String action, String? post})>.broadcast();
+  static final _random = Random.secure();
+  static String draftId() {
+    const alphabet = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    return String.fromCharCodes(Iterable.generate(
+      20, (_) => alphabet.codeUnitAt(_random.nextInt(alphabet.length)),
+    ));
+  }
+
   ProfileRepository(this.uid) : viewer = SocialService.instance.memberUid;
   final String uid;
   final String? viewer;
@@ -63,7 +72,11 @@ class ProfileRepository {
             result['version'] != (data['version'] as int? ?? 0) + 1) {
           throw _invalidProfileResponse;
         }
-      } else if (action == 'comment' && result['id'] is! String) {
+      } else if (action == 'comment') {
+        if (result['id'] is! String || result['id'] != data['clientCommentId']) {
+          throw _invalidProfileResponse;
+        }
+      } else if (result['ok'] != true) {
         throw _invalidProfileResponse;
       }
       if (action != 'reportPost' && action != 'reportComment') {
@@ -109,30 +122,21 @@ String profileReadFailure(BuildContext context, Object? error) {
     NovaMemberException(code: 'unauthenticated') ||
     FirebaseException(code: 'unauthenticated') ||
     FormatException(message: 'account_changed') => loc.ahSignInAgain,
-    NovaMemberException(message: 'unknown_endpoint' || 'rollout_pending') =>
-      loc.accountSocialUnavailable,
-    NovaMemberException(code: 'not-found') => loc.spUnavailable,
-    NovaMemberException(code: 'resource-exhausted') => loc.loginErrorTooMany,
-    NovaMemberException(code: 'unavailable' || 'deadline-exceeded') ||
-    FirebaseException(code: 'unavailable' || 'deadline-exceeded') ||
-    TimeoutException() => loc.spNoConnection,
-    _ => loc.spLoadFailed,
+    NovaMemberException(code: 'not-found', message: final message)
+        when message != 'unknown_endpoint' => loc.spUnavailable,
+    null => loc.spLoadFailed,
+    _ => novaErrorText(loc, error, fallback: loc.spLoadFailed),
   };
 }
 
 String profileFailure(BuildContext context, Object? error) {
   final loc = AppLocalizations.of(context);
   return switch (error) {
-    NovaMemberException(code: 'permission-denied') => loc.reqDenied,
-    NovaMemberException(message: 'unknown_endpoint' || 'rollout_pending') =>
-      loc.accountSocialUnavailable,
-    NovaMemberException(code: 'unauthenticated') => loc.ahSignInAgain,
     NovaMemberException(code: 'already-exists') => loc.spDuplicate,
     NovaMemberException(code: 'aborted') => loc.spStale,
-    NovaMemberException(code: 'resource-exhausted') => loc.loginErrorTooMany,
-    NovaMemberException(code: 'unavailable' || 'deadline-exceeded') ||
-    TimeoutException() => loc.stateOfflineGenericSub,
-    _ => loc.ncActionFailed,
+    FormatException(message: 'account_changed') => loc.ahSignInAgain,
+    null => loc.ncActionFailed,
+    _ => novaErrorText(loc, error, fallback: loc.ncActionFailed),
   };
 }
 
@@ -315,6 +319,9 @@ class _ProfileFeedState extends State<ProfileFeed> {
   bool _loading = false;
   bool _enabled = false;
   bool _accountCurrent = false;
+  Object? _socialRevision;
+  bool get _dependsOnFriends => !widget.repo.self &&
+      (widget.action == 'mutual' || widget.action == 'comments');
   final _cursors = <String>{};
   late final StreamSubscription<Object> _changes;
 
@@ -322,6 +329,7 @@ class _ProfileFeedState extends State<ProfileFeed> {
   void initState() {
     super.initState();
     _accountCurrent = widget.repo.current;
+    if (_dependsOnFriends) _socialRevision = SocialService.instance.socialRevision;
     SocialService.instance.profileNotifier.addListener(_onAccount);
     _changes = ProfileRepository._changes.stream.listen((event) {
       if (!_enabled || !widget.repo.current || event.uid != widget.repo.uid)
@@ -346,8 +354,10 @@ class _ProfileFeedState extends State<ProfileFeed> {
 
   void _onAccount() {
     final current = widget.repo.current;
-    if (_accountCurrent == current) return;
+    final revision = _dependsOnFriends ? SocialService.instance.socialRevision : null;
+    if (_accountCurrent == current && _socialRevision == revision) return;
     _accountCurrent = current;
+    _socialRevision = revision;
     if (_enabled) _refresh();
   }
 
@@ -388,11 +398,11 @@ class _ProfileFeedState extends State<ProfileFeed> {
     }
   }
 
-  void _refresh() {
+  void _refresh({bool preserve = false}) {
     if (!mounted) return;
     _generation++;
     _cursors.clear();
-    _items.clear();
+    if (!preserve || !widget.repo.current) _items.clear();
     _next = _error = null;
     _loading = false;
     if (!_enabled) return;
@@ -411,7 +421,7 @@ class _ProfileFeedState extends State<ProfileFeed> {
   Future<void> _load() async {
     if (_loading || !mounted || !_enabled) return;
     final generation = _generation;
-    final initialCount = _items.length;
+    final initialCount = _next == null ? 0 : _items.length;
     setState(() {
       _loading = true;
       _error = null;
@@ -459,6 +469,7 @@ class _ProfileFeedState extends State<ProfileFeed> {
             throw _invalidProfileResponse;
           }
         }
+        if (_next == null) _items.clear();
         _items.addAll(page);
         _next = next;
       } while (_next != null &&
@@ -500,7 +511,7 @@ class _ProfileFeedState extends State<ProfileFeed> {
       final blocked = code == 'permission-denied' || code == 'unauthenticated';
       footer = NovaFeedback(
         message: widget.repo.self && code == 'permission-denied'
-            ? loc.monErrNotAvailable
+            ? novaErrorText(loc, _error!)
             : profileReadFailure(context, _error),
         icon: blocked ? AppIcons.lock : AppIcons.alertCircle,
         compact: true,
@@ -509,7 +520,7 @@ class _ProfileFeedState extends State<ProfileFeed> {
         onAction: blocked
             ? null
             : _error == _invalidProfileResponse
-            ? _refresh
+            ? () => _refresh(preserve: true)
             : _load,
       );
       if (blocked && widget.restricted != null)
@@ -525,7 +536,7 @@ class _ProfileFeedState extends State<ProfileFeed> {
       context,
       _items.values.toList(growable: false),
       footer,
-      _refresh,
+      () => _refresh(preserve: true),
     );
   }
 }
