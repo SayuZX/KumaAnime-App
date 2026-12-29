@@ -414,9 +414,12 @@ class CatalogCaptions extends ChangeNotifier {
       if (override) {
         await box.put(_key, {'style': settings.toMap(), 'track': saved});
       } else {
-        await UserPreferences.saveUserPreferences(
+        if (!await UserPreferences.saveUserPreferences(
           UserPreferencesModal(subtitleSettings: settings),
-        );
+        )) {
+          if (!_disposed) AppNotification.warning(_strings.nvpSaveFailed);
+          return;
+        }
         await box.put('catalog.captions.off', _globalOff);
       }
     } on Exception {

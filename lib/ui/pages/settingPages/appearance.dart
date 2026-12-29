@@ -48,8 +48,9 @@ class AppearanceSetting extends StatelessWidget {
             confirmLabel: l.ncResetDefault,
           );
           if (!reset || !context.mounted) return;
-          await context.read<AppProvider>().resetAppearance();
-          if (context.mounted) AppNotification.success(l.apThemeResetDone);
+          if (await context.read<AppProvider>().resetAppearance() && context.mounted) {
+            AppNotification.success(l.apThemeResetDone);
+          }
         }),
       ],
     );

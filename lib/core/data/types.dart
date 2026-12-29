@@ -107,9 +107,7 @@ class SettingsModal {
   final bool? autoPlayNext;
   final int? autoPlayCountdown;
   final String? playerOrientation;
-  final bool? notifyNewEpisode;
   final bool? notifyNews;
-  final String? updateCheckFrequency;
   final bool? notifyDownloadComplete;
   final int? maxCacheSizeMb;
   final bool? autoClearCacheOnExit;
@@ -176,9 +174,7 @@ class SettingsModal {
     this.autoPlayNext,
     this.autoPlayCountdown,
     this.playerOrientation,
-    this.notifyNewEpisode,
     this.notifyNews,
-    this.updateCheckFrequency,
     this.notifyDownloadComplete,
     this.maxCacheSizeMb,
     this.autoClearCacheOnExit,
@@ -249,9 +245,7 @@ class SettingsModal {
       autoPlayNext: map['autoPlayNext'] ?? true,
       autoPlayCountdown: map['autoPlayCountdown'] ?? 10,
       playerOrientation: map['playerOrientation'] ?? 'auto',
-      notifyNewEpisode: map['notifyNewEpisode'] ?? false,
       notifyNews: map['notifyNews'] ?? false,
-      updateCheckFrequency: map['updateCheckFrequency'] ?? 'off',
       notifyDownloadComplete: map['notifyDownloadComplete'] ?? true,
       maxCacheSizeMb: map['maxCacheSizeMb'] ?? 512,
       autoClearCacheOnExit: map['autoClearCacheOnExit'] ?? false,
@@ -329,9 +323,7 @@ class SettingsModal {
       'autoPlayNext': autoPlayNext,
       'autoPlayCountdown': autoPlayCountdown,
       'playerOrientation': playerOrientation,
-      'notifyNewEpisode': notifyNewEpisode,
       'notifyNews': notifyNews,
-      'updateCheckFrequency': updateCheckFrequency,
       'notifyDownloadComplete': notifyDownloadComplete,
       'maxCacheSizeMb': maxCacheSizeMb,
       'autoClearCacheOnExit': autoClearCacheOnExit,

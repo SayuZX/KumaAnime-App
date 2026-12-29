@@ -1,5 +1,5 @@
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/settings/widgets/settings_rows.dart';
@@ -36,10 +36,9 @@ class LanguageSettings extends StatelessWidget {
                 onTap: () async {
                   if (language.key == current) return;
                   final app = context.read<AppProvider>();
-                  await Settings().writeSettings(
-                    SettingsModal(locale: language.key),
-                  );
-                  app.justRefresh();
+                  if (await saveSettings(SettingsModal(locale: language.key))) {
+                    app.justRefresh();
+                  }
                 },
               ),
           ],

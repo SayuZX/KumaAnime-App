@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/notifications/native_notifications.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/settings/settingsDetail.dart';
@@ -262,16 +264,32 @@ class _SubtitleSettingPageState extends State<SubtitleSettingPage> {
 }
 
 class _SubtitleDraft extends ValueNotifier<SubtitleSettings> {
-  _SubtitleDraft(super.value);
+  _SubtitleDraft(SubtitleSettings initial) : _stored = initial, super(initial);
+  SubtitleSettings _stored;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   void apply(SubtitleSettings next) {
     value = next;
     save();
   }
 
-  Future<void> save() => UserPreferences.saveUserPreferences(
-    UserPreferencesModal(subtitleSettings: value),
-  );
+  Future<void> save() async {
+    final next = value;
+    if (await UserPreferences.saveUserPreferences(
+      UserPreferencesModal(subtitleSettings: next),
+    )) {
+      _stored = next;
+    } else if (!_disposed && identical(next, value)) {
+      value = _stored;
+      AppNotification.error(noticeStrings().nvpSaveFailed);
+    }
+  }
 }
 
 class _Sample extends StatelessWidget {

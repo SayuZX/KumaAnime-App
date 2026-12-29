@@ -182,8 +182,9 @@ class AndroidAudioFxPanel extends StatelessWidget {
                         confirmLabel: loc.audioFxSaveAsPreset,
                       );
                       if (name == null || name.isEmpty) return;
-                      await fx.saveCurrentAsProfile(name);
-                      AppNotification.success(loc.audioFxPresetSaved);
+                      if (await fx.saveCurrentAsProfile(name) != null && context.mounted) {
+                        AppNotification.success(loc.audioFxPresetSaved);
+                      }
                     },
                   ),
                 ],

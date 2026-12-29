@@ -1,6 +1,6 @@
 import 'package:intl/intl.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -192,10 +192,10 @@ class ContentSetting extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         resetCategoryButton(context, l.ctResetContent, () async {
-          await Settings().resetKeys(const [
+          if (!await saveSettings(SettingsModal(), reset: const [
             'showAdultContent',
             'blockedGenres',
-          ]);
+          ])) return;
           app.justRefresh();
           if (context.mounted)
             AppNotification.success(l.ctContentSettingsReset);

@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
+import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/notifications/native_notifications.dart';
 import 'package:kumaanime/core/notifications/notification_actions.dart';
 import 'package:kumaanime/core/notifications/notification_delivery.dart';
@@ -285,6 +286,10 @@ class NotificationService {
     required String fileName,
     required String path,
   }) async {
+    if (currentUserSettings?.notifyDownloadComplete == false) {
+      await AwesomeNotifications().cancel(id);
+      return;
+    }
     await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: id,

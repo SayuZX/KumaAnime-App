@@ -1,6 +1,6 @@
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -32,7 +32,7 @@ class GeneralSetting extends StatefulWidget {
 
 class _GeneralSettingState extends State<GeneralSetting> {
   Future<void> _write(SettingsModal change) async {
-    await Settings().writeSettings(change);
+    if (!await saveSettings(change)) return;
     if (mounted) setState(() {});
   }
 

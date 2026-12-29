@@ -253,27 +253,22 @@ void main() {
   );
 
   testWidgets(
-    'notification rows persist and reset only the alert preferences',
+    'local alerts preserve download preferences and expose the real update center',
     (tester) async {
       await _show(
         tester,
         page: const NotificationSetting(),
         prefs: {'useQueuedDownloads': true},
       );
-      await tester.tap(find.text('New episode alerts'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Background update check'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Weekly'));
+      expect(find.text('Update Center'), findsOneWidget);
+      await tester.tap(find.text('Download complete'));
       await tester.pumpAndSettle();
       final saved = await Settings().getSettings();
-      expect(saved.notifyNewEpisode, isTrue);
-      expect(saved.updateCheckFrequency, 'weekly');
+      expect(saved.notifyDownloadComplete, isFalse);
       await tester.tap(find.text('Reset notifications'));
       await tester.pumpAndSettle();
       final restored = await Settings().getSettings();
-      expect(restored.notifyNewEpisode, isFalse);
-      expect(restored.updateCheckFrequency, 'off');
+      expect(restored.notifyDownloadComplete, isTrue);
       expect(restored.useQueuedDownloads, isTrue);
     },
   );

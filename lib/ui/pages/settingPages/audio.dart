@@ -130,9 +130,9 @@ class AudioSetting extends StatelessWidget {
                         confirmLabel: l.audioFxSaveAsPreset,
                       );
                       if (name == null || name.isEmpty) return;
-                      await fx.saveCurrentAsProfile(name);
-                      if (context.mounted)
+                      if (await fx.saveCurrentAsProfile(name) != null && context.mounted) {
                         AppNotification.success(l.audioFxPresetSaved);
+                      }
                     },
             ),
           ],
@@ -154,9 +154,10 @@ class AudioSetting extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        resetCategoryButton(context, l.audioFxResetAll, () {
-          fx.resetAll();
-          AppNotification.success(l.audioFxResetDone);
+        resetCategoryButton(context, l.audioFxResetAll, () async {
+          if (await fx.resetAll() && context.mounted) {
+            AppNotification.success(l.audioFxResetDone);
+          }
         }),
       ],
     );

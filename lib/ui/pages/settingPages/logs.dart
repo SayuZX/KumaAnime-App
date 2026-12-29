@@ -35,8 +35,8 @@ class _LogScreenState extends State<LogScreen> {
         );
       }
       if (mounted) AppNotification.success(loc.logSavedToDownloads);
-    } on FileSystemException {
-      if (mounted) AppNotification.error(loc.stateErrorGeneric);
+    } on FileSystemException catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsLogSaveFailed));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

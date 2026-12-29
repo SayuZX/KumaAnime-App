@@ -56,6 +56,7 @@ class EmojiFontService {
         return;
       }
       await _register(file);
+      _active = true;
       displayName.value = (box.get(_nameKey) ?? '').toString();
     } catch (err) {
       Logs.app.log("emoji font load failed: $err");
@@ -75,59 +76,53 @@ class EmojiFontService {
     final loader = FontLoader(familyName)
       ..addFont(Future.value(ByteData.sublistView(bytes)));
     await loader.load();
-    _active = true;
   }
 
-  Future<String?> import(String sourcePath, {String? label}) async {
-    final ext = sourcePath.contains('.')
-        ? sourcePath.split('.').last.toLowerCase()
-        : '';
-    if (!allowedExtensions.contains(ext)) return 'unsupported-format';
-
+  Future<void> import(String sourcePath, {String? label}) async {
+    final source = File(sourcePath);
+    final ext = sourcePath.split('.').last.toLowerCase();
+    if (!allowedExtensions.contains(ext)) throw const FormatException();
+    final size = await source.length();
+    if (size == 0 || size > _maxBytes) throw const FormatException();
+    final dir = await _fontDir();
+    final box = await _box();
+    final previous = box.get(_pathKey) as String?;
+    final name = label ?? source.uri.pathSegments.last;
+    final staged = await dir.createTemp('import-');
+    final target = File('${staged.path}/emoji.$ext');
+    var saved = false;
     try {
-      final source = File(sourcePath);
-      if (!await source.exists()) return 'file-missing';
-      final size = await source.length();
-      if (size > _maxBytes) return 'too-large';
-
-      final dir = await _fontDir();
-      final target = File('${dir.path}/emoji.$ext');
-      if (ext == 'bin') {
-        final bytes = await source.readAsBytes();
-        await _registerBytes(await KumaFontVault.decodeOriginal(bytes));
-        await source.copy(target.path);
-      } else {
-        await source.copy(target.path);
-        await _register(target);
-      }
-
-      final box = await _box();
-      await box.put(_pathKey, target.path);
-      final name = label ?? sourcePath.split(RegExp(r'[\\/]')).last;
-      await box.put(_nameKey, name);
+      await source.copy(target.path);
+      await _register(target);
+      await box.putAll({_pathKey: target.path, _nameKey: name});
+      saved = true;
+      _active = true;
       displayName.value = name;
-      Logs.app.log("emoji font imported: $name");
-      return null;
-    } catch (err) {
-      Logs.app.log("emoji font import failed: $err");
-      return err.toString();
+    } finally {
+      if (!saved) await _remove(target.path);
     }
+    await _remove(previous);
   }
 
   Future<void> clear() async {
-    try {
-      final box = await _box();
-      final path = (box.get(_pathKey) ?? '').toString();
-      if (path.isNotEmpty) {
-        final file = File(DesktopStorageMigration.resolveStoredPath(path));
-        if (await file.exists()) await file.delete();
-      }
-      await box.delete(_pathKey);
-      await box.delete(_nameKey);
-    } catch (err) {
-      Logs.app.log("emoji font clear failed: $err");
-    }
+    final box = await _box();
+    final path = box.get(_pathKey) as String?;
+    await box.deleteAll([_pathKey, _nameKey]);
     _active = false;
     displayName.value = '';
+    await _remove(path);
+  }
+
+  Future<void> _remove(String? path) async {
+    if (path == null || path.isEmpty) return;
+    final file = File(DesktopStorageMigration.resolveStoredPath(path));
+    try {
+      if (await file.exists()) await file.delete();
+      if (file.parent.uri.pathSegments.where((part) => part.isNotEmpty).last.startsWith('import-')) {
+        await file.parent.delete();
+      }
+    } on FileSystemException catch (error) {
+      Logs.app.log('Emoji font cleanup failed: ${error.runtimeType}');
+    }
   }
 }

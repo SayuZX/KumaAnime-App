@@ -5,7 +5,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/batteryMonitorService.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/theme/app_theme.dart';
 import 'package:kumaanime/core/ui/theme/app_theme_mode.dart';
@@ -103,47 +103,47 @@ class AppProvider with ChangeNotifier, WidgetsBindingObserver {
     AppThemeMode next, {
     bool blackInSystem = false,
   }) async {
-    await Settings().writeSettings(
+    if (!await saveSettings(
       next.preference(_platform, blackInSystem: blackInSystem),
-    );
+    )) return;
     _applyAppearance();
   }
 
   Future<void> setDynamicColors(bool enabled) async {
-    await Settings().writeSettings(SettingsModal(materialTheme: enabled));
+    if (!await saveSettings(SettingsModal(materialTheme: enabled))) return;
     _applyAppearance();
   }
 
   static const _accentKeys = ['accentColorValue', 'accentTheme'];
 
   Future<void> applyTheme(ThemePreset preset) async {
-    await Settings().writeSettings(
+    if (!await saveSettings(
       SettingsModal(materialTheme: false),
       reset: _accentKeys,
       themeId: preset.id,
-    );
+    )) return;
     _preset = preset;
     _applyAppearance();
   }
 
   Future<void> applyAccentTheme(String id) async {
-    await Settings().writeSettings(
+    if (!await saveSettings(
       SettingsModal(accentTheme: id, materialTheme: false),
       reset: _accentKeys,
-    );
+    )) return;
     _applyAppearance();
   }
 
   Future<void> applyAccentColor(int argb) async {
-    await Settings().writeSettings(
+    if (!await saveSettings(
       SettingsModal(accentColorValue: argb, materialTheme: false),
       reset: _accentKeys,
-    );
+    )) return;
     _applyAppearance();
   }
 
-  Future<void> resetAppearance() async {
-    await Settings().writeSettings(
+  Future<bool> resetAppearance() async {
+    if (!await saveSettings(
       AppThemeMode.dark.preference(_platform),
       themeId: ThemePreset.nova.id,
       reset: const [
@@ -163,13 +163,14 @@ class AppProvider with ChangeNotifier, WidgetsBindingObserver {
         'useOldNavbar',
         'nativeTitle',
       ],
-    );
+    )) return false;
     _preset = ThemePreset.nova;
     _applyAppearance();
+    return true;
   }
 
   Future<void> updateAppearance(SettingsModal change) async {
-    await Settings().writeSettings(change);
+    if (!await saveSettings(change)) return;
     if (_disposed) return;
     if (change.fontFamily != null ||
         change.reduceMotion != null ||

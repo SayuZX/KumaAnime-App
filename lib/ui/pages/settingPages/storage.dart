@@ -1,7 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:kumaanime/core/anime/registry/providerRegistry.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -33,7 +33,7 @@ class _StorageSettingState extends State<StorageSetting> {
   bool _clearing = false;
 
   Future<void> _write(SettingsModal change) async {
-    await Settings().writeSettings(change);
+    if (!await saveSettings(change)) return;
     if (change.maxCacheSizeMb != null) SettingsCachePolicy.applyLimit();
     if (mounted) setState(() {});
   }
@@ -123,7 +123,7 @@ class _StorageSettingState extends State<StorageSetting> {
         ),
         const SizedBox(height: AppSpacing.lg),
         resetCategoryButton(context, l.stgResetStorage, () async {
-          await Settings().resetKeys(_keys);
+          if (!await saveSettings(SettingsModal(), reset: _keys)) return;
           SettingsCachePolicy.applyLimit();
           if (mounted) {
             setState(() {});
@@ -144,9 +144,10 @@ class DownloadPreferences extends StatefulWidget {
 }
 
 class _DownloadPreferencesState extends State<DownloadPreferences> {
-  Future<void> _write(SettingsModal change) async {
-    await Settings().writeSettings(change);
+  Future<bool> _write(SettingsModal change) async {
+    if (!await saveSettings(change)) return false;
     if (mounted) setState(() {});
+    return true;
   }
 
   Future<void> _pickPath() async {
@@ -154,7 +155,7 @@ class _DownloadPreferencesState extends State<DownloadPreferences> {
     // ignore: deprecated_member_use
     final path = await FilePicker.getDirectoryPath();
     if (path == null || !mounted) return;
-    await _write(SettingsModal(downloadPath: path));
+    if (!await _write(SettingsModal(downloadPath: path))) return;
     if (mounted && widget.android) AppNotification.info(l.genAllowAllFilesHint);
   }
 

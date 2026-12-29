@@ -1,5 +1,5 @@
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/settings/widgets/settings_rows.dart';
@@ -42,9 +42,9 @@ class _PluginPageState extends State<PluginPage> {
                 selected: selected == source.identifier,
                 onTap: () async {
                   if (selected == source.identifier) return;
-                  await Settings().writeSettings(
+                  if (!await saveSettings(
                     SettingsModal(preferredProvider: source.identifier),
-                  );
+                  )) return;
                   if (mounted) setState(() {});
                 },
               ),

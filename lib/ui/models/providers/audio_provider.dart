@@ -6,7 +6,7 @@ import 'package:kumaanime/core/audio/fx/audioFxService.dart';
 import 'package:kumaanime/core/audio/models/audio_device.dart';
 import 'package:kumaanime/core/audio/repositories/audio_repository.dart';
 import 'package:kumaanime/core/audio/repositories/windows_audio_repository.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/ui/models/playerControllers/fvp.dart';
 
@@ -100,93 +100,62 @@ class AudioProvider extends ChangeNotifier {
   }
 
   void selectDevice(AudioDevice device) async {
+    if (!await saveSettings(SettingsModal(
+      audioOutputDevice: device.id,
+      autoFollowDefaultAudioDevice: device.isDefault,
+    ))) return;
     _selectedDevice = device;
     _isAutoFollowDefault = device.isDefault;
-
-    final s = SettingsModal(
-      audioOutputDevice: device.id,
-      autoFollowDefaultAudioDevice: _isAutoFollowDefault,
-    );
-    await Settings().writeSettings(s);
-    currentUserSettings = await Settings().getSettings();
-
     _applyAudioToPlayer();
     AudioFxService.instance.onOutputDeviceChanged(device.id);
     notifyListeners();
   }
 
   void setAutoFollowDefault(bool follow) async {
+    if (!await saveSettings(SettingsModal(autoFollowDefaultAudioDevice: follow))) return;
     _isAutoFollowDefault = follow;
-    if (follow && _devices.isNotEmpty) {
-      _selectedDevice = _devices.firstWhere(
-        (d) => d.isDefault,
-        orElse: () => _devices.first,
-      );
-    }
-
-    final s = SettingsModal(autoFollowDefaultAudioDevice: follow);
-    await Settings().writeSettings(s);
-    currentUserSettings = await Settings().getSettings();
-
-    _applyAudioToPlayer();
+    _updateDeviceSelection();
     notifyListeners();
   }
 
   void setVolume(double vol) async {
-    _volume = vol.clamp(0.0, 1.0);
-    _isMuted = _volume == 0;
-
-    final s = SettingsModal(audioVolume: _volume, isMuted: _isMuted);
-    await Settings().writeSettings(s);
-    currentUserSettings = await Settings().getSettings();
-
+    final next = vol.clamp(0.0, 1.0);
+    if (!await saveSettings(SettingsModal(audioVolume: next, isMuted: next == 0))) return;
+    _volume = next;
+    _isMuted = next == 0;
     _applyAudioToPlayer();
     notifyListeners();
   }
 
   void toggleMute() async {
-    _isMuted = !_isMuted;
-
-    final s = SettingsModal(isMuted: _isMuted);
-    await Settings().writeSettings(s);
-    currentUserSettings = await Settings().getSettings();
-
+    final next = !_isMuted;
+    if (!await saveSettings(SettingsModal(isMuted: next))) return;
+    _isMuted = next;
     _applyAudioToPlayer();
     notifyListeners();
   }
 
   void setAudioSyncDelay(int delayMs) async {
+    if (!await saveSettings(SettingsModal(audioSyncDelay: delayMs))) return;
     _audioSyncDelayMs = delayMs;
-
-    final s = SettingsModal(audioSyncDelay: delayMs);
-    await Settings().writeSettings(s);
-    currentUserSettings = await Settings().getSettings();
-
     _applyAudioToPlayer();
     notifyListeners();
   }
 
   void resetToDefault() async {
-    _isAutoFollowDefault = true;
-    _volume = 1.0;
-    _isMuted = false;
-    _audioSyncDelayMs = 0;
-
-    if (_devices.isNotEmpty) {
-      _selectedDevice = _devices.firstWhere((d) => d.isDefault, orElse: () => _devices.first);
-    }
-
-    final s = SettingsModal(
+    if (!await saveSettings(SettingsModal(
       audioOutputDevice: 'default',
       autoFollowDefaultAudioDevice: true,
       audioVolume: 1.0,
       isMuted: false,
       audioSyncDelay: 0,
-    );
-    await Settings().writeSettings(s);
-    currentUserSettings = await Settings().getSettings();
-
-    _applyAudioToPlayer();
+    ))) return;
+    _loadSettings();
+    if (_devices.isEmpty) {
+      _applyAudioToPlayer();
+    } else {
+      _updateDeviceSelection();
+    }
     notifyListeners();
   }
 

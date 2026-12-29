@@ -13,22 +13,21 @@ class NewsNotificationService {
 
   static const String _topicName = 'anime_news';
 
-  Future<void> syncSubscription() async {
+  Future<void> setSubscription(bool enabled) async {
     if (!Platform.isAndroid) return;
+    final messaging = FirebaseMessaging.instance;
+    if (enabled) {
+      await messaging.subscribeToTopic(_topicName);
+    } else {
+      await messaging.unsubscribeFromTopic(_topicName);
+    }
+  }
 
+  Future<void> syncSubscription() async {
     try {
-      final enabled = currentUserSettings?.notifyNews ?? false;
-      final messaging = FirebaseMessaging.instance;
-
-      if (enabled) {
-        await messaging.subscribeToTopic(_topicName);
-        Logs.app.log('[NEWS_NOTIFICATION] Subscribed to anime_news topic');
-      } else {
-        await messaging.unsubscribeFromTopic(_topicName);
-        Logs.app.log('[NEWS_NOTIFICATION] Unsubscribed from anime_news topic');
-      }
-    } catch (e) {
-      Logs.app.log('[NEWS_NOTIFICATION] Failed to sync subscription: $e');
+      await setSubscription(currentUserSettings?.notifyNews ?? false);
+    } on Exception catch (error) {
+      Logs.app.log('[NEWS_NOTIFICATION] Topic sync failed: ${error.runtimeType}');
     }
   }
 }

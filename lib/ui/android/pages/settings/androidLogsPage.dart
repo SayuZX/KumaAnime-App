@@ -7,7 +7,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/anime/downloader/downloaderHelper.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
@@ -34,6 +34,7 @@ class _AndroidLogsPageState extends State<AndroidLogsPage> {
   late String _selectedTag;
   String _query = '';
   bool _follow = true;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -77,15 +78,19 @@ class _AndroidLogsPageState extends State<AndroidLogsPage> {
   }
 
   Future<void> _enableLogging() async {
-    await Settings().writeSettings(SettingsModal(enableLogging: true));
+    if (!await saveSettings(SettingsModal(enableLogging: true))) return;
     if (mounted) setState(() {});
   }
 
   Future<void> _copyAll(AppLocalizations loc) async {
     final logs = _visible(_selected.logNotifier.value);
     if (logs.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: logs.join('\n')));
-    if (mounted) AppNotification.success(loc.logCopied);
+    try {
+      await Clipboard.setData(ClipboardData(text: logs.join('\n')));
+      if (mounted) AppNotification.success(loc.logCopied);
+    } on PlatformException catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsLogCopyFailed));
+    }
   }
 
   void _clear(AppLocalizations loc) {
@@ -95,16 +100,26 @@ class _AndroidLogsPageState extends State<AndroidLogsPage> {
   }
 
   Future<void> _saveLogs(AppLocalizations loc) async {
-    final downloadPath = await DownloaderHelper().getDownloadsPath();
-    final dir = Directory("$downloadPath/logs/${Logs.app.session}/");
-    await dir.create(recursive: true);
-    for (final l in _loggers) {
-      final lines = l.logNotifier.value;
-      if (lines.isEmpty) continue;
-      await File("${dir.path}/${l.tag}.txt")
-          .writeAsString(lines.join("\n"), mode: FileMode.append);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final downloadPath = await DownloaderHelper().getDownloadsPath();
+      final dir = Directory('$downloadPath/logs/${Logs.app.session}/');
+      await dir.create(recursive: true);
+      for (final logger in _loggers) {
+        final lines = logger.logNotifier.value;
+        if (lines.isEmpty) continue;
+        await File('${dir.path}/${logger.tag}.txt')
+            .writeAsString(lines.join('\n'), mode: FileMode.append);
+      }
+      if (mounted) AppNotification.success(loc.logSavedToDownloads);
+    } on FileSystemException catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsLogSaveFailed));
+    } on PlatformException catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsLogSaveFailed));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    AppNotification.success(loc.logSavedToDownloads);
   }
 
   @override
@@ -140,9 +155,9 @@ class _AndroidLogsPageState extends State<AndroidLogsPage> {
             onPressed: () => _clear(loc),
           ),
           AppIconButton(
-            icon: AppIcons.download04,
+            icon: _saving ? AppIcons.hourglass : AppIcons.download04,
             tooltip: loc.logSaveTooltip,
-            onPressed: () => _saveLogs(loc),
+            onPressed: _saving ? null : () => _saveLogs(loc),
           ),
         ],
       ),

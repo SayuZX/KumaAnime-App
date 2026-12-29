@@ -36,8 +36,8 @@ class Settings {
   Future<void> resetToDefaults() async {
     final box = await appBox();
     final defaults = SettingsModal.fromMap({}).toMap();
-    currentUserSettings = SettingsModal.fromMap(defaults);
     await box.put(HiveKey.settings.name, defaults);
+    currentUserSettings = SettingsModal.fromMap(defaults);
   }
 
   Future<void> resetKeys(List<String> keys) =>

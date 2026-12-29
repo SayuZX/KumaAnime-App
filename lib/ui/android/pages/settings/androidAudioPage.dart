@@ -49,9 +49,10 @@ class AndroidAudioPage extends StatelessWidget {
             label: loc.audioFxResetAll,
             icon: AppIcons.refresh,
             expand: true,
-            onPressed: () {
-              fx.resetAll();
-              AppNotification.success(loc.audioFxResetDone);
+            onPressed: () async {
+              if (await fx.resetAll() && context.mounted) {
+                AppNotification.success(loc.audioFxResetDone);
+              }
             },
           ),
         ),

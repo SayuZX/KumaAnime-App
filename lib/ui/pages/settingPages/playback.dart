@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -63,7 +63,7 @@ class _PlaybackSettingState extends State<PlaybackSetting> {
   }
 
   Future<void> _write(SettingsModal settings) async {
-    await Settings().writeSettings(settings);
+    if (!await saveSettings(settings)) return;
     if (mounted) setState(() {});
   }
 
@@ -262,10 +262,10 @@ class _PlaybackSettingState extends State<PlaybackSetting> {
         ),
         const SizedBox(height: AppSpacing.lg),
         resetCategoryButton(context, l.pbResetPlayback, () async {
-          await Settings().resetKeys([
+          if (!await saveSettings(SettingsModal(), reset: [
             ..._keys,
             if (widget.android) 'preferredQuality',
-          ]);
+          ])) return;
           if (!mounted) return;
           setState(() {});
           AppNotification.success(l.pbPlaybackReset);

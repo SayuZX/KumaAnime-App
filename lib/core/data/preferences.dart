@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/data/hive.dart';
@@ -20,7 +23,7 @@ abstract final class UserPreferences {
         : UserPreferencesModal.fromMap(saved);
   }
 
-  static Future<void> saveUserPreferences(UserPreferencesModal changes) async {
+  static Future<bool> saveUserPreferences(UserPreferencesModal changes) async {
     try {
       final box = await appBox();
       final Map? saved = box.get(_key);
@@ -30,10 +33,14 @@ abstract final class UserPreferences {
       changes.toMap().forEach((key, value) {
         if (value != null) merged[key] = value;
       });
-      userPreferences = UserPreferencesModal.fromMap(merged);
       await box.put(_key, merged);
-    } on Exception catch (error) {
-      Logs.app.log('Preference write failed: $error');
+      userPreferences = UserPreferencesModal.fromMap(merged);
+      return true;
+    } on HiveError catch (error) {
+      Logs.app.log('Preference write failed: ${error.runtimeType}');
+    } on IOException catch (error) {
+      Logs.app.log('Preference write failed: ${error.runtimeType}');
     }
+    return false;
   }
 }

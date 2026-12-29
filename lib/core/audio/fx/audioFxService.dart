@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
@@ -8,10 +9,12 @@ import 'package:kumaanime/core/audio/fx/audioFxProfile.dart';
 import 'package:kumaanime/core/audio/fx/audioFxSettings.dart';
 import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 import 'package:kumaanime/ui/models/playerControllers/videoController.dart';
 
 class AudioFxService extends ChangeNotifier {
   AudioFxService._() {
+    _saved = _snapshot();
     AndroidFxChannel.status.addListener(_onEngineStatusChanged);
   }
 
@@ -30,6 +33,18 @@ class AudioFxService extends ChangeNotifier {
   VideoController? _controller;
   Timer? _persistDebounce;
   bool _inited = false;
+  int _revision = 0;
+  late var _saved = _snapshot();
+
+  ({AudioFxSettings current, bool auto, bool memory, String device,
+      List<AudioFxProfile> profiles, Map<String, AudioFxSettings> devices}) _snapshot() => (
+    current: _current,
+    auto: _autoProfileEnabled,
+    memory: _perDeviceMemoryEnabled,
+    device: _activeDeviceKey,
+    profiles: List.of(_customProfiles),
+    devices: Map.of(_deviceMemory),
+  );
 
   AudioFxSettings get current => _current;
   bool get autoProfileEnabled => _autoProfileEnabled;
@@ -85,6 +100,7 @@ class AudioFxService extends ChangeNotifier {
       Logs.app.log("[FX] Failed to load audio fx state: $e");
     }
 
+    _saved = _snapshot();
     if (_androidFx) {
       AndroidFxChannel.setDeviceChangedHandler((key, name) {
         onOutputDeviceChanged(key);
@@ -174,14 +190,13 @@ class AudioFxService extends ChangeNotifier {
     _afterMutation(applyToPlayer: false);
   }
 
-  Future<AudioFxProfile> saveCurrentAsProfile(String name) async {
+  Future<AudioFxProfile?> saveCurrentAsProfile(String name) async {
     final id = 'custom_${DateTime.now().millisecondsSinceEpoch}';
     final profile = AudioFxProfile.fromSettings(id, name, _current);
     _customProfiles.add(profile);
     _current = _current.copyWith(profileId: id);
-    await _persistProfiles();
     _afterMutation(applyToPlayer: false);
-    return profile;
+    return await _persistState() ? profile : null;
   }
 
   Future<void> deleteProfile(String id) async {
@@ -191,8 +206,8 @@ class AudioFxService extends ChangeNotifier {
     if (_current.profileId == id) {
       _current = _current.copyWith(profileId: 'flat');
     }
-    await _persistProfiles();
     _afterMutation(applyToPlayer: false);
+    await _persistState();
   }
 
   void onOutputDeviceChanged(String deviceKey) {
@@ -233,19 +248,22 @@ class AudioFxService extends ChangeNotifier {
 
   Future<void> forgetDevice(String key) async {
     if (_deviceMemory.remove(key) == null) return;
+    _revision++;
     await _persistState();
     notifyListeners();
   }
 
-  void resetAll() {
+  Future<bool> resetAll() {
     _current = AudioFxSettings.defaults;
     _autoProfileEnabled = true;
     _perDeviceMemoryEnabled = true;
     _deviceMemory = {};
     _afterMutation();
+    return _persistState();
   }
 
   void _afterMutation({bool applyToPlayer = true}) {
+    _revision++;
     if (applyToPlayer) _applyToController();
     if (_perDeviceMemoryEnabled) {
       _deviceMemory[_activeDeviceKey] = _current;
@@ -317,31 +335,39 @@ class AudioFxService extends ChangeNotifier {
     });
   }
 
-  Future<void> _persistState() async {
+  Future<bool> _persistState() async {
+    _persistDebounce?.cancel();
+    final revision = _revision;
+    final next = _snapshot();
     try {
       final box = await _box();
-      await box.put(_stateKey, {
-        'settings': _current.toMap(),
-        'autoProfile': _autoProfileEnabled,
-        'perDeviceMemory': _perDeviceMemoryEnabled,
-        'activeDeviceKey': _activeDeviceKey,
+      await box.putAll({
+        _stateKey: {
+          'settings': next.current.toMap(),
+          'autoProfile': next.auto,
+          'perDeviceMemory': next.memory,
+          'activeDeviceKey': next.device,
+        },
+        _deviceMemoryKey: next.devices.map((key, value) => MapEntry(key, value.toMap())),
+        _profilesKey: next.profiles.map((profile) => profile.toMap()).toList(),
       });
-      await box.put(
-        _deviceMemoryKey,
-        _deviceMemory.map((key, value) => MapEntry(key, value.toMap())),
-      );
-    } catch (e) {
-      Logs.app.log("[FX] Failed to persist audio fx state: $e");
+      _saved = next;
+      return true;
+    } on HiveError catch (error) {
+      settingsSaveFailed(error);
+    } on IOException catch (error) {
+      settingsSaveFailed(error);
     }
-  }
-
-  Future<void> _persistProfiles() async {
-    try {
-      final box = await _box();
-      await box.put(
-          _profilesKey, _customProfiles.map((p) => p.toMap()).toList());
-    } catch (e) {
-      Logs.app.log("[FX] Failed to persist audio fx profiles: $e");
+    if (_revision == revision) {
+      _current = _saved.current;
+      _autoProfileEnabled = _saved.auto;
+      _perDeviceMemoryEnabled = _saved.memory;
+      _activeDeviceKey = _saved.device;
+      _deviceMemory = Map.of(_saved.devices);
+      _customProfiles = List.of(_saved.profiles);
+      _applyToController();
+      notifyListeners();
     }
+    return false;
   }
 }
