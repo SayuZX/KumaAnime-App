@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: GPL-3.0-only | Adapted for Nova, 2026. See /licenses/NOTICE.txt. */
+.get { display: grid; gap: clamp(28px, 4vw, 48px); }
+.get > * { min-width: 0; }
+.android {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: clamp(28px, 5vw, 80px); align-items: start;
+  padding: clamp(28px, 4.5vw, 60px); --tint: color-mix(in srgb, var(--coral) 40%, transparent);
+}
+.android > * { grid-column: 1; min-width: 0; }
+.android .steps { grid-column: 2; grid-row: 1 / span 4; margin: 0; align-self: center; }
+.android h2 { font-size: var(--step-3); margin-bottom: 12px; }
+.android .version { color: var(--ink-3); margin-bottom: 28px; }
+.steps { list-style: none; margin: 36px 0 0; padding: 0; counter-reset: step; display: grid; gap: 22px; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 46px 1fr; gap: 2px 14px; }
+.steps li::before { content: counter(step); grid-row: span 2; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-2); color: var(--coral-text); font-weight: 650; }
+.steps b { font-weight: 600; font-size: var(--step-1); letter-spacing: -0.01em; }
+.steps span { color: var(--ink-3); }
+.small-print { margin: 26px 0 0; font-size: var(--step--1); color: var(--ink-3); }
+.small-print a { color: var(--ink-2); }
+/* The other places it runs: rows, not boxes. */
+.elsewhere { margin: 0; padding: 0; list-style: none; }
+.elsewhere > li { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) auto; gap: 8px clamp(18px, 3vw, 44px); align-items: center; padding: 26px 0; border-top: 1px solid var(--line-2); }
+.elsewhere > li:last-child { border-bottom: 1px solid var(--line-2); }
+.elsewhere h3 { font-size: var(--step-1); }
+.elsewhere p { color: var(--ink-3); margin: 0; }
+.elsewhere .note { grid-column: 2 / -1; font-size: var(--step--1); }
+.elsewhere code { font-size: 0.86em; color: var(--ink-2); overflow-wrap: anywhere; }
+.elsewhere .btn-row { gap: 8px; justify-content: flex-end; }
+@media (max-width: 900px) {
+  .android { grid-template-columns: minmax(0, 1fr); }
+  .android .steps { grid-column: 1; grid-row: auto; margin-top: 36px; }
+  .elsewhere > li { grid-template-columns: minmax(0, 1fr); }
+  .elsewhere .note { grid-column: 1; }
+  .elsewhere .btn-row { justify-content: flex-start; margin-top: 8px; }
+}
+
+/* ---------- Latest release + support ---------- */
+.duo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 18px; }
+.duo > * { min-width: 0; padding: clamp(26px, 4vw, 46px); }
+.duo h2 { font-size: var(--step-2); margin-bottom: 8px; }
+.duo .intro { color: var(--ink-3); margin-bottom: 22px; }
+.rel .ver { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.rel .ver b { font-size: var(--step-2); font-weight: 700; letter-spacing: -0.03em; }
+.rel .ver small { color: var(--ink-3); font-size: var(--step--1); }
+.rel .new { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--coral); color: var(--coral-ink); font-size: 0.78rem; font-weight: 650; vertical-align: 4px; margin-left: 8px; letter-spacing: 0; }
+.rel h3 { font-size: var(--step-0); font-weight: 600; margin-bottom: 8px; }
+.rel ul { margin: 0 0 20px; padding-left: 1.1em; color: var(--ink-2); }
+.rel li { margin: 4px 0; }
+.rel .side { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; font-size: var(--step--1); }
+.rel .side a:not(.btn) { color: var(--ink-2); }
+.rel .btn { min-height: 44px; padding: 8px 18px; font-size: 0.95rem; }
+.rel-foot { margin: 22px 0 0; color: var(--ink-3); font-size: var(--step--1); }
+.rel-foot a { color: var(--ink-2); }
+.open { --tint: color-mix(in srgb, var(--violet) 34%, transparent); }
+.open p { color: var(--ink-2); }
+.open .btn-row { margin-top: 24px; gap: 8px; }
+@media (max-width: 900px) { .duo { grid-template-columns: 1fr; } }
+
+.elsewhere .note code { display: block; user-select: all; }
+.elsewhere .btn, .get .btn, .duo .btn { min-height: 44px; white-space: normal; text-align: center; }
+.elsewhere .btn { scroll-margin-top: 100px; }
+.releases { overflow-wrap: anywhere; }
+.releases details { border-top: 1px solid var(--line-2); margin-top: 14px; }
+.releases summary { padding: 12px 0; min-height: 44px; cursor: pointer; font-weight: 600; }
+.releases summary:active { color: var(--coral-text); }
+@media (hover: hover) and (pointer: fine) {
+  .releases summary:hover { color: var(--coral-text); }
+}
+.releases .rel > details { margin-bottom: 12px; }
+.releases details .rel { padding-bottom: 12px; }
+.releases .rel time { color: var(--ink-3); font-size: var(--step--1); }
+.releases .rel .notes { color: var(--ink-2); white-space: pre-line; }
+.releases .rel .notes h3 { color: var(--ink); }
+@media (max-width: 420px) {
+  [data-latest-apk] .sub { white-space: nowrap; }
+  [data-latest-apk]:has(.sub:not([hidden])) { white-space: normal; text-align: center; }
+}
