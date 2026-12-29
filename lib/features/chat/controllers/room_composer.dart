@@ -29,7 +29,7 @@ class RoomComposer extends ChangeNotifier {
   TextEditingValue? _beforeEdit;
   bool _sending = false;
   bool _closed = false;
-  bool _restoring = false;
+  bool _draftKnown = true;
   int _changes = 0;
   Timer? _draftTimer;
   Timer? _typingTimer;
@@ -37,25 +37,24 @@ class RoomComposer extends ChangeNotifier {
 
   ChatMessage? get reply => _reply;
   bool get editing => _editing != null;
+  String get originalText => _editing?.text ?? '';
   bool get sending => _sending;
   bool get _current => !_closed && isCurrent();
 
   Future<void> restore(Future<String> draft) async {
-    final revision = _changes;
-    _restoring = true;
-    try {
-      final text = await draft;
-      if (_current &&
-          !editing &&
-          !_sending &&
-          revision == _changes &&
-          input.text.isEmpty &&
-          text.isNotEmpty &&
-          (canDraft?.call() ?? true)) {
-        replaceText(text);
-      }
-    } finally {
-      _restoring = false;
+    _draftKnown = input.text.isNotEmpty;
+    final text = await draft;
+    if (!_current || _draftKnown || !(canDraft?.call() ?? true)) return;
+    _draftKnown = true;
+    if (text.isEmpty) return;
+    // Opening an edit while Hive loads must not discard the underlying draft.
+    if (_beforeEdit != null) {
+      _beforeEdit = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    } else if (input.text.isEmpty) {
+      replaceText(text);
     }
   }
 
@@ -92,6 +91,29 @@ class RoomComposer extends ChangeNotifier {
     );
   }
 
+  /// The picker edits outside EditableText, so it must apply the same grapheme
+  /// limit and draft/typing rules. An empty replacement is a backspace.
+  bool applyPickerInput(String replacement, {required int maxLength}) {
+    if (!_current) return false;
+    final value = input.value;
+    final range = value.selection;
+    final end = range.isValid ? range.end : value.text.length;
+    var start = range.isValid ? range.start : end;
+    if (replacement.isEmpty && start == end) {
+      if (start == 0) return true;
+      start -= value.text.substring(0, start).characters.last.length;
+    }
+    final text = value.text.replaceRange(start, end, replacement);
+    if (replacement.isNotEmpty && text.length > maxLength &&
+        text.characters.length > maxLength) return false;
+    input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + replacement.length),
+    );
+    changed(text);
+    return true;
+  }
+
   void startReply(ChatMessage message) {
     if (_sending) return;
     if (editing) _restoreDraft();
@@ -106,8 +128,9 @@ class RoomComposer extends ChangeNotifier {
   }
 
   void startEdit(ChatMessage message) {
-    if (_sending) return;
-    _draftTimer?.cancel();
+    if (!_current || _sending) return;
+    stopTyping();
+    if (_draftTimer?.isActive == true) flushDraft();
     _beforeEdit ??= input.value;
     _editing = message;
     _reply = null;
@@ -119,17 +142,21 @@ class RoomComposer extends ChangeNotifier {
     final saved = _beforeEdit;
     _beforeEdit = null;
     _editing = null;
+    stopTyping();
     if (saved != null) input.value = saved;
-    changed(input.text);
+    if (_draftKnown) _scheduleDraft(input.text);
   }
 
   void cancelEdit() {
+    if (!editing || _sending) return;
     _restoreDraft();
     notifyListeners();
   }
 
   Future<void> submitEdit(String text) async {
-    final message = _editing!;
+    final message = _editing;
+    if (!_current || message == null || _sending || text.trim().isEmpty) return;
+    stopTyping();
     _sending = true;
     _editing = null;
     input.clear();
@@ -164,15 +191,20 @@ class RoomComposer extends ChangeNotifier {
     }
   }
 
+  void _scheduleDraft(String value) {
+    _draftTimer?.cancel();
+    if (!(canDraft?.call() ?? true)) return;
+    _draftTimer = Timer(const Duration(milliseconds: 450), () {
+      if (_current && (canDraft?.call() ?? true)) unawaited(saveDraft(value));
+    });
+  }
+
   void changed(String value) {
     if (!_current) return;
     _changes++;
-    _draftTimer?.cancel();
-    // While editing, the draft belongs to the pre-edit selection.
-    if (_beforeEdit == null && (canDraft?.call() ?? true)) {
-      _draftTimer = Timer(const Duration(milliseconds: 450), () {
-        if (_current && (canDraft?.call() ?? true)) unawaited(saveDraft(value));
-      });
+    if (_beforeEdit == null) {
+      _draftKnown = true;
+      _scheduleDraft(value);
     }
     if (value.trim().isEmpty || !canType()) {
       stopTyping();
@@ -197,10 +229,7 @@ class RoomComposer extends ChangeNotifier {
 
   void flushDraft() {
     _draftTimer?.cancel();
-    if (!_current ||
-        (_restoring && _changes == 0) ||
-        !(canDraft?.call() ?? true))
-      return;
+    if (!_current || !_draftKnown || !(canDraft?.call() ?? true)) return;
     unawaited(saveDraft(_beforeEdit?.text ?? input.text));
   }
 

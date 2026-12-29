@@ -29,6 +29,27 @@ void main() {
     );
   });
 
+  testWidgets('picker backspace and replacements respect graphemes and persist changes', (
+    tester,
+  ) async {
+    composer.input.value = const TextEditingValue(
+      text: 'abcd',
+      selection: TextSelection(baseOffset: 2, extentOffset: 1),
+    );
+    expect(composer.applyPickerInput('e\u0301', maxLength: 4), isTrue);
+    expect(composer.input.text, 'ae\u0301cd');
+    expect(composer.input.selection.extentOffset, 3);
+    expect(composer.input.value.isComposingRangeValid, isFalse);
+    expect(composer.applyPickerInput('x', maxLength: 4), isFalse);
+    expect(composer.input.text, 'ae\u0301cd');
+    expect(composer.applyPickerInput('', maxLength: 4), isTrue);
+    expect(composer.input.text, 'acd');
+    expect(composer.input.selection.extentOffset, 1);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(drafts, ['acd']);
+    composer.dispose();
+  });
+
   testWidgets('leaving during restore cannot erase an existing draft', (
     tester,
   ) async {
@@ -39,6 +60,58 @@ void main() {
     stored.complete('from yesterday');
     await restoring;
     expect(drafts, isEmpty);
+  });
+
+  testWidgets('an edit opened before storage returns preserves the old draft', (
+    tester,
+  ) async {
+    composer.input.clear();
+    final stored = Completer<String>();
+    final restoring = composer.restore(stored.future);
+    composer.startEdit(message);
+    composer.input.text = 'Correction';
+    composer.changed('Correction');
+    composer.flushDraft();
+    expect(drafts, isEmpty);
+    stored.complete('Yesterday');
+    await restoring;
+    expect(composer.input.text, 'Correction');
+    expect(composer.originalText, 'Original');
+    composer.cancelEdit();
+    expect(composer.input.text, 'Yesterday');
+    expect(composer.input.selection.extentOffset, 'Yesterday'.length);
+    composer.dispose();
+    expect(drafts, ['Yesterday']);
+  });
+
+  testWidgets('opening and closing after a failed read never erases storage', (
+    tester,
+  ) async {
+    composer.input.clear();
+    await expectLater(
+      composer.restore(Future<String>.error(StateError('read failed'))),
+      throwsStateError,
+    );
+    composer.startEdit(message);
+    composer.cancelEdit();
+    await tester.pump(const Duration(seconds: 1));
+    composer.dispose();
+    expect(drafts, isEmpty);
+    expect(typing, isEmpty);
+  });
+
+  testWidgets('typing then editing immediately flushes the conversation draft', (
+    tester,
+  ) async {
+    composer.changed(draft.text);
+    composer.startEdit(message);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(drafts, [draft.text]);
+    expect(typing, [true, false]);
+    composer.cancelEdit();
+    expect(composer.input.value, draft);
+    expect(typing, [true, false]);
+    composer.dispose();
   });
 
   testWidgets('typing and deleting during restore wins over a stale read', (

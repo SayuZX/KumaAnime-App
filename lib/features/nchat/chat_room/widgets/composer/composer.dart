@@ -1,8 +1,9 @@
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/controllers/room_composer.dart';
-import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+
+export 'composer_action.dart';
 
 /// The footer rebuilds for mode changes, not on each keystroke. Only the
 /// editable child observes insets; SafeArea stays outside the message list.
@@ -39,11 +40,6 @@ class NChatComposer extends StatelessWidget {
                 ),
                 trailing: AppButton.subtle(label: loc.retry, onPressed: retry),
               ),
-            ),
-          if (controller.sending)
-            LinearProgressIndicator(
-              minHeight: 2,
-              value: roomMotion(context) == Duration.zero ? 1 : null,
             ),
           builder(context),
         ],

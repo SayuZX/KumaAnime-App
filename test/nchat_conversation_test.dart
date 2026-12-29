@@ -96,7 +96,7 @@ void main() {
                   reverse: true,
                   children: const [Text('Latest')],
                 ),
-                footer: NChatInputBar(
+                footer: NChatMessageComposer(
                   controller: text,
                   hint: 'Message',
                   onSend: (_) {},
@@ -120,7 +120,7 @@ void main() {
           tester.view.viewInsets = FakeViewPadding(bottom: 50.0 * n);
           await tester.pump(frame);
           expect(
-            tester.getBottomLeft(find.byType(NChatInputBar)).dy,
+            tester.getBottomLeft(find.byType(NChatMessageComposer)).dy,
             closeTo(812 - 50.0 * n, .5),
           );
         }
@@ -129,14 +129,14 @@ void main() {
         for (var n = 5; n >= 0; n--) {
           tester.view.viewInsets = FakeViewPadding(bottom: 50.0 * n);
           await tester.pump(frame);
-          final y = tester.getBottomLeft(find.byType(NChatInputBar)).dy;
+          final y = tester.getBottomLeft(find.byType(NChatMessageComposer)).dy;
           expect(y, inInclusiveRange(470, 513));
         }
         await tester.pump(const Duration(milliseconds: 300));
         expect(text.text, 'Draft');
         expect(
           tester.getBottomLeft(find.text('Latest')).dy,
-          lessThanOrEqualTo(tester.getTopLeft(find.byType(NChatInputBar)).dy),
+          lessThanOrEqualTo(tester.getTopLeft(find.byType(NChatMessageComposer)).dy),
         );
         await tester.tap(find.byType(TextField).last);
         await tester.pump();
@@ -154,7 +154,7 @@ void main() {
         expect(find.byType(TextField), findsOneWidget);
         expect(text.text, 'Draft');
         expect(
-          tester.getBottomLeft(find.byType(NChatInputBar)).dy,
+          tester.getBottomLeft(find.byType(NChatMessageComposer)).dy,
           closeTo(512, .5),
         );
       },

@@ -1,3 +1,12 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as image;
+import 'package:kumaanime/core/messages/deviceMediaService.dart';
+import 'package:kumaanime/core/messages/mediaUploadService.dart';
+import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_review.dart';
+import 'package:photo_manager/photo_manager.dart' show AssetEntity, AssetType;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
@@ -5,6 +14,32 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidAttachMenuSheet.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+
+class _Gallery extends Fake implements DeviceMediaService {
+  _Gallery(this.photo, this.thumbnail);
+  final File photo;
+  final Uint8List thumbnail;
+  @override
+  final assets = [
+    for (final id in ['first', 'second'])
+      AssetEntity(id: id, typeInt: AssetType.image.index, width: 28, height: 42),
+  ];
+  @override
+  bool get granted => true;
+  @override
+  bool get limited => false;
+  @override
+  bool get loading => false;
+  @override
+  bool get exhausted => true;
+  @override
+  Future<List<AssetEntity>> refresh() async => assets;
+  @override
+  Uint8List? cachedThumb(String id) => thumbnail;
+  @override
+  Future<String?> pathOf(AssetEntity asset) async =>
+      asset.id == 'second' ? photo.path : null;
+}
 
 /// Grid width is chosen so the maths stay round: 3 columns of 100 with 3px
 /// gutters means the tall lead cell is 203 high.
@@ -103,6 +138,81 @@ void main() {
     final one = await _layout(tester, 1);
     expect(one.length, 1);
     expect(one[0]!.height, closeTo(_cell * 2 + _spacing, 0.01));
+  });
+
+  testWidgets('select, review and send the chosen image without losing the room draft', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('nchat-attachment-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final photo = File('${root.path}/photo.png');
+    final bytes = image.encodePng(image.Image(width: 28, height: 42));
+    photo.writeAsBytesSync(bytes);
+    final gallery = _Gallery(photo, bytes);
+    final input = TextEditingController(text: 'Unsent text');
+    addTearDown(input.dispose);
+    NChatAttachPick? picked;
+    MediaReview? submitted;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        theme: AppTheme.build(appTheme),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: Scaffold(
+          body: Builder(builder: (context) => NChatMessageComposer(
+            controller: input,
+            hint: 'Message',
+            onSend: (_) => fail('The text draft should not be sent'),
+            onAttach: () async {
+              final selection = await AndroidAttachMenuSheet.show(context, media: gallery);
+              if (selection == null || !context.mounted) return;
+              picked = selection;
+              submitted = await Navigator.of(context).push<MediaReview>(
+                MaterialPageRoute(builder: (_) => NChatAttachmentPreview(
+                  room: 'room',
+                  caption: selection.caption,
+                  items: selection.assets,
+                )),
+              );
+            },
+          )),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Attach'));
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('first'));
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('second')));
+    await tester.pumpAndSettle();
+    final selection = find.byKey(const ValueKey('attach-send'));
+    await tester.enterText(selection, 'A photo');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Review'));
+    await tester.pumpAndSettle();
+    expect(picked, isNull, reason: 'An unreadable image must not silently send a partial album');
+    expect(find.text('A photo'), findsOneWidget);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Review'));
+    await tester.pumpAndSettle();
+    expect(picked!.assets.single.path, photo.path);
+    expect(submitted, isNull);
+    expect(find.byType(NChatAttachmentPreview), findsOneWidget);
+    expect(find.text('A photo'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '  Updated caption  ');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send 1'));
+    await tester.pumpAndSettle();
+    expect(submitted!.items.single, (path: photo.path, kind: ChatMediaKind.image));
+    expect(submitted!.caption, 'Updated caption');
+    expect(input.text, 'Unsent text');
+    expect(photo.existsSync(), isTrue);
   });
 
   testWidgets('the floating action bar exposes Article without changing API',

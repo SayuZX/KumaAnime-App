@@ -8,6 +8,10 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/messages/deviceMediaService.dart';
+import 'package:kumaanime/core/messages/mediaUploadService.dart' show ChatMediaKind;
+import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_review.dart' show MediaSelection;
+import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart' show roomMotion;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -26,31 +30,28 @@ enum NChatAttachAction {
 class NChatAttachPick {
   const NChatAttachPick.action(this.action)
       : assets = const [],
-        caption = '',
-        edit = false;
+        caption = '';
 
-  const NChatAttachPick.media(this.assets, this.caption)
-      : action = null,
-        edit = false;
-
-  NChatAttachPick.edit(AssetEntity asset)
-      : action = null,
-        assets = [asset],
-        caption = '',
-        edit = true;
+  const NChatAttachPick.media(this.assets, this.caption) : action = null;
 
   final NChatAttachAction? action;
-  final List<AssetEntity> assets;
+  final List<MediaSelection> assets;
   final String caption;
-  final bool edit;
 
   bool get isAction => action != null;
 }
 
 class AndroidAttachMenuSheet extends StatefulWidget {
-  const AndroidAttachMenuSheet({super.key});
+  const AndroidAttachMenuSheet({super.key, this.haptics = true, this.media});
 
-  static Future<NChatAttachPick?> show(BuildContext context) {
+  final bool haptics;
+  final DeviceMediaService? media;
+
+  static Future<NChatAttachPick?> show(
+    BuildContext context, {
+    bool haptics = true,
+    DeviceMediaService? media,
+  }) {
     return showModalBottomSheet<NChatAttachPick>(
       context: context,
       isScrollControlled: true,
@@ -61,7 +62,7 @@ class AndroidAttachMenuSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       barrierColor: AppTokens.scrim,
       useSafeArea: true,
-      builder: (_) => const AndroidAttachMenuSheet(),
+      builder: (_) => AndroidAttachMenuSheet(haptics: haptics, media: media),
     );
   }
 
@@ -75,10 +76,11 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
   static const double _initialSheet = 0.62;
   static const double _maxSheet = 0.95;
 
-  final _media = DeviceMediaService.instance;
+  late final _media = widget.media ?? DeviceMediaService.instance;
   final _caption = TextEditingController();
   final _sheetController = DraggableScrollableController();
   final _selected = <String>[];
+  bool _resolving = false;
 
   bool _booting = true;
   bool _waitingForSettings = false;
@@ -157,31 +159,53 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
   }
 
   void _toggle(AssetEntity asset) {
-    HapticFeedback.selectionClick();
+    if (_resolving) return;
+    if (widget.haptics) unawaited(HapticFeedback.selectionClick());
     setState(() {
       if (!_selected.remove(asset.id)) _selected.add(asset.id);
     });
   }
 
   Future<void> _preview(AssetEntity asset) async {
-    HapticFeedback.mediumImpact();
-    await _AssetPreviewPage.open(context, asset);
+    final changed = await _AssetPreviewPage.open(
+      context,
+      asset,
+      selected: _selected.contains(asset.id),
+    );
+    if (mounted && changed == true) _toggle(asset);
   }
 
   void _emitAction(NChatAttachAction action) {
     Navigator.of(context).pop(NChatAttachPick.action(action));
   }
 
-  void _sendSelection() {
+  Future<void> _reviewSelection(String caption) async {
+    if (_resolving || _selected.isEmpty || ModalRoute.isCurrentOf(context) == false) return;
+    setState(() => _resolving = true);
     final byId = {for (final asset in _media.assets) asset.id: asset};
-    final picked = <AssetEntity>[];
+    final picked = <MediaSelection>[];
     for (final id in _selected) {
       final asset = byId[id];
-      if (asset != null) picked.add(asset);
+      final path = asset == null ? null : await _media.pathOf(asset);
+      if (!mounted) return;
+      if (ModalRoute.isCurrentOf(context) == false) {
+        setState(() => _resolving = false);
+        return;
+      }
+      if (path == null || asset == null) {
+        setState(() {
+          _resolving = false;
+          _selected.removeWhere((id) => !byId.containsKey(id));
+        });
+        AppNotification.warning(AppLocalizations.of(context).ncFilePickFailed);
+        return;
+      }
+      picked.add((
+        path: path,
+        kind: asset.type == AssetType.video ? ChatMediaKind.video : ChatMediaKind.image,
+      ));
     }
-    if (picked.isEmpty) return;
-    Navigator.of(context)
-        .pop(NChatAttachPick.media(picked, _caption.text.trim()));
+    Navigator.of(context).pop(NChatAttachPick.media(picked, caption));
   }
 
   void _resizeSheet(DragUpdateDetails details) {
@@ -225,9 +249,7 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
   Widget build(BuildContext context) {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
-    return AnimatedPadding(
-      duration: NChatTokens.fast,
-      curve: AppAnimations.curve,
+    return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: DraggableScrollableSheet(
         controller: _sheetController,
@@ -246,7 +268,13 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(AppRadius.xl),
             ),
-            child: Column(
+            child: LayoutBuilder(builder: (context, bounds) {
+              final limited = _media.limited && !_resolving &&
+                  MediaQuery.viewInsetsOf(context).bottom == 0;
+              final bannerHeight = limited ? bounds.maxHeight / 4 : 0.0;
+              final available = (bounds.maxHeight - bannerHeight - AppSpacing.xxxl)
+                  .clamp(0.0, bounds.maxHeight);
+              return Column(
               children: [
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -254,24 +282,40 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
                   onVerticalDragEnd: _settleSheet,
                   child: SizedBox(
                     width: double.infinity,
-                    height: 22,
+                    height: AppSpacing.xxxl,
                     child: Center(
                       child: Container(
-                        width: 38,
-                        height: 4,
+                        width: AppSpacing.buttonHeight,
+                        height: AppSpacing.xs,
                         decoration: BoxDecoration(
-                          color: palette.text.withValues(alpha: 0.28),
-                          borderRadius: BorderRadius.circular(2),
+                          color: palette.strokeStrong,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                         ),
                       ),
                     ),
                   ),
                 ),
-                if (_media.limited) _limitedBanner(loc),
-                Expanded(child: _grid(loc, controller)),
-                _bottomBar(loc),
+                if (limited)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: bannerHeight),
+                    child: SingleChildScrollView(primary: false, child: _limitedBanner(loc)),
+                  ),
+                Expanded(
+                  child: AbsorbPointer(absorbing: _resolving, child: _grid(loc, controller)),
+                ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: available,
+                  ),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    reverse: true,
+                    child: _bottomBar(loc),
+                  ),
+                ),
               ],
-            ),
+              );
+            }),
           );
         },
       ),
@@ -364,7 +408,7 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
         _notice(
           _media.lastError == null
               ? loc.ncAttachGalleryEmpty
-              : loc.stateErrorGeneric,
+              : loc.naPhotoError,
           _media.lastError == null
               ? AppIcons.image01
               : AppIcons.alert02,
@@ -410,6 +454,7 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
               final order = _selected.indexOf(asset.id);
               return _MediaCell(
                 key: ValueKey(asset.id),
+                media: _media,
                 asset: asset,
                 order: order,
                 onPreview: () => _preview(asset),
@@ -448,36 +493,35 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
   }
 
   Widget _bottomBar(AppLocalizations loc) {
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    return AnimatedPadding(
-      duration: NChatTokens.fast,
-      curve: AppAnimations.curve,
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.sm,
-        AppSpacing.sm,
-        AppSpacing.sm,
-        safeBottom + AppSpacing.sm,
-      ),
-      child: Material(
-        key: const ValueKey('attach-bottom-surface'),
-        color: AppTokens.layer,
-        surfaceTintColor: Colors.transparent,
-        elevation: 1,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        clipBehavior: Clip.antiAlias,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppTokens.stroke),
-          ),
-          child: AppAnimatedSize(
-            duration: NChatTokens.fast,
-            curve: AppAnimations.curve,
-            alignment: Alignment.topCenter,
-            child: _selected.isEmpty ? _actionRow(loc) : _sendRow(loc),
-          ),
-        ),
-      ),
+    return AppAnimatedSize(
+      duration: roomMotion(context),
+      alignment: Alignment.bottomCenter,
+      child: _selected.isEmpty
+          ? SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                child: Material(
+                  key: const ValueKey('attach-bottom-surface'),
+                  color: context.appColors.layer,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  clipBehavior: Clip.antiAlias,
+                  child: _actionRow(loc),
+                ),
+              ),
+            )
+          : NChatMessageComposer(
+              key: const ValueKey('attach-send'),
+              controller: _caption,
+              hint: loc.ncAttachCaptionHint,
+              maxLength: kChatCaptionLimit,
+              attachmentCount: _selected.length,
+              confirmLabel: loc.nfwdReview,
+              enabled: !_resolving,
+              sending: _resolving,
+              clearOnSend: false,
+              onSend: _reviewSelection,
+            ),
     );
   }
 
@@ -546,89 +590,6 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
     );
   }
 
-  Widget _sendRow(AppLocalizations loc) {
-    return Padding(
-      key: const ValueKey('attach-send'),
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.sm, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: Container(
-              constraints: const BoxConstraints(maxHeight: 108),
-              decoration: BoxDecoration(
-                color: AppTokens.layer,
-                borderRadius: BorderRadius.circular(NChatTokens.pillRadius),
-                border: Border.all(color: AppTokens.stroke),
-              ),
-              child: TextField(
-                controller: _caption,
-                maxLines: null,
-                style: AppTypography.body,
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  hintText: loc.ncAttachCaptionHint,
-                  hintStyle: AppTypography.bodySub,
-                  contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg, vertical: 11),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Semantics(
-            button: true,
-            label: loc.ncAttachSendCount('${_selected.length}'),
-            child: Material(
-              color: NChatTokens.accent,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: _sendSelection,
-                child: SizedBox(
-                  width: kMinInteractiveDimension,
-                  height: kMinInteractiveDimension,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      AppIcon(
-                        AppIcons.sent,
-                        size: AppIconSize.md,
-                        color: NChatTokens.onAccent,
-                      ),
-                      Positioned(
-                        right: 2,
-                        top: 2,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: AppTokens.sheet,
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: Text(
-                            '${_selected.length}',
-                            style: TextStyle(
-                              fontSize: 10,
-                              height: 1.2,
-                              fontWeight: FontWeight.w700,
-                              color: NChatTokens.accent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _AttachEntry {
@@ -779,14 +740,15 @@ class _CameraCell extends StatelessWidget {
 class _MediaCell extends StatefulWidget {
   const _MediaCell({
     super.key,
+    required this.media,
     required this.asset,
     required this.order,
     required this.onPreview,
     required this.onSelect,
   });
 
+  final DeviceMediaService media;
   final AssetEntity asset;
-
   final int order;
   final VoidCallback onPreview;
   final VoidCallback onSelect;
@@ -801,12 +763,12 @@ class _MediaCellState extends State<_MediaCell> {
   @override
   void initState() {
     super.initState();
-    _bytes = DeviceMediaService.instance.cachedThumb(widget.asset.id);
+    _bytes = widget.media.cachedThumb(widget.asset.id);
     if (_bytes == null) _load();
   }
 
   Future<void> _load() async {
-    final data = await DeviceMediaService.instance.thumb(widget.asset);
+    final data = await widget.media.thumb(widget.asset);
     if (!mounted || data == null) return;
     setState(() => _bytes = data);
   }
@@ -828,10 +790,15 @@ class _MediaCellState extends State<_MediaCell> {
     return RepaintBoundary(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onPreview,
-        onLongPress: widget.onSelect,
+        onTap: widget.onSelect,
+        onLongPress: widget.onPreview,
         child: Semantics(
           button: true,
+          label: widget.asset.title?.isNotEmpty == true
+              ? widget.asset.title
+              : isVideo
+              ? AppLocalizations.of(context).spVideo
+              : AppLocalizations.of(context).ncmPhotos,
           selected: selected,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -843,7 +810,7 @@ class _MediaCellState extends State<_MediaCell> {
                 ),
                 if (bytes != null)
                   AnimatedScale(
-                    duration: NChatTokens.fast,
+                    duration: roomMotion(context),
                     curve: AppAnimations.curve,
                     scale: selected ? 0.90 : 1,
                     child: Image.memory(
@@ -892,38 +859,31 @@ class _MediaCellState extends State<_MediaCell> {
                     ),
                   ),
                 Positioned(
-                  right: 6,
-                  top: 6,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onSelect,
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: AnimatedContainer(
-                        duration: NChatTokens.fast,
-                        curve: AppAnimations.curve,
-                        width: 28,
-                        height: 28,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: selected
-                              ? NChatTokens.accent
-                              : Colors.black.withValues(alpha: 0.22),
-                          border: Border.all(color: Colors.white, width: 2.1),
-                        ),
-                        child: selected
-                            ? Text(
-                                '${widget.order + 1}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.1,
-                                  fontWeight: FontWeight.w700,
-                                  color: NChatTokens.onAccent,
-                                ),
-                              )
-                            : null,
+                  right: AppSpacing.sm,
+                  top: AppSpacing.sm,
+                  child: ExcludeSemantics(
+                    child: AnimatedContainer(
+                      duration: roomMotion(context),
+                      curve: AppAnimations.curve,
+                      width: AppSpacing.xxxl,
+                      height: AppSpacing.xxxl,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selected ? context.appColors.accent : context.appColors.scrim,
+                        border: Border.all(color: AppTokens.overlayIcon),
                       ),
+                      child: selected
+                          ? FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '${widget.order + 1}',
+                                style: context.appColors.typography.caption.copyWith(
+                                  color: context.appColors.onAccent,
+                                ),
+                              ),
+                            )
+                          : null,
                     ),
                   ),
                 ),
@@ -937,15 +897,16 @@ class _MediaCellState extends State<_MediaCell> {
 }
 
 class _AssetPreviewPage extends StatefulWidget {
-  const _AssetPreviewPage({required this.asset});
+  const _AssetPreviewPage({required this.asset, required this.selected});
 
   final AssetEntity asset;
+  final bool selected;
 
-  static Future<void> open(BuildContext context, AssetEntity asset) {
-    return Navigator.of(context).push<void>(
+  static Future<bool?> open(BuildContext context, AssetEntity asset, {required bool selected}) {
+    return Navigator.of(context).push<bool>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _AssetPreviewPage(asset: asset),
+        builder: (_) => _AssetPreviewPage(asset: asset, selected: selected),
       ),
     );
   }
@@ -1078,6 +1039,16 @@ class _AssetPreviewPageState extends State<_AssetPreviewPage> with WidgetsBindin
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          AppIconButton(
+            tooltip: widget.selected
+                ? AppLocalizations.of(context).ncRemoveFromFolder
+                : AppLocalizations.of(context).ncSelect,
+            icon: widget.selected ? AppIcons.cancel01 : AppIcons.tick02,
+            color: AppTokens.overlayIcon,
+            onPressed: _file == null ? null : () => Navigator.of(context).pop(true),
+          ),
+        ],
       ),
       body: SafeArea(
         top: false,

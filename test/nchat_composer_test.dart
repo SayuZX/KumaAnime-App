@@ -9,6 +9,9 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/composer/composer_action.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/recording_strip.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -67,7 +70,7 @@ void main() {
     int maxLength = kChatTextLimit,
     VoidCallback? onSticker,
   }) {
-    return NChatInputBar(
+    return NChatMessageComposer(
       controller: controller,
       focusNode: focus,
       hint: 'Type a message…',
@@ -76,7 +79,7 @@ void main() {
       onCamera: () => fail('Camera opened unexpectedly'),
       onAttach: () => fail('Attachment menu opened unexpectedly'),
       onSticker: onSticker ?? () => fail('Emoji picker opened unexpectedly'),
-      onVoice: () => fail('Voice note triggered unexpectedly'),
+      onVoiceNote: (_) => fail('Voice note triggered unexpectedly'),
       forceSend: forceSend,
       enabled: enabled,
       editing: editing,
@@ -88,6 +91,145 @@ void main() {
   Finder action(String label) => find.byWidgetPredicate(
     (widget) => widget is AppIconButton && widget.tooltip == label,
   );
+
+  testWidgets('the composer keeps a stable action target as a long draft grows and scrolls', (
+    tester,
+  ) async {
+    await tester.pumpWidget(surface(composer(), width: 375));
+    final actionSlot = find.byType(NChatComposerAction);
+    final input = find.byType(TextField);
+    final original = tester.getRect(actionSlot);
+    final initialHeight = tester.getSize(input).height;
+    expect(original.width, greaterThanOrEqualTo(kMinInteractiveDimension));
+    expect(find.byType(NChatVoiceRecorder), findsOneWidget);
+    expect(tester.getCenter(action('Emoji')).dx, lessThan(tester.getCenter(input).dx));
+    expect(tester.getCenter(action('Attach')).dx, greaterThan(tester.getCenter(input).dx));
+    expect(tester.getRect(action('Camera')).right, lessThan(original.left));
+    await tester.enterText(input, 'First\nSecond\nThird');
+    await tester.pump();
+    expect(tester.getRect(actionSlot), original);
+    expect(tester.getSize(input).height, greaterThan(initialHeight));
+    expect(find.byType(NChatVoiceRecorder), findsNothing);
+    expect(action('Send'), findsOneWidget);
+    final longDraft = List.generate(30, (i) => 'Line $i').join('\n');
+    await tester.enterText(input, longDraft);
+    await tester.pump();
+    final capped = tester.getSize(input).height;
+    await tester.enterText(input, '$longDraft\nLast line');
+    await tester.pump();
+    expect(tester.getSize(input).height, capped);
+    expect(tester.getRect(actionSlot), original);
+    expect(focus.hasFocus, isTrue);
+    await tester.tap(action('Send'));
+    await tester.pump();
+    expect(sends.single, '$longDraft\nLast line');
+    expect(tester.getSize(input).height, initialHeight);
+    expect(tester.getRect(actionSlot), original);
+  });
+
+  testWidgets('light and dark wallpaper changes preserve editor and selection without themed outlines', (
+    tester,
+  ) async {
+    Widget room(String paper, bool dark) => surface(
+      NChatAppearanceScope(
+        preview: {'wallpaper': paper},
+        previewDark: dark,
+        child: composer(),
+      ),
+      width: 375,
+    );
+    await tester.pumpWidget(room('none', true));
+    final input = find.byType(TextField);
+    await tester.enterText(input, 'Unsent');
+    controller.selection = const TextSelection(baseOffset: 1, extentOffset: 3);
+    await tester.pump();
+    final state = tester.state<EditableTextState>(find.byType(EditableText));
+    await tester.pumpWidget(room('gradient', false));
+    await tester.pumpAndSettle();
+    expect(tester.state<EditableTextState>(find.byType(EditableText)), same(state));
+    expect(controller.selection.textInside(controller.text), 'ns');
+    expect(focus.hasFocus, isTrue);
+    final decoration = tester.widget<InputDecorator>(find.byType(InputDecorator)).decoration;
+    expect(decoration.filled, isFalse);
+    expect([
+      decoration.border,
+      decoration.enabledBorder,
+      decoration.disabledBorder,
+      decoration.focusedBorder,
+      decoration.errorBorder,
+      decoration.focusedErrorBorder,
+    ], everyElement(InputBorder.none));
+  });
+
+  testWidgets('sending after a completed IME edit keeps Enter available', (
+    tester,
+  ) async {
+    await tester.pumpWidget(surface(NChatMessageComposer(
+      controller: controller,
+      focusNode: focus,
+      hint: 'Message',
+      onSend: sends.add,
+      sendOnEnter: true,
+    )));
+    await tester.enterText(find.byType(TextField), 'A');
+    await tester.pump();
+    controller.value = controller.value.copyWith(composing: const TextRange.collapsed(1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(sends, ['A']);
+    expect(focus.hasFocus, isTrue);
+  });
+
+  testWidgets('the camera shortcut keeps unsent text and is absent in edit mode', (
+    tester,
+  ) async {
+    var captures = 0;
+    Widget camera({bool editing = false}) => surface(
+      NChatMessageComposer(
+        controller: controller,
+        hint: 'Message',
+        editing: editing,
+        onCamera: () => captures++,
+        onSend: sends.add,
+      ),
+    );
+    await tester.pumpWidget(camera());
+    await tester.enterText(find.byType(TextField), 'Not a caption');
+    await tester.pump();
+    await tester.tap(action('Camera'));
+    expect(captures, 1);
+    expect(controller.text, 'Not a caption');
+    expect(sends, isEmpty);
+    await tester.pumpWidget(camera(editing: true));
+    await tester.pump();
+    expect(action('Camera'), findsNothing);
+    expect(action('Save'), findsOneWidget);
+  });
+
+  testWidgets('reply jump and edit cancellation do not submit the draft', (tester) async {
+    var jumped = false;
+    var cancelled = false;
+    Widget banner(bool editing) => surface(NChatMessageComposer(
+      controller: controller,
+      hint: 'Message',
+      onSend: sends.add,
+      editing: editing,
+      replyName: editing ? '' : 'Rina',
+      replyText: editing ? 'Before correction' : 'Quoted message',
+      onTapReply: () => jumped = true,
+      onCancelEdit: () => cancelled = true,
+    ));
+    await tester.pumpWidget(banner(false));
+    await tester.tap(find.text('Reply to Rina'));
+    expect(jumped, isTrue);
+    controller.text = 'Correction';
+    await tester.pumpWidget(banner(true));
+    await tester.pump();
+    expect(find.text('Before correction', findRichText: true), findsOneWidget);
+    await tester.tap(action('Cancel'));
+    expect(cancelled, isTrue);
+    expect(sends, isEmpty);
+  });
 
   testWidgets(
     'keyboard send ignores IME composition and escape keeps a draft',
@@ -171,7 +313,7 @@ void main() {
     },
   );
 
-  testWidgets('only forwarding permits an empty send, never while disabled', (
+  testWidgets('a forward allows an empty note but never submits while disabled', (
     tester,
   ) async {
     controller.text = '  ';

@@ -36,34 +36,31 @@ typedef MediaReview = ({
   String? quality,
 });
 
-class NChatMediaReview extends StatefulWidget {
-  const NChatMediaReview({
+class NChatAttachmentPreview extends StatefulWidget {
+  const NChatAttachmentPreview({
     super.key,
     required this.items,
     required this.caption,
-    required this.original,
-    this.room = '',
+    required this.room,
   });
   final String room;
   final List<MediaSelection> items;
   final String caption;
-  final bool original;
 
   @override
-  State<NChatMediaReview> createState() => _ReviewState();
+  State<NChatAttachmentPreview> createState() => _ReviewState();
 }
 
-class _ReviewState extends State<NChatMediaReview> {
+class _ReviewState extends State<NChatAttachmentPreview> {
   late final _items = widget.items.toList();
   late final _caption = TextEditingController(text: widget.caption);
   String? _quality;
-  String get _selected => _quality ?? (widget.room.isEmpty && widget.original
-      ? 'original'
-      : MediaPreparation.quality(
-          downloadOwner(widget.room) ?? '',
-          widget.room,
-          video: _items[_index].kind == ChatMediaKind.video,
-        ));
+  String get _selected => _quality ?? MediaPreparation.quality(
+    downloadOwner(widget.room) ?? '',
+    widget.room,
+    video: _items[_index].kind == ChatMediaKind.video,
+  );
+  bool _submitted = false;
   final _pages = PageController();
   int _index = 0;
   final _edited = <String>{};
@@ -83,11 +80,14 @@ class _ReviewState extends State<NChatMediaReview> {
   }
 
   Future<void> _edit() async {
-    final source = _items[_index].path;
+    final index = _index;
+    final source = _items[index].path;
+    final original = _selected == 'original';
     final edited = await AndroidMediaEditorPage.open(
       context,
       sourcePath: source,
       initialCaption: _caption.text,
+      original: original,
     );
     if (edited == null) return;
     if (!mounted) {
@@ -99,10 +99,24 @@ class _ReviewState extends State<NChatMediaReview> {
       _edited.add(edited.path);
     }
     setState(() {
-      _items[_index] = (path: edited.path, kind: ChatMediaKind.image);
+      _items[index] = (path: edited.path, kind: ChatMediaKind.image);
       _caption.text = edited.caption;
-      if (edited.original) _quality = 'original';
+      if (edited.original != original) {
+        _quality = edited.original ? 'original' : 'standard';
+      }
     });
+  }
+
+  void _submit(String caption) {
+    if (_submitted) return;
+    _submitted = true;
+    _edited.clear();
+    Navigator.of(context).pop<MediaReview>((
+      items: _items,
+      caption: caption,
+      original: _quality == 'original',
+      quality: _quality,
+    ));
   }
 
   @override
@@ -158,6 +172,7 @@ class _ReviewState extends State<NChatMediaReview> {
                           : const SizedBox.shrink();
                     }
                     return InteractiveViewer(
+                      key: ValueKey(item.path),
                       child: Image.file(
                         File(item.path),
                         fit: BoxFit.contain,
@@ -173,58 +188,32 @@ class _ReviewState extends State<NChatMediaReview> {
                 constraints: BoxConstraints(maxHeight: bounds.maxHeight),
                 child: SingleChildScrollView(
                   reverse: true,
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ListTile(
-                          title: Text(choices[selected]!),
-                          subtitle: selected == 'original' ? Text(loc.ncmOriginalPrivacy) : null,
-                          trailing: const AppIcon(AppIcons.arrowRight01),
-                          onTap: () async {
-                            final choice = await AppBottomSheet.choose<String>(
-                              context,
-                              title: loc.nstoreUploadQuality,
-                              selected: selected,
-                              choices: choices,
-                            );
-                            if (mounted && choice != null) setState(() => _quality = choice);
-                          },
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _caption,
-                                maxLength: kChatCaptionLimit,
-                                maxLines: 3,
-                                minLines: 1,
-                                decoration: InputDecoration(
-                                  hintText: loc.roomCaption,
-                                  counterText: '',
-                                ),
-                              ),
-                            ),
-                            AppIconButton(
-                              icon: AppIcons.arrowUp01,
-                              filled: true,
-                              tooltip: loc.roomSend,
-                              onPressed: () {
-                                _edited.clear();
-                                Navigator.of(context).pop<MediaReview>((
-                                    items: _items,
-                                    caption: _caption.text.trim(),
-                                    original: _quality == 'original' ||
-                                        _quality == null && widget.room.isEmpty && widget.original,
-                                    quality: _quality,
-                                  ));
-                              },
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        title: Text(choices[selected]!),
+                        subtitle: selected == 'original' ? Text(loc.ncmOriginalPrivacy) : null,
+                        trailing: const AppIcon(AppIcons.arrowRight01),
+                        onTap: () async {
+                          final choice = await AppBottomSheet.choose<String>(
+                            context,
+                            title: loc.nstoreUploadQuality,
+                            selected: selected,
+                            choices: choices,
+                          );
+                          if (mounted && choice != null) setState(() => _quality = choice);
+                        },
+                      ),
+                      NChatMessageComposer(
+                        controller: _caption,
+                        hint: loc.roomCaption,
+                        maxLength: kChatCaptionLimit,
+                        attachmentCount: _items.length,
+                        clearOnSend: false,
+                        onSend: _submit,
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
@@ -10,14 +11,210 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/voiceNoteRecorder.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/recording_strip.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/recording_controller.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_queue.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/waveform.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+class _Microphone extends Fake implements VoiceNoteRecorder {
+  _Microphone({this.permission, this.released});
+  final Completer<void>? released;
+  final Completer<VoiceRecordStart>? permission;
+  @override
+  final levels = ValueNotifier<int>(0);
+  @override
+  final samples = <int>[20, 81, 54];
+  @override
+  int get elapsedMs => 2100;
+  @override
+  bool active = false;
+  @override
+  bool paused = false;
+  bool cancelled = false;
+
+  @override
+  Future<VoiceRecordStart> start() async {
+    final result = await permission?.future ?? VoiceRecordStart.started;
+    active = !cancelled && result == VoiceRecordStart.started;
+    return active ? result : VoiceRecordStart.cancelled;
+  }
+
+  @override
+  void cancelPending() => cancelled = true;
+
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+    await released?.future;
+    active = false;
+  }
+
+  @override
+  Future<bool> setPaused(bool value) async {
+    paused = value;
+    return true;
+  }
+
+  @override
+  Future<VoiceNoteTake?> stop() async {
+    if (cancelled || !active) return null;
+    active = false;
+    return VoiceNoteTake(
+      path: 'take.m4a',
+      durationMs: elapsedMs,
+      waveform: VoiceNoteRecorder.downsample(samples),
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // A preview and the non-widget download tests share one playback queue.
+  // Create it outside the widget test's fake clock.
+  setUpAll(() => VoiceNotePlayer.instance.stop());
+  testWidgets('slide cancels, lock survives release and preview sends once', (
+    tester,
+  ) async {
+    currentUserSettings = SettingsModal(darkMode: true, cardScale: 1);
+    appTheme = AppColors.dark;
+    final input = TextEditingController();
+    addTearDown(input.dispose);
+    final permission = Completer<VoiceRecordStart>();
+    final devices = <_Microphone>[
+      _Microphone(permission: permission),
+      _Microphone(),
+      _Microphone(),
+    ];
+    for (final device in devices) {
+      addTearDown(device.levels.dispose);
+    }
+    var next = 0;
+    final activity = <bool>[];
+    final errors = <String>[];
+    final sent = <VoiceNoteTake>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.build(appTheme),
+        locale: const Locale('en'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              width: 320,
+              child: NChatMessageComposer(
+                controller: input,
+                hint: 'Message',
+                onSend: (_) => fail('Voice notes are not sent as text'),
+                onRecording: activity.add,
+                onVoiceNote: sent.add,
+                onVoiceFailed: errors.add,
+                haptics: false,
+                createRecorder: ({required onInterrupted, required onPause}) =>
+                    devices[next++],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<TestGesture> hold() async {
+      final mic = find.byType(NChatVoiceRecorder);
+      final gesture = await tester.startGesture(tester.getCenter(mic));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 1));
+      await tester.pump();
+      return gesture;
+    }
+
+    final pending = await hold();
+    await pending.up();
+    permission.complete(VoiceRecordStart.started);
+    await tester.pumpAndSettle();
+    expect(devices.first.cancelled, isTrue);
+    expect(activity, isEmpty);
+    expect(sent, isEmpty);
+
+    final cancel = await hold();
+    expect(find.text('Slide up to lock, or across to cancel'), findsOneWidget);
+    await cancel.moveBy(const Offset(-90, 0));
+    await tester.pump();
+    expect(find.text('Release to cancel'), findsOneWidget);
+    await cancel.up();
+    await tester.pumpAndSettle();
+    expect(devices[1].cancelled, isTrue);
+    expect(errors, isEmpty, reason: 'Cancelling is not a microphone failure');
+    expect(sent, isEmpty);
+    expect(find.byType(TextField), findsOneWidget);
+
+    final lock = await hold();
+    await lock.moveBy(const Offset(0, -90));
+    await tester.pump();
+    await lock.up();
+    await tester.pump(const Duration(milliseconds: 350));
+    final recording = devices.last;
+    expect(recording.active, isTrue);
+    recording.samples.add(93);
+    recording.levels.value++;
+    await tester.pump();
+    final wave = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is VoiceWavePainter,
+    );
+    final painter = tester.widget<CustomPaint>(wave).painter as VoiceWavePainter;
+    expect(painter.samples.last, 93);
+    await tester.tap(find.byTooltip('Pause recording'));
+    await tester.pump();
+    expect(recording.paused, isTrue);
+    await tester.tap(find.byTooltip('Resume recording'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Stop and preview'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+    expect(find.byType(VoiceWaveform), findsOneWidget);
+    await tester.tap(find.byTooltip('Send voice note'));
+    await tester.pumpAndSettle();
+    expect(sent.single.durationMs, 2100);
+    expect(sent.single.waveform, [20, 81, 54, 93]);
+    expect(activity, [true, false, true, false, true, false]);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+  test('immediate re-record waits until the previous native microphone is released', () async {
+    final release = Completer<void>();
+    final first = _Microphone(released: release);
+    final second = _Microphone();
+    final queue = [first, second];
+    final controller = NChatRecordingController(
+      onSend: (_) => fail('cancelled take was sent'),
+      onProblem: (issue) => fail('unexpected $issue'),
+      onRecording: (_) {},
+      haptics: () => false,
+      createRecorder: ({required onInterrupted, required onPause}) => queue.removeAt(0),
+    );
+    addTearDown(controller.dispose);
+    await controller.start(hold: false);
+    final cancel = controller.discard();
+    final shortHold = controller.start(hold: true);
+    controller.release();
+    final restart = controller.start(hold: false);
+    await pumpEventQueue();
+    expect(first.active, isTrue);
+    expect(second.active, isFalse);
+    release.complete();
+    await cancel;
+    await shortHold;
+    await restart;
+    expect(controller.holding, isFalse);
+    expect(first.active, isFalse);
+    expect(second.active, isTrue);
+    await controller.discard();
+  });
+
   test(
     'slide-to-cancel follows reading direction and ignores incidental motion',
     () {

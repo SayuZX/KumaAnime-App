@@ -14,8 +14,8 @@ import 'voice_bubble.dart';
 import 'voice_queue.dart';
 import 'waveform.dart';
 
-class NChatVoiceButton extends StatelessWidget {
-  const NChatVoiceButton({
+class NChatVoiceRecorder extends StatelessWidget {
+  const NChatVoiceRecorder({
     super.key,
     required this.controller,
     required this.enabled,
@@ -34,7 +34,6 @@ class NChatVoiceButton extends StatelessWidget {
         icon: NovaIcons.send,
         tooltip: loc.ncvSend,
         filled: true,
-        size: AppSpacing.buttonCompact,
         onPressed: enabled && !controller.busy ? controller.send : null,
       );
     }
@@ -43,7 +42,6 @@ class NChatVoiceButton extends StatelessWidget {
         tooltip: loc.ncvPreview,
         icon: AppIcons.tick02,
         filled: true,
-        size: AppSpacing.buttonCompact,
         onPressed: enabled && !controller.busy ? controller.finish : null,
       );
     }
@@ -73,19 +71,28 @@ class NChatVoiceButton extends StatelessWidget {
           onLongPressCancel: enabled
               ? () => controller.release(cancelled: true)
               : null,
-          child: InkResponse(
-            onTap: enabled ? () => start(false) : null,
-            child: SizedBox.square(
-              dimension: AppSpacing.touchTarget,
-              child: Center(
-                child: AppIcon(
-                  AppIcons.mic01,
-                  size: AppIconSize.nav,
-                  color: controller.holding
-                      ? AppTokens.danger
-                      : context.appColors.text.withValues(
-                          alpha: enabled ? 1 : .4,
-                        ),
+          child: Material(
+            color: !enabled
+                ? context.appColors.layerAlt
+                : controller.holding
+                ? context.appColors.danger
+                : context.appColors.accent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkResponse(
+              onTap: enabled && !controller.active ? () => start(false) : null,
+              child: SizedBox.square(
+                dimension: AppSpacing.touchTarget,
+                child: Center(
+                  child: AppIcon(
+                    controller.cancelArmed ? AppIcons.delete02 : AppIcons.mic01,
+                    size: AppIconSize.nav,
+                    color: !enabled
+                        ? context.appColors.disabled
+                        : controller.holding
+                        ? context.appColors.scheme.onError
+                        : context.appColors.onAccent,
+                  ),
                 ),
               ),
             ),
@@ -123,7 +130,7 @@ class NChatRecordingStrip extends StatelessWidget {
               AppIconButton(
                 icon: AppIcons.delete02,
                 tooltip: loc.ncvDelete,
-                color: AppTokens.danger,
+                color: context.appColors.danger,
                 onPressed: controller.discard,
               )
             else
@@ -153,11 +160,12 @@ class NChatRecordingStrip extends StatelessWidget {
                               loc,
                               Duration(milliseconds: recorder.elapsedMs),
                             ),
-                            style: AppTypography.bodyStrong.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                            style: context.appColors.typography.bodyStrong
+                                .copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                           ),
                         ),
                       ),
@@ -173,10 +181,10 @@ class NChatRecordingStrip extends StatelessWidget {
                           child: CustomPaint(
                             painter: VoiceWavePainter(
                               samples: recorder.samples,
-                              base: AppTokens.strokeStrong,
+                              base: context.appColors.strokeStrong,
                               played: controller.paused
-                                  ? AppTokens.textSub
-                                  : NChatTokens.accent,
+                                  ? context.appColors.textSub
+                                  : context.appColors.accent,
                               progress: 1,
                               live: true,
                               rtl:
@@ -210,8 +218,8 @@ class NChatRecordingStrip extends StatelessWidget {
                   controller.cancelArmed ? AppIcons.delete02 : AppIcons.lock,
                   size: AppIconSize.inline,
                   color: controller.cancelArmed
-                      ? AppTokens.danger
-                      : AppTokens.text,
+                      ? context.appColors.danger
+                      : context.appColors.text,
                 ),
                 const SizedBox(width: AppSpacing.xs),
               ],
@@ -220,10 +228,10 @@ class NChatRecordingStrip extends StatelessWidget {
                   liveRegion: true,
                   child: Text(
                     hint,
-                    style: AppTypography.caption.copyWith(
+                    style: context.appColors.typography.caption.copyWith(
                       color: controller.cancelArmed
-                          ? AppTokens.danger
-                          : AppTokens.textSub,
+                          ? context.appColors.danger
+                          : context.appColors.textSub,
                     ),
                   ),
                 ),
@@ -264,7 +272,7 @@ class NChatRecordingStrip extends StatelessWidget {
             AppIconButton(
               icon: AppIcons.delete02,
               tooltip: loc.ncvDelete,
-              color: AppTokens.danger,
+              color: context.appColors.danger,
               onPressed: controller.busy ? null : controller.discard,
             ),
             AppIconButton(
@@ -332,7 +340,9 @@ class _RecordPulseState extends State<_RecordPulse>
       height: AppSpacing.itemLoose,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: widget.paused ? AppTokens.textSub : AppTokens.danger,
+        color: widget.paused
+            ? context.appColors.textSub
+            : context.appColors.danger,
       ),
     ),
   );

@@ -127,7 +127,7 @@ void main() {
       final sends = <String>[];
       await tester.pumpWidget(
         _screen(
-          NChatInputBar(
+          NChatMessageComposer(
             controller: input,
             focusNode: focus,
             hint: 'Message',
@@ -155,6 +155,48 @@ void main() {
     },
   );
 
+  testWidgets('Enter completes a mention before send-on-enter can submit', (
+    tester,
+  ) async {
+    final directory = ValueNotifier(MentionDirectory(cards));
+    final input = TextEditingController();
+    addTearDown(directory.dispose);
+    addTearDown(input.dispose);
+    final sent = <String>[];
+    await tester.pumpWidget(
+      _screen(
+        NChatMessageComposer(
+          controller: input,
+          hint: 'Message',
+          myUid: 'b',
+          mentions: directory,
+          sendOnEnter: true,
+          onSend: sent.add,
+        ),
+      ),
+    );
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Hello @ar');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(input.text, 'Hello @nia.k ');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(sent, ['Hello @nia.k']);
+    await tester.enterText(find.byType(TextField), 'Again @ar');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(input.text, 'Again @nia.k ');
+    expect(sent, ['Hello @nia.k']);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(sent, ['Hello @nia.k', 'Again @nia.k']);
+  });
+
   testWidgets(
     'keyboard selection leaves text after the mention intact and Escape dismisses only the list',
     (tester) async {
@@ -167,7 +209,7 @@ void main() {
       addTearDown(focus.dispose);
       await tester.pumpWidget(
         _screen(
-          NChatInputBar(
+          NChatMessageComposer(
             controller: input,
             focusNode: focus,
             hint: 'Message',
@@ -270,6 +312,17 @@ void main() {
     });
     expect(members.online.value, 1);
     expect(identical(previous, members.directory.value), isTrue);
+    streams.single.add({
+      ...cards,
+      'a': {'username': 'new_name', 'nickname': 'Renamed', 'avatar': 'new-photo'},
+    });
+    expect(members.directory.value.byHandle.containsKey('nia.k'), isFalse);
+    expect(members.directory.value.matches('new_name', 'b').single.avatar, 'new-photo');
+    streams.single.add({
+      ...cards,
+      'a': {'username': 'new_name', 'nickname': 'Renamed'},
+    });
+    expect(members.directory.value.matches('new_name', 'b').single.avatar, isEmpty);
     members.sync(['b'], active: true);
     expect(members.directory.value.byHandle, {'bayu': 'b'});
     expect(members.online.value, 0);

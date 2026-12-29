@@ -6,6 +6,11 @@ import 'package:kumaanime/features/nchat/models/mention.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// A mobile keyboard action doesn't dispatch a hardware Enter key event.
+class CompleteRoomMentionIntent extends Intent {
+  const CompleteRoomMentionIntent();
+}
+
 class RoomMentions extends StatefulWidget {
   const RoomMentions({
     super.key,
@@ -65,12 +70,14 @@ class _RoomMentionsState extends State<RoomMentions> {
     double row,
   ) {
     final keyboard = HardwareKeyboard.instance;
-    if (event is KeyUpEvent ||
+    if (!widget.focus.hasFocus ||
+        event is KeyUpEvent ||
         keyboard.isControlPressed ||
         keyboard.isMetaPressed ||
         keyboard.isAltPressed ||
         keyboard.isShiftPressed ||
-        widget.controller.value.isComposingRangeValid) {
+        (widget.controller.value.isComposingRangeValid &&
+            !widget.controller.value.composing.isCollapsed)) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -132,7 +139,17 @@ class _RoomMentionsState extends State<RoomMentions> {
       final row = extent < kMinInteractiveDimension
           ? kMinInteractiveDimension
           : extent;
-      return Focus(
+      return Actions(
+        actions: {
+          CompleteRoomMentionIntent: CallbackAction<CompleteRoomMentionIntent>(
+            onInvoke: (_) {
+              if (matches.isEmpty || !widget.focus.hasFocus) return false;
+              _pick(matches[_selected]);
+              return true;
+            },
+          ),
+        },
+        child: Focus(
         canRequestFocus: false,
         onKeyEvent: (_, event) {
           if (matches.isNotEmpty) return _key(event, matches, row);
@@ -220,6 +237,7 @@ class _RoomMentionsState extends State<RoomMentions> {
               ),
             KeyedSubtree(key: const ValueKey('input'), child: child!),
           ],
+        ),
         ),
       );
     },

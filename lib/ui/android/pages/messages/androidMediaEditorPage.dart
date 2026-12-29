@@ -5,9 +5,7 @@ import 'dart:ui' as ui;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/social/imageCompressor.dart';
-import 'package:kumaanime/features/chat/widgets/chat_composer.dart'
-    show kChatCaptionLimit;
-import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -22,17 +20,20 @@ class AndroidMediaEditorPage extends StatefulWidget {
     required this.sourcePath,
     this.title = '',
     this.initialCaption = '',
+    required this.original,
   });
 
   final String sourcePath;
   final String title;
   final String initialCaption;
+  final bool original;
 
   static Future<MediaEditorResult?> open(
     BuildContext context, {
     required String sourcePath,
     String title = '',
     String initialCaption = '',
+    required bool original,
   }) {
     return Navigator.of(context).push<MediaEditorResult>(
       MaterialPageRoute(
@@ -41,6 +42,7 @@ class AndroidMediaEditorPage extends StatefulWidget {
           sourcePath: sourcePath,
           title: title,
           initialCaption: initialCaption,
+          original: original,
         ),
       ),
     );
@@ -81,7 +83,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   final ImageAdjust _adjust = ImageAdjust();
   int _adjustTab = 0;
 
-  bool _hd = !NChatSettings.instance.flag('compressImages');
+  late bool _hd = widget.original;
   AppLocalizations get _loc => AppLocalizations.of(context);
 
   @override
@@ -563,7 +565,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     });
     if (path == null) {
       // Never send the unredacted source when exporting a crop or blur failed.
-      AppNotification.error(_loc.ncActionFailed);
+      AppNotification.error(_loc.epImageFailed);
       return;
     }
     Navigator.of(context).pop(
@@ -1112,66 +1114,17 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     );
   }
 
-  Widget _captionRow() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: Container(
-              constraints: const BoxConstraints(maxHeight: 110),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: TgEditor.panel,
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: TextField(
-                controller: _caption,
-                maxLength: kChatCaptionLimit,
-                minLines: 1,
-                maxLines: 4,
-                cursorColor: TgEditor.accent,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  hintText: _loc.ncmCaption,
-                  counterText: '',
-                  hintStyle: const TextStyle(color: TgEditor.iconDim),
-                  contentPadding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.md,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: _send,
-            child: Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: TgEditor.accent,
-                shape: BoxShape.circle,
-              ),
-              child: _busy
-                  ? const Padding(
-                      padding: EdgeInsets.all(13),
-                      child: AppLoading(color: Colors.white),
-                    )
-                  : const Icon(
-                      Icons.send_rounded,
-                      color: Colors.white,
-                      size: 21,
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _captionRow() => NChatMessageComposer(
+    controller: _caption,
+    hint: _loc.ncmCaption,
+    maxLength: kChatCaptionLimit,
+    attachmentCount: 1,
+    confirmLabel: _loc.ncSave,
+    enabled: !_busy,
+    sending: _busy,
+    clearOnSend: false,
+    onSend: (_) => _send(),
+  );
 
   Widget _toolBar() {
     const tools = <EditorTool, IconData>{

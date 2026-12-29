@@ -4,7 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/messages/voiceNotePlayer.dart';
 import 'package:kumaanime/core/messages/voiceNoteRecorder.dart';
-import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+
+/// Each take owns its microphone lease and its interruption callbacks.
+typedef VoiceRecorderFactory = VoiceNoteRecorder Function({
+  required ValueChanged<VoiceNoteTake?> onInterrupted,
+  required VoidCallback onPause,
+});
 
 enum VoiceGesture { hold, cancel, lock }
 
@@ -22,12 +27,17 @@ class NChatRecordingController extends ChangeNotifier {
     required this.onSend,
     required this.onRecording,
     required this.onProblem,
+    required this.haptics,
+    this.createRecorder = VoiceNoteRecorder.new,
   });
 
   final ValueChanged<VoiceNoteTake> onSend;
   final ValueChanged<bool> onRecording;
   final ValueChanged<VoiceProblem> onProblem;
+  final bool Function() haptics;
+  final VoiceRecorderFactory createRecorder;
   VoiceNoteRecorder? _recorder;
+  Future<void>? _releasing;
   VoiceNoteRecorder? get recorder => _recorder;
   VoiceNoteTake? _take;
   VoiceNoteTake? get take => _take;
@@ -42,12 +52,11 @@ class NChatRecordingController extends ChangeNotifier {
   bool _cancelArmed = false;
   int _revision = 0;
 
-  bool get active => _recorder != null || _take != null || _finishing;
+  bool get active => _starting || _recorder != null || _take != null || _finishing;
   bool get holding => _holding;
   bool get cancelArmed => _cancelArmed;
   bool get busy => _starting || _finishing || _pausing;
   bool get paused => _recorder?.paused == true;
-  bool get _haptics => NChatSettings.instance.flag('haptics');
 
   void _announce(bool recording) {
     if (_announced == recording) return;
@@ -61,7 +70,12 @@ class NChatRecordingController extends ChangeNotifier {
     _holding = hold;
     _starting = true;
     _cancelArmed = false;
-    final recorder = _recorder = VoiceNoteRecorder(
+    final release = _releasing;
+    if (release != null) {
+      await release;
+      if (_disposed || revision != _revision) return;
+    }
+    final recorder = _recorder = createRecorder(
       onInterrupted: (take) {
         if (_cancelArmed && revision == _revision) {
           if (take != null) unawaited(take.discard());
@@ -73,14 +87,18 @@ class NChatRecordingController extends ChangeNotifier {
       },
       onPause: () {
         if (revision != _revision || _finishing) return;
+        if (_cancelArmed) {
+          unawaited(discard());
+          return;
+        }
         _holding = false;
         _announce(false);
         notifyListeners();
       },
     );
     _lifecycle = AppLifecycleListener(
-      onHide: _background,
-      onPause: _background,
+      onHide: suspend,
+      onPause: suspend,
     );
     notifyListeners();
     final result = await recorder.start();
@@ -100,7 +118,7 @@ class NChatRecordingController extends ChangeNotifier {
       }
       return;
     }
-    if (_haptics) unawaited(HapticFeedback.mediumImpact());
+    if (haptics()) unawaited(HapticFeedback.lightImpact());
     _announce(true);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (paused || _finishing) return;
@@ -124,7 +142,7 @@ class NChatRecordingController extends ChangeNotifier {
       return;
     }
     _cancelArmed = cancel;
-    if (_haptics) unawaited(HapticFeedback.selectionClick());
+    if (haptics()) unawaited(HapticFeedback.selectionClick());
     notifyListeners();
   }
 
@@ -152,7 +170,7 @@ class NChatRecordingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _background() {
+  void suspend() {
     if (_finishing || _recorder == null) return;
     if (_starting || _cancelArmed) {
       unawaited(discard());
@@ -197,7 +215,7 @@ class NChatRecordingController extends ChangeNotifier {
     if (revision != _revision) return;
     _reset();
     notifyListeners();
-    if (_haptics) unawaited(HapticFeedback.selectionClick());
+    if (haptics()) unawaited(HapticFeedback.selectionClick());
     onSend(take);
   }
 
@@ -216,8 +234,14 @@ class NChatRecordingController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
     if (pending) {
       recorder?.cancelPending();
-    } else {
-      await recorder?.cancel();
+    } else if (recorder != null) {
+      // Keep the input usable, but don't race a native stop for the same mic.
+      final release = _releasing = recorder.cancel();
+      try {
+        await release;
+      } finally {
+        _releasing = null;
+      }
     }
     if (take != null) {
       await _stopPreview();

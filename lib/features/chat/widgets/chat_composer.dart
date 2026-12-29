@@ -8,6 +8,10 @@ import 'package:kumaanime/features/nchat/widgets/room_mentions.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart'
+    show roomMotion;
+import 'package:kumaanime/features/nchat/chat_room/widgets/composer/composer_action.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart';
 import 'package:kumaanime/core/messages/voiceNoteRecorder.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -18,8 +22,8 @@ const int kChatTextLimit = 4096;
 const int kChatCaptionLimit = 1024;
 const int kChatCounterThreshold = 200;
 
-class NChatInputBar extends StatefulWidget {
-  const NChatInputBar({
+class NChatMessageComposer extends StatefulWidget {
+  const NChatMessageComposer({
     super.key,
     required this.controller,
     required this.hint,
@@ -28,7 +32,9 @@ class NChatInputBar extends StatefulWidget {
     this.onAttach,
     this.onSticker,
     this.pickerOpen = false,
-    this.onVoice,
+    this.onVoiceStart,
+    this.createRecorder = VoiceNoteRecorder.new,
+    this.haptics,
     this.onChanged,
     this.replyName = '',
     this.replyHandle = '',
@@ -47,6 +53,8 @@ class NChatInputBar extends StatefulWidget {
     this.maxLength = kChatTextLimit,
     this.focusNode,
     this.forceSend = false,
+    this.confirmLabel,
+    this.attachmentCount = 0,
     this.clearOnSend = true,
     this.sending = false,
     this.mentions,
@@ -60,7 +68,9 @@ class NChatInputBar extends StatefulWidget {
   final VoidCallback? onAttach;
   final VoidCallback? onSticker;
   final bool pickerOpen;
-  final VoidCallback? onVoice;
+  final VoidCallback? onVoiceStart;
+  final VoiceRecorderFactory createRecorder;
+  final bool? haptics;
   final ValueChanged<String>? onChanged;
   final String replyName;
   final String replyHandle;
@@ -80,16 +90,18 @@ class NChatInputBar extends StatefulWidget {
   final FocusNode? focusNode;
 
   final bool forceSend;
+  final String? confirmLabel;
+  final int attachmentCount;
   final bool clearOnSend;
   final bool sending;
   final ValueListenable<MentionDirectory>? mentions;
   final String myUid;
 
   @override
-  State<NChatInputBar> createState() => _NChatInputBarState();
+  State<NChatMessageComposer> createState() => _NChatMessageComposerState();
 }
 
-class _NChatInputBarState extends State<NChatInputBar> {
+class _NChatMessageComposerState extends State<NChatMessageComposer> {
   final _fieldKey = GlobalKey();
   FocusNode? _fallbackFocus;
   FocusNode get _focus => widget.focusNode ?? (_fallbackFocus ??= FocusNode());
@@ -99,6 +111,8 @@ class _NChatInputBarState extends State<NChatInputBar> {
   String? _lastText;
 
   late final _voice = NChatRecordingController(
+    createRecorder: widget.createRecorder,
+    haptics: () => widget.haptics ?? NChatSettings.instance.flag('haptics'),
     onSend: (take) {
       if (!mounted ||
           !_enabled ||
@@ -121,10 +135,12 @@ class _NChatInputBarState extends State<NChatInputBar> {
         VoiceProblem.busy => loc.ncvBusy,
         VoiceProblem.failed => loc.ncvRecordError,
       };
-      if (widget.onVoiceFailed == null) {
-        AppNotification.warning(reason);
-      } else {
+      if (problem == VoiceProblem.cancelled) {
+        AppNotification.info(reason);
+      } else if (widget.onVoiceFailed != null) {
         widget.onVoiceFailed!(reason);
+      } else {
+        AppNotification.warning(reason);
       }
     },
   );
@@ -140,17 +156,11 @@ class _NChatInputBarState extends State<NChatInputBar> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled && _voice.recorder != null) {
-      if (_voice.recorder!.active) {
-        unawaited(_voice.finish());
-      } else {
-        unawaited(_voice.discard());
-      }
-    }
+    if (!TickerMode.valuesOf(context).enabled) _voice.suspend();
   }
 
   @override
-  void didUpdateWidget(covariant NChatInputBar oldWidget) {
+  void didUpdateWidget(covariant NChatMessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
     final switched = oldWidget.controller != widget.controller;
     if (switched) {
@@ -183,7 +193,7 @@ class _NChatInputBarState extends State<NChatInputBar> {
     super.dispose();
   }
 
-  bool _bannerVisible(NChatInputBar w) =>
+  bool _bannerVisible(NChatMessageComposer w) =>
       w.editing || w.replyName.isNotEmpty || w.replyText.isNotEmpty;
 
   void _updateTextState() {
@@ -208,7 +218,8 @@ class _NChatInputBarState extends State<NChatInputBar> {
     if (!_enabled || widget.sending || _recording || (_remaining ?? 0) < 0)
       return;
     final text = widget.controller.text.trim();
-    if (text.isEmpty && !widget.forceSend) return;
+    if (text.isEmpty && !widget.forceSend && widget.attachmentCount == 0)
+      return;
     widget.onSend(text);
     if (widget.clearOnSend) {
       widget.controller.clear();
@@ -253,45 +264,70 @@ class _NChatInputBarState extends State<NChatInputBar> {
   }
 
   Widget _composer(AppLocalizations loc) {
-    final reduced =
-        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: NChatLook.of(context).surface,
-        borderRadius: BorderRadius.circular(NChatTokens.pillRadius),
-        boxShadow: AppTokens.shadow(1),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final look = NChatLook.of(context);
+    final colors = look.colors;
+    final motion = roomMotion(context);
+    final surface = look.highContrast || look.opaque
+        ? look.surface
+        : switch (look.paperId) {
+            'none' => colors.layerAlt,
+            'gallery' || 'anime' || 'seasonal' => colors.sheet,
+            'solid' || 'gradient' || 'dynamic' => colors.tint(
+              look.color(look.paperKey('start'), look.background),
+            ),
+            _ => look.surface,
+          };
+    Widget content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_bannerVisible(widget)) _buildBanner(loc),
+        if (_remaining != null && !_recording) _buildCounter(loc, _remaining!),
+        if (_recording)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            child: NChatRecordingStrip(controller: _voice),
+          )
+        else
+          _buildRow(loc),
+      ],
+    );
+    if (widget.mentions != null && !_recording) {
+      content = RoomMentions(
+        directory: widget.mentions!,
+        controller: widget.controller,
+        focus: _focus,
+        myUid: widget.myUid,
+        maxLength: widget.maxLength,
+        onChanged: widget.onChanged,
+        child: content,
+      );
+    }
+    return TextFieldTapRegion(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          AppAnimatedSize(
-            alignment: Alignment.bottomCenter,
-            duration: reduced ? Duration.zero : NChatTokens.normal,
-            child: _bannerVisible(widget)
-                ? Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-                    child: GestureDetector(
-                      onTap: widget.editing ? null : widget.onTapReply,
-                      child: _buildBanner(loc),
-                    ),
-                  )
-                : const SizedBox.shrink(),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: _focus,
+              builder: (context, child) => Material(
+                animationDuration: motion,
+                animateColor: motion != Duration.zero,
+                color: _focus.hasFocus ? colors.accentSoft : surface,
+                borderRadius: BorderRadius.circular(NChatTokens.pillRadius),
+                clipBehavior: Clip.antiAlias,
+                elevation: look.simple ? 0 : NChatTokens.composerElevation,
+                child: _shortcuts(child!),
+              ),
+              child: AppAnimatedSize(
+                duration: motion,
+                alignment: Alignment.bottomCenter,
+                child: content,
+              ),
+            ),
           ),
-          if (_remaining != null && !_recording)
-            _buildCounter(loc, _remaining!),
-          if (widget.mentions != null)
-            RoomMentions(
-              directory: widget.mentions!,
-              controller: widget.controller,
-              focus: _focus,
-              myUid: widget.myUid,
-              maxLength: widget.maxLength,
-              onChanged: widget.onChanged,
-              child: _buildRow(loc, reduced),
-            )
-          else
-            _buildRow(loc, reduced),
+          const SizedBox(width: AppSpacing.sm),
+          _action(loc),
         ],
       ),
     );
@@ -362,13 +398,18 @@ class _NChatInputBarState extends State<NChatInputBar> {
 
   Widget _buildCounter(AppLocalizations loc, int remaining) {
     return Padding(
-      padding: const EdgeInsetsDirectional.only(end: AppSpacing.md, top: 2),
+      padding: const EdgeInsetsDirectional.only(
+        end: AppSpacing.lg,
+        top: AppSpacing.xs,
+      ),
       child: Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Text(
           loc.msgCharsLeft(remaining),
-          style: AppTypography.caption.copyWith(
-            color: remaining <= 0 ? AppTokens.danger : AppTokens.textSub,
+          style: context.appColors.typography.caption.copyWith(
+            color: remaining <= 0
+                ? context.appColors.danger
+                : context.appColors.textSub,
             fontWeight: remaining <= 0 ? FontWeight.w700 : FontWeight.w500,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -387,69 +428,69 @@ class _NChatInputBarState extends State<NChatInputBar> {
     final body = widget.replyText;
     final onClose = editing ? widget.onCancelEdit : widget.onCancelReply;
 
+    final colors = context.appColors;
+    final tap = editing ? null : widget.onTapReply;
     return Semantics(
       liveRegion: true,
-      child: Container(
-        padding: const EdgeInsetsDirectional.only(start: AppSpacing.md),
-        decoration: BoxDecoration(
-          color: NChatTokens.chipSelectedSurface,
-          borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(
+          start: AppSpacing.lg,
+          end: AppSpacing.xs,
+          top: AppSpacing.xs,
         ),
         child: Row(
           children: [
-            Container(
-              width: 3,
-              height: 32,
-              decoration: BoxDecoration(
-                color: NChatTokens.accent,
-                borderRadius: BorderRadius.circular(2),
-              ),
+            AppIcon(
+              editing ? AppIcons.edit02 : AppIcons.arrowTurnBackward,
+              color: colors.accent,
+              size: AppIconSize.inline,
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppTokens.text,
-                    ),
+              child: InkWell(
+                onTap: tap,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: AppSpacing.touchTarget,
                   ),
-                  if (body.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          if (!editing && widget.replyHandle.isNotEmpty)
-                            TextSpan(
-                              text: '@${widget.replyHandle} ',
-                              style: AppTypography.caption.copyWith(
-                                color: AppTokens.text,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          TextSpan(text: body),
-                        ],
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: colors.typography.bodyStrong.copyWith(
+                          color: colors.accent,
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.caption,
-                    ),
-                  ],
-                ],
+                      if (body.isNotEmpty)
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              if (!editing && widget.replyHandle.isNotEmpty)
+                                TextSpan(
+                                  text: '@${widget.replyHandle} ',
+                                  style: colors.typography.bodyStrong,
+                                ),
+                              TextSpan(text: body),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: colors.typography.bodySub,
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: AppSpacing.sm),
             if (onClose != null)
               AppIconButton(
                 icon: AppIcons.cancel01,
                 tooltip: loc.ncCancel,
-                size: kMinInteractiveDimension,
                 iconSize: AppIconSize.inline,
                 onPressed: _enabled ? onClose : null,
               ),
@@ -459,26 +500,15 @@ class _NChatInputBarState extends State<NChatInputBar> {
     );
   }
 
-  Widget _buildRow(AppLocalizations loc, bool reduced) {
+  Widget _buildRow(AppLocalizations loc) {
     final colors = context.appColors;
-    final send =
-        _hasText ||
-        widget.forceSend ||
-        widget.editing ||
-        widget.onAttach == null;
-    final canSend =
-        _enabled &&
-        !widget.sending &&
-        (_hasText || widget.forceSend) &&
-        (_remaining ?? 0) >= 0;
-    final showMic = widget.onVoice != null || widget.onVoiceNote != null;
     final sticker = widget.onSticker;
     final emoji = sticker == null
         ? null
         : AppIconButton(
             tooltip: widget.pickerOpen ? loc.msgShowKeyboard : loc.msgTabEmoji,
             icon: widget.pickerOpen ? Icons.keyboard_outlined : AppIcons.smile,
-            color: colors.textSub,
+            color: widget.pickerOpen ? colors.accent : colors.textSub,
             onPressed: _enabled
                 ? () {
                     _focus.unfocus();
@@ -486,185 +516,164 @@ class _NChatInputBarState extends State<NChatInputBar> {
                   }
                 : null,
           );
-    final attach = widget.onAttach == null || widget.editing
-        ? null
-        : AppIconButton(
-            icon: NovaIcons.add,
-            iconSize: AppIconSize.lg,
-            tooltip: loc.ncAttach,
-            onPressed: _enabled ? widget.onAttach : null,
-          );
-    final camera = widget.onCamera == null
-        ? null
-        : AppIconButton(
-            tooltip: loc.ncCamera,
-            icon: AppIcons.camera01,
-            onPressed: _enabled ? widget.onCamera : null,
-          );
-    final submit = AppIconButton(
-      key: ValueKey(widget.editing),
-      tooltip: widget.editing ? loc.ncSave : loc.ncSend,
-      icon: widget.editing ? AppIcons.tick02 : NovaIcons.send,
-      filled: true,
-      size: 36,
-      iconSize: 18,
-      onPressed: canSend ? _submit : null,
-    );
+    final enabled = _enabled && !widget.sending;
+    final tools = [
+      if (!widget.editing && widget.onAttach != null)
+        AppIconButton(
+          icon: NovaIcons.add,
+          iconSize: AppIconSize.lg,
+          tooltip: loc.ncAttach,
+          color: colors.textSub,
+          onPressed: enabled ? widget.onAttach : null,
+        ),
+      if (!widget.editing && widget.onCamera != null)
+        AppIconButton(
+          tooltip: loc.ncCamera,
+          icon: AppIcons.camera01,
+          color: colors.textSub,
+          onPressed: enabled ? widget.onCamera : null,
+        ),
+    ];
     return LayoutBuilder(
-      builder: (context, constraints) {
+      builder: (context, bounds) {
+        final controls = tools.length + (emoji == null ? 0 : 1);
         final compact =
-            constraints.maxWidth < 272 ||
-            (constraints.maxWidth < 390 &&
-                MediaQuery.textScalerOf(context).scale(16) >= 24);
-        final field = ListenableBuilder(
-          listenable: _focus,
-          builder: (context, child) => AnimatedContainer(
-            duration: reduced ? Duration.zero : NChatTokens.fast,
-            curve: AppAnimations.curve,
-            decoration: BoxDecoration(
-              color: colors.layerAlt,
-              border: Border.all(
-                color: _focus.hasFocus ? colors.accentBorder : colors.stroke,
-              ),
-              borderRadius: BorderRadius.circular(AppRadius.xl),
-            ),
-            child: child,
+            controls != 0 &&
+            bounds.maxWidth <
+                AppSpacing.touchTarget * controls +
+                    MediaQuery.textScalerOf(context)
+                        .scale(AppSpacing.touchTarget * 2);
+        final field = Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: compact || emoji == null ? AppSpacing.lg : 0,
+            end: compact || tools.isEmpty ? AppSpacing.lg : 0,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(child: _field()),
-              if (emoji != null && !compact)
-                SizedBox.square(
-                  dimension: AppSpacing.touchTarget,
-                  child: emoji,
-                ),
-            ],
-          ),
+          child: _field(),
         );
-        final controls = Row(
+        if (compact) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              field,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                children: [if (emoji != null) emoji, ...tools],
+              ),
+            ],
+          );
+        }
+        return Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            if (_recording)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: AppSpacing.xs,
-                  ),
-                  child: NChatRecordingStrip(controller: _voice),
-                ),
-              )
-            else ...[
-              if (attach != null) attach,
-              if (compact && emoji != null) emoji,
-              if (compact)
-                const Spacer()
-              else
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      attach == null ? 6 : 0,
-                      4,
-                      0,
-                      4,
-                    ),
-                    child: field,
-                  ),
-                ),
-              if (camera != null && !widget.editing) camera,
-            ],
-            if (_recording || (!send && showMic))
-              KeyedSubtree(
-                key: const ValueKey('voice-hold'),
-                child: _voiceButton(loc),
-              )
-            else if (send)
-              SizedBox.square(
-                dimension: AppSpacing.touchTarget,
-                child: reduced
-                    ? Center(child: submit)
-                    : TweenAnimationBuilder<double>(
-                        tween: Tween(begin: .72, end: 1),
-                        curve: NovaMotion.spring,
-                        duration: NovaMotion.settle,
-                        builder: (_, scale, child) =>
-                            Transform.scale(scale: scale, child: child),
-                        child: Center(child: submit),
-                      ),
-              ),
-          ],
-        );
-        if (!compact) return controls;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!_recording)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
-                child: field,
-              ),
-            controls,
+            if (emoji != null) emoji,
+            Expanded(child: field),
+            ...tools,
           ],
         );
       },
     );
   }
 
-  Widget _field() {
-    void send() {
-      if (widget.controller.value.isComposingRangeValid) return;
-      _submit();
-    }
+  void _imeSend() {
+    widget.controller.clearComposing();
+    final field = _fieldKey.currentContext;
+    if (widget.mentions != null &&
+        field != null &&
+        Actions.maybeInvoke(field, const CompleteRoomMentionIntent()) == true)
+      return;
+    _submit();
+  }
 
-    return CallbackShortcuts(
-      bindings: {
+  void _keyboardSend() {
+    final value = widget.controller.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) return;
+    _submit();
+  }
+
+  // Mention selection must consume Enter/Escape before the submit shortcuts.
+  Widget _shortcuts(Widget child) => CallbackShortcuts(
+    bindings: {
+      if (_focus.hasFocus) ...{
         const SingleActivator(
           LogicalKeyboardKey.enter,
           control: true,
           includeRepeats: false,
-        ): send,
+        ): _keyboardSend,
         const SingleActivator(
           LogicalKeyboardKey.enter,
           meta: true,
           includeRepeats: false,
-        ): send,
+        ): _keyboardSend,
         if (widget.sendOnEnter)
           const SingleActivator(
             LogicalKeyboardKey.enter,
             includeRepeats: false,
-          ): send,
+          ): _keyboardSend,
         if (widget.mentions == null)
           const SingleActivator(LogicalKeyboardKey.escape): _focus.unfocus,
       },
-      child: _ComposerTextField(
-        fieldKey: _fieldKey,
-        controller: widget.controller,
-        focusNode: _focus,
-        enabled: _enabled,
-        onChanged: widget.onChanged,
-        maxLength: widget.maxLength,
-        hint: widget.hint,
-        contextMenuBuilder: _formatMenu,
-        submit: widget.sendOnEnter ? send : null,
-        onPasteImage: widget.editing ? null : widget.onPasteImage,
-      ),
-    );
-  }
+    },
+    child: child,
+  );
 
-  Widget _voiceButton(AppLocalizations loc) {
-    if (widget.onVoiceNote == null) {
-      return AppIconButton(
-        tooltip: loc.ncVoiceNote,
-        icon: AppIcons.mic01,
-        size: kMinInteractiveDimension,
-        color: context.appColors.text,
-        onPressed: _enabled ? widget.onVoice : null,
-      );
-    }
-    return NChatVoiceButton(
-      controller: _voice,
-      enabled: _enabled && !widget.sending,
-      unfocus: _focus.unfocus,
+  Widget _field() => _ComposerTextField(
+    fieldKey: _fieldKey,
+    controller: widget.controller,
+    focusNode: _focus,
+    enabled: _enabled,
+    onChanged: widget.onChanged,
+    maxLength: widget.maxLength,
+    hint: widget.hint,
+    contextMenuBuilder: _formatMenu,
+    submit: widget.sendOnEnter ? _imeSend : null,
+    onPasteImage: widget.editing ? null : widget.onPasteImage,
+  );
+
+  Widget _action(AppLocalizations loc) {
+    final media = widget.attachmentCount > 0;
+    final send = _hasText || media || widget.forceSend;
+    final voice =
+        _recording || (!send && !widget.editing && widget.onVoiceNote != null);
+    final confirm = widget.editing || widget.confirmLabel != null;
+    final label =
+        widget.confirmLabel ??
+        (widget.sending
+            ? loc.ncSending
+            : widget.editing
+            ? loc.ncSave
+            : media
+            ? loc.ncAttachSendCount(widget.attachmentCount.toString())
+            : loc.ncSend);
+    return NChatComposerAction(
+      count: widget.attachmentCount,
+      child: voice && !widget.sending
+          ? NChatVoiceRecorder(
+              key: ValueKey((
+                _voice.take != null,
+                _recording && !_voice.holding,
+              )),
+              controller: _voice,
+              enabled: _enabled,
+              unfocus: () {
+                _focus.unfocus();
+                widget.onVoiceStart?.call();
+              },
+            )
+          : AppIconButton(
+              key: ValueKey((confirm, media, widget.sending)),
+              tooltip: label,
+              icon: widget.sending
+                  ? AppIcons.hourglass
+                  : confirm
+                  ? AppIcons.tick02
+                  : NovaIcons.send,
+              filled: true,
+              onPressed:
+                  _enabled && !widget.sending && send && (_remaining ?? 0) >= 0
+                  ? _submit
+                  : null,
+            ),
     );
   }
 }
@@ -703,8 +712,12 @@ class _ComposerTextField extends StatelessWidget {
         MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).bottom;
     final look = NChatLook.of(context);
-    final textSize = look.fontSize > 0 ? look.fontSize : 16.0;
-    final lineHeight = MediaQuery.textScalerOf(context).scale(textSize) * 1.3;
+    final textSize = look.fontSize > 0
+        ? look.fontSize
+        : NChatTokens.messageFontSize.toDouble();
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(textSize) *
+        AppTypography.bodyBase.height!;
     return TextField(
       key: fieldKey,
       controller: controller,
@@ -712,7 +725,10 @@ class _ComposerTextField extends StatelessWidget {
       enabled: enabled,
       onChanged: onChanged,
       minLines: 1,
-      maxLines: (height * 0.26 / lineHeight).floor().clamp(1, 5),
+      maxLines: (height / 4 / lineHeight).floor().clamp(
+        1,
+        NChatTokens.composerLines,
+      ),
       maxLength: maxLength,
       maxLengthEnforcement: MaxLengthEnforcement.enforced,
       buildCounter: (
@@ -741,11 +757,11 @@ class _ComposerTextField extends StatelessWidget {
               },
             ),
       textCapitalization: TextCapitalization.sentences,
-      cursorColor: NChatTokens.accent,
+      cursorColor: look.accent,
       style: palette.typography.body.copyWith(
         fontSize: textSize,
         fontFamily: look.fontFamily,
-        height: 1.25,
+        fontFamilyFallback: AppTokens.emojiFallback,
       ),
       textAlignVertical: TextAlignVertical.center,
       decoration: InputDecoration(
@@ -754,14 +770,18 @@ class _ComposerTextField extends StatelessWidget {
         hintText: hint,
         hintMaxLines: 1,
         hintStyle: palette.typography.bodySub.copyWith(
-          fontSize: 15,
-          height: 1.25,
+          fontSize: textSize,
+          fontFamily: look.fontFamily,
+          height: AppTypography.bodyBase.height,
         ),
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         disabledBorder: InputBorder.none,
-        contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 9, 4, 9),
+        errorBorder: InputBorder.none,
+        focusedErrorBorder: InputBorder.none,
+        constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
+        contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       ),
     );
   }

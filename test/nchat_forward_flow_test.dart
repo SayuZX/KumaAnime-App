@@ -136,7 +136,7 @@ void main() {
         find.byKey(const ValueKey('forward-preview-message-1')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('nchat-forward-send')), findsNothing);
+      expect(find.byTooltip('Send'), findsNothing);
       expect(result, isNull);
 
       await tester.enterText(
@@ -146,14 +146,14 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('nchat-forward-hide-sender')));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('nchat-forward-apply')));
+      await tester.tap(find.byTooltip('Apply Changes'));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('nchat-forward-send')), findsOneWidget);
+      expect(find.byTooltip('Send'), findsOneWidget);
       expect(result, isNull, reason: 'Apply Changes must not send by itself');
 
       final sendPosition = tester.getCenter(
-        find.byKey(const ValueKey('nchat-forward-send')),
+        find.byTooltip('Send'),
       );
       await tester.tapAt(sendPosition);
       await tester.tapAt(sendPosition);
@@ -322,6 +322,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nchat-forward-review')));
     await tester.pumpAndSettle();
     expect(find.text('Saved note'), findsOneWidget);
-    expect(find.byKey(const ValueKey('nchat-forward-send')), findsNothing);
+    expect(find.byTooltip('Send'), findsNothing);
   });
 }

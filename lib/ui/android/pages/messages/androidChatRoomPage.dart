@@ -18,7 +18,6 @@ import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/chatTimeline.dart';
-import 'package:kumaanime/core/messages/deviceMediaService.dart';
 import 'package:kumaanime/core/messages/mediaUploadService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -33,7 +32,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.d
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/chat_room/controllers/reactions.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
-import 'package:kumaanime/features/nchat/media/preferences.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/camera.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/gateway.dart';
@@ -88,7 +87,6 @@ import 'package:kumaanime/ui/android/pages/messages/androidClanDetailPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanInvitePage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidCommunitySettingsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidLocationPickerPage.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidMediaEditorPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidPinnedMessagesPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidPollComposerPage.dart';
@@ -108,7 +106,6 @@ import 'package:kumaanime/ui/pages/info.dart';
 import 'package:kumaanime/ui/pages/messages/messageWidgets/chatCommon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:photo_manager/photo_manager.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class AndroidChatRoomPage extends StatefulWidget {
@@ -782,7 +779,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
                 _sendError != null ? _send : _refresh,
                 sending: _sendError != null,
               ),
-            NChatInputBar(
+            NChatMessageComposer(
               controller: _input,
               hint: loc.msgInputHint,
               onSend: (text) => _send(text),
@@ -1269,9 +1266,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         ),
       );
     } on HiveError catch (error) {
-      _draftError(error);
+      _draftError(error, reading: true);
     } on IOException catch (error) {
-      _draftError(error);
+      _draftError(error, reading: true);
     }
   }
 
@@ -1286,10 +1283,11 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     }
   }
 
-  void _draftError(Object error) {
+  void _draftError(Object error, {bool reading = false}) {
     Logs.messages.log('Draft storage: ${error.runtimeType}');
-    if (_current)
-      AppNotification.error(AppLocalizations.of(context).roomDraftFailed);
+    if (!_current) return;
+    final loc = AppLocalizations.of(context);
+    AppNotification.error(reading ? loc.roomDraftReadFailed : loc.roomDraftFailed);
   }
 
   void _subscribe() {
@@ -1740,14 +1738,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       });
       return;
     }
-    final loc = AppLocalizations.of(context);
-    try {
-      await _composer.submitEdit(text);
-      if (_current) _jumpToBottom();
-    } catch (err) {
-      Logs.messages.log("send failed: $err");
-      if (_current) AppNotification.error(loc.msgSendFailed);
-    }
+    await _change(() => _composer.submitEdit(text));
   }
 
   Future<bool> _queue(PendingText pending) async {
@@ -1761,7 +1752,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   }
 
   Future<void> _handleAttachment(MessageType type, String url) async {
-    if (!_canPost) return;
+    if (!_canPost || _composer.editing || _composer.sending) return;
     setState(() => _attachmentsOpen = false);
     if (url.startsWith('/') || url.startsWith('file:')) {
       await _stageMedia(
@@ -1786,9 +1777,16 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     List<int> waveform = const [],
     String fileName = '',
     int fileSize = 0,
+    bool includeReply = true,
   }) async {
-    if (!_canPost) return false;
-    final reply = _composer.reply;
+    if (!_canPost || !_unlocked) return false;
+    final reply = includeReply ? _composer.reply : null;
+    final dimensions = path.isNotEmpty &&
+            (type == MessageType.image || type == MessageType.video || type == MessageType.gif)
+        ? await MediaPreparation.previewMetadata(File(path), type)
+        : const <String, int>{};
+    if (!_canPost || !_unlocked) return false;
+    final replyName = reply == null ? '' : _senderLabelFor(reply);
     final pending = PendingText(
       sender: _myUid,
       text: caption,
@@ -1798,8 +1796,11 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       original: original,
       durationMs: durationMs,
       reply: reply,
-      replyName: reply == null ? '' : _senderLabelFor(reply),
+      replyName: replyName,
       extras: {
+        ...dimensions,
+        if (replyName.isNotEmpty)
+          'replySenderName': String.fromCharCodes(replyName.runes.take(80)),
         if (quality != null) 'mediaQuality': quality,
         if (type == MessageType.audio && durationMs > 0) 'subtype': 'voice',
         if (waveform.isNotEmpty) 'waveform': waveform,
@@ -1812,36 +1813,11 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         if (fileSize > 0) 'fileSize': fileSize,
       },
     );
-    _composer.cancelReply();
-    return _queue(pending);
-  }
-
-  Future<void> _captionThenSend(
-    String localPath,
-    ChatMediaKind kind, {
-    bool edit = false,
-  }) async {
-    if (edit && kind == ChatMediaKind.image) {
-      final edited = await AndroidMediaEditorPage.open(
-        context,
-        sourcePath: localPath,
-        title: widget.peerInfo['nickname'] ?? '',
-      );
-      if (edited == null) return;
-      if (!mounted || !_canPost) {
-        await discardEditedPhoto(edited.path);
-        return;
-      }
-      final saved = await _stageMedia(
-        MessageType.image,
-        path: edited.path,
-        caption: edited.caption,
-        original: edited.original,
-      );
-      if (saved) await discardEditedPhoto(edited.path);
-      return;
+    final saved = await _queue(pending);
+    if (saved && _current && reply != null && identical(_composer.reply, reply)) {
+      _composer.cancelReply();
     }
-    await _reviewMedia([(path: localPath, kind: kind)]);
+    return saved;
   }
 
   MessageType _messageTypeOf(ChatMediaKind kind) {
@@ -1855,6 +1831,11 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       case ChatMediaKind.document:
         return MessageType.file;
     }
+  }
+
+  void _hidePanel() {
+    _inputFocus.unfocus();
+    if (_attachmentsOpen) setState(() => _attachmentsOpen = false);
   }
 
   void _openEmoji() {
@@ -1890,7 +1871,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       final directory = await getTemporaryDirectory();
       path = '${directory.path}/${PendingText.newId()}.png';
       await File(path).writeAsBytes(data, flush: true);
-      if (_canPost) await _captionThenSend(path, ChatMediaKind.image);
+      if (_canPost && !await _reviewMedia([(path: path, kind: ChatMediaKind.image)])) {
+        // A failed durable copy leaves a retryable row pointing at this file.
+        path = null;
+      }
     } on Exception {
       if (_current) AppNotification.error(loc.ncFilePickFailed);
     } finally {
@@ -1900,37 +1884,36 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   }
 
   Future<void> _openCamera() async {
+    if (!_canPost) return;
+    _hidePanel();
     final loc = AppLocalizations.of(context);
+    XFile? picked;
     try {
-      final picked = await ImagePicker().pickImage(source: ImageSource.camera);
-      if (picked == null) return;
-      try {
-        if (!mounted) return;
-        await _captionThenSend(picked.path, ChatMediaKind.image);
-        if (mounted) _jumpToBottom();
-      } finally {
-        await discardCameraShot(picked.path);
-      }
-    } catch (err) {
-      Logs.messages.log("camera capture failed: $err");
-      AppNotification.error(loc.msgUploadFailed);
+      picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        requestFullMetadata: false,
+      );
+    } on PlatformException catch (error) {
+      Logs.messages.log('Camera unavailable: ${error.code}');
+      if (_current) AppNotification.error(loc.roomCameraUnavailable);
+      return;
+    }
+    if (picked == null) return;
+    if (await _reviewMedia([(path: picked.path, kind: ChatMediaKind.image)])) {
+      await discardCameraShot(picked.path);
     }
   }
 
   Future<void> _openAttachMenu() async {
     FocusManager.instance.primaryFocus?.unfocus();
     if (_attachmentsOpen) setState(() => _attachmentsOpen = false);
-    final pick = await AndroidAttachMenuSheet.show(context);
+    final pick = await AndroidAttachMenuSheet.show(context, haptics: _flag('haptics'));
     if (pick == null || !_canPost) return;
     if (pick.isAction) {
       await _runAttachAction(pick.action!);
       return;
     }
-    if (pick.edit && pick.assets.isNotEmpty) {
-      await _editThenSendAsset(pick.assets.first);
-      return;
-    }
-    await _sendDeviceMedia(pick.assets, pick.caption);
+    await _reviewMedia(pick.assets, caption: pick.caption);
   }
 
   Future<void> _runAttachAction(NChatAttachAction action) async {
@@ -1959,49 +1942,27 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     }
   }
 
-  Future<void> _sendDeviceMedia(
-    List<AssetEntity> assets,
-    String caption,
-  ) async {
-    if (assets.isEmpty) return;
-    final loc = AppLocalizations.of(context);
-    final items = <MediaSelection>[];
-    for (final asset in assets) {
-      if (!_canPost) return;
-      final path = await DeviceMediaService.instance.pathOf(asset);
-      if (path == null) {
-        AppNotification.error(loc.ncFilePickFailed);
-        continue;
-      }
-      final kind = asset.type == AssetType.video
-          ? ChatMediaKind.video
-          : ChatMediaKind.image;
-      items.add((path: path, kind: kind));
-    }
-    await _reviewMedia(items, caption: caption);
-  }
-
-  Future<void> _reviewMedia(
+  // Camera and clipboard callers own temporary sources until the outbox has
+  // copied them. A cancelled review has no pending row and can be released.
+  Future<bool> _reviewMedia(
     List<MediaSelection> items, {
     String caption = '',
   }) async {
-    if (!_canPost || items.isEmpty) return;
+    if (!_canPost || items.isEmpty) return true;
     final review = await NChatRoutes.push<MediaReview>(
       context,
-      NChatMediaReview(
-        items: items,
-        caption: caption,
+      NChatAppearanceScope(
         room: widget.conversationId,
-        original:
-            MediaPreferences.quality(
-              _myUid,
-              widget.conversationId,
-              video: items.first.kind == ChatMediaKind.video,
-            ) ==
-            2,
+        child: NChatAttachmentPreview(
+          items: items,
+          caption: caption,
+          room: widget.conversationId,
+        ),
       ),
     );
-    if (review == null) return;
+    if (review == null) return true;
+    if (_canPost && _flag('haptics')) unawaited(HapticFeedback.lightImpact());
+    var release = true;
     final id = review.items.length > 1 ? PendingText.newId() : '';
     for (final (index, item) in review.items.indexed) {
       if (!_canPost) {
@@ -2011,28 +1972,19 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       final saved = await _stageMedia(
         _messageTypeOf(item.kind),
         path: item.path,
-        original: review.quality == 'original',
+        original: review.original,
         quality: review.quality,
         caption: index == 0 ? review.caption : '',
         album: id,
+        includeReply: index == 0,
       );
-      if (saved) await discardEditedPhoto(item.path);
+      if (saved || !_canPost || !_unlocked) {
+        await discardEditedPhoto(item.path);
+      } else if (items.first.path == item.path) {
+        release = false;
+      }
     }
-  }
-
-  Future<void> _editThenSendAsset(AssetEntity asset) async {
-    final loc = AppLocalizations.of(context);
-    final path = await DeviceMediaService.instance.pathOf(asset);
-    if (path == null || !mounted) {
-      AppNotification.error(loc.ncFilePickFailed);
-      return;
-    }
-    await _captionThenSend(
-      path,
-      asset.type == AssetType.video ? ChatMediaKind.video : ChatMediaKind.image,
-      edit: true,
-    );
-    if (mounted) _jumpToBottom();
+    return release;
   }
 
   Future<void> _pickFromSystemGallery() async {
@@ -2040,20 +1992,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     try {
       final picked = await ImagePicker().pickMultipleMedia();
       if (picked.isEmpty || !mounted) return;
-      if (picked.length == 1) {
-        final single = picked.first;
-        await _captionThenSend(single.path, _kindOfPath(single.path));
-        _jumpToBottom();
-        return;
-      }
       await _reviewMedia([
         for (final file in picked)
           (path: file.path, kind: _kindOfPath(file.path)),
       ]);
-      if (mounted) _jumpToBottom();
-    } catch (err) {
-      Logs.messages.log('gallery pick failed: $err');
-      AppNotification.error(loc.msgUploadFailed);
+    } on Exception catch (error) {
+      Logs.messages.log('Gallery pick failed: ${error.runtimeType}');
+      if (_current) AppNotification.error(loc.ncFilePickFailed);
     }
   }
 
@@ -2130,8 +2075,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           'replySenderName': String.fromCharCodes(name.runes.take(80)),
       },
     );
-    _composer.cancelReply();
-    await _queue(pending);
+    if (await _queue(pending) && _current && identical(_composer.reply, reply)) {
+      _composer.cancelReply();
+    }
   }
 
   Future<void> _pickLocation() async {
@@ -2227,7 +2173,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           uri.scheme != 'https' ||
           uri.host.isEmpty ||
           uri.userInfo.isNotEmpty) {
-        AppNotification.error(loc.stateErrorGeneric);
+        AppNotification.error(loc.ncLinkInvalid);
         return;
       }
       await openDownloaded(
@@ -2321,7 +2267,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       durationMs: take.durationMs,
       waveform: take.waveform,
     );
-    if (saved || !_unlocked) await take.discard();
+    if (saved || !_canPost || !_unlocked) await take.discard();
   }
 
   Future<void> _openHeaderTitle() async {
@@ -2452,9 +2398,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             } else {
               ids.add(widget.conversationId);
             }
-            if (!await _settings.update({'favorites': ids.toList()}) &&
-                _current)
-              AppNotification.error(loc.ncActionFailed);
+            if (!await _settings.update({'favorites': ids.toList()}) && _current) {
+              final error = _settings.syncError;
+              AppNotification.error(error == null ? loc.nchatAccountSaveFailed : novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed));
+            }
           },
         ),
         if (_conversation.pinnedMessageIds.isNotEmpty)
@@ -2867,7 +2814,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             if (success) {
               AppNotification.success(loc.roomSaved);
             } else {
-              AppNotification.error(loc.stateErrorGeneric);
+              AppNotification.error(loc.ncmSaveFailed(0, 1));
             }
           },
         ),
@@ -3169,7 +3116,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
     if (!res.confirmed || !_current) return;
     if (res.option && canEveryone && !_canDeleteForEveryone(ids)) {
-      AppNotification.error(loc.ncActionFailed);
+      AppNotification.error(loc.novaAccessDenied);
       return;
     }
 
@@ -3703,7 +3650,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       await openChatInvite(context, conv);
     } catch (error) {
       Logs.messages.log('Invite unavailable: ${error.runtimeType}');
-      if (_current) AppNotification.error(loc.ncActionFailed);
+      if (_current) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncInviteInvalid));
     }
   }
 
@@ -3779,12 +3726,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     try {
       if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
           _current) {
-        AppNotification.error(loc.stateErrorGeneric);
+        AppNotification.error(loc.cbLinkError);
       }
     } catch (err) {
-      Logs.messages.log('[NCHAT] message link failed: $err');
+      Logs.messages.log('[NCHAT] message link failed: ${err.runtimeType}');
       if (!mounted) return;
-      AppNotification.error(loc.stateErrorGeneric);
+      AppNotification.error(novaErrorText(loc, err, fallback: loc.cbLinkError));
     }
   }
 
@@ -3868,11 +3815,19 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                 builder: (context) => _buildFooter(context, loc, blockedNotice),
               ),
               panel: _attachmentsOpen && !_selecting && _canPost
-                  ? AndroidAttachmentSheet(
-                      composer: _composer.input,
-                      onResult: _handleAttachment,
-                      onEmojiPicked: () =>
-                          _composer.changed(_composer.input.text),
+                  ? ListenableBuilder(
+                      listenable: _composer,
+                      builder: (context, _) => AndroidAttachmentSheet(
+                        onResult: _composer.editing || _composer.sending
+                            ? null
+                            : _handleAttachment,
+                        onEmojiPicked: (emoji) {
+                          if (!_canPost) return;
+                          if (!_composer.applyPickerInput(emoji, maxLength: kChatTextLimit)) {
+                            AppNotification.warning(loc.epTextTooLong);
+                          }
+                        },
+                      ),
                     )
                   : null,
             ),
@@ -3921,7 +3876,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         ? _members[reply.senderId]
         : _peer;
     if (_selecting) return _selectionActionBar(loc);
-    return NChatInputBar(
+    return NChatMessageComposer(
       controller: _composer.input,
       focusNode: _inputFocus,
       myUid: _myUid,
@@ -3933,6 +3888,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       onPasteImage: Platform.isAndroid || Platform.isIOS ? _pasteImage : null,
       onTapReply: reply == null ? null : () => _jumpToMessage(reply.id),
       onRecording: _setRecording,
+      onVoiceStart: _hidePanel,
+      haptics: _flag('haptics'),
       sending: _composer.sending,
       onCamera: _openCamera,
       onAttach: _openAttachMenu,
@@ -3947,7 +3904,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           : reply.senderId == _myUid
           ? SocialService.instance.username
           : (replyPeer?['username'] ?? ''),
-      replyText: reply == null ? '' : messagePreview(loc, reply),
+      replyText: reply == null ? _composer.originalText : messagePreview(loc, reply),
       onCancelReply: _composer.cancelReply,
       editing: _composer.editing,
       onCancelEdit: _composer.cancelEdit,

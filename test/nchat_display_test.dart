@@ -55,7 +55,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: NChatFontScope(
           child: Scaffold(
-            body: NChatInputBar(
+            body: NChatMessageComposer(
               controller: input,
               hint: 'Message',
               onSend: (_) {},
@@ -181,7 +181,7 @@ void main() {
                       mine: true,
                       delivery: NChatDelivery.read,
                     ),
-                    NChatInputBar(
+                    NChatMessageComposer(
                       controller: input,
                       hint: 'Message',
                       onSend: (_) {},

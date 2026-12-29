@@ -18,13 +18,11 @@ enum _AttachTab { stickers, gifs, packs }
 class AndroidAttachmentSheet extends StatefulWidget {
   const AndroidAttachmentSheet({
     super.key,
-    required this.composer,
     required this.onResult,
     required this.onEmojiPicked,
   });
-  final TextEditingController composer;
-  final void Function(MessageType type, String url) onResult;
-  final VoidCallback onEmojiPicked;
+  final void Function(MessageType type, String url)? onResult;
+  final ValueChanged<String> onEmojiPicked;
 
   @override
   State<AndroidAttachmentSheet> createState() => _AndroidAttachmentSheetState();
@@ -123,8 +121,8 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
           child: Column(
             children: [
               const SizedBox(height: AppSpacing.sm),
-              Expanded(child: _activeTab(loc)),
-              _tabStrip(loc),
+              Expanded(child: widget.onResult == null ? _stickerTab(loc) : _activeTab(loc)),
+              if (widget.onResult != null) _tabStrip(loc),
             ],
           ),
         ),
@@ -211,14 +209,19 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
 
   Widget _stickerTab(AppLocalizations loc) {
     return EmojiPicker(
-      textEditingController: widget.composer,
-      onBackspacePressed: widget.onEmojiPicked,
+      onBackspacePressed: () => widget.onEmojiPicked(''),
       onEmojiSelected: (category, emoji) {
         StickerService.instance.addRecent(emoji.emoji);
-        widget.onEmojiPicked();
+        widget.onEmojiPicked(emoji.emoji);
       },
       config: Config(
         height: double.infinity,
+        locale: Localizations.localeOf(context),
+        customBackspaceIcon: Icon(
+          Icons.backspace_outlined,
+          color: context.appColors.accent,
+          semanticLabel: MaterialLocalizations.of(context).deleteButtonTooltip,
+        ),
         emojiTextStyle: TextStyle(
           fontFamilyFallback: AppTokens.emojiFallback,
           fontSize: 27,
@@ -245,7 +248,11 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
           ),
         ),
         categoryViewConfig: CategoryViewConfig(
-          tabBarHeight: 42,
+          tabBarHeight: AppSpacing.touchTarget,
+          tabIndicatorAnimDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : NChatTokens.fast,
+          extraTab: CategoryExtraTab.BACKSPACE,
           backgroundColor: Colors.transparent,
           indicatorColor: NChatTokens.accent,
           iconColor: AppTokens.textSub,
@@ -257,7 +264,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
         searchViewConfig: SearchViewConfig(
           backgroundColor: AppTokens.layer,
           buttonIconColor: AppTokens.textSub,
-          hintText: loc.msgTabStickers,
+          hintText: loc.msgTabEmoji,
         ),
         skinToneConfig: SkinToneConfig(
           dialogBackgroundColor: AppTokens.sheet,
@@ -311,7 +318,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
       catalog: catalog,
       onPickSticker: (sticker) {
         StickerCatalogService.instance.addRecent(sticker);
-        widget.onResult(MessageType.sticker, sticker.url);
+        widget.onResult?.call(MessageType.sticker, sticker.url);
       },
     );
   }
@@ -375,7 +382,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         onTap: () {
                           GifService.instance.addRecent(url);
-                          widget.onResult(MessageType.gif, url);
+                          widget.onResult?.call(MessageType.gif, url);
                         },
                         child: Container(
                           clipBehavior: Clip.antiAlias,

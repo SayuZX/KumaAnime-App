@@ -118,6 +118,8 @@ class NChatTokens {
   static const double joinedRadius = AppSpacing.itemTight;
   static const double maxBubbleWidth = 552;
   static const double maxComposerWidth = 800;
+  static const int composerLines = 5;
+  static const double composerElevation = 1;
   static const double bubbleTailRadius = AppSpacing.xs;
   static const double pillRadius = 26;
   static const double floatRadius = AppRadius.lg;

@@ -169,7 +169,7 @@ void main() {
             controller: composer,
             offline: false,
             retry: () => fail('not offline'),
-            builder: (_) => NChatInputBar(
+            builder: (_) => NChatMessageComposer(
               controller: input,
               hint: loc.msgInputHint,
               onChanged: composer.changed,
@@ -177,7 +177,7 @@ void main() {
               onAttach: () => fail('unexpected attachment'),
               onCamera: () => fail('unexpected camera'),
               onSticker: () => fail('unexpected sticker'),
-              onVoice: () => fail('unexpected microphone'),
+              onVoiceNote: (_) => fail('unexpected microphone'),
               replyName: composer.reply == null ? '' : contact,
               replyText: composer.reply?.text ?? '',
               onCancelReply: composer.cancelReply,

@@ -4,6 +4,7 @@ import 'package:kumaanime/core/design_system/design_system.dart'
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
 import 'package:kumaanime/features/nchat/forward/forward_models.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
@@ -143,14 +144,17 @@ class _NChatForwardPreviewPageState extends State<NChatForwardPreviewPage> {
     );
   }
 
-  Widget _controls(AppLocalizations loc) => Padding(
-    padding: const EdgeInsets.symmetric(
-      horizontal: AppSpacing.lg,
-      vertical: AppSpacing.sm,
-    ),
-    child: NovaChatCard(
-      padding: AppSpacing.cardInsets,
-      child: Column(
+  Widget _controls(AppLocalizations loc) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.sm,
+        ),
+        child: NovaChatCard(
+          padding: AppSpacing.cardInsets,
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -203,27 +207,6 @@ class _NChatForwardPreviewPageState extends State<NChatForwardPreviewPage> {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          TextField(
-            key: const ValueKey('nchat-forward-caption'),
-            controller: _caption,
-            maxLength: 1000,
-            minLines: 1,
-            maxLines: 3,
-            textCapitalization: TextCapitalization.sentences,
-            style: AppTypography.body,
-            decoration: InputDecoration(
-              labelText: loc.nfwdNote,
-              labelStyle: AppTypography.bodySub,
-              isDense: true,
-              counterText: '',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-            ),
-            onChanged: (_) {
-              if (_applied) setState(() => _applied = false);
-            },
-          ),
           if (_canHideSender)
             _toggle(
               'nchat-forward-hide-sender',
@@ -238,29 +221,31 @@ class _NChatForwardPreviewPageState extends State<NChatForwardPreviewPage> {
               _hideCaption,
               (value) => _hideCaption = value,
             ),
-          const SizedBox(height: AppSpacing.sm),
-          if (_applied)
-            AppButton.primary(
-              key: const ValueKey('nchat-forward-send'),
-              label: loc.ncSend,
-              icon: AppIcons.sent,
-              expand: true,
-              onPressed: () => _finish(NChatForwardPreviewAction.send),
-            )
-          else
-            AppButton.secondary(
-              key: const ValueKey('nchat-forward-apply'),
-              label: loc.msgForwardApply,
-              icon: AppIcons.checkmarkCircle02,
-              expand: true,
-              onPressed: () {
+            ],
+          ),
+        ),
+      ),
+      NChatMessageComposer(
+            key: const ValueKey('nchat-forward-caption'),
+            controller: _caption,
+            hint: loc.nfwdNote,
+            maxLength: 1000,
+            clearOnSend: false,
+            forceSend: true,
+            confirmLabel: _applied ? null : loc.msgForwardApply,
+            onChanged: (_) {
+              if (_applied) setState(() => _applied = false);
+            },
+            onSend: (_) {
+              if (_applied) {
+                _finish(NChatForwardPreviewAction.send);
+              } else {
                 FocusScope.of(context).unfocus();
                 setState(() => _applied = true);
-              },
-            ),
-        ],
+              }
+            },
       ),
-    ),
+    ],
   );
 
   Widget _toggle(

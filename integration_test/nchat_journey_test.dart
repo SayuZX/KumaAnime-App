@@ -472,7 +472,7 @@ void main() {
       expect(offset, greaterThan(0));
       await tester.tap(tile(name));
       final field = find.descendant(
-        of: find.byType(NChatInputBar),
+        of: find.byType(NChatMessageComposer),
         matching: find.byType(TextField),
       );
       final source = find.byWidgetPredicate(
@@ -496,7 +496,7 @@ void main() {
             .isNotEmpty,
       );
       expect(
-        tester.widget<NChatInputBar>(find.byType(NChatInputBar)).replyText,
+        tester.widget<NChatMessageComposer>(find.byType(NChatMessageComposer)).replyText,
         'Kita mulai jam delapan?',
       );
       expect(
@@ -534,7 +534,7 @@ void main() {
         'back',
         () =>
             tile(name).evaluate().isNotEmpty &&
-            find.byType(NChatInputBar).evaluate().isEmpty,
+            find.byType(NChatMessageComposer).evaluate().isEmpty,
       );
       await shot('returned');
       final row = tester.widget<NChatConversationTile>(tile(name));

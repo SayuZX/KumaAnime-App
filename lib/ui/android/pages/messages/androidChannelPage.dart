@@ -338,7 +338,7 @@ class _AndroidChannelPageState extends State<AndroidChannelPage> {
       );
     } catch (err) {
       Logs.messages.log('[NCHAT] channel follow: ${err.runtimeType}');
-      if (_current) AppNotification.error(loc.ncActionFailed);
+      if (_current) AppNotification.error(novaErrorText(loc, err, fallback: loc.ncActionFailed));
     } finally {
       if (mounted) setState(() => _joining = false);
     }
@@ -374,12 +374,12 @@ class _AndroidChannelPageState extends State<AndroidChannelPage> {
         await openChatInvite(context, room);
       } else if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
           mounted) {
-        AppNotification.error(loc.stateErrorGeneric);
+        AppNotification.error(loc.cbLinkError);
       }
     } catch (err) {
-      Logs.messages.log('[NCHAT] channel link failed: $err');
+      Logs.messages.log('[NCHAT] channel link failed: ${err.runtimeType}');
       if (!mounted) return;
-      AppNotification.error(loc.stateErrorGeneric);
+      AppNotification.error(novaErrorText(loc, err, fallback: loc.cbLinkError));
     }
   }
 
@@ -833,7 +833,7 @@ class _AndroidChannelPageState extends State<AndroidChannelPage> {
   }
 
   Widget _composeBar(AppLocalizations loc) {
-    return NChatInputBar(
+    return NChatMessageComposer(
       controller: _composeCtrl,
       hint: loc.nchatAnnouncementHint,
       enabled: !_posting,
