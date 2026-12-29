@@ -36,7 +36,7 @@ function access(db, store) {
   const {statement} = store;
   const account = async (tx, uid) => (await tx.get(db.doc(`users/${validId(uid)}`))).data();
   const lookup = device => statement('SELECT * FROM devices WHERE device=?').get(device);
-  const devices = uid => statement('SELECT device,uid,publicKey,session,seen FROM devices WHERE uid=?').all(uid);
+  const devices = uid => statement('SELECT device,uid,publicKey,session,sessionKey,seen FROM devices WHERE uid=?').all(uid);
 
   async function identify(token, req, action, data) {
     const {uid, auth_time: session} = token;
@@ -56,15 +56,17 @@ function access(db, store) {
         allow(previous.uid === uid && previous.publicKey === data.publicKey && same(hash, previous.proof) && session >= previous.session);
       } else {
         const security = (await db.doc(`nchat_security/${uid}`).get()).data();
-        if (devices(uid).filter(other => !revoked(security, other.session)).length >= 64) busy('media_device_limit');
+        if (devices(uid).filter(other => !revoked(security, other)).length >= 64) busy('media_device_limit');
       }
-      const result = statement(`INSERT INTO devices(device,uid,publicKey,proof,session,seen) VALUES(?,?,?,?,?,?)
-        ON CONFLICT(device) DO UPDATE SET seen=excluded.seen,session=excluded.session
-        WHERE uid=excluded.uid AND proof=excluded.proof AND session<=excluded.session`).run(device, uid, data.publicKey, hash, session, Date.now());
+      const result = statement(`INSERT INTO devices(device,uid,publicKey,proof,session,sessionKey,seen) VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(device) DO UPDATE SET seen=excluded.seen,session=excluded.session,sessionKey=excluded.sessionKey
+        WHERE uid=excluded.uid AND proof=excluded.proof AND session<=excluded.session`)
+        .run(device, uid, data.publicKey, hash, session, token.sessionKey ?? null, Date.now());
       allow(result.changes === 1);
       return {uid, device, session, publicKey: data.publicKey};
     }
-    allow(previous?.uid === uid && previous.session === session && same(hash, previous.proof));
+    allow(previous?.uid === uid && previous.session === session &&
+      previous.sessionKey === (token.sessionKey ?? null) && same(hash, previous.proof));
     if (action === 'pending' && previous.seen + 1000 < Date.now()) statement('UPDATE devices SET seen=? WHERE device=?').run(Date.now(), device);
     return {uid, device, session, publicKey: previous.publicKey};
   }
@@ -96,13 +98,14 @@ function access(db, store) {
       let found = false;
       if (canChat(profile.data())) {
         for (const row of devices(uid)) {
-          if (revoked(state, row.session)) continue;
+          if (revoked(state, row)) continue;
           found = true;
           if (row.device === actor.device) continue;
           if (result.devices.length >= 4096) busy('media_device_limit');
           // Online presence is only needed when a direct connection is possible.
           const online = result.kind === 'direct' && row.seen >= since &&
-            !state?.rows?.some(session => session.time === row.session && session.hidden) &&
+            !state?.rows?.some(session => session.time === row.session &&
+              (!row.sessionKey || session.key === row.sessionKey) && session.hidden) &&
             await mayAccess(tx, db, uid, actor.uid, 'onlinePrivacy');
           result.devices.push({uid, device: row.device, publicKey: row.publicKey, online});
         }
@@ -130,7 +133,7 @@ function access(db, store) {
     const receiver = device && store.receiver(item.id, device);
     if (receiver) {
       const security = (await tx.get(db.doc(`nchat_security/${uid}`))).data();
-      allow(receiver.uid === uid && !receiver.revoked && !revoked(security, receiver.session));
+      allow(receiver.uid === uid && !receiver.revoked && !revoked(security, receiver));
     }
     if ((room.kind ?? 'direct') !== 'direct' && uid !== item.sender) allow(!await leftSince(db, tx, item, uid));
     if (!item.published) {

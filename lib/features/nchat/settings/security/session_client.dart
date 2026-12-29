@@ -4,12 +4,17 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/app/logging.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show NovaStore;
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:kumaanime/core/auth/services/second_factor.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/notifications/pushNotificationService.dart';
+import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'device_protection.dart';
+import 'session_registry.dart';
 
 class NChatSessionClient {
   NChatSessionClient._();
@@ -21,11 +26,12 @@ class NChatSessionClient {
   );
   Future<Map<String, dynamic>>? _details;
   bool _changing = false;
+  String? _refreshing;
+  bool _refreshPending = false;
   String? _leaving;
   String? get owner => user?.uid;
   User? get user {
-    if (!FirebaseBootstrap.initialized || !FirebaseBootstrap.supportsMobile)
-      return null;
+    if (!FirebaseBootstrap.initialized) return null;
     final current = FirebaseAuth.instance.currentUser;
     return current == null || current.isAnonymous ? null : current;
   }
@@ -33,6 +39,7 @@ class NChatSessionClient {
   Future<Map<String, dynamic>> _device() async {
     final info = await PackageInfo.fromPlatform();
     var model = Platform.operatingSystem;
+    String? name;
     var os = Platform.operatingSystemVersion.replaceAll(
       RegExp(r'[\r\n\t]'),
       ' ',
@@ -43,11 +50,27 @@ class NChatSessionClient {
       os = 'Android ${device.version.release}';
     } else if (Platform.isIOS) {
       final device = await DeviceInfoPlugin().iosInfo;
-      model = device.model;
+      model = device.utsname.machine;
+      name = device.model;
       os = '${device.systemName} ${device.systemVersion}';
+    } else if (Platform.isMacOS) {
+      final device = await DeviceInfoPlugin().macOsInfo;
+      model = device.model;
+      os = 'macOS ${device.osRelease}';
+    } else if (Platform.isWindows) {
+      final device = await DeviceInfoPlugin().windowsInfo;
+      model = device.productName;
+      os = '${device.productName} ${device.displayVersion}';
+    } else if (Platform.isLinux) {
+      final device = await DeviceInfoPlugin().linuxInfo;
+      model = device.name;
+      os = device.prettyName;
     }
     return {
-      'model': String.fromCharCodes(model.runes.take(90)),
+      'model': String.fromCharCodes(
+        model.trim().replaceAll(RegExp(r'\s+'), ' ').runes.take(90),
+      ),
+      if (name != null) 'deviceName': name,
       'platform': Platform.operatingSystem,
       'os': String.fromCharCodes(os.runes.take(120)),
       'version': '${info.version} (${info.buildNumber})',
@@ -67,31 +90,47 @@ class NChatSessionClient {
     );
   }
 
-  Future<Map<String, dynamic>> register(String uid) async {
+  Stream<NChatSessionRegistry> watch(String uid) {
+    if (owner != uid) throw _changed;
+    return NovaStore.instance
+        .doc('nchat_security/$uid')
+        .snapshots(serverOnly: true)
+        .where((_) => owner == uid && !_changing && _leaving != uid)
+        .map((doc) => NChatSessionRegistry.parse(doc.data()));
+  }
+
+  Future<NChatSessionRegistry> register(String uid) async {
     final Map<String, dynamic> device;
     try {
-      device = await (_details ??= _device());
+      device = await (_details ??= _device()).timeout(_timeout);
     } on Exception {
       _details = null;
       rethrow;
     }
     if (_changing || _leaving == uid || uid != owner) throw _changed;
-    return request(uid, 'register', {
+    final snapshot = await request(uid, 'register', {
       ...device,
       'push': PushNotificationService.instance.registeredDeviceId,
       'hidden': DeviceProtection.instance.protected,
     });
+    if (owner != uid) throw _changed;
+    return NChatSessionRegistry.parse(snapshot);
   }
 
   void signedIn() => _leaving = null;
 
   Future<void> refresh() async {
     final uid = owner;
+    if (uid != null && _refreshing == uid) {
+      _refreshPending = true;
+      return;
+    }
     if (uid == null ||
         _changing ||
         _leaving == uid ||
         !DeviceProtection.instance.ready)
       return;
+    _refreshing = uid;
     try {
       await register(uid);
     } on NovaMemberException catch (error) {
@@ -100,13 +139,37 @@ class NChatSessionClient {
           !_changing &&
           _leaving != uid) {
         try {
-          await FirebaseAuth.instance.signOut();
-        } on FirebaseAuthException {
-          // Access is already revoked server-side. Retry sign-out on resume.
+          await signOut(uid);
+        } on FirebaseAuthException catch (failure) {
+          Logs.messages.log('Session sign-out failed: ${failure.code}');
+        }
+      } else if (error != _changed) {
+        Logs.messages.log('Session refresh failed: ${error.code}');
+      }
+    } on Exception catch (error) {
+      Logs.messages.log('Session registration failed: ${error.runtimeType}');
+    } finally {
+      if (_refreshing == uid) {
+        _refreshing = null;
+        if (_refreshPending) {
+          _refreshPending = false;
+          if (owner == uid) unawaited(refresh());
         }
       }
-    } on Exception {
-      // Registration is retried on resume; offline access must not become logout.
+    }
+  }
+
+  Future<void> signOut(String uid) async {
+    final auth = FirebaseAuth.instance;
+    final current = auth.currentUser;
+    if (current == null || current.uid != uid) throw _changed;
+    await auth.signOut();
+    if (current.isAnonymous) return;
+    MediaGateway.reset();
+    try {
+      await NovaSessionKey.retire(uid);
+    } on Exception catch (error) {
+      Logs.messages.log('Session cleanup failed: ${error.runtimeType}');
     }
   }
 
@@ -115,8 +178,8 @@ class NChatSessionClient {
     _leaving = uid;
     try {
       await request(uid, 'leave');
-    } on Exception {
-      // A remote outage must not block local sign-out.
+    } on Exception catch (error) {
+      Logs.messages.log('Remote sign-out unavailable: ${error.runtimeType}');
     }
   }
 
@@ -136,6 +199,8 @@ class NChatSessionClient {
     _changing = true;
     try {
       final begin = await request(uid, 'begin');
+      if (begin['proof'] is! String)
+        throw const FormatException('invalid_response');
       if (uid != owner) throw _changed;
       final result = await withSecondFactor(
         () => current.reauthenticateWithCredential(
@@ -149,7 +214,10 @@ class NChatSessionClient {
       if (result.user?.uid != uid) throw _changed;
       if (uid != owner) throw _changed;
       await current.getIdToken(true);
-      await request(uid, 'resume', {'proof': begin['proof']});
+      NChatSessionRegistry.parse(
+        await request(uid, 'resume', {'proof': begin['proof']}),
+      );
+      if (owner == uid) MediaGateway.invalidateRegistration(uid);
     } finally {
       _changing = false;
     }

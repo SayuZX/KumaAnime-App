@@ -208,7 +208,9 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
     if (!await verifyIdentity(context, uid, loc.ncDeleteAccount) || !mounted)
       return;
     final result = await _client.request(uid, 'delete', {'confirm': true});
-    if (result['deleted'] != true || _client.owner != uid) return;
+    if (_client.owner != uid) return;
+    if (result['deleted'] != true)
+      throw const FormatException('invalid_response');
     await auth.logout();
     AppNotification.success(loc.ahDeleted);
     if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
@@ -416,8 +418,24 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
                   _guard.protected
                       ? null
                       : (v) => _run((uid, l) async {
-                          if (!await _settings.update({'hidePreview': v}))
-                            AppNotification.error(l.nchatAccountSaveFailed);
+                          final saved = await _settings.update({
+                            'hidePreview': v,
+                          });
+                          if (!mounted || _client.owner != uid) return;
+                          if (!saved) {
+                            final error = _settings.syncError;
+                            AppNotification.error(
+                              error == null
+                                  ? l.nchatAccountSaveFailed
+                                  : novaErrorText(
+                                      l,
+                                      error,
+                                      fallback: l.nchatAccountSaveFailed,
+                                    ),
+                            );
+                          } else if (_settings.syncing) {
+                            AppNotification.info(l.nsOfflinePending);
+                          }
                         }),
                 ),
               ],

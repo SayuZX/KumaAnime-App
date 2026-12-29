@@ -17,18 +17,14 @@ String securityError(AppLocalizations loc, Object error) {
   return switch (code) {
     'invalid-credential' || 'wrong-password' => loc.loginErrorWrongPassword,
     'too-many-requests' || 'resource-exhausted' => loc.loginErrorTooMany,
-    'network-request-failed' ||
-    'unavailable' ||
-    'deadline-exceeded' => loc.loginErrorNetwork,
     'weak-password' => loc.loginErrorWeakPassword,
     'unauthenticated' || 'requires-recent-login' => loc.ahSignInAgain,
-    'not-found' => loc.ahDeviceMissing,
     'unsupported-second-factor' ||
     'operation-not-allowed' => loc.nsAuthenticatorUnavailable,
     'cancelled-second-factor' => loc.nsAuthenticatorCancelled,
     'unverified-email' => loc.ahVerifyEmail,
     'user-token-expired' || 'user-mismatch' => loc.ahSignInAgain,
-    _ => loc.loginErrorGeneric,
+    _ => novaErrorText(loc, error, fallback: loc.loginErrorGeneric),
   };
 }
 

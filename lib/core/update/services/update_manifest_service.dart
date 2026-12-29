@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaApiBaseUrl;
 
@@ -54,7 +55,11 @@ class UpdateManifestService {
     if (channel != 'internal') return const {};
     final token = await _authorize();
     if (token == null) throw const UpdateFailure('unauthorized');
-    return {'Authorization': 'Bearer $token'};
+    return {
+      'Authorization': 'Bearer $token',
+      if (FirebaseBootstrap.initialized)
+        ...await NovaSessionKey.headers(FirebaseAuth.instance.currentUser),
+    };
   }
 
   Future<void> open() async {

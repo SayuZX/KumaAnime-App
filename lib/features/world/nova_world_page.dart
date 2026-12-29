@@ -10,6 +10,7 @@ import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/game/game.dart';
+import 'package:kumaanime/features/nchat/settings/security/session_client.dart';
 import 'package:kumaanime/features/nova_world/bridge/nova_world_bridge.dart';
 import 'package:kumaanime/features/nova_world/launcher/nova_world_launch.dart';
 import 'package:kumaanime/features/nova_world/nova_world.dart';
@@ -408,7 +409,8 @@ Future<void> _leaveWorld(
       if (auth.user?.uid == uid) await auth.logout();
     } else if (FirebaseBootstrap.initialized &&
         FirebaseAuth.instance.currentUser?.uid == uid) {
-      await FirebaseAuth.instance.signOut();
+      await NChatSessionClient.instance.leave(uid);
+      await NChatSessionClient.instance.signOut(uid);
     }
   } on Exception {
     if (messenger != null && messenger.mounted) {

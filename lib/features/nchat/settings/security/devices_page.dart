@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -7,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../navigation/components.dart';
 import '../navigation/setting_anchor.dart';
 import 'session_client.dart';
+import 'session_registry.dart';
 import 'verification.dart';
 
 class NChatDevicesPage extends StatefulWidget {
@@ -18,27 +22,80 @@ class NChatDevicesPage extends StatefulWidget {
 class _NChatDevicesPageState extends State<NChatDevicesPage> {
   final _client = NChatSessionClient.instance;
   late final _uid = _client.owner;
-  Map<String, dynamic>? _state;
+  NChatSessionRegistry? _state;
+  StreamSubscription<NChatSessionRegistry>? _updates;
+  StreamSubscription<User?>? _account;
+  bool _ended = false;
   bool _busy = false;
   Object? _failure;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (_uid == null) return;
+    _account = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (!mounted || (user?.uid == _uid && user?.isAnonymous == false)) return;
+      _updates?.cancel();
+      setState(() {
+        _ended = true;
+        _state = null;
+      });
+    });
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _updates?.cancel();
+    _account?.cancel();
+    super.dispose();
+  }
+
+  bool get _current =>
+      mounted && !_ended && _uid != null && _client.owner == _uid;
+
+  void _watch() {
+    _updates?.cancel();
+    _updates = _client
+        .watch(_uid!)
+        .listen(
+          (data) {
+            if (_current && !_busy) {
+              setState(() {
+                _state = data;
+                _failure = null;
+              });
+            }
+          },
+          onError: (Object error) {
+            if (!_current || _busy) return;
+            setState(() {
+              if (error is FirebaseException &&
+                  const {
+                    'permission-denied',
+                    'unauthenticated',
+                  }.contains(error.code)) {
+                _state = null;
+              }
+              _failure = error;
+            });
+          },
+        );
   }
 
   Future<void> _load() async {
-    if (_busy || _uid == null) return;
+    if (_busy || _uid == null || !_current) return;
     setState(() {
       _busy = true;
       _failure = null;
     });
     try {
       final data = await _client.register(_uid);
-      if (mounted) setState(() => _state = data);
+      if (!_current) return;
+      setState(() => _state = data);
+      _watch();
     } on Exception catch (error) {
-      if (mounted) setState(() => _failure = error);
+      if (_current) setState(() => _failure = error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -50,7 +107,7 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
     Map<String, dynamic> data, {
     String? warning,
   }) async {
-    if (_busy || _uid == null || _client.owner != _uid) return;
+    if (_busy || _uid == null || !_current) return;
     final loc = AppLocalizations.of(context);
     setState(() => _busy = true);
     try {
@@ -66,49 +123,37 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
         return;
       if (!mounted || !await verifyIdentity(context, _uid, title) || !mounted)
         return;
-      final result = await _client.request(_uid, action, data);
-      if (!mounted) return;
+      final result = NChatSessionRegistry.parse(
+        await _client.request(_uid, action, data),
+      );
+      if (!_current) return;
       setState(() {
         _state = result;
         _failure = null;
       });
       AppNotification.success(loc.nchatAccountSaved);
     } on Exception catch (error) {
-      if (mounted) AppNotification.error(securityError(loc, error));
+      if (_current) AppNotification.error(securityError(loc, error));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_current) {
+        setState(() => _busy = false);
+        _watch();
+      }
     }
   }
 
-  String _when(dynamic ms) {
-    final date = DateTime.fromMillisecondsSinceEpoch(ms as int);
-    final material = MaterialLocalizations.of(context);
-    return '${material.formatShortDate(date)} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
-  }
-
-  String _name(Map row) =>
-      row['name'] == '' ? row['model'] as String : row['name'] as String;
-
-  Future<void> _details(Map row) async {
+  Future<void> _details(NChatDeviceSession row) async {
     final loc = AppLocalizations.of(context);
-    final trusted = row['trusted'] == true;
+    final trusted = row.trusted;
     final trust = trusted ? loc.ahUntrust : loc.ahTrust;
     final action = await AppBottomSheet.show<String>(
       context,
-      title: _name(row),
+      title: row.name,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            '${row['model']} · ${row['platform']}\n${row['os']} · ${loc.ncAppVersion} ${row['version']}',
-            style: AppTypography.body,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '${loc.ahLogin}: ${_when(row['signedIn'])}\n${loc.ahLastActive}: ${_when(row['lastActive'])}',
-            style: AppTypography.bodySub,
-          ),
+          NChatSessionCard(session: row),
           const SizedBox(height: AppSpacing.lg),
           AppSheetOption(
             icon: AppIcons.edit02,
@@ -122,7 +167,7 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
             selected: trusted,
             onTap: () => Navigator.pop(context, 'trust'),
           ),
-          if (row['current'] != true)
+          if (!row.current)
             AppSheetOption(
               icon: AppIcons.logout01,
               label: loc.ahRevoke,
@@ -132,18 +177,20 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
         ],
       ),
     );
-    if (!mounted || action == null) return;
-    final payload = <String, dynamic>{'handle': row['handle']};
+    if (!_current || action == null) return;
+    final payload = <String, dynamic>{'handle': row.handle};
     switch (action) {
       case 'rename':
-        final name = await AppDialog.input(
+        final name = (await AppDialog.input(
           context,
           title: loc.ahRename,
-          initial: _name(row),
+          initial: row.name,
           confirmLabel: loc.ncSave,
-        );
-        if (name == null || !mounted || name == _name(row)) return;
-        if (name.isEmpty || name.runes.length > 48) {
+        ))?.trim();
+        if (name == null || !_current || name == row.name) return;
+        if (name.isEmpty ||
+            name.runes.length > 48 ||
+            name.contains(RegExp(r'[\r\n\t]'))) {
           AppNotification.error(loc.ahInvalidName);
           return;
         }
@@ -155,28 +202,23 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
           action,
           loc.ahRevoke,
           payload,
-          warning: loc.ahRevokeBody(_name(row)),
+          warning: loc.ahRevokeBody(row.name),
         );
     }
   }
 
-  Widget _device(Map row, AppLocalizations loc) => HubRow(
-    key: ValueKey(row['handle']),
-    icon: row['trusted'] == true
-        ? AppIcons.securityCheck
-        : AppIcons.smartPhone01,
-    title: _name(row),
-    detail: '${row['os']} · ${_when(row['lastActive'])}',
-    attention: row['trusted'] == true ? null : loc.ahNotTrusted,
+  Widget _device(NChatDeviceSession row) => NChatDeviceTile(
+    key: ValueKey(row.handle),
+    session: row,
     onTap: () => _details(row),
   );
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final rows = (_state?['rows'] as List? ?? const []).whereType<Map>();
-    final others = rows.where((row) => row['current'] != true);
+    final state = _state;
     final events = <String, String>{
+      'expired': loc.ahExpiredSession,
       'login': loc.ahLogin,
       'leave': loc.ncLogOut,
       'others': loc.ahOthers,
@@ -184,8 +226,6 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
       'trust': loc.ahTrust,
       'untrust': loc.ahUntrust,
     };
-    final activity = (_state?['activity'] as List? ?? const [])
-        .whereType<Map>();
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : NChatTokens.normal;
@@ -196,28 +236,25 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
         AppIconButton(
           icon: AppIcons.refresh,
           tooltip: loc.retry,
-          onPressed: _busy ? null : _load,
+          onPressed: _busy || !_current ? null : _load,
         ),
       ],
       children: [
-        if (_uid == null || _client.owner != _uid)
+        if (!_current)
           Text(loc.ahSignInAgain)
         else ...[
           if (_failure != null)
-            HubRow(
-              title: securityError(loc, _failure!),
-              icon: AppIcons.refresh,
-              detail: loc.retry,
-              onTap: _load,
+            NovaErrorState(
+              error: _failure!,
+              onRetry: _load,
+              compact: state != null,
+              fallback: loc.ahDeviceLoadFailed,
             ),
-          if (_state != null) ...[
+          if (state != null) ...[
             HubSection(
               title: loc.ahCurrent,
               footer: loc.ahDeviceScope,
-              children: [
-                for (final row in rows.where((row) => row['current'] == true))
-                  _device(row, loc),
-              ],
+              children: [_device(state.current)],
             ),
             AppAnimatedSize(
               duration: duration,
@@ -225,28 +262,29 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
               child: AnimatedSwitcher(
                 duration: duration,
                 child: HubSection(
-                  key: ValueKey(others.length),
+                  key: ValueKey(state.others.length),
                   title: loc.ahActive,
                   children: [
-                    if (others.isEmpty)
+                    if (state.others.isEmpty)
                       HubRow(
                         icon: AppIcons.securityCheck,
                         title: loc.ahNoOthers,
                       )
                     else ...[
-                      for (final row in others) _device(row, loc),
+                      for (final row in state.others) _device(row),
                     ],
-                    HubRow(
-                      icon: AppIcons.logout01,
-                      title: loc.ahOthers,
-                      danger: true,
-                      onTap: () => _change(
-                        'others',
-                        loc.ahOthers,
-                        const {},
-                        warning: loc.ahOthersBody,
+                    if (state.others.isNotEmpty)
+                      HubRow(
+                        icon: AppIcons.logout01,
+                        title: loc.ahOthers,
+                        danger: true,
+                        onTap: () => _change(
+                          'others',
+                          loc.ahOthers,
+                          const {},
+                          warning: loc.ahOthersBody,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -262,22 +300,81 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
                       loc.ahAlertsBody,
                       style: AppTypography.caption,
                     ),
-                    value: _state?['alerts'] == true,
+                    value: state.alerts,
                     onChanged: (enabled) =>
                         _change('alerts', loc.ahAlerts, {'enabled': enabled}),
                   ),
-                  for (final entry in activity)
+                  for (final entry in state.activity)
                     HubRow(
                       icon: AppIcons.clock01,
                       title:
-                          '${events[entry['event']] ?? loc.ahActivity} · ${entry['device']}',
-                      detail: _when(entry['at']),
+                          '${events[entry.event] ?? loc.ahActivity} · ${entry.device}',
+                      detail: _when(context, entry.at),
                     ),
                 ],
               ),
             ),
           ],
         ],
+      ],
+    );
+  }
+}
+
+String _when(BuildContext context, DateTime date) {
+  final material = MaterialLocalizations.of(context);
+  final time = material.formatTimeOfDay(
+    TimeOfDay.fromDateTime(date),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return '${material.formatShortDate(date)} · $time';
+}
+
+class NChatDeviceTile extends StatelessWidget {
+  const NChatDeviceTile({
+    super.key,
+    required this.session,
+    required this.onTap,
+  });
+  final NChatDeviceSession session;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final label = session.current ? loc.ahCurrent : loc.ahActiveSession;
+    return HubRow(
+      icon: session.trusted ? AppIcons.securityCheck : AppIcons.smartPhone01,
+      title: session.name,
+      detail:
+          '${session.os} · $label\n${loc.ahLastActive}: ${_when(context, session.lastActive)}',
+      onTap: onTap,
+    );
+  }
+}
+
+class NChatSessionCard extends StatelessWidget {
+  const NChatSessionCard({super.key, required this.session});
+  final NChatDeviceSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final text = context.appColors.typography;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: AppSpacing.sm,
+      children: [
+        Text(
+          '${session.model} · ${session.platform}\n${session.os} · ${loc.ncAppVersion} ${session.version}',
+          style: text.body,
+        ),
+        Text(
+          '${loc.ahLogin}: ${_when(context, session.signedIn)}\n${loc.ahLastActive}: ${_when(context, session.lastActive)}',
+          style: text.bodySub,
+        ),
+        if (!session.trusted) Text(loc.ahNotTrusted, style: text.caption),
       ],
     );
   }

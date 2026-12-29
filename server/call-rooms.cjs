@@ -462,7 +462,8 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     const {uid} = claims;
     const old = devices.get(uid);
     const id = data.id;
-    const sameDevice = old?.device === data.device && old?.claims.auth_time === claims.auth_time;
+    const sameDevice = old?.device === data.device && old?.claims.auth_time === claims.auth_time &&
+      old.claims.sessionKey === claims.sessionKey;
     const reconnect = sameDevice && old.recorded && old.hub.id === id && old.expires > now();
     if (old) {
       if (!sameDevice && old.expires > now()) fail('already-exists', 'room_busy');
@@ -527,7 +528,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     const {uid} = claims;
     const peer = devices.get(uid);
     if (!peer || peer.hub.id !== data.id || !isId(data.ticket) || peer.ticket !== data.ticket ||
-        peer.claims.auth_time !== claims.auth_time) sessionLost();
+        peer.claims.auth_time !== claims.auth_time || peer.claims.sessionKey !== claims.sessionKey) sessionLost();
     if (data.action === 'leave') { await leave(peer); return {}; }
     if (data.action === 'control') {
       if (peer.controlling) fail('aborted', 'signal_busy');

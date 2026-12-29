@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show NovaStore;
 import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -27,6 +28,7 @@ class _NChatProtectionState extends State<NChatProtection>
   final _settings = NChatSettings.instance;
   final _prefs = NChatPrefsService.instance;
   StreamSubscription<User?>? _subscription;
+  StreamSubscription<String>? _denials;
   Timer? _heartbeat;
   String? _bound;
   late ({bool large, bool bold, bool contrast, bool reduce}) _accessibility;
@@ -59,10 +61,10 @@ class _NChatProtectionState extends State<NChatProtection>
   }
 
   void _observeAuth() {
-    if (!FirebaseBootstrap.initialized ||
-        !FirebaseBootstrap.supportsMobile ||
-        _subscription != null)
-      return;
+    if (!FirebaseBootstrap.initialized || _subscription != null) return;
+    _denials = NovaStore.instance.accessDenied.listen((uid) {
+      if (_active && uid == _client.owner) unawaited(_client.refresh());
+    });
     _subscription = FirebaseAuth.instance.userChanges().listen(
       (_) => _bind(),
       onError: (Object _) => _bind(),
@@ -104,6 +106,7 @@ class _NChatProtectionState extends State<NChatProtection>
     WidgetsBinding.instance.removeObserver(this);
     _heartbeat?.cancel();
     _subscription?.cancel();
+    _denials?.cancel();
     _prefs.removeListener(_changed);
     _settings.removeListener(_changed);
     SocialService.instance.profileNotifier.removeListener(_observeAuth);
@@ -250,7 +253,7 @@ class _LockScreenState extends State<_LockScreen> {
                       try {
                         await NChatSessionClient.instance.leave(user.uid);
                         if (FirebaseAuth.instance.currentUser?.uid == user.uid)
-                          await FirebaseAuth.instance.signOut();
+                          await NChatSessionClient.instance.signOut(user.uid);
                       } on FirebaseAuthException {
                         if (mounted) setState(() => _failed = true);
                       }

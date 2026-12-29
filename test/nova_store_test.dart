@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth, User;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
@@ -99,6 +100,8 @@ Matcher _code(String code) =>
     throwsA(isA<FirebaseException>().having((e) => e.code, 'code', code));
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  FlutterSecureStorage.setMockInitialValues({});
   late _Auth auth;
   late NovaStore db;
   late List<_Socket> sockets;
@@ -474,6 +477,55 @@ void main() {
     },
   );
 
+  test(
+    'privacy-only projections invalidate rows without a version change',
+    () async {
+      final pages = <NovaPage>[];
+      final watch = db
+          .collection('users')
+          .where('__name__', whereIn: ['bob'])
+          .snapshots()
+          .listen(pages.add);
+      await pumpEventQueue();
+      final socket = sockets.single;
+      final id = socket.sent.single['id'] as int;
+      socket.publish(id, [
+        _row('users/bob', 'same', {'avatar': 'visible'}),
+      ]);
+      socket.publish(id, [_row('users/bob', 'same', {})]);
+      await pumpEventQueue();
+      expect(pages.last.docChanges.single.type, NovaChangeType.modified);
+      expect(pages.last.docChanges.single.doc.data(), isEmpty);
+      await watch.cancel();
+    },
+  );
+
+  test(
+    'friend counts watch aggregates without downloading profile rows',
+    () async {
+      final counts = <int>[];
+      final sub = db
+          .collection('users/alice/friends')
+          .where('status', isEqualTo: 'accepted')
+          .countSnapshots()
+          .listen(counts.add);
+      await pumpEventQueue();
+      final socket = sockets.single;
+      final request = socket.sent.single;
+      expect(request['watch']['count'], true);
+      for (final count in [0, 3]) {
+        socket.incoming.add(
+          jsonEncode({
+            'id': request['id'],
+            'result': {'docs': [], 'count': count},
+          }),
+        );
+      }
+      await pumpEventQueue();
+      expect(counts, [0, 3]);
+      await sub.cancel();
+    },
+  );
   test('presence expiry does not require disclosure of last seen', () {
     final until = DateTime.utc(2026, 6, 20, 5);
     expect(

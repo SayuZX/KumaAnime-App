@@ -59,10 +59,10 @@ async function begin(ctx, actor, data) {
     const current = await db.runTransaction(async tx => {
       const snapshot = await access.snapshot(tx, actor, item.room, true);
       if (prior) {
-        const rows = store.statement('SELECT uid,session FROM recipients WHERE id=?').all(item.id);
+        const rows = store.statement('SELECT uid,session,sessionKey FROM recipients WHERE id=?').all(item.id);
         for (const row of rows) {
           const security = (await tx.get(db.doc(`nchat_security/${row.uid}`))).data();
-          allow(!revoked(security, row.session));
+          allow(!revoked(security, row));
           if (snapshot.kind !== 'direct') allow(!await leftSince(db, tx, prior, row.uid));
         }
       }

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth, User;
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:hive/hive.dart';
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaMemberEndpoint;
@@ -40,6 +42,8 @@ final class NovaStore {
        _connect = connect;
 
   static final instance = NovaStore();
+  final _denials = StreamController<String>.broadcast();
+  Stream<String> get accessDenied => _denials.stream;
   final FirebaseAuth? _source;
   FirebaseAuth get _auth => _source ?? FirebaseAuth.instance;
   final http.Client Function() _client;
@@ -273,8 +277,15 @@ base class NovaQuery {
     ]);
   }
 
-  Future<int> count() async {
-    final response = await _session.post({..._spec, 'count': true});
+  Future<int> count() async =>
+      _count(await _session.post({..._spec, 'count': true}));
+
+  Stream<int> countSnapshots() => _session
+      .watch({..._spec, 'count': true}, serverOnly: true)
+      .map(_count)
+      .distinct();
+
+  static int _count(_Result response) {
     final count = response.result['count'];
     if (count is! int || count < 0) throw _failure('data-loss');
     return count;
@@ -363,7 +374,8 @@ final class NovaPage {
       final old = before.remove(doc.id);
       if (old == null) {
         changes.add((type: NovaChangeType.added, doc: doc));
-      } else if (old._version != doc._version) {
+      } else if (old._version != doc._version ||
+          !const DeepCollectionEquality().equals(old.data(), doc.data())) {
         changes.add((type: NovaChangeType.modified, doc: doc));
       }
     }

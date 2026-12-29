@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 
@@ -34,6 +35,14 @@ class MediaGateway {
   }
 
   static MediaGateway? _session;
+  static void invalidateRegistration(String uid) {
+    final active = _session;
+    if (active?.owner == uid) {
+      active!._registered = null;
+      active._renew = null;
+    }
+  }
+
   static void reset() {
     final previous = _session;
     _session = null;
@@ -165,12 +174,16 @@ class MediaGateway {
       final token = await FirebaseAuth.instance.currentUser!
           .getIdToken()
           .timeout(_timeout);
+      final proof = await NovaSessionKey.headers(
+        FirebaseAuth.instance.currentUser,
+      ).timeout(_timeout);
       if (token == null || token.isEmpty || !current) throw _changed;
       final request =
           http.AbortableRequest(verb, uri, abortTrigger: abort.future)
             ..followRedirects = false
             ..headers.addAll({
               'Authorization': 'Bearer $token',
+              ...proof,
               'X-Nova-Owner': owner,
               if (identity != null) ...{
                 'X-Nova-Device': identity.device,

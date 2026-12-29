@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaApiBaseUrl;
 
@@ -40,7 +41,12 @@ abstract final class NovaGateway {
       ..followRedirects = false
       ..headers['Content-Type'] = 'application/json'
       ..bodyBytes = utf8.encode(jsonEncode(data));
-    if (idToken != null) request.headers['Authorization'] = 'Bearer $idToken';
+    if (idToken != null) {
+      request.headers['Authorization'] = 'Bearer $idToken';
+      request.headers.addAll(
+        await NovaSessionKey.headers(FirebaseAuth.instance.currentUser),
+      );
+    }
     if (operation.startsWith('stickers/')) await authorize(request);
     return http.Response.fromStream(
       await request.send().timeout(const Duration(seconds: 45)),
@@ -55,6 +61,7 @@ abstract final class NovaGateway {
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser;
     final token = await user?.getIdToken();
+    request.headers.addAll(await NovaSessionKey.headers(user));
     if (token == null || token.isEmpty || auth.currentUser?.uid != user?.uid)
       throw StateError('sign_in_required');
     request.followRedirects = false;

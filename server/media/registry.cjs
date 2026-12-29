@@ -70,6 +70,13 @@ function registry(config) {
     sql = new DatabaseSync(join(base, 'media.sqlite'));
     sql.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
       PRAGMA cache_size=-2048; PRAGMA secure_delete=ON; ${schema}`);
+    // Additive migration: existing device registrations and queued ciphertext
+    // keep their original timestamp-only authorization until re-registration.
+    for (const table of ['devices', 'recipients']) {
+      if (!sql.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'sessionKey')) {
+        sql.exec(`ALTER TABLE ${table} ADD COLUMN sessionKey TEXT`);
+      }
+    }
   } catch (error) {
     sql?.close();
     owner.close();
@@ -123,8 +130,8 @@ function registry(config) {
         digest,mediaQuality,mime,fingerprint,state,reserved,deadline,created,snapshot) VALUES
         ($id,$sender,$origin,$senderKey,$room,$clientMessageId,$messageId,$type,$size,$chunkSize,
         $digest,$mediaQuality,$mime,$fingerprint,$state,$reserved,$deadline,$created,$snapshot)`).run(item);
-      const add = statement(`INSERT INTO recipients(id,uid,device,box,receiptHash,session)
-        SELECT ?,?,?,?,?,session FROM devices WHERE device=?`);
+      const add = statement(`INSERT INTO recipients(id,uid,device,box,receiptHash,session,sessionKey)
+        SELECT ?,?,?,?,?,session,sessionKey FROM devices WHERE device=?`);
       for (const target of devices) add.run(item.id, target.uid, target.device, target.box, target.receiptHash, target.device);
     });
   }

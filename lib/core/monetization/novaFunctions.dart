@@ -6,6 +6,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:kumaanime/core/monetization/monetizationBackend.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 
@@ -92,6 +93,7 @@ const _memberUnavailable = NovaMemberException(
   'unavailable',
   'backend_unavailable',
 );
+const _offline = NovaMemberException('unavailable', 'network_unavailable');
 
 Future<Map<String, dynamic>> novaMemberCall(
   String name,
@@ -108,6 +110,7 @@ Future<Map<String, dynamic>> novaMemberCall(
   final client = http.Client();
   try {
     final token = await user.getIdToken().timeout(timeout);
+    final proof = await NovaSessionKey.headers(user).timeout(timeout);
     if (token == null || token.isEmpty || auth.currentUser?.uid != user.uid) {
       throw _memberChanged;
     }
@@ -115,6 +118,7 @@ Future<Map<String, dynamic>> novaMemberCall(
         http.AbortableRequest('POST', endpoint, abortTrigger: abortTrigger)
           ..followRedirects = false
           ..headers['Authorization'] = 'Bearer $token'
+          ..headers.addAll(proof)
           ..headers['Content-Type'] = 'application/json'
           ..bodyBytes = utf8.encode(jsonEncode(data));
     final response = await client
@@ -134,7 +138,7 @@ Future<Map<String, dynamic>> novaMemberCall(
   } on TimeoutException {
     throw const NovaMemberException('deadline-exceeded', 'backend_unavailable');
   } on FirebaseAuthException catch (error) {
-    if (error.code == 'network-request-failed') throw _memberUnavailable;
+    if (error.code == 'network-request-failed') throw _offline;
     if (error.code == 'too-many-requests') {
       throw const NovaMemberException(
         'resource-exhausted',
@@ -145,9 +149,9 @@ Future<Map<String, dynamic>> novaMemberCall(
   } on PlatformException {
     throw _memberUnavailable;
   } on http.ClientException {
-    throw _memberUnavailable;
+    throw _offline;
   } on IOException {
-    throw _memberUnavailable;
+    throw _offline;
   } finally {
     client.close();
   }
@@ -189,6 +193,15 @@ Map<String, dynamic> novaMemberResponse(http.Response response) {
   }
   if (response.statusCode == 404) {
     throw const NovaMemberException('not-found', 'unknown_endpoint');
+  }
+  if (response.statusCode == 408 || response.statusCode == 504) {
+    throw const NovaMemberException('deadline-exceeded', 'request_timeout');
+  }
+  if (response.statusCode == 409 || response.statusCode == 412) {
+    throw const NovaMemberException('aborted', 'sync_conflict');
+  }
+  if (response.statusCode == 400 || response.statusCode == 422) {
+    throw const NovaMemberException('invalid-argument', 'invalid_request');
   }
   if (response.statusCode == 429) {
     throw const NovaMemberException('resource-exhausted', 'too_many_requests');

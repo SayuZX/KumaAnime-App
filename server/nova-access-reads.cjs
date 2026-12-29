@@ -225,6 +225,9 @@ async function grant(ctx, keys, query = {}) {
       else allow(query.where?.some(([field, op, value]) => field === '__name__' &&
         ((op === '==' && publicConfig.has(value)) || (op === 'in' && list(value, 4) && value.every(k => publicConfig.has(k))))));
       return {guard: (_, key) => publicConfig.has(key)};
+    case 'nchat_security':
+      allow(id === uid && ctx.registered);
+      return {get: true, project: data => require('./nchat-security.cjs').sessionView(data, ctx.claims)};
     case 'avatar_decorations':
       return {get: true, project: project(decorationFields)};
     case 'avatar_favorites': case 'entitlements': case 'billing_avatar_memberships': case 'clan_cooldowns':

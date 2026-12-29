@@ -44,9 +44,13 @@ FirebaseException _remoteError(Object? error, int status) {
       message is String && _reasonPattern.hasMatch(message) ? message : null,
     );
   }
+  if (status == 404) return _failure('not-found', 'unknown_endpoint');
   return _failure(switch (status) {
+    400 || 422 => 'invalid-argument',
     401 => 'unauthenticated',
     403 => 'permission-denied',
+    408 || 504 => 'deadline-exceeded',
+    409 || 412 => 'aborted',
     429 => 'resource-exhausted',
     >= 500 => 'unavailable',
     _ => 'data-loss',
@@ -155,11 +159,13 @@ final class _Session {
     check();
     try {
       final token = await _token();
+      final proof = await NovaSessionKey.headers(store._auth.currentUser);
       check();
       final request = http.Request('POST', novaMemberEndpoint('data'))
         ..followRedirects = false
         ..headers.addAll({
           HttpHeaders.authorizationHeader: 'Bearer $token',
+          ...proof,
           HttpHeaders.contentTypeHeader: 'application/json',
           HttpHeaders.acceptHeader: 'application/json',
         })
@@ -182,11 +188,14 @@ final class _Session {
     } on TimeoutException {
       throw _failure('deadline-exceeded');
     } on http.ClientException {
-      throw _failure('unavailable');
+      throw _failure('unavailable', 'network_unavailable');
     } on IOException {
-      throw _failure('unavailable');
+      throw _failure('unavailable', 'network_unavailable');
     } on FirebaseException catch (error) {
-      if (error.code == 'network-request-failed') throw _failure('unavailable');
+      if (active && error.message == 'session_revoked')
+        store._denials.add(account!.uid);
+      if (error.code == 'network-request-failed')
+        throw _failure('unavailable', 'network_unavailable');
       rethrow;
     }
   }
@@ -234,7 +243,12 @@ final class _Session {
           existing ??
           _Watch(++_nextId, encoded, path, _cache.key(path, encoded));
       watch.listeners.add(listener);
+      final initial = watch.latest;
+      if (initial == null || (initial.cached && serverOnly)) {
+        watch.expectFirst(listener, serverOnly: serverOnly);
+      }
       listener.onCancel = () {
+        watch.clearDeadline(listener);
         watch.listeners.remove(listener);
         if (watch.listeners.isNotEmpty || _byId[watch.id] != watch) return;
         if (_socket case final socket?) _send(socket, watch, cancel: true);
@@ -313,9 +327,11 @@ final class _Session {
     try {
       final token = await _token(refresh: refresh, cancelled: attempt.future);
       if (attempt.isCompleted || _byId.isEmpty || !active) return;
+      final proof = await NovaSessionKey.headers(store._auth.currentUser);
+      if (attempt.isCompleted || _byId.isEmpty || !active) return;
       final opening = store._connect(
         novaMemberEndpoint('live').replace(scheme: 'wss'),
-        {HttpHeaders.authorizationHeader: 'Bearer $token'},
+        {HttpHeaders.authorizationHeader: 'Bearer $token', ...proof},
       );
       // Socket upgrades cannot be cancelled. Stop waiting when the last
       // listener leaves and close a late socket rather than sharing it.
@@ -350,8 +366,12 @@ final class _Session {
       for (final watch in _byId.values) {
         if (!watch.paused) _send(socket, watch);
       }
-    } on WebSocketException {
-      if (!attempt.isCompleted) _retry(refresh: true);
+    } on WebSocketException catch (error) {
+      if (attempt.isCompleted || !active) return;
+      if (error.httpStatusCode == 401 && !account!.guest) {
+        store._denials.add(account!.uid);
+      }
+      _retry(refresh: error.httpStatusCode == 401);
     } on IOException {
       if (!attempt.isCompleted) _retry();
     } on TimeoutException {
@@ -470,18 +490,39 @@ final class _Watch {
       path != 'calls' &&
       !path.startsWith('calls/');
   final listeners = <MultiStreamController<_Result>>{};
+  final _deadlines =
+      <MultiStreamController<_Result>, ({Timer timer, bool serverOnly})>{};
+
+  void expectFirst(
+    MultiStreamController<_Result> listener, {
+    required bool serverOnly,
+  }) {
+    final timer = Timer(const Duration(seconds: 25), () {
+      _deadlines.remove(listener);
+      if (!listener.isClosed) listener.addError(_failure('deadline-exceeded'));
+    });
+    _deadlines[listener] = (timer: timer, serverOnly: serverOnly);
+  }
+
+  void clearDeadline(MultiStreamController<_Result> listener) {
+    _deadlines.remove(listener)?.timer.cancel();
+  }
+
   _Result? latest;
   String get frame => '{"id":$id,"watch":$spec}';
 
   void publish(_Result result) {
     latest = result;
     for (final listener in listeners) {
+      if (!result.cached || _deadlines[listener]?.serverOnly != true)
+        clearDeadline(listener);
       listener.add(result);
     }
   }
 
   void finish([FirebaseException? error]) {
     for (final listener in listeners) {
+      clearDeadline(listener);
       if (error != null) listener.addError(error);
       listener.close();
     }

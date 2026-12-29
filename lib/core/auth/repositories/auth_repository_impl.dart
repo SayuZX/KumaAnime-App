@@ -347,6 +347,6 @@ class AuthRepositoryImpl implements AuthRepository {
     await NChatSessionClient.instance.leave(uid);
     if (_auth.currentUser?.uid != uid)
       throw FirebaseAuthException(code: 'no-current-user');
-    await _auth.signOut();
+    await NChatSessionClient.instance.signOut(uid);
   }
 }

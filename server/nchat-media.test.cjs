@@ -73,7 +73,8 @@ async function fixture(t, overrides = {}) {
   async function request(actor, path, data, method = 'POST', headers = {}, expected = 200) {
     const response = await fetch(`${endpoint}/${path}`, {method, headers: {
       ...(actor && {Authorization: `Bearer ${actor.idToken}`, 'X-Nova-Owner': actor.uid,
-        'X-Nova-Device': actor.device, 'X-Nova-Proof': actor.proof}),
+        'X-Nova-Device': actor.device, 'X-Nova-Proof': actor.proof,
+        ...(actor.sessionKey && {'X-Nova-Session': actor.sessionKey})}),
       'Content-Type': method === 'PUT' ? 'application/octet-stream' : 'application/json', ...headers,
     }, body: method === 'POST' ? JSON.stringify(data) : data});
     assert.match(response.headers.get('cache-control'), /no-store/);
@@ -174,6 +175,27 @@ integration('owner, profile and session checks bind key registration and keep ba
   await f.post(a, 'pending', {}, 403);
   await db.doc(`nchat_security/${b.uid}`).set({through: Math.ceil(Date.now() / 1000)});
   await f.post(b, 'register', {publicKey: b.publicKey}, 401);
+});
+
+integration('revoking one simultaneous login keeps the other hybrid recipient and its download rights', async t => {
+  const f = await fixture(t);
+  const [sender, phone] = await Promise.all([user(t), user(t)]);
+  const second = device(phone);
+  const room = await f.chat([sender,phone]);
+  const command = (actor,action,data={}) => f.request(actor,'nchatSecurity',{owner:actor.uid,action,...data});
+  for (const actor of [phone,second]) {
+    actor.sessionKey = randomBytes(32).toString('base64url')+'=';
+    await command(actor,'register',{model:'Phone',platform:'android',version:'1',os:'Android'});
+  }
+  await Promise.all([sender,phone,second].map(f.register));
+  const profile = await command(phone,'resume',await command(phone,'begin'));
+  const upload = transfer(room,[phone,second],{size:33});
+  await publish(f,sender,upload);
+  await command(phone,'revoke',{handle:profile.rows.find(row=>!row.current).handle});
+  await f.post(second,'grant',upload.ref,401);
+  assert.ok((await f.post(phone,'grant',upload.ref)).ticket);
+  const roster = await f.post(sender,'recipients',{room});
+  assert.deepEqual(roster.devices.map(row=>row.device),[phone.device]);
 });
 
 integration('offline delivery resumes after restart, publishes once and waits for all devices before deletion', async t => {

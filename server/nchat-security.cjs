@@ -7,33 +7,53 @@ const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {db, auth, messaging} = sdk('./lib/src/core/firebase.js');
 const {allow, valid, fail, text, uidKey, pick} = require('./nova-access-common.cjs');
 
-// Firebase does not issue a per-device revocation handle. A verified auth_time
-// survives token refresh. Sign-ins in the same second form one revocation group.
+// Firebase auth_time survives token rotation but is only precise to a second.
+// Keep the installation proof private, distinct from public handles and FCM IDs.
 const security = uid => db.doc(`nchat_security/${uid}`);
 const connections = new Map();
 const sessionLimit = 64;
 const historyLimit = 30;
 const recentSeconds = 180;
+const inactiveMs = 30 * 86400_000;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const publicFields = ['handle', 'model', 'name', 'platform', 'version', 'os', 'lastActive', 'trusted', 'signedIn'];
 
-function assertAllowed(state, time) {
-  if (!Number.isSafeInteger(time) || time <= 0 || state?.deleted || state?.deleting ||
-      (time <= state?.through && time !== state?.except) || state?.revoked?.includes(time)) {
-    fail('unauthenticated', 'session_revoked');
-  }
+function bindSession(claims, header) {
+  if (header !== undefined && !/^[\w-]{43}=$/.test(header)) fail('unauthenticated', 'invalid_session');
+  Object.defineProperty(claims, 'sessionKey', {value: header ? digest(header) : null});
+}
+
+const sameSession = (row, token) => row.time === token.auth_time && (row.key ?? null) === (token.sessionKey ?? null);
+const expired = row => Date.now() - row.lastActive >= inactiveMs;
+
+function sessionRevoked(state, token, current = state?.rows?.find(row => sameSession(row, token))) {
+  const time = token.auth_time;
+  if (!Number.isSafeInteger(time) || time <= 0 || state?.deleted || state?.deleting) return true;
+  if (token.sessionKey && state?.retired?.includes(token.sessionKey)) return true;
+  // Once a device is revoked, a refreshed Firebase token with the same login
+  // time cannot regain access by dropping or replacing its session header.
+  // Another already-registered device in that second retains its own proof.
+  if (current) return expired(current);
+  return state?.rows?.some(row => row.time === time && expired(row)) ||
+    (time <= state?.through && time !== state?.except) || state?.revoked?.includes(time) ||
+    (!token.sessionKey && state?.rows?.some(row => row.time === time && row.key));
+}
+
+function assertAllowed(state, token) {
+  const current = state?.rows?.find(row => sameSession(row, token)) ?? null;
+  if (sessionRevoked(state, token, current)) fail('unauthenticated', 'session_revoked');
+  return current;
 }
 
 async function checkNChatSession(claims, socket) {
-  const {uid, auth_time: time} = claims;
+  const {uid} = claims;
   if (claims.firebase.sign_in_provider === 'anonymous') return;
-  const state = (await security(uid).get()).data();
-  assertAllowed(state, time);
+  assertAllowed((await security(uid).get()).data(), claims);
   if (!socket || socket.destroyed) return;
   let clients = connections.get(uid);
   if (!clients) connections.set(uid, clients = new Map());
-  clients.set(socket, time);
+  clients.set(socket, {auth_time: claims.auth_time, sessionKey: claims.sessionKey});
   socket.once('close', () => {
     clients.delete(socket);
     if (!clients.size) connections.delete(uid);
@@ -41,14 +61,14 @@ async function checkNChatSession(claims, socket) {
 }
 
 function disconnect(uid, predicate) {
-  for (const [socket, time] of connections.get(uid) ?? []) {
-    if (predicate(time)) socket.destroy();
+  for (const [socket, token] of connections.get(uid) ?? []) {
+    if (predicate(token)) socket.destroy();
   }
 }
 
 async function hiddenDevices(uid) {
   const state = (await security(uid).get()).data();
-  return new Set((state?.rows ?? []).filter(row => row.hidden && row.push).map(row => row.push));
+  return new Set((state?.rows ?? []).filter(row => (row.hidden || expired(row)) && row.push).map(row => row.push));
 }
 
 function field(value, length) {
@@ -56,25 +76,34 @@ function field(value, length) {
   return value.trim();
 }
 
-function visible(state, time) {
+function visible(state, current) {
   return {
     alerts: state.alerts,
-    rows: state.rows.map(row => ({...pick(row, publicFields), current: row.time === time})),
+    rows: state.rows.filter(row => !expired(row)).map(row => ({...pick(row, publicFields), current: row === current})),
     activity: state.activity,
   };
 }
 
-function drop(state, row, now) {
+function sessionView(state, token) {
+  const current = assertAllowed(state, token);
+  allow(current);
+  return visible(state, current);
+}
+
+function retire(state, row) {
+  if (!row.key || state.retired.includes(row.key)) return;
+  state.retired.push(row.key);
+  if (state.retired.length > sessionLimit) state.retired.shift();
+}
+
+function drop(state, row, now, renewing = false) {
+  if (!renewing) retire(state, row);
   state.rows.splice(state.rows.indexOf(row), 1);
   if (row.time === state.except) state.except = 0;
-  if (row.time > state.through) state.revoked.push(row.time);
-  // Compact only a revoked prefix. Never discard a revocation on rotation.
+  if (row.time > state.through && !state.revoked.includes(row.time)) state.revoked.push(row.time);
   if (state.revoked.length > sessionLimit) {
-    const floor = Math.min(...state.rows.map(item => item.time), now) - 1;
-    if (floor > state.through) {
-      state.through = floor;
-      state.revoked = state.revoked.filter(t => t > floor);
-    }
+    state.through = Math.max(state.through, Math.min(...state.revoked, now));
+    state.revoked = state.revoked.filter(t => t > state.through);
   }
 }
 
@@ -108,10 +137,10 @@ async function exportAccount(uid, token) {
     preferences: settings.data()?.values ?? {}, activity: state.data()?.activity ?? []};
 }
 
-async function deleteAccount(uid, time) {
+async function deleteAccount(uid, token) {
   const ref = security(uid);
   await db.runTransaction(async tx => {
-    assertAllowed((await tx.get(ref)).data(), time);
+    requireVerified(assertAllowed((await tx.get(ref)).data(), token), nowSeconds());
     tx.set(ref, {deleting: true}, {merge: true});
   });
   disconnect(uid, () => true);
@@ -134,35 +163,41 @@ async function deleteAccount(uid, time) {
   return {deleted: true};
 }
 
+function requireVerified(current, now) {
+  if (!(current?.verifiedUntil >= now)) fail('failed-precondition', 'reauth_required');
+}
+
 async function run({auth: {uid, token}, data}) {
   const {action} = data;
   const time = token.auth_time;
   const now = nowSeconds();
   allow(uid === data.owner && token.firebase.sign_in_provider !== 'anonymous');
-  if (!['register', 'begin', 'leave'].includes(action)) {
-    if (!Number.isSafeInteger(time) || time < now - recentSeconds || time > now + 30) {
-      fail('failed-precondition', 'reauth_required');
-    }
-    if (action !== 'resume') {
-      const state = (await security(uid).get()).data();
-      assertAllowed(state, time);
-      if (!state?.rows.some(row => row.time === time && row.verifiedUntil >= now)) {
-        fail('failed-precondition', 'reauth_required');
-      }
-    }
+  const sensitive = !['register', 'begin', 'leave', 'resume'].includes(action);
+  if ((sensitive || action === 'resume') &&
+      (!Number.isSafeInteger(time) || time < now - recentSeconds || time > now + 30)) {
+    fail('failed-precondition', 'reauth_required');
   }
   if (action === 'delete') {
     valid(data.confirm === true);
-    return deleteAccount(uid, time);
+    return deleteAccount(uid, token);
   }
-  if (action === 'export') return exportAccount(uid, token);
+  if (action === 'export') {
+    requireVerified(assertAllowed((await security(uid).get()).data(), token), now);
+    return exportAccount(uid, token);
+  }
   const ref = security(uid);
   const removed = [];
   const alert = new Set();
   const result = await db.runTransaction(async tx => {
-    const state = {through: 0, except: 0, alerts: true, revoked: [], rows: [], activity: [], ...(await tx.get(ref)).data()};
-    assertAllowed(state, time);
-    let current = state.rows.find(row => row.time === time);
+    const state = {through: 0, except: 0, alerts: true, revoked: [], retired: [], rows: [], activity: [], ...(await tx.get(ref)).data()};
+    let current = assertAllowed(state, token);
+    let challenge;
+    if (sensitive) requireVerified(current, now);
+    for (const stale of state.rows.filter(expired)) {
+      removed.push(stale);
+      drop(state, stale, now);
+      record(state, stale, 'expired');
+    }
     if (action === 'leave' && !current) return {};
     if (action === 'register') {
       const details = {model: field(data.model, 90), platform: field(data.platform, 24),
@@ -171,6 +206,19 @@ async function run({auth: {uid, token}, data}) {
         valid(uidKey(data.push));
         details.push = data.push;
       }
+      if (!current && token.sessionKey) {
+        // Migrate an existing timestamp-only row in place, retaining its name
+        // and activity. Never transfer any outstanding verification grant.
+        const legacy = state.rows.find(row => row.time === time && !row.key);
+        if (legacy) {
+          removed.push({...legacy});
+          legacy.key = token.sessionKey;
+          delete legacy.proof;
+          delete legacy.until;
+          delete legacy.verifiedUntil;
+          current = legacy;
+        }
+      }
       if (!current) {
         if (state.rows.length >= sessionLimit) {
           const oldest = state.rows.reduce((a, b) => a.lastActive < b.lastActive ? a : b);
@@ -178,7 +226,9 @@ async function run({auth: {uid, token}, data}) {
           drop(state, oldest, now);
           record(state, oldest, 'revoke');
         }
-        current = {handle: randomUUID(), time, signedIn: time * 1000, name: '', trusted: false, ...details};
+        const name = data.deviceName == null ? '' : field(data.deviceName, 48);
+        current = {handle: randomUUID(), time, key: token.sessionKey ?? null,
+          signedIn: time * 1000, name, trusted: false, ...details};
         if (state.alerts) {
           for (const row of state.rows) if (row.push && row.push !== details.push) alert.add(row.push);
         }
@@ -191,29 +241,31 @@ async function run({auth: {uid, token}, data}) {
       valid(typeof data.proof === 'string' && data.proof.length === 36);
       const proof = digest(data.proof);
       const old = state.rows.find(row => row.proof === proof && row.until >= now);
-      allow(old && (!current || old === current));
+      allow(old && (!current || old === current) && (old.key ?? null) === (token.sessionKey ?? null));
       delete old.proof;
       delete old.until;
       old.verifiedUntil = now + recentSeconds;
       if (old.time !== time) {
         removed.push(old);
-        drop(state, old, now);
-        state.rows.push({...old, time, lastActive: Date.now()});
+        drop(state, old, now, true);
+        current = {...old, time, lastActive: Date.now()};
+        state.rows.push(current);
       }
     } else {
       if (!current) fail('failed-precondition', 'register_required');
       if (action === 'begin') {
-        const proof = randomUUID();
-        current.proof = digest(proof);
+        challenge = randomUUID();
+        current.proof = digest(challenge);
         current.until = now + recentSeconds;
-        tx.set(ref, state);
-        return {proof};
-      }
-      if (action === 'others') {
+      } else if (action === 'others') {
         state.through = now;
-        state.except = time;
+        state.except = current.key ? 0 : time;
         state.revoked = state.revoked.filter(t => t > now);
-        removed.push(...state.rows.filter(row => row !== current));
+        for (const row of state.rows) {
+          if (row === current) continue;
+          retire(state, row);
+          removed.push(row);
+        }
         state.rows = [current];
         record(state, current, 'others');
       } else if (action === 'alerts') {
@@ -240,12 +292,13 @@ async function run({auth: {uid, token}, data}) {
       if (row.push && !state.rows.some(other => other.push === row.push)) tx.delete(db.doc(`users/${uid}/devices/${row.push}`));
     }
     tx.set(ref, state);
-    return action === 'leave' ? {} : visible(state, time);
+    if (challenge) return {proof: challenge};
+    return action === 'leave' ? {} : visible(state, current);
   });
-  if (action === 'others') disconnect(uid, t => t !== time);
-  else if (removed.length) disconnect(uid, t => removed.some(row => row.time === t));
+  if (action === 'others') disconnect(uid, other => other.auth_time !== time || other.sessionKey !== token.sessionKey);
+  else if (removed.length) disconnect(uid, other => removed.some(row => sameSession(row, other)));
   if (alert.size) alertDevices(uid, [...alert]).catch(() => console.warn('security_alert_delivery_failed'));
   return result;
 }
 
-module.exports = {nchatSecurity: {run}, checkNChatSession, hiddenDevices};
+module.exports = {nchatSecurity: {run}, bindSession, checkNChatSession, sessionView, sessionRevoked, hiddenDevices};

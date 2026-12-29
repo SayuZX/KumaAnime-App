@@ -5,8 +5,8 @@ const {unavailable} = require('../nova-access-reads.cjs');
 const {mayAccess} = require('../../functions/lib/src/nchat/privacy.js');
 
 const removals = ['leave', 'kick', 'ban', 'clan.leave', 'clan.kick'];
-const revoked = (state, time) => state?.deleted || state?.deleting ||
-  (time <= state?.through && time !== state?.except) || state?.revoked?.includes(time);
+const {sessionRevoked} = require('../nchat-security.cjs');
+const revoked = (state, row) => sessionRevoked(state, {auth_time: row.session, sessionKey: row.sessionKey});
 
 // Both NChat Space and clan mutations append an activity in the roster
 // transaction. A rejoin (even between two polls or during restart) cannot
@@ -42,7 +42,7 @@ function revocation(ctx) {
     const denied = [];
     const members = new Map();
     for (const target of targets) {
-      const {uid, session} = target;
+      const {uid} = target;
       if (!members.has(uid)) {
         let state = null;
         if (room.participants.includes(uid) && !unavailable(room, uid, message) &&
@@ -53,12 +53,12 @@ function revocation(ctx) {
         members.set(uid, state);
       }
       const state = members.get(uid);
-      if (!state || revoked(state, session)) denied.push(target);
+      if (!state || revoked(state, target)) denied.push(target);
     }
     return denied;
   }
   async function prune(item) {
-    const targets = statement('SELECT uid,device,session FROM recipients WHERE id=? AND revoked=0 AND acknowledged=0').all(item.id);
+    const targets = statement('SELECT uid,device,session,sessionKey FROM recipients WHERE id=? AND revoked=0 AND acknowledged=0').all(item.id);
     const denied = await db.runTransaction(tx => review(tx, item, targets), {readOnly: true});
     if (!denied.length) return;
     store.atomic(() => {

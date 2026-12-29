@@ -12,7 +12,8 @@ const dir = mkdtempSync(join(tmpdir(), 'nchat-security-'));
 process.env.NOVA_DATABASE = join(dir, 'test.sqlite');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {db} = sdk('./lib/src/core/firebase.js');
-const {nchatSecurity, checkNChatSession, hiddenDevices} = require('./nchat-security.cjs');
+const {nchatSecurity, checkNChatSession, hiddenDevices, bindSession} = require('./nchat-security.cjs');
+const {readData} = require('./nova-access.cjs');
 const now = Math.floor(Date.now() / 1000);
 const claims = (uid, time) => ({uid, auth_time: time, firebase: {sign_in_provider: 'password'}});
 const run = (token, action, data = {}) => nchatSecurity.run({auth: {uid: token.uid, token}, data: {owner: token.uid, action, ...data}});
@@ -87,6 +88,77 @@ test('logout others also revokes unregistered older clients but permits future s
   await checkNChatSession(claims('dee', Math.floor(Date.now() / 1000) + 1));
   await run(current, 'leave');
   await assert.rejects(checkNChatSession(current), {code: 'unauthenticated'});
+});
+
+function device(uid, time, letter) {
+  const token = claims(uid, time);
+  bindSession(token, `${letter.repeat(43)}=`);
+  return token;
+}
+
+test('same-second logins are separate; neither a refreshed nor an unbound token can resurrect a revoked row', async () => {
+  const first = device('simultaneous', now, 'a');
+  const second = device(first.uid, now, 'b');
+  const {rows: [phone]} = await register(first);
+  const registry = await register(second, {deviceName:'Tablet'});
+  assert.equal(registry.rows.length, 2);
+  assert.equal(registry.rows[0].current, false);
+  assert.equal(registry.rows[1].current, true);
+  assert.notEqual(registry.rows[1].handle, phone.handle);
+  const path = `nchat_security/${first.uid}`;
+  const read = async token => (await readData(db, token, {path})).docs[0].data;
+  await assert.rejects(read(device('other', now, 'a')), {code:'permission-denied'});
+  await assert.rejects(read(device(first.uid, now, 'c')), {code:'permission-denied'});
+  const proof = await run(first, 'begin');
+  await assert.rejects(run(second, 'resume', proof), {code:'permission-denied'});
+  await run(first, 'resume', proof);
+  const view = await read(first);
+  assert.doesNotMatch(JSON.stringify(view), /"(?:key|proof|push|verifiedUntil|time|through|revoked)"/);
+  assert.equal(view.rows.find(item => item.current).handle, phone.handle);
+  await run(first, 'revoke', {handle: registry.rows[1].handle});
+  for (const replay of [second, device(first.uid, now, 'b'), device(first.uid, now, 'c'), claims(first.uid, now)]) {
+    await assert.rejects(checkNChatSession(replay), {code:'unauthenticated'});
+    await assert.rejects(register(replay), {code:'unauthenticated'});
+  }
+  assert.equal((await register(first)).rows.length, 1);
+  // A refreshed credential may reflect another login's auth_time. An old
+  // installation proof must not become usable just because the claim moved.
+  await assert.rejects(checkNChatSession(device(first.uid, now + 1, 'b')), {code:'unauthenticated'});
+  const relogin = device(first.uid, now + 1, 'd');
+  assert.equal((await register(relogin)).rows.length, 2);
+  await run(first, 'others');
+  await checkNChatSession(first);
+  await assert.rejects(checkNChatSession(second), {code:'unauthenticated'});
+  await assert.rejects(checkNChatSession(relogin), {code:'unauthenticated'});
+});
+
+test('an expired installation is not renewable and its push registration is removed on the next activity', async () => {
+  const stale = device('inactive', now - 31 * 86400, 'a');
+  const ref = db.doc(`nchat_security/${stale.uid}`);
+  const push = db.doc(`users/${stale.uid}/devices/sleeping`);
+  await push.set({notificationsAllowed:false});
+  await register(stale, {push: 'sleeping'});
+  const rows = (await ref.get()).get('rows');
+  rows[0].lastActive = Date.now() - 31 * 86400_000;
+  await ref.update({rows});
+  await assert.rejects(checkNChatSession(stale), {code:'unauthenticated'});
+  await assert.rejects(register(stale), {code:'unauthenticated'});
+  const result = await register(device(stale.uid, now, 'b'));
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.activity[1].event, 'expired');
+  assert.equal((await push.get()).exists, false);
+});
+
+test('upgrading a legacy login keeps the public handle and rejects its unbound token', async () => {
+  const old = claims('upgrade', now);
+  const row = (await register(old)).rows[0];
+  const signed = device(old.uid, now, 'x');
+  const result = await register(signed);
+  assert.equal(result.rows[0].handle, row.handle);
+  assert.equal(result.rows.length, 1);
+  await assert.rejects(checkNChatSession(old), {code:'unauthenticated'});
+  await run(signed, 'leave');
+  await assert.rejects(checkNChatSession(signed), {code:'unauthenticated'});
 });
 
 test('export excludes device credentials and internal profile metadata', async () => {

@@ -24,7 +24,7 @@ const {novaLeaderboard} = require('./leaderboard.cjs');
 const {socialProfile} = require('./social-profile.cjs');
 const {nchatCallRoom} = require('./call-rooms.cjs');
 const {nchatSearch} = require('./nchat-search.cjs');
-const {nchatSecurity, checkNChatSession} = require('./nchat-security.cjs');
+const {nchatSecurity, bindSession, checkNChatSession} = require('./nchat-security.cjs');
 const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
 const {mountLive} = require('./nova-live.cjs');
 const {mountMedia} = require('./media/index.cjs');
@@ -103,6 +103,7 @@ function gateway({mode}) {
       sessions.set(claims.uid, {authTime: claims.auth_time, until: now + 60_000, check});
       await check;
     } else await cached.check;
+    bindSession(claims, req.headers['x-nova-session']);
     await checkNChatSession(claims, req.headers.upgrade?.toLowerCase() === 'websocket' ? req.socket : null);
     return claims;
   }
