@@ -9,8 +9,8 @@ import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/clans/clan_guild.dart';
 import 'package:kumaanime/features/nchat/communities/space_board.dart';
 import 'package:kumaanime/features/nchat/moderation/space_activity.dart';
-import 'package:kumaanime/features/nchat/widgets/space_controls.dart'
-    show SpaceBody;
+import 'package:kumaanime/features/nchat/widgets/room_members.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
@@ -57,8 +57,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
   bool _ended = false;
   bool get _active =>
       mounted && !_ended && _owner != null && _service.uid == _owner;
-  final Map<String, Map<String, String>> _cards = {};
-  final _fetching = <String>{};
+  final _cards = RoomMembers(ChatService.instance.watchMemberCards);
   late Stream<List<ClanJoinRequest>> _requests = _service.watchRequests(
     widget.clanId,
   );
@@ -74,6 +73,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
 
   ClanConfig _config = ClanService.instance.cachedConfig;
   _ClanTab? _selectedTab;
+  final _scroll = NovaProfileScroll<_ClanTab>();
   bool _busy = false;
   bool _moderator = false;
   DateTime? _kickCooldown;
@@ -90,7 +90,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
           return;
         setState(() {
           _ended = true;
-          _cards.clear();
+          _cards.sync(const [], active: false);
         });
       });
     }
@@ -140,42 +140,26 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
   @override
   void dispose() {
     unawaited(_auth?.cancel());
+    _cards.dispose();
     _progress.dispose();
     _roster.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   String get _me => _service.uid ?? '';
 
-  Future<void> _loadCards(Iterable<String> uids) async {
-    final missing = uids
-        .where((u) => !_cards.containsKey(u) && _fetching.add(u))
-        .toList();
-    if (missing.isEmpty) return;
-    final List<Map<String, String>> infos;
-    try {
-      infos = await ChatService.instance.memberInfos(missing);
-    } on Exception {
-      if (mounted)
-        AppNotification.error(AppLocalizations.of(context).clanErrGeneric);
-      return;
-    } finally {
-      _fetching.removeAll(missing);
-    }
-    if (!_active) return;
-    setState(() {
-      for (final info in infos) {
-        final id = info['uid'] ?? '';
-        if (id.isNotEmpty) _cards[id] = info;
-      }
-      for (final id in missing) {
-        _cards.putIfAbsent(id, () => {'uid': id});
-      }
-    });
+  Widget _directory(Iterable<String> users, Widget Function() build) {
+    final ids = users.toList()..sort();
+    _cards.sync(ids, active: TickerMode.valuesOf(context).enabled);
+    return ListenableBuilder(
+      listenable: _cards.directory,
+      builder: (_, _) => build(),
+    );
   }
 
-  String _nameOf(String uid) {
-    final card = _cards[uid];
+  String _nameOf(String uid, [Map<String, String>? fallback]) {
+    final card = _cards[uid] ?? fallback;
     final nick = card?['nickname'] ?? '';
     if (nick.isNotEmpty) return nick;
     final user = card?['username'] ?? '';
@@ -255,27 +239,24 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
             final perms = ClanPermissions(memberSnap.data);
             return Scaffold(
               backgroundColor: palette.background,
-              appBar: FluentAppBar(
-                title: clan.name,
-                actions: [
-                  AppIconButton(
-                    icon: AppIcons.ranking,
-                    tooltip: loc.ncLeaderboard,
-                    onPressed: () => AndroidClanLeaderboardPage.open(context),
-                  ),
-                  NChatOverflowMenuButton(
-                    entriesBuilder: () =>
-                        _clanMenuEntries(clan, perms, _roster.value),
-                  ),
-                ],
-              ),
+              appBar: memberSnap.hasError ||
+                      memberSnap.connectionState == ConnectionState.waiting
+                  ? FluentAppBar(title: clan.name)
+                  : null,
               body: memberSnap.hasError
                   ? ClanRetry(
                       onRetry: () => setState(() => _roleStream = _watchRole()),
                     )
                   : memberSnap.connectionState == ConnectionState.waiting
                   ? const Center(child: AppLoading())
-                  : SpaceBody(child: _body(loc, clan, perms)),
+                  : LayoutBuilder(
+                      builder: (context, box) => _body(
+                        loc,
+                        clan,
+                        perms,
+                        NovaProfileMetrics.inset(context, box.maxWidth),
+                      ),
+                    ),
             );
           },
         );
@@ -283,7 +264,12 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
     );
   }
 
-  Widget _body(AppLocalizations loc, Clan clan, ClanPermissions perms) {
+  Widget _body(
+    AppLocalizations loc,
+    Clan clan,
+    ClanPermissions perms,
+    double inset,
+  ) {
     final tabs = [
       if (perms.isMember) _ClanTab.guild,
       _ClanTab.members,
@@ -292,26 +278,13 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
         _ClanTab.requests,
     ];
     final tab = tabs.contains(_selectedTab) ? _selectedTab! : tabs.first;
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ValueListenableBuilder<Clan?>(
-                  valueListenable: _progress,
-                  builder: (context, current, _) =>
-                      ClanHeaderCard(clan: current ?? clan, config: _config),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                if (perms.isMember)
-                  _memberActions(loc, clan)
-                else
-                  _visitorActions(loc, clan),
-                const SizedBox(height: AppSpacing.md),
-                FluentSegmented<_ClanTab>(
+    if (tab == _ClanTab.guild) _cards.sync(const [], active: false);
+    final toolbar = NovaProfileMetrics.toolbar(context);
+    final strip = Material(
+      color: context.appColors.background,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: inset, vertical: AppSpacing.md),
+        child: FluentSegmented<_ClanTab>(
                   values: tabs,
                   selected: tab,
                   margin: EdgeInsets.zero,
@@ -322,15 +295,60 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
                     _ClanTab.ranking => loc.clanTabRanking,
                     _ClanTab.requests => loc.clanTabRequests,
                   },
-                  onChanged: (t) => setState(() => _selectedTab = t),
-                ),
-                const SizedBox(height: AppSpacing.md),
-              ],
+          onChanged: (t) {
+            if (t == tab) return;
+            _scroll.switchTo(tab, t);
+            setState(() => _selectedTab = t);
+          },
+        ),
+      ),
+    );
+    return _scroll.track(CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        NovaCollapsingAppBar(
+          title: clan.name,
+          expandedTitle: loc.ncClanInfo,
+          actions: [
+            AppIconButton(
+              icon: AppIcons.ranking,
+              tooltip: loc.ncLeaderboard,
+              onPressed: () => AndroidClanLeaderboardPage.open(context),
             ),
+            NChatOverflowMenuButton(
+              size: AppSpacing.touchTarget,
+              entriesBuilder: () => _clanMenuEntries(clan, perms, _roster.value),
+            ),
+          ],
+        ),
+        SliverToBoxAdapter(
+          child: ValueListenableBuilder<Clan?>(
+            valueListenable: _progress,
+            builder: (context, current, _) =>
+                ClanHeaderCard(clan: current ?? clan, config: _config),
           ),
         ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(inset, AppSpacing.md, inset, 0),
+            child: perms.isMember
+                ? _memberActions(loc, clan)
+                : _visitorActions(loc, clan),
+          ),
+        ),
+        SliverLayoutBuilder(
+          builder: (context, geometry) {
+            _scroll.pinnedOffset = geometry.precedingScrollExtent - toolbar;
+            return PinnedHeaderSliver(child: strip);
+          },
+        ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            0,
+            inset,
+            MediaQuery.paddingOf(context).bottom + AppSpacing.xxxl,
+          ),
           sliver: switch (tab) {
             _ClanTab.guild => SliverToBoxAdapter(
               child: ValueListenableBuilder<Clan?>(
@@ -348,8 +366,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
             ),
             _ => ValueListenableBuilder<List<ClanMember>>(
               valueListenable: _roster,
-              builder: (context, members, _) {
-                unawaited(_loadCards(members.map((m) => m.uid)));
+              builder: (context, members, _) => _directory(members.map((m) => m.uid), () {
                 final rows = tab == _ClanTab.ranking
                     ? members
                     : ([...members]..sort((a, b) {
@@ -384,12 +401,12 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
                     );
                   },
                 );
-              },
+              }),
             ),
           },
         ),
       ],
-    );
+    ));
   }
 
   Widget _memberActions(AppLocalizations loc, Clan clan) {
@@ -625,8 +642,8 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
         final requests = snap.data ?? const <ClanJoinRequest>[];
         if (snap.connectionState == ConnectionState.waiting)
           return const Center(child: AppLoading());
-        unawaited(_loadCards(requests.map((r) => r.uid)));
         if (requests.isEmpty) {
+          _cards.sync(const [], active: false);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
             child: Center(
@@ -637,7 +654,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
             ),
           );
         }
-        return _group([
+        return _directory(requests.map((r) => r.uid), () => _group([
           for (final req in requests)
             FluentTile(
               leading: FluentAvatar(
@@ -685,7 +702,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
                 ],
               ),
             ),
-        ]);
+        ]));
       },
     );
   }
@@ -814,12 +831,13 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
     }
     final successor = ClanMember.successor(members);
     if (successor != null) {
-      await _loadCards([successor.uid]);
-      if (!mounted) return;
+      final successorCard = _cards[successor.uid] ??
+          await ChatService.instance.peerInfo(successor.uid);
+      if (!_active) return;
       final ok = await AppDialog.confirm(
         context,
         title: loc.ncLeaveClan,
-        body: loc.clanLeaveHandover(_nameOf(successor.uid)),
+        body: loc.clanLeaveHandover(_nameOf(successor.uid, successorCard)),
         confirmLabel: loc.ncLeaveClan,
         danger: true,
       );
@@ -1011,7 +1029,6 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
     final name = (picked['nickname'] ?? '').isNotEmpty
         ? picked['nickname']!
         : uid;
-    _cards[uid] = picked;
     await _runGlobal(
       () => _service.addMember(clan.id, uid),
       success: loc.clanMemberAdded(name),

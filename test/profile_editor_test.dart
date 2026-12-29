@@ -119,6 +119,10 @@ void main() {
       expect(name.didExceedMaxLines, isFalse);
       expect(find.byType(AppIconButton), findsNothing);
       await show(const EditProfilePage(), 'editor');
+      final cover = tester.getRect(find.byType(NovaProfileBanner));
+      expect(cover.topLeft, Offset.zero);
+      expect(cover.right, size.width);
+      expect(tester.getCenter(find.byType(NovaProfileAvatar)).dy, cover.bottom);
       expect(find.text('@alyarose'), findsOneWidget);
       expect(
         tester
@@ -243,7 +247,14 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'Alya Rose');
     await settle();
-    expect(find.text('Alya Rose'), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(NChatProfileHeader),
+        matching: find.text('Alya Rose'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, 'Alya Rose');
     expect(SocialService.instance.nickname, 'Alya');
     await tap(find.byTooltip('Back'));
     await settle();

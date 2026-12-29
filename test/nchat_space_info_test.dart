@@ -11,6 +11,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
 import 'package:kumaanime/features/nchat/groups/space_media.dart';
 import 'package:kumaanime/features/nchat/members/space_members.dart';
+import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,6 +69,61 @@ void main() {
     });
   });
 
+  testWidgets('contact banner updates without moving the reader or toolbar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 720);
+    addTearDown(tester.view.reset);
+    final loc = lookupAppLocalizations(const Locale('en'));
+    const room = Conversation(id: 'contact', participants: ['reader', 'friend']);
+    Widget page(String banner) => _app(
+      NChatInfoScaffold(
+        room: room,
+        title: loc.nciContact,
+        compactTitle: 'Raihan',
+        primaryTab: loc.ncProfile,
+        header: NChatInfoHeader(
+          room: room,
+          actions: const [],
+          identity: NChatProfileHeader(
+            uid: 'friend',
+            document: {'displayName': 'Raihan', 'bannerUrl': banner},
+            focalPoint: Alignment.topRight,
+          ),
+        ),
+        slivers: const [SliverToBoxAdapter(child: SizedBox(height: 1200))],
+        media: SpaceMedia(room: room),
+      ),
+    );
+    await tester.pumpWidget(page(_art('profile_banner.jpg')));
+    await tester.pumpAndSettle();
+    final cover = find.byType(NovaProfileBanner);
+    final artwork = find.descendant(of: cover, matching: find.byType(Image));
+    final original = tester.widget<Image>(artwork);
+    expect(original.alignment, Alignment.topRight);
+    expect(original.fit, BoxFit.cover);
+    expect(tester.getTopLeft(cover), Offset.zero);
+    expect(tester.getSize(cover).width, 375);
+    await tester.runAsync(() => precacheImage(original.image, tester.element(artwork)));
+    await tester.pumpAndSettle();
+    await captureNova(tester, '19-contact-375');
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
+    scroll.jumpTo(32);
+    await tester.pumpAndSettle();
+    final before = tester.getRect(cover);
+    await tester.pumpWidget(page(_art('mitsuha.jpg')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Image>(artwork).image, isNot(original.image));
+    expect(tester.getRect(cover), before);
+    expect(scroll.offset, 32);
+    await tester.pumpWidget(page(''));
+    await tester.pumpAndSettle();
+    expect(artwork, findsNothing);
+    expect(tester.getRect(cover), before);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'clan tabs keep member and media queries, category, sort, disclosure and scroll independently',
     (tester) async {
@@ -81,6 +137,7 @@ void main() {
         clanId: 'hti',
         name: 'Hujatan Teknologi',
         avatar: _art('owner.webp'),
+        banner: _art('profile_banner.jpg'),
         participants: [for (final name in _names) name.$2],
       );
       final members = TextEditingController();
@@ -182,6 +239,12 @@ void main() {
           tester.getTopLeft(buttons.last).dy,
         );
         expect(tester.getRect(find.text('Leader')).right, lessThan(width));
+        final cover = tester.getRect(find.byType(NovaProfileBanner));
+        final avatar = tester.getRect(find.byType(NovaProfileAvatar));
+        expect(cover.topLeft, Offset.zero);
+        expect(cover.right, width);
+        expect(avatar.center, Offset(width / 2, cover.bottom));
+        expect(tester.getTopLeft(find.byTooltip(loc.navMore)).dy, greaterThanOrEqualTo(24));
         await captureNova(tester, '03-clan-members-${width.toInt()}');
       }
       tester.view.physicalSize = const Size(393, 600);
@@ -205,6 +268,13 @@ void main() {
       final membersOffset = scroll.offset;
       expect(membersOffset, greaterThan(100));
       expect(find.text(loc.ncClanInfo), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(NovaCollapsingAppBar),
+          matching: find.text(room.name),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text(loc.ncMedia));
       await tester.pumpAndSettle();
       expect(find.byType(NovaMemberSearch), findsNothing);

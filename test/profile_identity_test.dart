@@ -111,7 +111,6 @@ const _visitor = <String, dynamic>{
 
 Widget _host(
   Widget child, {
-  bool visitor = false,
   bool light = false,
   double scale = 1,
   bool reduced = true,
@@ -136,10 +135,7 @@ Widget _host(
     ),
     child: child!,
   ),
-  home: Scaffold(
-    appBar: visitor ? const FluentAppBar(title: 'View profile') : null,
-    body: child,
-  ),
+  home: Scaffold(body: child),
 );
 
 Widget _layout(
@@ -161,7 +157,7 @@ Widget _layout(
     access: access,
     accessFailure: failure,
     onRetry: retry,
-    showBack: repo.self,
+    showBack: true,
     heroTag: 'profile-avatar',
     actions: ProfileActionBar(
       status: relationship,
@@ -211,7 +207,6 @@ void main() {
               'wishlistPrivacy': false,
             },
           ),
-          visitor: true,
         ),
       );
       await _settleArt(tester);
@@ -281,15 +276,16 @@ void main() {
     await tester.pumpWidget(_host(_layout(repo, owner, actions.add)));
     await _settleArt(tester);
     final avatar = tester.getRect(find.byType(WraithAvatarDecoration));
-    final cover = tester.getRect(
-      find
-          .descendant(
-            of: find.byType(NChatProfileHeader),
-            matching: find.byType(AspectRatio),
-          )
-          .first,
+    final cover = tester.getRect(find.byType(NovaProfileBanner));
+    expect(cover.topLeft, Offset.zero);
+    expect(cover.right, tester.view.physicalSize.width);
+    expect(
+      tester.widget<Image>(find.descendant(
+        of: find.byType(NovaProfileBanner),
+        matching: find.byType(Image),
+      )).fit,
+      BoxFit.cover,
     );
-    expect(cover.width / cover.height, closeTo(3, .01));
     expect(avatar.center.dy, closeTo(cover.bottom, 4));
     expect(find.text('157 / 400 XP'), findsOneWidget);
     expect(find.text('The Paper Sky'), findsOneWidget);
@@ -366,7 +362,7 @@ void main() {
       expect(find.text('Message'), findsNothing);
       await tester.tap(find.text('Board'));
       await tester.pumpAndSettle();
-      expect(find.text('Reconnect to see this profile.'), findsOneWidget);
+      expect(find.text(lookupAppLocalizations(const Locale('en')).novaRequestTimeout), findsOneWidget);
       expect(find.text('This section is private.'), findsNothing);
       expect(find.textContaining('sensitive backend'), findsNothing);
       expect(repo.reads, isEmpty);
@@ -460,6 +456,66 @@ void main() {
       expect(find.text('Early Supporter'), findsOneWidget);
       expect(find.text('Translator'), findsOneWidget);
       expect(repo.reads, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'cover reaches the status bar, scales artwork and restores a deep tab offset',
+    (tester) async {
+      await _screen(tester);
+      final repo = _ProfileFixture(owner: true);
+      final document = {
+        ..._visitor,
+        'avatarDecorationId': 'none',
+        'bio': List.filled(80, 'Weekend watch party').join('\n'),
+        'bannerUrl': 'data:image/webp;base64,${base64Encode(File('assets/decorations/banners/galaxy.webp').readAsBytesSync())}',
+      };
+      tester.view.padding = FakeViewPadding(top: 32);
+      for (final (size, light, reduced) in [
+        (const Size(320, 640), false, false),
+        (const Size(1024, 768), true, true),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(_host(
+          _layout(repo, document, (_) {}),
+          light: light,
+          reduced: reduced,
+        ));
+        await _settleArt(tester);
+        final cover = find.byType(NovaProfileBanner);
+        final art = find.descendant(of: cover, matching: find.byType(Image));
+        final avatar = find.byType(NovaProfileAvatar);
+        final bar = find.byType(NovaCollapsingAppBar);
+        final name = find.descendant(of: bar, matching: find.text('Michael Jackson'));
+        final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
+        final expanded = tester.getRect(cover);
+        expect(expanded.topLeft, Offset.zero);
+        expect(expanded.right, size.width);
+        expect(tester.getTopLeft(find.byTooltip('Back')).dy, greaterThanOrEqualTo(32));
+        expect(tester.getRect(avatar).center.dy, closeTo(expanded.bottom, 1));
+        expect(name, findsNothing);
+        await captureNova(tester, '19-profile-expanded-${size.width.toInt()}');
+        final initialWidth = tester.getRect(avatar).width;
+        scroll.jumpTo(48);
+        await tester.pump();
+        final offset = tester.getRect(art).top;
+        expect(offset, reduced ? equals(-48.0) : inExclusiveRange(-48, 0));
+        expect(tester.getRect(avatar).width, reduced ? equals(initialWidth) : lessThan(initialWidth));
+        scroll.jumpTo(460);
+        await tester.pumpAndSettle();
+        expect(name, findsOneWidget);
+        expect(tester.getTopLeft(find.text('Board')).dy, greaterThanOrEqualTo(32 + kToolbarHeight));
+        await captureNova(tester, '19-profile-collapsed-${size.width.toInt()}');
+        final originalOffset = scroll.offset;
+        await tester.tap(find.text('Board'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Main'));
+        await tester.pumpAndSettle();
+        expect(scroll.offset, closeTo(originalOffset, .1));
+        scroll.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 

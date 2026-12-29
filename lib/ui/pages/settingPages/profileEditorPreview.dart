@@ -1,5 +1,4 @@
 import 'package:kumaanime/core/social/userProfile.dart';
-import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/nchat/profile/header.dart';
@@ -23,9 +22,7 @@ class ProfileEditorPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final social = SocialService.instance;
-    return AppSurface(
-      radius: AppRadius.xl,
-      child: ValueListenableBuilder<UserProfile>(
+    return ValueListenableBuilder<UserProfile>(
         valueListenable: social.profileNotifier,
         builder: (context, _, _) => NChatProfileHeader(
           uid: social.uid ?? '',
@@ -36,7 +33,6 @@ class ProfileEditorPreview extends StatelessWidget {
           onPhoto: onPhoto,
           onBanner: onBanner,
         ),
-      ),
     );
   }
 }

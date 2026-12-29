@@ -3,12 +3,14 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatViewers.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,6 +42,8 @@ class NovaGroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
+    final accent = spaceColor(room.theme, colors.accent);
+    final motion = !NovaProfileMetrics.reduced(context);
     final count = room.participants.length;
     final subscribers = room.subscriberCount < count
         ? count
@@ -65,16 +69,36 @@ class NovaGroupHeader extends StatelessWidget {
             onTap: onCall!,
           ),
       ],
-      identity: Column(
-        children: [
-          SpaceIdentity(
-            heroTag: NChatTokens.reduceMotion ? null : 'nchat-room:${room.id}',
+      identity: LayoutBuilder(
+        builder: (context, box) {
+          final photo = FluentAvatar(
             name: room.name,
             avatar: room.avatar,
-            banner: room.banner,
-            theme: room.theme,
-          ),
-          const SizedBox(height: AppSpacing.sm),
+            ring: accent,
+            size: NovaProfileMetrics.diameter(box.maxWidth),
+          );
+          return NovaProfileHeader(
+            centered: true,
+            banner: NovaProfileBanner(
+              image: fluentImageProvider(room.banner),
+              label: loc.clanBanner,
+              accent: accent,
+              tint: colors.tint(accent),
+              onTap: room.banner.isEmpty
+                  ? null
+                  : () => NChatImageViewer.open(context, room.banner),
+            ),
+            avatar: NovaProfileAvatar(
+              label: room.name,
+              onTap: room.avatar.isEmpty
+                  ? null
+                  : () => NChatImageViewer.open(context, room.avatar),
+              child: motion
+                  ? Hero(tag: 'nchat-room:${room.id}', child: photo)
+                  : photo,
+            ),
+            child: Column(
+              children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -129,7 +153,10 @@ class NovaGroupHeader extends StatelessWidget {
               ],
             ),
           ),
-        ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }

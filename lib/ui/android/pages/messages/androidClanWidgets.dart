@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:kumaanime/core/auth/services/roleGate.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatViewers.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
@@ -308,57 +310,32 @@ class ClanHeaderCard extends StatelessWidget {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     final level = config.levelFor(clan.totalXp);
-    final banner = fluentImageProvider(clan.bannerUrl);
-    return AppSurface(
-      radius: AppRadius.lg,
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: banner == null ? 68 : 112,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                if (banner != null)
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(AppRadius.lg),
-                    ),
-                    child: Container(
-                      height: 84,
-                      width: double.infinity,
-                      color: palette.accentSoft,
-                      child: Image(
-                        image: banner,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  left: AppSpacing.lg,
-                  bottom: 0,
-                  child: FluentAvatar(
-                    avatar: clan.iconUrl,
-                    name: clan.name,
-                    size: 56,
-                    ring: palette.layer,
-                  ),
-                ),
-              ],
-            ),
+    return LayoutBuilder(
+      builder: (context, box) => NovaProfileHeader(
+        banner: NovaProfileBanner(
+          image: fluentImageProvider(clan.bannerUrl),
+          label: loc.clanBanner,
+          accent: palette.accent,
+          tint: palette.accentSoft,
+          onTap: clan.bannerUrl.isEmpty
+              ? null
+              : () => NChatImageViewer.open(context, clan.bannerUrl),
+        ),
+        avatar: NovaProfileAvatar(
+          label: clan.name,
+          onTap: clan.iconUrl.isEmpty
+              ? null
+              : () => NChatImageViewer.open(context, clan.iconUrl),
+          child: FluentAvatar(
+            avatar: clan.iconUrl,
+            name: clan.name,
+            size: NovaProfileMetrics.diameter(box.maxWidth),
+            ring: palette.accent,
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              AppSpacing.lg,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
                 Row(
                   children: [
                     if (_emblems[clan.emblem] case final icon?) ...[
@@ -438,10 +415,8 @@ class ClanHeaderCard extends StatelessWidget {
                   ),
                   style: palette.typography.caption,
                 ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

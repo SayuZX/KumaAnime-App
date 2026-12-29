@@ -14,6 +14,9 @@ import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:kumaanime/ui/pages/messages/messageWidgets/chatCommon.dart';
 
 import 'decoration_flags.dart';
+import 'immersive.dart';
+
+export 'immersive.dart';
 
 class NChatProfileHeader extends StatefulWidget {
   const NChatProfileHeader({
@@ -27,6 +30,7 @@ class NChatProfileHeader extends StatefulWidget {
     this.onPhoto,
     this.onBanner,
     this.fallbackName,
+    this.focalPoint = Alignment.center,
   });
 
   final String uid;
@@ -37,6 +41,7 @@ class NChatProfileHeader extends StatefulWidget {
   final String Function(DecorationSlot)? selection;
   final VoidCallback? onPhoto, onBanner;
   final String? fallbackName;
+  final Alignment focalPoint;
 
   @override
   State<NChatProfileHeader> createState() => _NChatProfileHeaderState();
@@ -73,7 +78,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
   ]);
 
   void _expand(ImageProvider image, Object tag, String title) {
-    final reduced = AppAnimations.disabled(context);
+    final reduced = NovaProfileMetrics.reduced(context);
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) {
@@ -109,8 +114,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
   );
 
   Widget _buildHeader(BuildContext context, double width) {
-    final inset = AppSpacing.gutter(width);
-    final diameter = (width * .245).clamp(76.0, 112.0);
+    final diameter = NovaProfileMetrics.diameter(width);
     final loc = AppLocalizations.of(context);
     final doc = widget.document;
     final profile = widget.profile ?? UserProfile.fromMap(doc);
@@ -127,7 +131,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     final prefs = DecorationController.instance.preferences;
     final flags = NChatSettings.instance;
     final motion =
-        !AppAnimations.disabled(context) &&
+        !NovaProfileMetrics.reduced(context) &&
         !settings.reducedMotion &&
         !prefs.reduceMotion &&
         !prefs.batterySaver &&
@@ -156,6 +160,8 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             name: name,
             preview: true,
             animated: motion,
+            showPresence: online,
+            isOnline: online,
             onProfile: true,
             size: diameter,
             imageUrl: profile.avatar,
@@ -179,36 +185,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
       _image = fluentImageProvider(_banner);
     }
     final image = _image;
-    final cover = AspectRatio(
-      aspectRatio: 3,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: AlignmentDirectional.topStart,
-            end: AlignmentDirectional.bottomEnd,
-            colors: [
-              Color.alphaBlend(theme.withValues(alpha: .45), tint),
-              tint,
-            ],
-          ),
-        ),
-        child: image == null
-            ? null
-            : Image(
-                image: ResizeImage.resizeIfNeeded(
-                  (MediaQuery.devicePixelRatioOf(context) * width).ceil().clamp(
-                    1,
-                    1536,
-                  ),
-                  null,
-                  image,
-                ),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) =>
-                    const Center(child: AppIcon(AppIcons.imageNotFound01)),
-              ),
-      ),
-    );
     final verified = UserIdentity.isVerified(doc);
     final clan = UserRead.str(doc, 'clanId').isEmpty
         ? ''
@@ -283,187 +259,131 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         ),
       ],
     );
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Stack(
-          children: [
-            Padding(
-              padding: EdgeInsets.only(bottom: diameter * .52 + AppSpacing.xs),
-              child: Semantics(
-                label: preview ? loc.epChangeBanner : loc.ncProfile,
-                button: image != null || preview,
-                child: GestureDetector(
-                  onTap:
-                      widget.onBanner ??
-                      (image == null
-                          ? null
-                          : () => _expand(image, _coverTag, loc.ncProfile)),
-                  child: RepaintBoundary(
-                    child: !motion || image == null
-                        ? cover
-                        : Hero(tag: _coverTag, child: cover),
-                  ),
-                ),
+    final body = NovaProfileHeader(
+      banner: NovaProfileBanner(
+        image: image,
+        label: preview ? loc.epChangeBanner : loc.clanBanner,
+        focalPoint: widget.focalPoint,
+        accent: theme,
+        tint: tint,
+        heroTag: _coverTag,
+        motion: motion,
+        onTap:
+            widget.onBanner ??
+            (image == null
+                ? null
+                : () => _expand(image, _coverTag, loc.clanBanner)),
+      ),
+      coverAction: preview
+          ? NovaProfileAction(
+              child: AppIconButton(
+                icon: AppIcons.image01,
+                tooltip: loc.epChangeBanner,
+                onPressed: widget.onBanner,
               ),
-            ),
-            if (preview)
-              PositionedDirectional(
-                end: AppSpacing.sm,
-                top: AppSpacing.sm,
-                child: Material(
-                  color: AppTokens.scrim,
-                  shape: const CircleBorder(),
-                  child: AppIconButton(
-                    icon: AppIcons.image01,
-                    color: AppTokens.overlayIcon,
-                    tooltip: loc.epChangeBanner,
-                    onPressed: widget.onBanner,
-                  ),
-                ),
-              ),
-            if (inlineStatus && statusText != null)
-              Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(
-                  inset + diameter + AppSpacing.md,
-                  width / 3 + AppSpacing.sm,
-                  inset,
-                  AppSpacing.xs,
-                ),
-                child: AppSurface(
-                  radius: AppRadius.md,
-                  border: false,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
-                  ),
-                  child: statusText,
-                ),
-              ),
-            PositionedDirectional(
-              start: inset - AppSpacing.xs,
-              top: width / 3 - diameter * .48 - AppSpacing.xs,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    label: loc.epAvatar,
-                    button: true,
-                    child: GestureDetector(
-                      onTap:
-                          widget.onPhoto ??
-                          () {
-                            final image = fluentImageProvider(profile.avatar);
-                            if (image != null)
-                              _expand(image, hero, name);
-                            else
-                              showDialog<void>(
-                                context: context,
-                                builder: (context) => Dialog(
-                                  child: Padding(
-                                    padding: AppSpacing.cardInsetsRoomy,
-                                    child: FluentAvatar(
-                                      name: name,
-                                      avatar: profile.avatar,
-                                      userId: doc.isEmpty ? null : widget.uid,
-                                      draftPhoto: true,
-                                      size: 160,
-                                      onProfile: true,
-                                    ),
-                                  ),
-                                ),
-                              );
-                          },
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: palette.background,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.xs),
-                          child: TickerMode(
-                            enabled: animate,
-                            child: motion
-                                ? Hero(tag: hero, child: avatar)
-                                : avatar,
-                          ),
-                        ),
+            )
+          : null,
+      avatar: NovaProfileAvatar(
+        label: loc.epAvatar,
+        motion: motion,
+        onTap:
+            widget.onPhoto ??
+            () {
+              final image = fluentImageProvider(profile.avatar);
+              if (image != null) {
+                _expand(image, hero, name);
+              } else {
+                showDialog<void>(
+                  context: context,
+                  builder: (context) => Dialog(
+                    child: Padding(
+                      padding: AppSpacing.cardInsetsRoomy,
+                      child: FluentAvatar(
+                        name: name,
+                        avatar: profile.avatar,
+                        userId: doc.isEmpty ? null : widget.uid,
+                        draftPhoto: true,
+                        size: 160,
+                        onProfile: true,
                       ),
                     ),
                   ),
-                  if (preview)
-                    AppIconButton(
-                      filled: true,
-                      icon: AppIcons.camera01,
-                      tooltip: loc.epUploadAvatar,
-                      onPressed: widget.onPhoto,
-                    ),
-                ],
-              ),
-            ),
-            if (preview &&
-                motion &&
-                effects &&
-                (effect != 'none' || plate != 'none'))
-              PositionedDirectional(
-                end: AppSpacing.sm,
-                bottom: 0,
-                child: AppIconButton(
-                  icon: AppIcons.refresh,
-                  tooltip: loc.epReplayPreview,
-                  onPressed: () => setState(() => _replay++),
-                ),
-              ),
-          ],
+                );
+              }
+            },
+        child: TickerMode(
+          enabled: animate,
+          child: motion ? Hero(tag: hero, child: avatar) : avatar,
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            inset,
-            AppSpacing.xs,
-            inset,
-            AppSpacing.sm,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (preview)
-                NovaNameplate.preview(
-                  previewId: plate,
-                  playId: (plate, _replay),
-                  animate: motion,
-                  child: identity,
-                )
-              else if (doc.isEmpty)
-                identity
-              else
-                NovaNameplate(
-                  uid: widget.uid,
-                  inChat: false,
-                  animate: animate,
-                  child: identity,
+      ),
+      trailing: preview
+          ? Wrap(
+              spacing: AppSpacing.sm,
+              children: [
+                AppIconButton(
+                  filled: true,
+                  icon: AppIcons.camera01,
+                  tooltip: loc.epUploadAvatar,
+                  onPressed: widget.onPhoto,
                 ),
-              if (statusText != null && !inlineStatus)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.sm),
-                  child: statusText,
-                ),
-              if (preview) ...[
-                if (profile.bio.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.sm),
-                    child: Text(profile.bio),
+                if (motion && effects && (effect != 'none' || plate != 'none'))
+                  AppIconButton(
+                    icon: AppIcons.refresh,
+                    tooltip: loc.epReplayPreview,
+                    onPressed: () => setState(() => _replay++),
                   ),
-                ProfileSocialLinks(profile: profile, preview: true),
               ],
-              if (widget.actions case final actions?)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.md),
-                  child: actions,
-                ),
-            ],
-          ),
-        ),
-      ],
+            )
+          : inlineStatus && statusText != null
+          ? AppSurface(
+              radius: AppRadius.md,
+              border: false,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              child: statusText,
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (preview)
+            NovaNameplate.preview(
+              previewId: plate,
+              playId: (plate, _replay),
+              animate: motion,
+              child: identity,
+            )
+          else if (doc.isEmpty)
+            identity
+          else
+            NovaNameplate(
+              uid: widget.uid,
+              inChat: false,
+              animate: animate,
+              child: identity,
+            ),
+          if (statusText != null && !inlineStatus)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: statusText,
+            ),
+          if (preview) ...[
+            if (profile.bio.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(profile.bio),
+              ),
+            ProfileSocialLinks(profile: profile, preview: true),
+          ],
+          if (widget.actions case final actions?)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.md),
+              child: actions,
+            ),
+        ],
+      ),
     );
     if (!preview) return body;
     return NovaProfileEffectOverlay(

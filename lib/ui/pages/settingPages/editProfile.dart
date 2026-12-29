@@ -9,6 +9,7 @@ import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/logic/cosmetics.dart' as legacy;
@@ -68,6 +69,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   bool _picking = false, _rename = false, _uploadCancelled = false;
   ProfileImage? _uploading;
   String? _takenHandle;
+  Object? _loadError;
   int _linkCount = 1;
 
   bool get _current => mounted && _uid == _social.uid && _social.isReady;
@@ -113,15 +115,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
       _original = profile;
       _connections = _social.connections;
       _restore();
-    } on Exception {
-      if (mounted)
-        setState(() {
-          _loading = false;
-          _failed = true;
-        });
-    } on StateError {
-      if (mounted) _accountChanged();
+    } on Exception catch (error) {
+      _loadFailed(error);
+    } on StateError catch (error) {
+      _loadFailed(error);
     }
+  }
+
+  void _loadFailed(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _loadError = error;
+      _loading = false;
+      _failed = true;
+    });
   }
 
   @override
@@ -170,6 +177,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       _selectionBase.clear();
       _removedConnections.clear();
       _errors.clear();
+      _loadError = null;
       _loading = _failed = false;
       _dirty = false;
     });
@@ -437,7 +445,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       await _upload(profile);
       if (!_current || _uploadCancelled) return;
       failure = loc.epSaveFailed;
-      ProfileSaveFailure? saveFailure;
+      Exception? saveFailure;
       final ok = await _social.saveUserProfile(
         profile,
         usernameChanged: changedHandle,
@@ -458,17 +466,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
         } else {
           AppNotification.error(switch (saveFailure) {
             ProfileSaveFailure.conflict => loc.spStale,
-            ProfileSaveFailure.disconnected => loc.spNoConnection,
             ProfileSaveFailure.locked => loc.epApplyFailed,
-            _ => loc.epSaveFailed,
+            FormatException(message: 'account_changed') => loc.ahSignInAgain,
+            final error? => novaErrorText(loc, error, fallback: loc.epSaveFailed),
+            null => loc.epSaveFailed,
           });
         }
         return;
       }
       AppNotification.success(loc.epSaved);
       Navigator.pop(context, true);
-    } on Exception {
-      if (_current && !_uploadCancelled) AppNotification.error(failure);
+    } on Exception catch (error) {
+      if (_current && !_uploadCancelled) {
+        AppNotification.error(novaErrorText(loc, error, fallback: failure));
+      }
     } finally {
       _uploading = null;
       if (mounted) {
@@ -487,6 +498,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final conflict = _uid != null && _uid != _social.uid;
+    final unavailable = _loading || _failed || conflict;
     return PopScope<Object?>(
       canPop: !_busy && !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -494,25 +506,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
       },
       child: Scaffold(
         backgroundColor: context.appColors.background,
-        appBar: FluentAppBar(
-          title: loc.epTitle,
-          actions: [
-            if (_dirty)
-              AppIconButton(
-                icon: AppIcons.refresh,
-                tooltip: loc.epReset,
-                onPressed: _busy ? null : () => _discard(leave: false),
-              ),
-            if (!_loading && !_failed && !conflict)
-              AppIconButton(
-                icon: AppIcons.view,
-                tooltip: loc.epPreview,
-                onPressed: _busy ? null : () => _scrollToPreview(context),
-              ),
-          ],
-        ),
+        appBar: unavailable ? FluentAppBar(title: loc.epTitle) : null,
         body: SafeArea(
           top: false,
+          left: unavailable,
+          right: unavailable,
           child: _loading
               ? const Center(child: AppLoading())
               : _failed || conflict
@@ -523,7 +521,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          conflict ? loc.epChangesConflict : loc.epLoadFailed,
+                          conflict ? loc.epChangesConflict : switch (_loadError) {
+                            FormatException(message: 'profile_missing') => loc.spUnavailable,
+                            StateError() => loc.epChangesConflict,
+                            final error? => novaErrorText(loc, error, fallback: loc.epLoadFailed),
+                            null => loc.epLoadFailed,
+                          },
                           textAlign: TextAlign.center,
                         ),
                         if (!conflict)
@@ -549,7 +552,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         ),
                       ),
                     ),
-                    _saveBar(context, loc),
+                    SafeArea(top: false, bottom: false, child: _saveBar(context, loc)),
                   ],
                 ),
         ),
@@ -609,47 +612,50 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
       ],
     );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = box.maxWidth >= 800;
-        final gutter = AppSpacing.gutter(box.maxWidth);
-        Widget scroll(Widget child, {bool primary = false}) =>
-            SingleChildScrollView(
-              controller: primary ? _scroll : null,
-              primary: false,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.symmetric(
-                vertical: AppSpacing.sm,
-                horizontal: gutter,
+    return CustomScrollView(
+      controller: _scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        ValueListenableBuilder<int>(
+          valueListenable: _preview,
+          builder: (context, _, _) => NovaCollapsingAppBar(
+            title: _draft.resolvedName.isEmpty ? loc.epTitle : _draft.resolvedName,
+            expandedTitle: loc.epTitle,
+            actions: [
+              if (_dirty)
+                AppIconButton(
+                  icon: AppIcons.refresh,
+                  tooltip: loc.epReset,
+                  onPressed: _busy ? null : () => _discard(leave: false),
+                ),
+              AppIconButton(
+                icon: AppIcons.view,
+                tooltip: loc.epPreview,
+                onPressed: _busy ? null : () => _scrollToPreview(context),
               ),
-              child: child,
-            );
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: wide ? 1060 : 600),
-            child: wide
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 5, child: scroll(preview, primary: true)),
-                      Expanded(flex: 6, child: scroll(editor)),
-                    ],
-                  )
-                : scroll(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        preview,
-                        const SizedBox(height: AppSpacing.md),
-                        editor,
-                      ],
-                    ),
-                    primary: true,
-                  ),
+            ],
           ),
-        );
-      },
+        ),
+        SliverToBoxAdapter(child: preview),
+        SliverToBoxAdapter(
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: NovaResponsive.mediumWidth),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    vertical: AppSpacing.sm,
+                    horizontal: NovaResponsive.screenPadding(context),
+                  ),
+                  child: editor,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -60,6 +60,7 @@ class _ContactInfoState extends State<_ContactInfo>
   StreamSubscription<String>? _relationship;
   Map<String, dynamic> _access = const {};
   int _revision = 0;
+  bool _contactable = false;
   String get _hero => 'nchat-room:${_room.id}';
   Conversation get _room => widget.room;
   @override
@@ -79,16 +80,30 @@ class _ContactInfoState extends State<_ContactInfo>
           .listen(
             (status) {
               if (!mounted || !_profileRepo.current) return;
-              final revision = ++_revision;
-              setState(() => _access = const {});
-              if (status != 'blocked' && status != 'unavailable')
-                unawaited(_loadAccess(revision));
+              _contactable = status != 'blocked' && status != 'unavailable';
+              _refreshAccess();
             },
             onError: (Object _) {
+              _contactable = false;
               _revision++;
               if (mounted) setState(() => _access = const {});
             },
           );
+    }
+  }
+
+  @override
+  VoidCallback? get onPeerPrivacyChanged => _person ? _refreshAccess : null;
+
+  void _refreshAccess() {
+    final revision = ++_revision;
+    setState(() => _access = const {});
+    if (!_contactable || peerDocument == null || !_profileRepo.current) return;
+    final projected = peerDocument?['profileAccess'];
+    if (projected is Map<String, dynamic>) {
+      _access = projected;
+    } else {
+      unawaited(_loadAccess(revision));
     }
   }
 
@@ -106,6 +121,7 @@ class _ContactInfoState extends State<_ContactInfo>
     _revision++;
     _relationship?.cancel();
     _relationship = null;
+    _contactable = false;
     _access = const {};
   }
 
@@ -225,7 +241,13 @@ class _ContactInfoState extends State<_ContactInfo>
       default:
         return;
     }
-    if (mounted && !saved) AppNotification.error(loc.ncActionFailed);
+    if (!mounted || _owner != _chat.uid) return;
+    if (!saved) {
+      final error = _settings.syncError;
+      AppNotification.error(error == null ? loc.nchatAccountSaveFailed : novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed));
+    } else if (_settings.syncing) {
+      AppNotification.info(loc.nsOfflinePending);
+    }
   }
 
   @override
@@ -242,10 +264,12 @@ class _ContactInfoState extends State<_ContactInfo>
     return ListenableBuilder(
       listenable: _settings.changes('nickname'),
       child: document == null || profile == null
-          ? NChatSettingsRow(
-              icon: AppIcons.userCircle02,
-              label: profileUid,
-              onTap: () => _profile(ProfileTab.overview),
+          ? NChatProfileHeader(
+              uid: profileUid,
+              document: const {},
+              fallbackName: name,
+              heroTag: _hero,
+              onPhoto: () => _profile(ProfileTab.overview),
             )
           : ProfileEffectOverlay.peer(
               uid: profileUid,

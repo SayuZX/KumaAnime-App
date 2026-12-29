@@ -3,6 +3,7 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanDetailPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanWidgets.dart';
@@ -78,11 +79,22 @@ class _AndroidClanInvitePageState extends State<AndroidClanInvitePage> {
     } else if (invite.expired) {
       body = AndroidEmptyClan(message: loc.clanErrInviteExpired);
     } else {
-      body = ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-        children: [
-          ClanHeaderCard(clan: clan, config: _config),
-          const SizedBox(height: AppSpacing.lg),
+      return Scaffold(
+        backgroundColor: context.appColors.background,
+        body: CustomScrollView(
+          slivers: [
+            NovaCollapsingAppBar(
+              title: clan.name,
+              expandedTitle: loc.clanInvitePreviewTitle,
+            ),
+            SliverToBoxAdapter(child: ClanHeaderCard(clan: clan, config: _config)),
+            SliverLayoutBuilder(
+              builder: (context, box) => SliverPadding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: NovaProfileMetrics.inset(context, box.crossAxisExtent),
+                  vertical: AppSpacing.lg,
+                ),
+                sliver: SliverList.list(children: [
           AppButton.primary(
             label: loc.ncJoinClan,
             icon: AppIcons.userAdd01,
@@ -96,7 +108,12 @@ class _AndroidClanInvitePageState extends State<AndroidClanInvitePage> {
             expand: true,
             onPressed: () => AndroidClanDetailPage.open(context, clan.id),
           ),
-        ],
+          SizedBox(height: MediaQuery.paddingOf(context).bottom),
+                ]),
+              ),
+            ),
+          ],
+        ),
       );
     }
     return Scaffold(

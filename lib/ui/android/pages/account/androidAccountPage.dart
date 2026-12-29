@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
-import 'package:kumaanime/core/auth/services/roleGate.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/monetization/adminReviewService.dart';
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/social/socialService.dart';
@@ -11,6 +11,7 @@ import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/features/nchat/profile/actions.dart'
     show ProfileActionBar, ProfileCommand, copyProfileValue;
 import 'package:kumaanime/features/nchat/profile/profile.dart';
+import 'package:kumaanime/features/nchat/profile/repository.dart' show ProfileSession;
 import 'package:kumaanime/features/nchat/profile/content.dart'
     show openProfileUrl;
 import 'package:kumaanime/features/settings/widgets/avatar_decoration_tile.dart';
@@ -41,13 +42,11 @@ class AndroidAccountPage extends StatefulWidget {
 }
 
 class _AndroidAccountPageState extends State<AndroidAccountPage> {
-  String _role = '';
   String? _owner;
   late final Object _avatarTag = widget.embedded
       ? Object()
       : 'nova-home-profile';
   bool _isAdmin = false;
-  final TextEditingController _noteCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -61,12 +60,8 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     final owner = social.isReady ? social.uid : null;
     if (owner == _owner) return;
     _owner = owner;
-    _noteCtrl.clear();
-    _role = '';
     _isAdmin = false;
     if (owner == null) return;
-    _loadRole();
-    _loadNote();
     _loadAdmin();
   }
 
@@ -80,23 +75,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   @override
   void dispose() {
     SocialService.instance.profileNotifier.removeListener(_identityChanged);
-    _noteCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadNote() async {
-    final uid = SocialService.instance.uid;
-    if (uid == null) return;
-    final note = await SocialService.instance.getNote(uid);
-    if (mounted && uid == SocialService.instance.uid && _noteCtrl.text.isEmpty)
-      _noteCtrl.text = note;
-  }
-
-  Future<void> _loadRole() async {
-    final uid = SocialService.instance.uid;
-    final role = await RoleGate.instance.fetchRole();
-    if (!mounted || uid != SocialService.instance.uid) return;
-    setState(() => _role = role);
   }
 
   Future<void> _afterAuthChange() async {
@@ -132,7 +111,9 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
             );
           }
           return SafeArea(
-            top: !isGuest,
+            top: false,
+            left: isGuest,
+            right: isGuest,
             bottom: false,
             child: isGuest
                 ? _guestView(loc)
@@ -284,7 +265,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
       showBack: !widget.embedded,
       status: 'self',
       access: const {'boardPrivacy': true, 'wishlistPrivacy': true},
-      ownerRole: nchatNormalizeRole(_role.isNotEmpty ? _role : profile.role),
+      ownerRole: nchatNormalizeRole(profile.role),
       createdAt: social.accountCreatedAt,
       onRank: () =>
           AndroidRoutes.push(context, const AndroidRankAchievementsPage()),
@@ -319,7 +300,10 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
         const SizedBox(height: AppSpacing.lg),
         ..._accountInfoGroup(loc, profile),
         ..._connectionsSection(loc),
-        ..._noteSection(loc),
+        if (repo.current) ...[
+          const SizedBox(height: AppSpacing.lg),
+          _ProfileNote(key: ValueKey(('note', uid)), repo: repo),
+        ],
         const SizedBox(height: AppSpacing.lg),
         _sessionActions(loc),
       ],
@@ -488,26 +472,17 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     );
   }
 
-  List<Widget> _noteSection(AppLocalizations loc) {
-    final uid = SocialService.instance.uid;
-    return [
-      const SizedBox(height: AppSpacing.lg),
-      FluentOverline(loc.profileNote, padding: _groupHeaderPad),
-      AppTextField(
-        controller: _noteCtrl,
-        hint: loc.profileNoteHint,
-        maxLines: 3,
-        maxLength: 300,
-        onChanged: (value) {
-          if (uid != null) SocialService.instance.setNote(uid, value);
-        },
-      ),
-    ];
-  }
-
   Widget _syncLine(AppLocalizations loc) {
     final social = SocialService.instance;
-    final online = social.isOnline;
+    if (social.accountError case final error?) {
+      return NovaSyncIndicator(
+        syncing: false,
+        error: error,
+        fallback: loc.epLoadFailed,
+        onRetry: social.init,
+      );
+    }
+    final online = social.accountSynced;
     return Row(
       children: [
         AppIcon(
@@ -518,7 +493,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
         const SizedBox(width: 6),
         Expanded(
           child: Text(
-            online ? loc.accountSynced : loc.accountLocal,
+            online ? loc.accountSynced : social.isOnline ? loc.ahSyncing : loc.accountLocal,
             style: AppTypography.caption,
           ),
         ),
@@ -544,6 +519,157 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   }
 }
 
+class _ProfileNote extends StatefulWidget {
+  const _ProfileNote({super.key, required this.repo});
+  final ProfileRepository repo;
+
+  @override
+  State<_ProfileNote> createState() => _ProfileNoteState();
+}
+
+class _ProfileNoteState extends State<_ProfileNote> {
+  final _social = SocialService.instance;
+  Stream<({String? saved, String? local})>? _notes;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) {
+      _notes ??= _social.watchPrivateNote(widget.repo.uid);
+    } else {
+      _notes = null;
+    }
+  }
+
+  Future<void> _edit(String? saved, String? local) async {
+    final repo = widget.repo;
+    if (!repo.current) return;
+    final loc = AppLocalizations.of(context);
+    final changed = await AppBottomSheet.show<bool>(
+      context,
+      title: loc.profileNote,
+      isDismissible: false,
+      child: ProfileSession(
+        repo: repo,
+        child: _NoteEditor(repo: repo, saved: saved, local: local),
+      ),
+    );
+    if (mounted && changed == true && repo.current) {
+      setState(() => _notes = _social.watchPrivateNote(repo.uid));
+      AppNotification.success(loc.epSaved);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    return StreamBuilder(
+      stream: _notes,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return NovaErrorState(
+            error: snapshot.error!,
+            onRetry: () => setState(() => _notes = _social.watchPrivateNote(widget.repo.uid)),
+          );
+        }
+        final note = snapshot.data;
+        if (note == null) return const Center(child: AppLoading());
+        final text = note.saved ?? note.local ?? '';
+        return FluentTileGroup(
+          margin: EdgeInsets.zero,
+          children: [
+            FluentTile(
+              icon: AppIcons.edit02,
+              title: loc.profileNote,
+              description: text.isEmpty ? loc.profileNoteHint : text,
+              onTap: () => _edit(note.saved, note.saved == null ? note.local : null),
+            ),
+            if (note.saved != null && note.local != null)
+              FluentTile(
+                icon: AppIcons.smartPhone01,
+                title: loc.accountLocal,
+                description: note.local,
+                onTap: () => _edit(note.saved, note.local),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NoteEditor extends StatefulWidget {
+  const _NoteEditor({required this.repo, required this.saved, required this.local});
+  final ProfileRepository repo;
+  final String? saved, local;
+
+  @override
+  State<_NoteEditor> createState() => _NoteEditorState();
+}
+
+class _NoteEditorState extends State<_NoteEditor> {
+  late final _controller = TextEditingController(text: widget.local ?? widget.saved ?? '');
+  bool _busy = false;
+  String? _failure;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy || !widget.repo.current) return;
+    final loc = AppLocalizations.of(context);
+    final value = _controller.text.trim();
+    if (value.runes.length > 300) {
+      setState(() => _failure = loc.epTextTooLong);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await SocialService.instance.savePrivateNote(
+        widget.repo.uid, widget.saved, value, local: widget.local,
+      );
+      if (mounted && widget.repo.current) Navigator.pop(context, true);
+    } on Exception catch (error) {
+      if (!mounted || !widget.repo.current) return;
+      setState(() {
+        _busy = false;
+        _failure = error == ProfileSaveFailure.conflict
+            ? loc.spStale
+            : novaErrorText(loc, error, fallback: loc.epSaveFailed);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    return PopScope(
+      canPop: !_busy,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppTextField(
+            controller: _controller,
+            label: widget.local == null ? loc.profileNote : loc.accountLocal,
+            hint: loc.profileNoteHint,
+            maxLines: 3,
+            maxLength: 300,
+            enabled: !_busy,
+            errorText: _failure,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppButton.primary(label: loc.profileNoteSave, loading: _busy, onPressed: _busy ? null : _save),
+          AppButton.subtle(label: loc.msgCancel, onPressed: _busy ? null : () => Navigator.pop(context)),
+        ],
+      ),
+    );
+  }
+}
+
 class _ActivityCard extends StatefulWidget {
   const _ActivityCard({super.key});
 
@@ -552,41 +678,38 @@ class _ActivityCard extends StatefulWidget {
 }
 
 class _ActivityCardState extends State<_ActivityCard> {
-  late Future<int?> _friends = SocialService.instance.friendCount();
+  final _friends = SocialService.instance.watchFriendCount();
+  final _wallet = SocialService.instance.watchOrbBalance();
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final orbs = _stat(
-      AppIcons.diamond01,
-      loc.profileOrbs,
-      NumberFormat.decimalPattern(loc.localeName)
-          .format(SocialService.instance.orbsBalance),
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final digits = NumberFormat.decimalPattern(loc.localeName);
+    Widget metric(Stream<int> stream, Object icon, String label, VoidCallback open) =>
+        StreamBuilder<int>(
+          stream: enabled ? stream : null,
+          builder: (context, snap) => AppAnimatedCard(
+            border: false,
+            onTap: open,
+            child: _stat(
+              icon,
+              label,
+              snap.hasData
+                  ? digits.format(snap.requireData)
+                  : snap.hasError
+                  ? novaErrorText(loc, snap.error!)
+                  : '—',
+            ),
+          ),
+        );
+    final friends = metric(
+      _friends, AppIcons.userCircle, loc.profileFriends,
+      () => AndroidRoutes.push(context, const AndroidFriendsPage()),
     );
-    final friends = FutureBuilder<int?>(
-      future: _friends,
-      builder: (context, snap) => AppAnimatedCard(
-        border: false,
-        onTap: () async {
-          await AndroidRoutes.push(context, const AndroidFriendsPage());
-          if (mounted) {
-            setState(() => _friends = SocialService.instance.friendCount());
-          }
-        },
-        child: _stat(
-          AppIcons.userCircle,
-          loc.profileFriends,
-          snap.hasData
-              ? NumberFormat.decimalPattern(loc.localeName).format(snap.data)
-              : '—',
-        ),
-      ),
-    );
-    final balance = AppAnimatedCard(
-      border: false,
-      onTap: () =>
-          MonetizationRoutes.open(context, MonetizationRoutes.orbsLedger),
-      child: orbs,
+    final balance = metric(
+      _wallet, AppIcons.diamond01, loc.profileOrbs,
+      () => MonetizationRoutes.open(context, MonetizationRoutes.orbsLedger),
     );
     if (MediaQuery.textScalerOf(context).scale(15) > 20 ||
         MediaQuery.sizeOf(context).width < 360) {

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart';
-import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 class AndroidUserProfilePage extends StatelessWidget {
   const AndroidUserProfilePage({
@@ -24,32 +23,17 @@ class AndroidUserProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: context.appColors.background,
-      appBar: FluentAppBar(
-        title: loc.msgViewProfile,
+      body: ProfileSurface(
+        key: ValueKey(peerUid),
+        uid: peerUid,
+        heroTag: heroTag,
+        initialTab: initialTab,
+        fallbackName: peerInfo['nickname'],
+        onMessage: onMessage,
         showBack: !embedded,
-        actions: [
-          if (onClose != null)
-            AppIconButton(
-              icon: AppIcons.cancel01,
-              tooltip: loc.spClose,
-              onPressed: onClose,
-            ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: ProfileSurface(
-          key: ValueKey(peerUid),
-          uid: peerUid,
-          heroTag: heroTag,
-          initialTab: initialTab,
-          fallbackName: peerInfo['nickname'],
-          onMessage: onMessage,
-        ),
+        onClose: onClose,
       ),
     );
   }
