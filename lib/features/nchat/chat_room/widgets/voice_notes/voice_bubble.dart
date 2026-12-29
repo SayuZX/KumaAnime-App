@@ -6,6 +6,9 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/voiceNotePlayer.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
+import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart'
     show NChatLook;
@@ -66,11 +69,15 @@ class _VoiceBubbleState extends State<NChatVoiceNoteBubble> {
     final queue = NChatVoiceQueue.of(context);
     final message = widget.message;
     final room = widget.conversationId;
+    final task = widget.enabled && room.isNotEmpty && message.mediaUrl.isNotEmpty && !message.deleted && !message.isExpired
+        ? NChatDownloads.instance.task(room, message)
+        : null;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: AppSpacing.touchTarget * 6),
       child: VoiceTransport(
         owner: queue ?? this,
         noteId: message.id,
+        transfer: task,
         samples: _bars,
         length: Duration(seconds: nchatDurationOf(message)),
         foreground: widget.metadata == null
@@ -110,6 +117,7 @@ class VoiceTransport extends StatelessWidget {
     required this.length,
     required this.foreground,
     required this.source,
+    this.transfer,
     this.metadata,
     this.enabled = true,
   });
@@ -120,6 +128,7 @@ class VoiceTransport extends StatelessWidget {
   final Duration length;
   final Color foreground;
   final VoiceSource Function() source;
+  final NChatDownload? transfer;
   final Widget? metadata;
   final bool enabled;
 
@@ -128,10 +137,15 @@ class VoiceTransport extends StatelessWidget {
     final player = VoiceNotePlayer.instance;
     final loc = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: player,
+      listenable: transfer == null ? player : Listenable.merge([player, transfer]),
       builder: (context, _) {
         final current = player.owns(owner, noteId);
+        final task = transfer;
+        final remote = task != null && task.file == null && !task.message.isHiddenFor(task.uid);
+        final incoming = task != null && task.uid.isNotEmpty && task.uid != task.message.senderId &&
+            mediaCategory(task.message) == CacheCategory.voice;
         final playing = current && player.playing;
+        final unheard = !playing && incoming && VoiceListens.unplayed(task.uid, task.room, noteId);
         final loading = current && player.loading;
         final reduced =
             MediaQuery.disableAnimationsOf(context) ||
@@ -155,7 +169,9 @@ class VoiceTransport extends StatelessWidget {
           filled: true,
           onPressed: enabled ? () => player.toggle(source()) : null,
         );
-        final action = loading && !reduced
+        final action = remote && !playing && (task.running || task.expired || task.paused || task.failed)
+            ? NChatTransferControl(task: task, onStart: () => player.toggle(source()))
+            : loading && !reduced
             ? Stack(
                 alignment: Alignment.center,
                 children: [
@@ -207,16 +223,22 @@ class VoiceTransport extends StatelessWidget {
               )
             : null;
         Widget timeline(Duration position, bool compact) {
-          final time = Text(
-            voiceTime(
-              loc,
-              current && position > Duration.zero ? position : duration,
-            ),
-            textWidthBasis: TextWidthBasis.longestLine,
-            style: AppTypography.caption.copyWith(
-              color: foreground,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          final stamp = current && position > Duration.zero
+              ? '${voiceTime(loc, position)} / ${voiceTime(loc, duration)}'
+              : voiceTime(loc, duration);
+          final time = Wrap(
+            spacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (unheard) Semantics(
+                label: loc.ncvUnplayed,
+                child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: foreground),
+                  child: const SizedBox.square(dimension: AppSpacing.sm)),
+              ),
+              Text(stamp, textWidthBasis: TextWidthBasis.longestLine,
+                style: AppTypography.caption.copyWith(color: foreground, fontFeatures: const [FontFeature.tabularFigures()])),
+              if (remote && task.expired) Text(loc.ncmExpired, style: AppTypography.caption.copyWith(color: foreground)),
+            ],
           );
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -230,13 +252,24 @@ class VoiceTransport extends StatelessWidget {
                       foreground: foreground,
                       position: position,
                       duration: duration,
-                      onSeek: enabled && !loading
+                      onSeek: enabled && !loading && !(remote && task.expired)
                           ? (value) => player.seek(source(), value)
                           : null,
                       animate: playing,
                     ),
                   ),
-                  speed,
+                  if (remote && (task.running || task.paused))
+                    AppIconButton(
+                      tooltip: loc.ncCancel,
+                      icon: AppIcons.cancel01,
+                      color: foreground,
+                      onPressed: () {
+                        if (loading) unawaited(player.stop());
+                        task.cancel();
+                      },
+                    )
+                  else
+                    speed,
                   if (!compact && route != null) route,
                 ],
               ),

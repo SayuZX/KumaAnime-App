@@ -1,22 +1,39 @@
-import 'dart:io';
 import 'dart:async';
+import 'dart:io';
 
-import 'package:kumaanime/core/audio/audio_session_manager.dart';
-import 'package:kumaanime/core/ui/notifications/app_notification.dart';
-
+import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/mediaUploadService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_player.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
+import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidMediaEditorPage.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player/video_player.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+Future<void> discardEditedPhoto(String path) async {
+  if (!RegExp(r'^kuma_edit_\d+\.png$').hasMatch(p.basename(path))) return;
+  try {
+    final temporary = await getTemporaryDirectory();
+    if (p.equals(temporary.path, p.dirname(path)) && !await FileSystemEntity.isLink(path)) {
+      await File(path).delete();
+    }
+  } on PathNotFoundException {
+    // The temporary directory can be cleared by the OS between screens.
+  } on FileSystemException catch (error) {
+    Logs.messages.log('Editor cleanup: ${error.osError?.errorCode}');
+  }
+}
 
 typedef MediaSelection = ({String path, ChatMediaKind kind});
 typedef MediaReview = ({
   List<MediaSelection> items,
   String caption,
   bool original,
+  String? quality,
 });
 
 class NChatMediaReview extends StatefulWidget {
@@ -25,7 +42,9 @@ class NChatMediaReview extends StatefulWidget {
     required this.items,
     required this.caption,
     required this.original,
+    this.room = '',
   });
+  final String room;
   final List<MediaSelection> items;
   final String caption;
   final bool original;
@@ -37,34 +56,64 @@ class NChatMediaReview extends StatefulWidget {
 class _ReviewState extends State<NChatMediaReview> {
   late final _items = widget.items.toList();
   late final _caption = TextEditingController(text: widget.caption);
-  late bool _original = widget.original;
+  String? _quality;
+  String get _selected => _quality ?? (widget.room.isEmpty && widget.original
+      ? 'original'
+      : MediaPreparation.quality(
+          downloadOwner(widget.room) ?? '',
+          widget.room,
+          video: _items[_index].kind == ChatMediaKind.video,
+        ));
   final _pages = PageController();
   int _index = 0;
+  final _edited = <String>{};
+
+  void _release(String path) {
+    if (_edited.remove(path)) unawaited(discardEditedPhoto(path));
+  }
 
   @override
   void dispose() {
+    for (final path in _edited) {
+      unawaited(discardEditedPhoto(path));
+    }
     _pages.dispose();
     _caption.dispose();
     super.dispose();
   }
 
   Future<void> _edit() async {
+    final source = _items[_index].path;
     final edited = await AndroidMediaEditorPage.open(
       context,
-      sourcePath: _items[_index].path,
+      sourcePath: source,
       initialCaption: _caption.text,
     );
-    if (!mounted || edited == null) return;
+    if (edited == null) return;
+    if (!mounted) {
+      if (source != edited.path) await discardEditedPhoto(edited.path);
+      return;
+    }
+    if (source != edited.path) {
+      _release(source);
+      _edited.add(edited.path);
+    }
     setState(() {
       _items[_index] = (path: edited.path, kind: ChatMediaKind.image);
       _caption.text = edited.caption;
-      _original = edited.original;
+      if (edited.original) _quality = 'original';
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
+    final choices = {
+      'standard': loc.novaSettingsStandard,
+      'hd': loc.ncmHd,
+      'original': loc.ncmOriginal,
+    };
+    final selected = _selected;
     return Scaffold(
       appBar: AppBar(
         title: Text(loc.roomAlbumIndex(_index + 1, _items.length)),
@@ -81,7 +130,7 @@ class _ReviewState extends State<NChatMediaReview> {
               tooltip: loc.ncDelete,
               onPressed: () {
                 setState(() {
-                  _items.removeAt(_index);
+                  _release(_items.removeAt(_index).path);
                   if (_index == _items.length) _index--;
                 });
                 _pages.jumpToPage(_index);
@@ -102,9 +151,9 @@ class _ReviewState extends State<NChatMediaReview> {
                     final item = _items[index];
                     if (item.kind == ChatMediaKind.video) {
                       return index == _index
-                          ? _VideoPreview(
+                          ? NChatMediaPlayer.preview(
                               key: ValueKey(item.path),
-                              path: item.path,
+                              file: File(item.path),
                             )
                           : const SizedBox.shrink();
                     }
@@ -129,13 +178,19 @@ class _ReviewState extends State<NChatMediaReview> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SwitchListTile.adaptive(
-                          dense: true,
-                          value: _original,
-                          title: Text(
-                            _original ? loc.roomOriginal : loc.roomCompressed,
-                          ),
-                          onChanged: (next) => setState(() => _original = next),
+                        ListTile(
+                          title: Text(choices[selected]!),
+                          subtitle: selected == 'original' ? Text(loc.ncmOriginalPrivacy) : null,
+                          trailing: const AppIcon(AppIcons.arrowRight01),
+                          onTap: () async {
+                            final choice = await AppBottomSheet.choose<String>(
+                              context,
+                              title: loc.nstoreUploadQuality,
+                              selected: selected,
+                              choices: choices,
+                            );
+                            if (mounted && choice != null) setState(() => _quality = choice);
+                          },
                         ),
                         Row(
                           children: [
@@ -155,12 +210,16 @@ class _ReviewState extends State<NChatMediaReview> {
                               icon: AppIcons.arrowUp01,
                               filled: true,
                               tooltip: loc.roomSend,
-                              onPressed: () => Navigator.of(context)
-                                  .pop<MediaReview>((
+                              onPressed: () {
+                                _edited.clear();
+                                Navigator.of(context).pop<MediaReview>((
                                     items: _items,
                                     caption: _caption.text.trim(),
-                                    original: _original,
-                                  )),
+                                    original: _quality == 'original' ||
+                                        _quality == null && widget.room.isEmpty && widget.original,
+                                    quality: _quality,
+                                  ));
+                              },
                             ),
                           ],
                         ),
@@ -175,125 +234,4 @@ class _ReviewState extends State<NChatMediaReview> {
       ),
     );
   }
-}
-
-class _VideoPreview extends StatefulWidget {
-  const _VideoPreview({super.key, required this.path});
-  final String path;
-  @override
-  State<_VideoPreview> createState() => _VideoPreviewState();
-}
-
-class _VideoPreviewState extends State<_VideoPreview>
-    with WidgetsBindingObserver {
-  late final _video = VideoPlayerController.file(File(widget.path));
-  late final _ready = _video.initialize();
-  AudioLease? _lease;
-  int _generation = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _video.addListener(_completed);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) unawaited(_pause());
-  }
-
-  void _completed() {
-    if (_video.value.isCompleted && _lease != null) unawaited(_pause());
-  }
-
-  Future<void> _pause() async {
-    _generation++;
-    final lease = _lease;
-    _lease = null;
-    try {
-      if (_video.value.isPlaying) await _video.pause();
-    } finally {
-      await lease?.release();
-    }
-  }
-
-  Future<void> _play() async {
-    final generation = ++_generation;
-    final lease = await AudioSessionManager.instance.acquire(
-      AudioUse.video,
-      onInterrupt: () async {
-        if (mounted) await _video.pause();
-        _lease = null;
-      },
-    );
-    if (!mounted ||
-        generation != _generation ||
-        lease == null ||
-        !lease.isActive) {
-      await lease?.release();
-      if (mounted && lease == null)
-        AppNotification.warning(AppLocalizations.of(context).ncmAudioBusy);
-      return;
-    }
-    _lease = lease;
-    try {
-      await _video.play();
-    } on Exception {
-      await _pause();
-      if (mounted)
-        AppNotification.error(AppLocalizations.of(context).roomNoPreview);
-    }
-  }
-
-  @override
-  void dispose() {
-    _generation++;
-    WidgetsBinding.instance.removeObserver(this);
-    _video.removeListener(_completed);
-    unawaited(_lease?.release());
-    _video.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<void>(
-    future: _ready,
-    builder: (context, state) {
-      if (state.hasError)
-        return Center(
-          child: Text(AppLocalizations.of(context).ncFilePickFailed),
-        );
-      if (state.connectionState != ConnectionState.done)
-        return const Center(child: CircularProgressIndicator());
-      return Center(
-        child: AspectRatio(
-          aspectRatio: _video.value.aspectRatio,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              VideoPlayer(_video),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: VideoProgressIndicator(_video, allowScrubbing: true),
-              ),
-              Center(
-                child: ValueListenableBuilder<VideoPlayerValue>(
-                  valueListenable: _video,
-                  builder: (context, value, _) => AppIconButton(
-                    filled: true,
-                    icon: value.isPlaying ? AppIcons.pause : AppIcons.play,
-                    tooltip: value.isPlaying
-                        ? AppLocalizations.of(context).dlPause
-                        : AppLocalizations.of(context).musicPlay,
-                    onPressed: value.isPlaying ? _pause : _play,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }

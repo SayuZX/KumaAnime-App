@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_player.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
@@ -658,6 +660,7 @@ class _NChatGalleryViewerState extends State<NChatGalleryViewer> {
     if (task != null)
       return NChatMediaThumbnail(room: task.room, message: task.message);
     if (item.video) return const Center(child: AppIcon(AppIcons.video01));
+    if (mediaIdOf(item.url) != null) return const Center(child: AppIcon(AppIcons.imageNotFound01));
     return CachedNetworkImage(
       imageUrl: item.url,
       fit: BoxFit.cover,
@@ -712,7 +715,10 @@ class _NChatGalleryPageState extends State<_NChatGalleryPage> {
   }
 
   void _load() {
-    if (widget.active && !widget.item.video) widget.item.download?.start();
+    final task = widget.item.download;
+    if (widget.active && !widget.item.video && task != null && !task.paused && !task.expired) {
+      unawaited(task.start());
+    }
   }
 
   void _onTransform() {
@@ -794,13 +800,16 @@ class _NChatGalleryPageState extends State<_NChatGalleryPage> {
             .clamp(720, 4096);
     Widget retry() => TextButton(
       onPressed: () async {
-        if (task?.file != null) await task?.clear();
+        if (task != null && task.file != null && !task.original) await task.clear();
         if (!mounted) return;
         setState(() => _attempt++);
         task?.start();
       },
       child: Text(widget.retryLabel),
     );
+    if (task == null && mediaIdOf(item.url) != null) {
+      return Text(AppLocalizations.of(context).ncmMissing, style: const TextStyle(color: AppTokens.overlayIcon));
+    }
     if (task == null)
       return CachedNetworkImage(
         key: ValueKey(_attempt),
@@ -822,16 +831,12 @@ class _NChatGalleryPageState extends State<_NChatGalleryPage> {
             cacheWidth: width,
             errorBuilder: (_, _, _) => retry(),
           );
-        if (task.failed || task.paused || !task.running && widget.active)
-          return retry();
         return Stack(
-          alignment: Alignment.center,
+          fit: StackFit.expand,
           children: [
             NChatMediaThumbnail(room: task.room, message: task.message),
-            if (widget.active && task.progress != null)
-              CircularProgressIndicator(value: task.progress),
-            if (widget.active && task.progress == null)
-              const AppLoading(color: AppTokens.overlayIcon),
+            if (widget.active)
+              NChatViewerTransfer(task: task, onStart: () => task.start()),
           ],
         );
       },

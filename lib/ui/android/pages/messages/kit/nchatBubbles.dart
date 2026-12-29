@@ -8,13 +8,16 @@ import 'package:kumaanime/features/chat/bubbles.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/bubbles/rich_preview.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart'
-    show NChatTransferButton;
+    show NChatFileKind;
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart' show mediaExtension;
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/reply/reply_preview.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/links/link_preview.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart'
-    show messageLinks;
+    show mediaName, messageLinks;
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
@@ -669,11 +672,14 @@ class NChatBubble extends StatelessWidget {
     final isTelegram =
         message.mediaUrl.startsWith(TelegramStickerService.urlPrefix) ||
         catalogFormat != null;
-    final provider = isTelegram ? null : fluentImageProvider(message.mediaUrl);
+    final private = mediaIdOf(message.mediaUrl) != null;
+    final provider = isTelegram || private ? null : fluentImageProvider(message.mediaUrl);
     final glyph = message.text.isNotEmpty
         ? message.text
         : loc.msgPreviewSticker;
-    final Widget art = isTelegram
+    final Widget art = private && conversationId.isNotEmpty
+        ? NChatMediaBubble(room: conversationId, message: message, size: Size.square(extent), hero: false)
+        : isTelegram
         ? NChatRemoteSticker(
             key: ValueKey(animate),
             reference: message.mediaUrl,
@@ -984,13 +990,15 @@ class NChatBubble extends StatelessWidget {
           ),
         );
       }
-      final display = message.type == MessageType.video
+      final hinted = widthHint is num && heightHint is num && widthHint > 0 && heightHint > 0;
+      final fitted = !hinted && message.type == MessageType.video
           ? Size(width, width * .62)
           : NChatPhotoSizing.fit(
               widthHint is num ? widthHint.toDouble() : 0,
               heightHint is num ? heightHint.toDouble() : 0,
               screenWidth,
             );
+      final display = Size(fitted.width, math.max(fitted.height, AppSpacing.touchTarget * 2));
       return layout(
         context,
         display,
@@ -1011,6 +1019,10 @@ class NChatBubble extends StatelessWidget {
       );
     }
 
+    if (mediaIdOf(message.mediaUrl) != null) {
+      final display = NChatPhotoSizing.fit(0, 0, screenWidth);
+      return layout(context, display, SizedBox.fromSize(size: display, child: const Center(child: AppIcon(AppIcons.image01))));
+    }
     final width = message.extras['width'];
     final height = message.extras['height'];
     return _NChatPhoto(
@@ -1029,12 +1041,21 @@ class NChatBubble extends StatelessWidget {
   }
 
   Widget _fileContent(AppLocalizations loc) {
-    final name = nchatFileNameOf(message);
+    final name = mediaName(message);
+    final kind = NChatFileKind.of(message);
+    final extension = mediaExtension(message);
     final label = name.isNotEmpty
         ? name
         : (message.text.isNotEmpty ? message.text : loc.ncFile);
     final size = nchatFileSizeOf(message);
     final open = message.mediaUrl.isNotEmpty ? onOpenAttachment : null;
+    final task = conversationId.isNotEmpty && open != null
+        ? NChatDownloads.instance.task(conversationId, message)
+        : null;
+    final description = [
+      if (extension != 'bin') extension.toUpperCase() else kind.label(loc),
+      if (size > 0) nchatFileSizeLabel(size),
+    ].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
@@ -1050,20 +1071,11 @@ class NChatBubble extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (conversationId.isNotEmpty &&
-                      message.mediaUrl.isNotEmpty &&
-                      open != null)
-                    NChatTransferButton(
-                      task: NChatDownloads.instance.task(
-                        conversationId,
-                        message,
-                      ),
-                      readyIcon: AppIcons.file01,
-                      onOpen: open,
-                    )
+                  if (task != null)
+                    NChatTransferControl(task: task, readyIcon: kind.icon, onReady: open)
                   else
                     AppIcon(
-                      AppIcons.file01,
+                      kind.icon,
                       size: AppIconSize.lg,
                       color: _foreground,
                     ),
@@ -1081,18 +1093,23 @@ class NChatBubble extends StatelessWidget {
                             color: _foreground,
                           ),
                         ),
-                        Text(
-                          size > 0 ? nchatFileSizeLabel(size) : loc.ncFile,
-                          style: AppTypography.caption.copyWith(color: _dim),
-                        ),
+                        Text(description, style: AppTypography.caption.copyWith(color: _dim)),
+                        if (task != null)
+                          ListenableBuilder(
+                            listenable: task,
+                            builder: (context, _) => task.expired
+                                ? Text(loc.ncmExpired, style: AppTypography.caption.copyWith(color: _foreground))
+                                : const SizedBox.shrink(),
+                          ),
                       ],
                     ),
                   ),
-                  if (open != null)
-                    AppIcon(
-                      AppIcons.arrowRight01,
-                      size: AppIconSize.inline,
-                      color: _dim,
+                  if (task != null)
+                    ListenableBuilder(
+                      listenable: task,
+                      builder: (context, _) => task.running || task.paused
+                          ? AppIconButton(icon: AppIcons.cancel01, color: _foreground, tooltip: loc.ncCancel, onPressed: task.cancel)
+                          : AppIcon(task.file == null ? kind.icon : AppIcons.arrowRight01, size: AppIconSize.inline, color: _dim),
                     ),
                 ],
               ),

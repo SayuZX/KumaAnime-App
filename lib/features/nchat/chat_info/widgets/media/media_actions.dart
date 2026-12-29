@@ -8,11 +8,14 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/file_open.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/forward/forward.dart';
 import 'package:kumaanime/features/nchat/forward/forward_models.dart'
     show canForwardMessage;
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart' show mediaExtension;
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
@@ -183,19 +186,41 @@ Future<bool> deleteNChatMedia(
 
 Future<void> openDownloaded(BuildContext context, NChatDownload task) async {
   final l = AppLocalizations.of(context);
-  if (task.uid != downloadOwner(task.room)) return;
+  bool allowed() => context.mounted && task.uid == downloadOwner(task.room) &&
+      !task.message.deleted && !task.message.isHiddenFor(task.uid);
+  if (!allowed()) return;
+  if (task.expired) return requestMediaResend(context, task);
   try {
     final file = await task.start();
-    if (!context.mounted ||
-        task.uid != downloadOwner(task.room) ||
-        task.paused ||
-        task.message.isHiddenFor(task.uid))
-      return;
+    if (!allowed() || task.paused) return;
     if (file == null) {
-      if (task.failed) AppNotification.error(l.ncmDownloadFailed);
+      if (task.expired) {
+        AppNotification.warning(l.ncmExpired);
+      } else if (task.failed) {
+        AppNotification.error(l.ncmDownloadFailed);
+      }
       return;
     }
-    final result = await OpenFile.open(file.path, isIOSAppOpen: true);
+    final content = await inspectAttachment(file, mediaExtension(task.message));
+    if (!context.mounted || !allowed() || task.file?.path != file.path) return;
+    if (content == null) {
+      AppNotification.warning(l.ncmUnsafeFile);
+      return;
+    }
+    if (content.preview case final text?) {
+      final open = await AppBottomSheet.show<bool>(
+        context,
+        title: mediaName(task.message),
+        titleTrailing: Builder(builder: (sheet) => AppIconButton(
+          icon: AppIcons.arrowUpRight01,
+          tooltip: l.ncOpen,
+          onPressed: () => Navigator.pop(sheet, true),
+        )),
+        child: SelectableText(text),
+      );
+      if (open != true || !allowed() || task.file?.path != file.path) return;
+    }
+    final result = await OpenFile.open(file.path, type: content.mime, isIOSAppOpen: true);
     if (result.type != ResultType.done) AppNotification.error(l.ncmOpenFailed);
   } on Exception {
     AppNotification.error(l.ncmOpenFailed);
@@ -255,6 +280,7 @@ Future<void> clearNChatDownload(
   NChatDownload task,
 ) async {
   final l = AppLocalizations.of(context);
+  if (task.original) return;
   if (!await AppDialog.confirm(
     context,
     title: l.ncmClear,
@@ -287,6 +313,9 @@ void mediaInformation(
       [
         mediaStamp(context, message, sender),
         if (mediaName(message).isNotEmpty) mediaName(message),
+        if (message.extras['mime'] case final String mime) mime,
+        if (message.extras['mediaQuality'] == 'hd') l.ncmHd,
+        if (message.extras['mediaQuality'] == 'original') l.ncmOriginal,
         if (width != null && height != null) '$width × $height',
         if (duration > 0) nchatElapsedLabel(duration * 1000),
         if (bytes > 0) nchatFileSizeLabel(bytes),
@@ -379,7 +408,13 @@ List<NChatMenuEntry> attachmentActions(
           label: l.ncCancel,
           onTap: task.cancel,
         ),
-      if (task.file != null)
+      if (task.expired && task.uid != task.message.senderId)
+        NChatMenuEntry(
+          icon: AppIcons.repeat,
+          label: l.ncmRequestResend,
+          onTap: () => requestMediaResend(context, task),
+        ),
+      if (task.file != null && !task.original)
         NChatMenuEntry(
           icon: AppIcons.delete02,
           label: l.ncmClear,

@@ -1,4 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:hive/hive.dart';
+import 'package:kumaanime/core/app/logging.dart';
+import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/features/nchat/settings/storage/cache.dart' show cacheDigest;
 
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -51,6 +58,44 @@ void voiceIssue(BuildContext context, VoiceIssue issue) {
   });
 }
 
+/// An incoming recording is played only after native playback starts, not
+/// when downloaded, queued for auto-play or marked read in the conversation.
+abstract final class VoiceListens {
+  static String _key(String uid, String room, String id) =>
+      'nchat_voice_played:${cacheDigest(jsonEncode([uid, room, id]))}';
+
+  static Box<dynamic>? get _box {
+    final name = HiveBox.kumaanime.boxName;
+    return Hive.isBoxOpen(name) ? Hive.box(name) : null;
+  }
+
+  static bool unplayed(String uid, String room, String id) =>
+      _box?.containsKey(_key(uid, room, id)) == false;
+
+  static void track(VoiceSource source, String uid, String room) {
+    final player = VoiceNotePlayer.instance;
+    if (!identical(source, player.source) || !unplayed(uid, room, source.id)) return;
+    void changed() {
+      if (identical(player.source, source) && player.loading) return;
+      player.removeListener(changed);
+      if (identical(player.source, source) && player.playing && source.valid()) {
+        unawaited(_mark(uid, room, source.id));
+      }
+    }
+    player.addListener(changed);
+  }
+
+  static Future<void> _mark(String uid, String room, String id) async {
+    try {
+      await _box?.put(_key(uid, room, id), true);
+    } on HiveError catch (error) {
+      Logs.messages.log('Voice history unavailable: ${error.runtimeType}');
+    } on FileSystemException catch (error) {
+      Logs.messages.log('Voice history unavailable: ${error.osError?.errorCode}');
+    }
+  }
+}
+
 VoiceSource messageSource({
   required Object owner,
   required ChatMessage message,
@@ -61,7 +106,8 @@ VoiceSource messageSource({
 }) {
   NChatDownload? transfer;
   final uid = downloadOwner(room);
-  return VoiceSource(
+  late final VoiceSource source;
+  source = VoiceSource(
     owner: owner,
     id: message.id,
     mediaUrl: message.mediaUrl,
@@ -75,12 +121,22 @@ VoiceSource messageSource({
     resolve: (automatic) async {
       final task = NChatDownloads.instance.task(room, message);
       if (!task.running) transfer = task;
-      return (await task.start(automatic: automatic, playback: true))?.path;
+      final file = await task.start(automatic: automatic, playback: true);
+      if (file != null && uid != null && uid != message.senderId &&
+          mediaCategory(message) == CacheCategory.voice && source.valid()) {
+        VoiceListens.track(source, uid, room);
+      }
+      return file?.path;
     },
     cancelDownload: () => transfer?.pause(),
-    onIssue: onIssue,
+    onIssue: (issue) {
+      if (issue != VoiceIssue.playback || transfer?.expired != true && transfer?.paused != true) {
+        onIssue(issue);
+      }
+    },
     next: next,
   );
+  return source;
 }
 
 /// The queue belongs to the list, not its lazily recycled visible rows.

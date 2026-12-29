@@ -4,6 +4,7 @@ import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/features/nchat/calls/rooms/room_repository.dart'
     show RoomLink;
 import 'package:kumaanime/features/nchat/invitations/space_link.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
     show mediaExtension, mediaCategory, CacheCategory;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -66,6 +67,9 @@ Uri? safeMediaUri(String value, {bool link = false}) {
   final uri = Uri.tryParse(link && _bare.hasMatch(raw) ? 'https://$raw' : raw);
   if (uri == null || uri.userInfo.isNotEmpty || uri.authority.contains('@'))
     return null;
+  if (uri.host == 'media.nchat.invalid') {
+    return !link && mediaIdOf(raw) != null ? uri : null;
+  }
   // Reject malformed UTF-8 before a renderer accesses decoded path segments.
   try {
     if (uri.pathSegments.any(_invalidControl.hasMatch)) return null;
@@ -179,7 +183,10 @@ Iterable<Uri> messageLinks(ChatMessage message) sync* {
 
 String mediaName(ChatMessage message) {
   final name = nchatFileNameOf(message).trim();
-  if (name.isNotEmpty) return name;
+  if (name.isNotEmpty) {
+    return name.replaceAll(RegExp(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]'), '');
+  }
+  if (mediaIdOf(message.mediaUrl) != null) return '';
   try {
     return Uri.tryParse(message.mediaUrl)?.pathSegments.lastOrNull ?? '';
   } on FormatException {

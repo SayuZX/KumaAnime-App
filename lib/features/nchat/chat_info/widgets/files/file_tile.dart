@@ -5,6 +5,7 @@ import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
     show mediaExtension;
@@ -132,10 +133,10 @@ class NChatFileTile extends StatelessWidget {
                         color: selected ? colors.accent : colors.textSub,
                       )
                     else
-                      NChatTransferButton(
+                      NChatTransferControl(
                         task: task,
                         readyIcon: category.icon,
-                        onOpen: open,
+                        onReady: open,
                       ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
@@ -184,55 +185,6 @@ class NChatFileTile extends StatelessWidget {
   }
 }
 
-class NChatTransferButton extends StatelessWidget {
-  const NChatTransferButton({
-    super.key,
-    required this.task,
-    required this.onOpen,
-    this.readyIcon = AppIcons.cloudSavingDone01,
-  });
-  final NChatDownload task;
-  final VoidCallback onOpen;
-  final Object readyIcon;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return ListenableBuilder(
-      listenable: task,
-      builder: (_, _) {
-        final ready = task.file != null;
-        return AppIconButton(
-          icon: ready
-              ? readyIcon
-              : task.running
-              ? AppIcons.pause
-              : task.paused
-              ? AppIcons.play
-              : task.failed
-              ? AppIcons.repeat
-              : AppIcons.download04,
-          tonal: true,
-          tooltip: ready
-              ? l.ncOpen
-              : task.running
-              ? l.ncmPause
-              : task.paused
-              ? l.ncmResume
-              : task.failed
-              ? l.retry
-              : l.ncmDownload,
-          onPressed: ready
-              ? onOpen
-              : task.running
-              ? task.pause
-              : () => task.start(),
-        );
-      },
-    );
-  }
-}
-
 class _Progress extends StatelessWidget {
   const _Progress({required this.task});
   final NChatDownload task;
@@ -241,11 +193,13 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: task,
     builder: (context, _) {
-      if (task.file != null || !(task.paused || task.running || task.failed))
+      if (task.file != null || !(task.paused || task.running || task.failed || task.expired))
         return const SizedBox.shrink();
       final l = AppLocalizations.of(context);
       final value = task.progress;
-      final label = task.failed
+      final label = task.expired
+          ? l.ncmExpired
+          : task.failed
           ? l.ncmDownloadFailed
           : task.paused
           ? l.ncmPaused
@@ -289,7 +243,7 @@ Future<void> showNChatDownloads(BuildContext context, Conversation room) async {
                   !t.thumbnail &&
                   !t.message.deleted &&
                   !t.message.isHiddenFor(t.uid) &&
-                  (t.running || t.paused || t.failed || t.file != null) &&
+                  (t.running || t.paused || t.failed || t.expired || t.file != null) &&
                   (cutoff == null ||
                       t.message.createdAt?.isAfter(cutoff) == true),
             )
@@ -307,9 +261,9 @@ Future<void> showNChatDownloads(BuildContext context, Conversation room) async {
             final name = mediaName(task.message);
             return Row(
               children: [
-                NChatTransferButton(
+                NChatTransferControl(
                   task: task,
-                  onOpen: () => openDownloaded(context, task),
+                  onReady: () => openDownloaded(context, task),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -327,13 +281,13 @@ Future<void> showNChatDownloads(BuildContext context, Conversation room) async {
                     ],
                   ),
                 ),
-                if (task.file == null)
+                if (task.running || task.paused)
                   AppIconButton(
                     icon: AppIcons.cancel01,
                     tooltip: l.ncCancel,
                     onPressed: task.cancel,
                   )
-                else
+                else if (task.file != null && !task.original)
                   AppIconButton(
                     icon: AppIcons.delete02,
                     tooltip: l.ncmClear,

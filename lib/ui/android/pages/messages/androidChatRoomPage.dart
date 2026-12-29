@@ -33,6 +33,11 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.d
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/chat_room/controllers/reactions.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/media/preferences.dart';
+import 'package:kumaanime/features/nchat/media/camera.dart';
+import 'package:kumaanime/features/nchat/media/upload_indicator.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/attachments/attachment_menu.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/composer/composer.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart'
@@ -1759,7 +1764,15 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   Future<void> _handleAttachment(MessageType type, String url) async {
     if (!_canPost) return;
     setState(() => _attachmentsOpen = false);
-    await _stageMedia(type, url: url);
+    if (url.startsWith('/') || url.startsWith('file:')) {
+      await _stageMedia(
+        type,
+        path: url.startsWith('/') ? url : File.fromUri(Uri.parse(url)).path,
+        original: true,
+      );
+    } else {
+      await _stageMedia(type, url: url);
+    }
   }
 
   Future<bool> _stageMedia(
@@ -1768,6 +1781,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     String url = '',
     String caption = '',
     String album = '',
+    String? quality,
     bool original = false,
     int durationMs = 0,
     List<int> waveform = const [],
@@ -1787,31 +1801,45 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       reply: reply,
       replyName: reply == null ? '' : _senderLabelFor(reply),
       extras: {
+        if (quality != null) 'mediaQuality': quality,
+        if (type == MessageType.audio && durationMs > 0) 'subtype': 'voice',
         if (waveform.isNotEmpty) 'waveform': waveform,
         if (durationMs > 0) 'duration': (durationMs / 1000).round(),
         if (album.isNotEmpty) 'albumId': album,
-        if (fileName.isNotEmpty) 'fileName': fileName,
-        if (type == MessageType.file) 'fileSize': fileSize,
+        if (fileName.isNotEmpty || path.isNotEmpty)
+          'fileName': fileName.isNotEmpty
+              ? fileName
+              : File(path).uri.pathSegments.last,
+        if (fileSize > 0) 'fileSize': fileSize,
       },
     );
     _composer.cancelReply();
     return _queue(pending);
   }
 
-  Future<void> _captionThenSend(String localPath, ChatMediaKind kind) async {
-    if (kind == ChatMediaKind.image) {
+  Future<void> _captionThenSend(
+    String localPath,
+    ChatMediaKind kind, {
+    bool edit = false,
+  }) async {
+    if (edit && kind == ChatMediaKind.image) {
       final edited = await AndroidMediaEditorPage.open(
         context,
         sourcePath: localPath,
         title: widget.peerInfo['nickname'] ?? '',
       );
-      if (edited == null || !mounted) return;
-      await _stageMedia(
+      if (edited == null) return;
+      if (!mounted || !_canPost) {
+        await discardEditedPhoto(edited.path);
+        return;
+      }
+      final saved = await _stageMedia(
         MessageType.image,
         path: edited.path,
         caption: edited.caption,
         original: edited.original,
       );
+      if (saved) await discardEditedPhoto(edited.path);
       return;
     }
     await _reviewMedia([(path: localPath, kind: kind)]);
@@ -1856,12 +1884,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           await const MethodChannel('kumaanime.app/utils')
               .invokeMethod<Uint8List>('readClipboardImage');
       if (!_current) return;
-      if (data == null ||
-          data.isEmpty ||
-          data.length > ChatMediaKind.image.maxBytes) {
-        AppNotification.warning(
-          data == null ? loc.roomClipboardEmpty : loc.ncFileTooBig,
-        );
+      if (data == null || data.isEmpty) {
+        AppNotification.warning(loc.roomClipboardEmpty);
         return;
       }
       final directory = await getTemporaryDirectory();
@@ -1880,9 +1904,14 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final loc = AppLocalizations.of(context);
     try {
       final picked = await ImagePicker().pickImage(source: ImageSource.camera);
-      if (picked == null || !mounted) return;
-      await _captionThenSend(picked.path, ChatMediaKind.image);
-      _jumpToBottom();
+      if (picked == null) return;
+      try {
+        if (!mounted) return;
+        await _captionThenSend(picked.path, ChatMediaKind.image);
+        if (mounted) _jumpToBottom();
+      } finally {
+        await discardCameraShot(picked.path);
+      }
     } catch (err) {
       Logs.messages.log("camera capture failed: $err");
       AppNotification.error(loc.msgUploadFailed);
@@ -1963,20 +1992,32 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       NChatMediaReview(
         items: items,
         caption: caption,
-        original: !_flag('compressImages'),
+        room: widget.conversationId,
+        original:
+            MediaPreferences.quality(
+              _myUid,
+              widget.conversationId,
+              video: items.first.kind == ChatMediaKind.video,
+            ) ==
+            2,
       ),
     );
-    if (review == null || !_canPost) return;
+    if (review == null) return;
     final id = review.items.length > 1 ? PendingText.newId() : '';
     for (final (index, item) in review.items.indexed) {
-      if (!_canPost) break;
-      await _stageMedia(
+      if (!_canPost) {
+        await discardEditedPhoto(item.path);
+        continue;
+      }
+      final saved = await _stageMedia(
         _messageTypeOf(item.kind),
         path: item.path,
-        original: review.original,
+        original: review.quality == 'original',
+        quality: review.quality,
         caption: index == 0 ? review.caption : '',
         album: id,
       );
+      if (saved) await discardEditedPhoto(item.path);
     }
   }
 
@@ -1990,6 +2031,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     await _captionThenSend(
       path,
       asset.type == AssetType.video ? ChatMediaKind.video : ChatMediaKind.image,
+      edit: true,
     );
     if (mounted) _jumpToBottom();
   }
@@ -2028,10 +2070,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       final file = await FilePicker.pickFile();
       final path = file?.path;
       if (file == null || path == null || !_canPost) return;
-      final size = file.lengthSync() ?? await file.length() ?? 0;
+      final size = await File(path).length();
       if (!_canPost) return;
-      if (size > ChatMediaKind.document.maxBytes) {
-        AppNotification.warning(loc.ncFileTooBig);
+      if (size == 0) {
+        AppNotification.warning(loc.ncFilePickFailed);
         return;
       }
       if (!mounted) return;
@@ -2043,11 +2085,25 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         cancelLabel: loc.ncCancel,
       );
       if (!confirmed || !_canPost) return;
+      final extension = file.name.split('.').last.toLowerCase();
+      final type =
+          const {
+            'm4a',
+            'mp3',
+            'wav',
+            'flac',
+            'aac',
+            'ogg',
+            'opus',
+          }.contains(extension)
+          ? MessageType.audio
+          : MessageType.file;
       await _stageMedia(
-        MessageType.file,
+        type,
         path: path,
         fileName: file.name,
         fileSize: size,
+        original: true,
       );
       _jumpToBottom();
     } catch (err) {
@@ -2963,6 +3019,14 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final format = DateFormat.yMMMd(loc.localeName).add_Hm();
     final time = message.createdAt;
     final sentLabel = time == null ? loc.ncSent : format.format(time.toLocal());
+    final media = mediaIdOf(message.mediaUrl);
+    final receipt =
+        media == null ||
+            message.deleted ||
+            message.senderId != _myUid ||
+            !_current
+        ? null
+        : MediaGateway(_myUid).call('status', {'id': media});
     AppBottomSheet.show<void>(
       context,
       title: loc.ncMessageInfo,
@@ -3023,6 +3087,25 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                 value: readLabel,
                 accent: delivery == NChatDelivery.read,
               ),
+              if (receipt != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                FutureBuilder<Map<String, dynamic>>(
+                  future: receipt,
+                  builder: (context, snapshot) {
+                    final row = snapshot.data;
+                    final expired = row?['state'] == 'expired';
+                    return _InfoRow(
+                      icon: AppIcons.download04,
+                      label: loc.nxDelivered,
+                      value: expired
+                          ? loc.ncmExpired
+                          : row == null
+                          ? '—'
+                          : '${row['delivered']} / ${row['total']}',
+                    );
+                  },
+                ),
+              ],
               if (readers.isNotEmpty)
                 ConstrainedBox(
                   constraints: BoxConstraints(
@@ -4122,59 +4205,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           onLinkTap: _openLink,
         ),
         if (item.localPath.isNotEmpty && item.serverId == null)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (item.message.type == MessageType.image)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                    child: Image.file(
-                      File(item.localPath),
-                      width: AppSpacing.touchTarget,
-                      height: AppSpacing.touchTarget,
-                      fit: BoxFit.cover,
-                      cacheWidth: 120,
-                      errorBuilder: (_, _, _) =>
-                          const AppIcon(AppIcons.imageNotFound01),
-                    ),
-                  ),
-                Flexible(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    child: Text(
-                      messagePreview(loc, item.message),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                if (!item.failed && !item.waiting)
-                  SizedBox.square(
-                    dimension: AppIconSize.md,
-                    child: ValueListenableBuilder<double?>(
-                      valueListenable: item.progress,
-                      builder: (context, value, _) => CircularProgressIndicator(
-                        value: value,
-                        strokeWidth: 2,
-                      ),
-                    ),
-                  ),
-                if (!item.saving &&
-                    !item.submitting &&
-                    !item.failed &&
-                    !item.waiting)
-                  AppIconButton(
-                    icon: AppIcons.cancel01,
-                    tooltip: loc.ncCancel,
-                    onPressed: () =>
-                        _delivery.discard(widget.conversationId, item),
-                  ),
-              ],
-            ),
+          MediaUploadIndicator(
+            item: item,
+            room: widget.conversationId,
+            canRetry: _canPost,
           ),
-        if (item.failed || item.waiting)
+        if (item.localPath.isEmpty && (item.failed || item.waiting))
           Padding(
             padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
             child: Wrap(

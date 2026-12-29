@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
@@ -6,6 +6,7 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
@@ -14,7 +15,6 @@ import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:video_compress/video_compress.dart';
 
 class NovaMediaGrid extends StatelessWidget {
   const NovaMediaGrid({
@@ -303,7 +303,7 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
     _thumb = manager.task(widget.room, widget.message, thumbnail: true);
     _full = manager.task(widget.room, widget.message);
     _brokenThumbnail = false;
-    if (_video) _full.addListener(_fullChanged);
+    if (_video || !_gif && widget.message.type == MessageType.image) _full.addListener(_fullChanged);
     if (_active) _load(_thumb, _full);
   }
 
@@ -325,19 +325,11 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
       _fullChanged();
       return;
     }
-    if (_gif && !NChatSettings.instance.flag('autoGif', room: widget.room))
-      return;
-    final file = full.file ?? await full.start(automatic: true);
-    // A local image without a CDN derivative becomes a reusable, policy-sized
-    // thumbnail. Never start a full video to generate its cover.
-    if (file != null &&
-        mounted &&
-        _active &&
-        thumb == _thumb &&
-        !_gif &&
-        !_brokenThumbnail &&
-        (Platform.isAndroid || Platform.isIOS)) {
-      await thumb.start(automatic: true);
+    if (_gif && (NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
+        !NChatSettings.instance.flag('autoGif', room: widget.room))) return;
+    if (full.file == null) await full.start(automatic: true);
+    if (mounted && _active && thumb == _thumb && !_gif && !_brokenThumbnail) {
+      unawaited(_fullChanged());
     }
   }
 
@@ -362,18 +354,23 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
         _generating ||
         original == null ||
         _thumb.file != null ||
-        _thumb.running ||
-        !(Platform.isIOS || Platform.isAndroid))
+        _thumb.running || _brokenThumbnail || _gif ||
+        widget.message.type == MessageType.sticker)
       return;
     _generating = true;
     final thumb = _thumb;
     try {
-      final data = await VideoCompress.getByteThumbnail(
-        original.path,
-        quality: 70,
-      );
-      if (data != null && mounted && _thumb == thumb)
+      if (_full.original) {
+        // `original` guarantees a local-only thumbnail. Offline gallery
+        // access must not depend on Wi-Fi or automatic transfer policy.
+        await thumb.start();
+        return;
+      }
+      final data = await MediaPreparation.thumbnail(original, widget.message,
+          NChatDownloads.instance.thumbnailWidth(widget.room));
+      if (data != null && mounted && _thumb == thumb && _full.file?.path == original.path) {
         await thumb.saveThumbnail(data);
+      }
     } on Exception {
       // Unsupported codecs still have an actionable play affordance.
       return;
@@ -424,13 +421,12 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
               widget.message.isHiddenFor(_thumb.uid)) {
             return Semantics(label: local.ncmMissing, child: unavailable);
           }
-          final preview = !_brokenThumbnail && _thumb.file != null;
+          final preview = !_brokenThumbnail && _thumb.file != null &&
+              !(gif && animate && _full.file != null) && widget.message.type != MessageType.sticker;
           final task = preview ? _thumb : _full;
           final file = _video && !preview ? null : task.file;
           if (file == null) {
-            if (_thumb.running || !_video && _full.running) {
-              return const Center(child: AppLoading(size: AppIconSize.md));
-            }
+            if (_thumb.running || _full.running) return fallback;
             return _brokenThumbnail || _thumb.failed || _full.failed
                 ? unavailable
                 : fallback;
@@ -439,7 +435,7 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
             enabled: animate,
             child: Image.file(
               file,
-              fit: BoxFit.cover,
+              fit: widget.message.type == MessageType.sticker ? BoxFit.contain : BoxFit.cover,
               cacheWidth: NChatDownloads.instance.thumbnailWidth(widget.room),
               errorBuilder: (_, _, _) {
                 _decodeFailed(task);
