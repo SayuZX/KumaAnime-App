@@ -26,7 +26,8 @@ async function listen(t, mode) {
   const address = `127.0.0.1:${server.address().port}`;
   const post = async (route, payload, user) => {
     const response = await fetch(`http://${address}/v2/${route}`, {
-      method: 'POST', headers: {'Content-Type': 'application/json', ...(user && {Authorization: `Bearer ${user.idToken}`})},
+      method: 'POST', headers: {'Content-Type': 'application/json', ...(user && {Authorization: `Bearer ${user.idToken}`}),
+        ...(user?.session && {'X-Nova-Session':user.session})},
       body: typeof payload === 'string' ? payload : JSON.stringify(payload),
     });
     assert.match(response.headers.get('cache-control'), /no-store/);
@@ -91,6 +92,84 @@ test('authenticated socialProfile HTTP requests use the member envelope for both
     assert.equal((await call(visitor, 'deletePost', saved.result)).error.code, 'permission-denied');
     assert.equal((await call(owner, 'deletePost', saved.result)).status, 200);
     assert.deepEqual((await call(owner, 'board')).result.items, []);
+  });
+
+test('gateway separates device proofs and cuts the revoked live stream, reads and member calls',
+  {skip: !isolated, timeout: 15000}, async t => {
+    const {post, address} = await listen(t, 'active');
+    const [account, stranger] = await Promise.all([register(t), register(t)]);
+    const phone = {...account, session: 'a'.repeat(43) + '='};
+    const tablet = {...account, session: 'b'.repeat(43) + '='};
+    const owner = account.uid;
+    const action = (user, command, data = {}) => post('nchatSecurity', {owner, action:command, ...data}, user);
+    const details = {platform:'android', model:'Phone', os:'Android', version:'1'};
+    const first = await action(phone, 'register', details);
+    assert.equal(first.status, 200);
+    const second = await action(tablet, 'register', {...details, model:'Tablet'});
+    assert.equal(second.result.rows.length, 2);
+    const path = `nchat_security/${owner}`;
+    assert.equal((await post('data', {path}, stranger)).status, 403);
+    const ws = new WS.Client(`ws://${address}/v2/live`, null, {headers:{Authorization:`Bearer ${tablet.idToken}`, 'X-Nova-Session':tablet.session}});
+    t.after(() => ws.close());
+    await once(ws, 'open');
+    ws.send(JSON.stringify({id:1,watch:{path}}));
+    const snapshot = JSON.parse((await once(ws, 'message'))[0].data);
+    const handle = snapshot.result.docs[0].data.rows.find(row => row.current).handle;
+    assert.notEqual(handle, first.result.rows[0].handle);
+    assert.equal((await action(phone, 'revoke', {handle})).status, 412);
+    const {result} = await action(phone, 'begin');
+    assert.equal((await action(phone, 'resume', result)).status, 200);
+    const closed = once(ws, 'close');
+    assert.equal((await action(phone, 'revoke', {handle})).status, 200);
+    await closed;
+    assert.equal((await post('data', {path:`users/${owner}`}, phone)).status, 200);
+    for (const user of [tablet, account]) {
+      assert.equal((await post('data', {path:`users/${owner}`}, user)).status, 401);
+      assert.equal((await post('socialProfile', {owner, uid:owner, action:'board'}, user)).status, 401);
+      assert.equal((await action(user, 'register', details)).error.message, 'session_revoked');
+    }
+  });
+
+test('a privacy-only change reprojects open profile, friend and decoration queries',
+  {skip: !isolated, timeout: 15000}, async t => {
+    const {post, address} = await listen(t, 'active');
+    const [owner, viewer] = await Promise.all([register(t), register(t)]);
+    const uid = owner.uid;
+    await db.doc(`users/${uid}`).update({nickname:'Current',avatar:'portrait',bannerUrl:'cover'});
+    await db.doc(`users/${viewer.uid}/friends/${uid}`).set({uid,status:'accepted',nickname:'Old',avatar:'old'});
+    await db.doc(`avatar_decorations/${uid}`).set({id:'frame',validUntil:null});
+    const ws = new WS.Client(`ws://${address}/v2/live`, null, {headers:{Authorization:`Bearer ${viewer.idToken}`}});
+    t.after(() => ws.close());
+    await once(ws,'open');
+    const seen = new Map();
+    const frames = require('node:events').on(ws,'message');
+    t.after(() => frames.return());
+    const watches = [{path:'users',where:[['__name__','in',[uid]]]}, {path:`users/${viewer.uid}/friends`}, {path:`avatar_decorations/${uid}`}];
+    for (const [id, watch] of watches.entries()) ws.send(JSON.stringify({id:id+1,watch}));
+    async function receiveAll() {
+      seen.clear();
+      while (seen.size < watches.length) {
+        const {value:[event]} = await frames.next();
+        const frame = JSON.parse(event.data);
+        assert.ok(!frame.error, JSON.stringify(frame.error));
+        seen.set(frame.id, frame.result.docs[0].data);
+      }
+    }
+    await receiveAll();
+    assert.equal(seen.get(1).bannerUrl, 'cover');
+    assert.equal(seen.get(2).nickname, 'Current');
+    assert.equal(seen.get(2).avatar, 'portrait');
+    assert.equal(seen.get(3).id, 'frame');
+    const update = await post('data', {writes:[{op:'set',path:`users/${uid}/nchatSettings/account`,data:{
+      version:1, revision:1, values:{avatarPrivacy:'nobody',bannerPrivacy:'nobody'},
+    }}]}, owner);
+    assert.equal(update.status, 200);
+    await receiveAll();
+    assert.equal(seen.get(1).bannerUrl, undefined);
+    assert.equal(seen.get(1).avatar, undefined);
+    assert.equal(seen.get(2).avatar, undefined);
+    assert.equal(seen.get(3).id, undefined);
+    assert.equal(seen.get(3).validUntil, undefined);
   });
 
 test('two Auth sessions: invitation, message retry, realtime delivery, receipt, push queue, revocation and World',

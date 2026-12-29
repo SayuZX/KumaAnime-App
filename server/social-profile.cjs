@@ -7,7 +7,7 @@ const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {allow, bool, canChat, exact, fail, FieldValue, https, identity, integer, map, only, pick, Timestamp,
   session, text, uidKey, valid} = require('./nova-access-common.cjs');
 const {accessPolicy} = require('../functions/lib/src/nchat/privacy.js');
-const {mayAccess} = require('./nchat-privacy.cjs');
+const {mayAccess, profileAccess} = require('./nchat-privacy.cjs');
 const {editTrackedWish, trackedWishId, validateStatus} = require('./content_engine/tracking.cjs');
 const {kinds, parseInput, safeUrl} = require('./content_engine/core/catalog.cjs');
 const {decorationRequest, decorationPolicy} = require('../functions/lib/src/avatarDecorations/policy.js');
@@ -176,10 +176,10 @@ async function save(ctx, wishes) {
   const collection = wishes ? ctx.wishes : ctx.posts;
   const editing = input.id !== undefined;
   valid(!editing || token(input.id) && integer(input.version, 1, Number.MAX_SAFE_INTEGER));
-  const clientPost = input.clientPostId;
-  valid(clientPost === undefined || (!wishes && !editing && token(clientPost)));
+  const draft = wishes ? input.clientWishId : input.clientPostId;
+  valid(draft === undefined || (!editing && token(draft)));
   const tracked = wishes && data.shared.type === 'nova';
-  const id = editing ? input.id : tracked ? trackedWishId(data.shared.ref) : clientPost;
+  const id = editing ? input.id : tracked ? trackedWishId(data.shared.ref) : draft;
   const ref = id ? collection.doc(id) : collection.doc();
   const before = id ? (await tx.get(ref)).data() : null;
   if (wishes) {
@@ -188,9 +188,10 @@ async function save(ctx, wishes) {
     else validateStatus(tracked ? data.shared.source : data.shared.type, status);
     data.watchStatus = status;
   }
-  // A lost HTTP acknowledgement must not duplicate a post. Reusing a draft
-  // key for a different payload must never overwrite an existing version.
-  if (!wishes && before && before.version === (editing ? input.version + 1 : 1) &&
+  // Tracked wishes have canonical IDs. Only a matching draft, not a second
+  // attempt to add the same catalog item, can replay a lost acknowledgement.
+  const retry = editing || (draft && (!tracked || before?.clientWishId === draft));
+  if (retry && before && before.version === (editing ? input.version + 1 : 1) &&
       isDeepStrictEqual(pick(before, Object.keys(data)), data)) {
     return {id: ref.id, version: before.version};
   }
@@ -214,6 +215,7 @@ async function save(ctx, wishes) {
       await editTrackedWish(ctx, before, data);
     }
     Object.assign(patch, {type, nameKey: title.toLowerCase(), duplicateKey});
+    if (tracked && draft) patch.clientWishId = draft;
   } else {
     patch.pinnedAt = data.pinned ? before?.pinnedAt || now : 0;
     if (!editing) Object.assign(patch, {reactionCount: 0, commentCount: 0});
@@ -241,7 +243,7 @@ async function interact(ctx, wishes) {
         }
       }
       tx.delete(ref);
-      return {};
+      return {ok: true};
     }
     case 'reportPost': case 'reportComment': {
       const comment = input.action === 'reportComment';
@@ -264,7 +266,7 @@ async function interact(ctx, wishes) {
         postId: input.id, commentId: comment ? input.commentId : '', target,
         reason: input.reason.trim(), reporterId: uid, createdAt: FieldValue.serverTimestamp(),
       });
-      return {};
+      return {ok: true};
     }
     case 'react': {
       valid(bool(input.active));
@@ -278,7 +280,7 @@ async function interact(ctx, wishes) {
         }
         tx.update(ref, {reactionCount: item.reactionCount + (exists ? -1 : 1)});
       }
-      return {};
+      return {ok: true};
     }
     case 'comments': {
       const {docs, next} = await page(ctx, comments, ['createdAt', '__name__'], 'asc');
@@ -293,15 +295,26 @@ async function interact(ctx, wishes) {
     }
     case 'comment': {
       valid(text(input.body, 1000) && input.body.trim());
-      if (item.commentCount >= maxReplies) fail('resource-exhausted', 'comment_limit');
       const parent = input.parent ?? '';
+      const draft = input.clientCommentId;
+      valid(draft === undefined || token(draft));
+      const comment = draft ? comments.doc(draft) : comments.doc();
+      if (draft) {
+        const previous = (await tx.get(comment)).data();
+        if (previous) {
+          if (previous.uid !== uid || previous.parent !== parent || previous.body !== input.body.trim()) {
+            fail('aborted', 'item_changed');
+          }
+          return {id: comment.id};
+        }
+      }
+      if (item.commentCount >= maxReplies) fail('resource-exhausted', 'comment_limit');
       if (parent !== '') {
         valid(token(parent));
         const original = (await tx.get(comments.doc(parent))).data();
         allow(original && (original.uid === uid || (!(await ctx.data(`users/${original.uid}/blocks/${uid}`)) &&
           !(await ctx.data(`users/${uid}/blocks/${original.uid}`)))));
       }
-      const comment = comments.doc();
       tx.create(comment, {uid, body: input.body.trim(), parent, createdAt: Date.now()});
       tx.update(ref, {commentCount: item.commentCount + 1});
       return {id: comment.id};
@@ -313,7 +326,7 @@ async function interact(ctx, wishes) {
       allow(data && (self || data.uid === uid));
       tx.delete(comment);
       tx.update(ref, {commentCount: item.commentCount - 1});
-      return {};
+      return {ok: true};
     }
     default: fail('invalid-argument', 'unknown_action');
   }
@@ -329,6 +342,8 @@ async function activity(ctx, profile) {
     allow(profile.shareActivity === true);
     liveActivity[input.kind] = {title, until: Date.now() + 100000};
   } else delete liveActivity[input.kind];
+  ctx.charge('profileActivity', 60);
+  await ctx.applyRates();
   tx.update(user, {liveActivity});
   return {};
 }
@@ -344,15 +359,11 @@ async function runProfile(db, claims, input) {
     allow(await ctx.chat());
     const user = db.doc(`users/${target}`);
     const profile = await ctx.data(user.path);
-    allow(canChat(profile));
+    allow(canChat(profile) && !profile.deletedAt);
     const can = key => self || mayAccess(tx, db, target, uid, key);
     const blocked = !self && (await ctx.data(`users/${uid}/blocks/${target}`) || await ctx.data(`users/${target}/blocks/${uid}`));
     if (action === 'access') {
-      const keys = ['messagePrivacy', 'callPrivacy', 'videoCallPrivacy', 'friendPrivacy', 'friendsPrivacy', 'boardPrivacy', 'wishlistPrivacy'];
-      const result = {};
-      const policy = await accessPolicy(tx, db, target, uid);
-      for (const key of keys) result[key] = !blocked && policy(key);
-      return result;
+      return profileAccess(await accessPolicy(tx, db, target, uid));
     }
     allow(!blocked);
     Object.assign(ctx, {input, target, self, can, user, posts: user.collection('profileBoard'), wishes: user.collection('profileWishlist')});

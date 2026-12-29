@@ -27,7 +27,8 @@ const photo = v => string(v, 2048).startsWith('data:') ? '' : string(v, 2048);
 const country = data => string(data?.countryCode || data?.country, 64).trim().toUpperCase();
 const users = db.collection('users');
 const profileFields = ['displayName', 'nickname', 'username', 'role', 'anonymous', 'provider', 'standing', 'photoURL', 'avatar',
-  'avatarUrl', 'badge', 'badges', 'clanTag', 'clanId', 'xp', 'createdAt', 'episodesWatched', 'verified', 'status', 'countryCode', 'country', 'deletedAt'];
+  'avatarUrl', 'avatarFrameId', 'frame', 'badge', 'badges', 'clanTag', 'clanId', 'xp', 'createdAt', 'episodesWatched',
+  'verified', 'status', 'countryCode', 'country', 'deletedAt'];
 
 function aggregate(kind, docs) {
   const rows = new Map();
@@ -76,7 +77,7 @@ async function counters(tx, kind, start, end, now) {
 }
 
 function achievements(data, age) {
-  const badges = new Set(Array.isArray(data.badges) ? data.badges : []);
+  const badges = new Set((Array.isArray(data.badges) ? data.badges : []).map(b => string(b).trim().toLowerCase()));
   return Number(age >= 30) + Number(age >= 365) + ['founding', 'early_supporter', 'beta_tester'].filter(k => badges.has(k)).length;
 }
 
@@ -274,7 +275,8 @@ async function leaderboard(tx, uid, input) {
     if (!visible && !revision) continue;
     const entry = {id, name, handle, mine, position, movement, value, avatar};
     if (kind === 'user') Object.assign(entry, {verified: data.verified === true || string(data.status).toLowerCase() === 'verified',
-      role: string(data.role), level: calculateLevel(number(data.xp)), clanTag: string(data.clanTag), badge: string(data.badge)});
+      frame: row.showAvatar ? string(data.avatarFrameId ?? data.frame) : '',
+      role: string(data.role), level: calculateLevel(number(data.xp)), clanTag: data.clanId ? string(data.clanTag) : '', badge: string(data.badge)});
     if (revision) revision.update(JSON.stringify(entry));
     if (visible) page.push(entry);
   }

@@ -8,16 +8,31 @@ const {readData} = require('./nova-access.cjs');
 
 // A parent membership change invalidates child listeners even if no message or
 // board entry changed. Re-authorize before delivering the next snapshot.
-function dependencies(uid, path) {
+function dependencies(uid, path, docs) {
   const parts = path.split('/');
   const keys = new Set([path, `users/${uid}`]);
   for (let n = 2; n < parts.length; n += 2) keys.add(parts.slice(0, n).join('/'));
-  if (parts[0] === 'users' && parts.length <= 2) {
+  function policy(owner) {
+    if (!owner || owner === uid) return;
     keys.add(`users/${uid}/friends`);
     keys.add(`users/${uid}/blocks`);
-    if (parts[1]) {
-      keys.add(`users/${parts[1]}/friends`);
-      keys.add(`users/${parts[1]}/blocks/${uid}`);
+    keys.add(`users/${owner}/friends`);
+    keys.add(`users/${owner}/blocks/${uid}`);
+    keys.add(`users/${owner}/nchatSettings/account`);
+  }
+  if (parts[0] === 'avatar_decorations' || (parts[0] === 'users' && parts.length === 2)) policy(parts[1]);
+  if (docs && path === 'users') {
+    for (const doc of docs) policy(doc.path.slice(6));
+  } else if (docs && parts[0] === 'users' && parts[2] === 'friends') {
+    for (const doc of docs) {
+      const peer = doc.path.split('/')[3];
+      keys.add(`users/${peer}`);
+      policy(peer);
+    }
+  } else if (docs && parts[0] === 'chats' && parts[2] === 'messages') {
+    for (const {data} of docs) {
+      policy(data.senderId);
+      if (data.share?.kind === 'profile') policy(data.share.refId);
     }
   }
   if (parts[0] === 'clans' && parts[1]) keys.add(`clans/${parts[1]}/members/${uid}`);
@@ -65,16 +80,26 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
     sessions.add(client);
     const expiration = setTimeout(() => ws.close(4001, 'renew'),
       Math.min(300_000, Math.max(1, claims.exp * 1000 - Date.now()))).unref();
+    function observe(watch, keys) {
+      for (const key of watch.keys) {
+        if (keys.has(key)) continue;
+        const set = listeners.get(key);
+        set.delete(watch);
+        if (!set.size) listeners.delete(key);
+      }
+      for (const key of keys) {
+        if (watch.keys.has(key)) continue;
+        if (!listeners.has(key)) listeners.set(key, new Set());
+        listeners.get(key).add(watch);
+      }
+      watch.keys = keys;
+    }
     function cancel(id) {
       const current = watches.get(id);
       if (!current) return;
       dirty.delete(current);
       watches.delete(id);
-      for (const key of current.keys) {
-        const set = listeners.get(key);
-        set.delete(current);
-        if (!set.size) listeners.delete(key);
-      }
+      observe(current, new Set());
     }
     function send(message) {
       if (socket.destroyed || ws.readyState !== 1) return;
@@ -102,7 +127,8 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
         return send({id, error: {code: 'resource-exhausted', message: 'too_many_watches'}});
       }
       let current = null, pending = false, running = false;
-      const watch = {keys: dependencies(claims.uid, spec.path), refresh: async () => {
+      const projected = !spec.count && /^(?:users(?:\/[^/]+(?:\/friends(?:\/[^/]+)?)?)?|avatar_decorations\/[^/]+|chats\/[^/]+\/messages(?:\/[^/]+)?)$/.test(spec.path);
+      const watch = {keys: new Set(), refresh: async () => {
         if (running) { pending = true; return; }
         running = true;
         try {
@@ -111,9 +137,11 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
             const result = await readData(db, claims, spec);
             if (watches.get(id) !== watch) return;
             if (pending) continue;
-            // The visibility of a profile can change without a user document write.
-            const projectProfile = spec.path.startsWith('users/') && spec.path.split('/').length === 2;
-            const state = JSON.stringify([result.count, result.docs?.map(doc => [doc.path, doc.version, projectProfile && doc.data])]);
+            // Policy changes can alter a projection without changing its source
+            // version. Keep CAS versions intact and replace obsolete dependencies.
+            if (projected) observe(watch, dependencies(claims.uid, spec.path, result.docs));
+            const state = projected ? JSON.stringify(result) :
+              JSON.stringify([result.count, result.docs?.map(doc => [doc.path, doc.version])]);
             if (current !== state) {
               current = state;
               send({id, result});
@@ -126,10 +154,7 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
         } finally { running = false; }
       }};
       watches.set(id, watch);
-      for (const key of watch.keys) {
-        if (!listeners.has(key)) listeners.set(key, new Set());
-        listeners.get(key).add(watch);
-      }
+      observe(watch, dependencies(claims.uid, spec.path));
       void watch.refresh();
     });
   }

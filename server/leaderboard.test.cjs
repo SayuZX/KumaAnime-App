@@ -18,6 +18,7 @@ const {nchatBoard} = sdk('./lib/src/nchat/board.js');
 const {worldSync} = sdk('./lib/src/world/callables.js');
 const {Timestamp} = sdk('firebase-admin/firestore');
 const {novaLeaderboard} = require('./leaderboard.cjs');
+const {readData, commitData} = require('./nova-access.cjs');
 const day = 86400000;
 const now = Date.UTC(2028, 1, 29, 12);
 const request = (uid, fields = {}) => ({auth: {uid, token: {firebase: {sign_in_provider: 'password'}}}, data: {owner: uid, ...fields}});
@@ -80,6 +81,10 @@ test('concurrent check-ins and single/bulk claims settle once while preserving l
   assert.equal((await db.collection('orb_wallets/login/ledger').get()).size, 2);
   assert.equal((await get('quest_states/login')).completedCount, 2);
   assert.equal((await get('quest_states/login')).approvedReferralCount, 3);
+  await db.doc('users/login').update({orbs: 9999});
+  const walletView = uid => readData(db, {uid, firebase: {sign_in_provider: 'password'}}, {path: 'orb_wallets/login'});
+  assert.equal((await walletView('login')).docs[0].data.balance, wallet.balance);
+  await assert.rejects(walletView('other'), {code: 'permission-denied'});
   assert.equal((await load('login')).history.filter(q => q.claimedAt).length, 2);
   assert.equal((await db.collection('users/login/notifications').get()).size, 2);
 });
@@ -168,6 +173,35 @@ test('eligible chat retries and RSVP toggles do not mint additional progress; co
   const board = await rank('reader', {kind: 'community', metric: 'events', period: 'weekly'});
   assert.deepEqual(board.rows.map(item => [item.id, item.value]), [['club', 1]]);
   assert.equal(board.personal.position, 1);
+});
+
+test('account edits invalidate live ranks, but presence does not and hidden photos stay hidden', async () => {
+  const uid = 'readerProfile';
+  await member(uid, {xp: 1, badges: ['EARLY_SUPPORTER', 'BETA_TESTER'], photoURL: 'old', clanTag: 'old'});
+  await member('observer');
+  const read = async () => (await rank('observer', {query: uid})).rows[0];
+  const edit = data => commitData(db, {uid, firebase: {sign_in_provider: 'password'}}, {
+    writes: [{op: 'update', path: `users/${uid}`, data}],
+  });
+  const revision = async () => (await db.doc('nchat_meta/rank_user').get()).updateTime;
+  await edit({nickname: 'Spring reader', avatar: 'new', avatarFrameId: 'gold'});
+  const visible = await read();
+  assert.equal(visible.name, 'Spring reader');
+  assert.equal(visible.avatar, 'new');
+  assert.equal(visible.frame, 'gold');
+  assert.equal(visible.clanTag, '');
+  assert.equal((await rank('observer', {metric: 'achievements', query: uid})).rows[0].value, 2);
+  const first = await revision();
+  assert.ok(first);
+  await edit({online: true, lastSeen: {$op: 'now'}});
+  assert.deepEqual(await revision(), first);
+  await edit({displayName: 'Summer reader', avatarUrl: 'other'});
+  assert.notDeepEqual(await revision(), first);
+  assert.equal((await read()).name, 'Summer reader');
+  await db.doc(`users/${uid}/nchatSettings/account`).set({values: {avatarPrivacy: 'nobody'}});
+  assert.equal((await read()).avatar, '');
+  assert.equal((await read()).frame, '');
+  await db.doc(`users/${uid}`).delete();
 });
 
 test('regional and friend scopes, privacy, search, movement, server weighting, ties and pagination preserve absolute rank', async () => {

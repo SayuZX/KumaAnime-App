@@ -169,7 +169,7 @@ async function grant(ctx, keys, query = {}) {
     case 'usernames': return {get: true, project: project(['uid', 'username'])};
     case 'users/private':
       allow(id === uid && item === 'profile');
-      return {get: true, project: project(['customStatus', 'socialLinks'])};
+      return {get: true, project: project(['customStatus', 'socialLinks', 'note'])};
     case 'chats': {
       const chat = await ctx.chat();
       const staff = await ctx.staff();
@@ -229,7 +229,14 @@ async function grant(ctx, keys, query = {}) {
       allow(id === uid && ctx.registered);
       return {get: true, project: data => require('./nchat-security.cjs').sessionView(data, ctx.claims)};
     case 'avatar_decorations':
-      return {get: true, project: project(decorationFields)};
+      return {get: true, project: async data => {
+        const result = pick(data, decorationFields);
+        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy')) {
+          delete result.id;
+          delete result.validUntil;
+        }
+        return result;
+      }};
     case 'avatar_favorites': case 'entitlements': case 'billing_avatar_memberships': case 'clan_cooldowns':
     case 'orb_wallets': case 'quest_states': case 'verified_claims':
       allow(id === uid);
@@ -247,8 +254,14 @@ async function grant(ctx, keys, query = {}) {
         if (sub === 'blocks' && id !== uid && item === uid) return existsOnly;
         allow(id === uid);
         if (sub === 'friends') return {fields:privateChildren.get(sub),project:async (data, peer) => {
-          const card = pick(data, ['uid','status','since','nickname','username','avatar']);
-          if (card.avatar && !await mayAccess(ctx.tx, ctx.db, peer, uid, 'avatarPrivacy')) delete card.avatar;
+          const card = pick(data, ['uid','status','since']);
+          const profile = await ctx.data(`users/${peer}`);
+          if (!profile) return card;
+          const view = await visibleProfile(ctx, profile, peer);
+          card.nickname = view.nickname || view.displayName || view.username || '';
+          card.username = view.username ?? '';
+          const avatar = view.avatar || view.avatarUrl || view.photoURL;
+          if (avatar) card.avatar = avatar;
           return card;
         }};
         return {fields: privateChildren.get(sub)};

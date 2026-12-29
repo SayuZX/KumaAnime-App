@@ -18,7 +18,12 @@ const post = {privacy: 'public', body: 'first', shared: null, media: null, pinne
 
 async function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'nova-social-profile-'));
-  const db = openStore(join(dir, 'store.sqlite'));
+  const path = join(dir, 'store.sqlite');
+  let db = openStore(path);
+  const reopen = async () => {
+    await db.terminate();
+    db = openStore(path);
+  };
   t.after(async () => {
     await db.terminate();
     rmSync(dir, {recursive: true, force: true});
@@ -28,8 +33,121 @@ async function setup(t) {
   const owner = (action, data) => command('a', action, data);
   const reader = (action, data) => command('b', action, data);
   for (const uid of ['a', 'b', 'c']) await seed(`users/${uid}`, {uid, role: 'member', anonymous: false});
-  return {seed, db, owner, reader, command};
+  return {seed, db, owner, reader, command, reopen};
 }
+
+test('owner edits reach another member, group cards and contacts, then privacy removes every alias', async t => {
+  const {db, seed, owner, reader} = await setup(t);
+  const save = data => commitData(db, claims('a'), {writes: [{op: 'update', path: 'users/a', data}]});
+  const get = async (path, viewer = 'b') => (await readData(db, claims(viewer), {path})).docs[0].data;
+  const group = async () => (await readData(db, claims('b'), {
+    path: 'users', where: [['__name__', 'in', ['a', 'b']]],
+  })).docs.find(row => row.path === 'users/a').data;
+  await db.doc('users/a').update({avatar: 'old', photoURL: 'old', avatarUrl: 'old', nickname: 'Old',
+    banner: 'old banner', aboutMe: 'old bio', frame: 'gold', nchatJoinedAt: 1691000000000,
+    badges: ['EARLY_SUPPORTER'], subscriberRole: 'premium', subscriptionBadgeIds: ['PREMIUM'],
+    subscriptionLifetime: true, level: 4, xp: 1600, episodesWatched: 5, orbs: 999});
+  await seed('users/b/friends/a', {status: 'accepted', avatar: 'old', username: 'old', nickname: 'Old'});
+  await seed('usernames/river', {uid: 'a', username: 'river'});
+  await save({displayName: 'River Rose', username: 'river', avatarUrl: 'https://example.org/river.jpg',
+    bannerUrl: 'https://example.org/spring.jpg', bio: 'Spring', pronouns: 'she/her', customStatus: 'Reading',
+    avatarFrameId: 'gold', profileSelections: {avatar: 'cat'}, shareActivity: true});
+  await owner('activity', {kind: 'reading', title: 'Riverside'});
+  const view = await get('users/a');
+  assert.deepEqual(await group(), view);
+  assert.deepEqual(view.profileAccess, await reader('access'));
+  assert.equal(view.displayName, 'River Rose');
+  assert.equal(view.nickname, view.displayName);
+  assert.equal(view.banner, view.bannerUrl);
+  assert.equal(view.aboutMe, view.bio);
+  assert.equal(view.username, 'river');
+  assert.equal(view.photoURL, 'https://example.org/river.jpg');
+  assert.equal(view.avatar, view.photoURL);
+  assert.equal(view.avatarUrl, view.photoURL);
+  assert.equal(view.customStatus, 'Reading');
+  assert.equal(view.pronouns, 'she/her');
+  assert.equal(view.nchatJoinedAt, 1691000000000);
+  assert.equal(view.liveActivity.reading.title, 'Riverside');
+  assert.equal(view.orbs, undefined);
+  assert.equal(view.subscriptionActive, true);
+  assert.equal((await get('avatar_decorations/a')).id, 'cat');
+  const contact = await get('users/b/friends/a');
+  assert.equal(contact.nickname, view.displayName);
+  assert.equal(contact.username, view.username);
+  assert.equal(contact.avatar, view.avatar);
+  await commitData(db, claims('a'), {writes: [{op: 'set', path: 'users/a/nchatSettings/account', data: {
+    version: 1, revision: 1, values: {avatarPrivacy: 'nobody', bannerPrivacy: 'nobody', bioPrivacy: 'nobody',
+      activityPrivacy: 'nobody', achievementPrivacy: 'nobody', videoCallPrivacy: 'nobody', boardPrivacy: 'nobody'},
+  }}]});
+  const hidden = await group();
+  assert.deepEqual(hidden.profileAccess, await reader('access'));
+  assert.equal(hidden.profileAccess.boardPrivacy, false);
+  assert.equal(hidden.profileAccess.videoCallPrivacy, false);
+  for (const key of ['avatar', 'photoURL', 'avatarUrl', 'avatarFrameId', 'avatarDecorationId', 'frame', 'banner',
+    'bannerUrl', 'aboutMe', 'bio', 'pronouns', 'customStatus', 'liveActivity', 'badges', 'level', 'xp', 'episodesWatched',
+    'subscriptionActive', 'subscriberRole', 'subscriptionBadgeIds']) assert.equal(hidden[key], undefined, key);
+  assert.notEqual((await get('avatar_decorations/a')).id, 'cat');
+  assert.ok(!(await get('users/b/friends/a')).avatar);
+  assert.equal((await get('users/a', 'a')).avatar, view.avatar);
+  await save({avatar: '', bannerUrl: '', bio: ''});
+  const cleared = await get('users/a', 'a');
+  for (const key of ['avatar', 'avatarUrl', 'photoURL', 'banner', 'bannerUrl', 'aboutMe', 'bio']) assert.equal(cleared[key], '');
+});
+
+test('private notes preserve hidden fields and reject concurrent device edits and other accounts', async t => {
+  const {db} = await setup(t);
+  const path = 'users/a/private/profile';
+  const save = (uid, data, reads = []) => commitData(db, claims(uid), {reads, writes: [{op: 'set', path, data}]});
+  const read = async uid => (await readData(db, claims(uid), {path})).docs[0];
+  await save('a', {customStatus: 'hidden'});
+  const {version} = await read('a');
+  await save('a', {note: 'Thursday at noon'}, [{path, version}]);
+  await assert.rejects(save('a', {note: 'Stale'}, [{path, version}]), {code: 'aborted'});
+  await denied(save('b', {note: 'other device'}));
+  await denied(read('b'));
+  await invalid(save('a', {note: 'x'.repeat(301)}));
+  assert.deepEqual((await read('a')).data, {customStatus: 'hidden', note: 'Thursday at noon'});
+  assert.equal((await readData(db, claims('b'), {path: 'users/a'})).docs[0].data.note, undefined);
+  await save('a', {note: ''});
+  assert.equal((await read('a')).data.note, '');
+});
+
+test('Board and favorite movies survive closed SQLite connections, edits and removals', async t => {
+  const {owner, reader, reopen} = await setup(t);
+  const movie = {...wish, shared: {...shared, type: 'movie', source: 'tmdb', ref: '42'},
+    clientWishId: 'w'.repeat(20), watchStatus: 'completed', progress: 1, total: 1, privacy: 'public'};
+  const saved = await owner('saveWish', movie);
+  const original = await owner('savePost', {...post, shared: movie.shared, pinned: true});
+  const comment = {id: original.id, body: 'Watch together?', clientCommentId: 'c'.repeat(20)};
+  const reply = await reader('comment', comment);
+  await reopen();
+  assert.deepEqual(await owner('saveWish', movie), saved);
+  assert.deepEqual(await reader('comment', comment), reply);
+  await assert.rejects(owner('comment', comment), {code: 'aborted'});
+  const [first] = (await reader('board')).items;
+  assert.equal(first.commentCount, 1);
+  assert.equal(first.id, original.id);
+  assert.equal(first.pinned, true);
+  assert.deepEqual(first.shared, movie.shared);
+  const [entry] = (await reader('wishlist', {kind: 'movie', favorite: true})).items;
+  assert.equal(entry.id, saved.id);
+  assert.equal(entry.watchStatus, 'completed');
+  assert.equal(entry.clientWishId, undefined);
+  const changes = {...entry, privacy: 'private', favorite: false};
+  const updated = await owner('saveWish', changes);
+  assert.deepEqual(await owner('saveWish', changes), updated);
+  const edited = await owner('savePost', {...original, ...post, body: 'Second showing'});
+  await reopen();
+  assert.equal((await reader('board')).items[0].body, 'Second showing');
+  assert.deepEqual((await reader('wishlist')).items, []);
+  assert.deepEqual((await owner('wishlist', {favorite: true})).items, []);
+  assert.equal((await owner('wishlist')).items[0].version, 2);
+  await owner('deletePost', edited);
+  await owner('deleteWish', updated);
+  await reopen();
+  assert.deepEqual((await owner('board')).items, []);
+  assert.deepEqual((await owner('wishlist')).items, []);
+});
 
 test('reads require the actual member and never mutate versions or consume write limits', async t => {
   const {db, owner, reader, command} = await setup(t);

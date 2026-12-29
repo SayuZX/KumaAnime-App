@@ -2,23 +2,32 @@
 
 const {accessPolicy, mayAccess} = require('../functions/lib/src/nchat/privacy.js');
 const {publicProfile} = require('./nova-access-profiles.cjs');
-const {map, text} = require('./nova-access-common.cjs');
+const {canChat, map, text} = require('./nova-access-common.cjs');
+
+const actions = ['messagePrivacy', 'callPrivacy', 'videoCallPrivacy', 'friendPrivacy', 'friendsPrivacy', 'boardPrivacy', 'wishlistPrivacy'];
+
+function profileAccess(permits) {
+  return Object.fromEntries(actions.map(key => [key, permits(key)]));
+}
 
 const visibility = {
-  avatarPrivacy: ['avatar','avatarUrl','photoURL','avatarFrameId','avatarDecorationId'],
-  bannerPrivacy: ['banner','bannerUrl'], bioPrivacy: ['bio','aboutMe'],
-  activityPrivacy: ['customStatus'], onlinePrivacy: ['online','onlineUntil','nchatPrefs'], lastSeenPrivacy: ['lastSeen'],
+  avatarPrivacy: ['avatar','avatarUrl','photoURL','avatarFrameId','avatarDecorationId','frame'],
+  bannerPrivacy: ['banner','bannerUrl'], bioPrivacy: ['bio','aboutMe','pronouns','country','countryCode'],
+  activityPrivacy: ['customStatus'], watchingPrivacy: ['episodesWatched'], friendsPrivacy: ['mutualServers'],
   connectionsPrivacy: ['socialLinks','connections'], achievementPrivacy: ['badges','badge','xp','level','episodesWatched'],
 };
 
 async function visibleProfile(ctx, profile, owner) {
   if (owner === ctx.uid) return profile;
-  const view = publicProfile(profile);
   const permits = await accessPolicy(ctx.tx, ctx.db, owner, ctx.uid);
+  const view = publicProfile(profile, permits);
+  if (canChat(profile) && !profile.deletedAt && await ctx.chat()) view.profileAccess = profileAccess(permits);
+  if (profile.createdAt && permits('achievementPrivacy')) view.achievementsVisible = true;
   for (const [key, fields] of Object.entries(visibility)) {
     if (!permits(key)) for (const field of fields) delete view[field];
   }
-  if (profile.shareActivity && permits('activityPrivacy') && map(profile.liveActivity)) {
+  if (profile.shareActivity === true && profile.nchatPrefs?.presence !== 'offline' &&
+      permits('activityPrivacy') && map(profile.liveActivity)) {
     const active = {};
     for (const key of ['watching','reading','listening','world']) {
       const entry = profile.liveActivity[key];
@@ -32,4 +41,4 @@ async function visibleProfile(ctx, profile, owner) {
   return view;
 }
 
-module.exports = {mayAccess, visibleProfile};
+module.exports = {mayAccess, profileAccess, visibleProfile};

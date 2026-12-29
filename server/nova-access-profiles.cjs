@@ -8,8 +8,8 @@ const publicFields = [
   'avatar', 'avatarUrl', 'photoURL', 'avatarFrameId', 'avatarDecorationId', 'banner', 'bannerUrl', 'bio', 'aboutMe',
   'country', 'countryCode', 'pronouns', 'themeId', 'serverTag', 'legacyUsername', 'nameplate', 'nameplateId',
   'nameplateValidUntil', 'usernameEffectId', 'fontStyle', 'displayNameStyle', 'accentColor', 'effect', 'frame',
-  'clanId', 'clanTag', 'clanRole', 'level', 'xp', 'createdAt', 'episodesWatched', 'mutualServers', 'subscriberRole',
-  'subscriptionBadgeIds', 'showStatus', 'showSocialLinks', 'socialRevision',
+  'clanId', 'clanTag', 'clanRole', 'level', 'xp', 'createdAt', 'episodesWatched', 'mutualServers',
+  'nchatJoinedAt', 'joinedAt', 'showStatus', 'showSocialLinks', 'socialRevision',
 ];
 const effectFields = ['seconds', 'intensity', 'parallax', 'reducedMotion', 'keepFrame'];
 const styleFields = ['color', 'effectType', 'font'];
@@ -17,10 +17,11 @@ const connectionFields = ['type', 'label', 'url', 'verified'];
 const publicConnectionFields = [...connectionFields, 'platform', 'handle'];
 const preferences = ['presence', 'showLastSeen', 'sendReadReceipts', 'showOnline', 'messagePreview'];
 
-function publicProfile(data) {
+function publicProfile(data, permits) {
   const result = pick(data, publicFields);
-  if (data.subscriptionLifetime === true || (data.subscriptionActiveUntil instanceof Timestamp && data.subscriptionActiveUntil.toMillis() > Date.now())) {
-    result.subscriptionActive = true;
+  if (permits('achievementPrivacy') && (data.subscriptionLifetime === true ||
+      (data.subscriptionActiveUntil instanceof Timestamp && data.subscriptionActiveUntil.toMillis() > Date.now()))) {
+    Object.assign(result, pick(data, ['subscriberRole', 'subscriptionBadgeIds']), {subscriptionActive: true});
   }
   if (map(data.profileEffect)) result.profileEffect = pick(data.profileEffect, effectFields);
   if (map(data.usernameEffect)) result.usernameEffect = pick(data.usernameEffect, styleFields);
@@ -31,14 +32,17 @@ function publicProfile(data) {
     if (Array.isArray(data.connections)) result.connections = data.connections.filter(map).map(c => pick(c, publicConnectionFields));
   }
   const prefs = data.nchatPrefs;
-  if (prefs?.showOnline !== false && prefs?.presence !== 'offline') {
-    result.online = data.online === true;
-    if (prefs?.presence) result.nchatPrefs = {presence: prefs.presence};
-    if (prefs?.showLastSeen !== false && data.lastSeen) result.lastSeen = data.lastSeen;
-    else if (result.online && data.lastSeen instanceof Timestamp) {
-      const expires = data.lastSeen.toMillis() + 100000;
-      if (expires > Date.now()) result.onlineUntil = Timestamp.fromMillis(expires);
-      else result.online = false;
+  if (prefs?.presence !== 'offline') {
+    const online = prefs?.showOnline !== false;
+    const seen = prefs?.showLastSeen ?? online;
+    if (seen && permits('lastSeenPrivacy') && data.lastSeen instanceof Timestamp) result.lastSeen = data.lastSeen;
+    if (online && permits('onlinePrivacy')) {
+      const expires = data.lastSeen instanceof Timestamp ? data.lastSeen.toMillis() + 100000 : 0;
+      result.online = data.online === true && expires > Date.now();
+      if (prefs?.presence) result.nchatPrefs = {presence: prefs.presence};
+      // A precise deadline also discloses the last heartbeat. Publish only a
+      // short coarse lease when online is shared but last seen is hidden.
+      if (result.online && !result.lastSeen) result.onlineUntil = Timestamp.fromMillis(Math.ceil(expires / 30000) * 30000);
     }
   }
   return result;
@@ -150,6 +154,16 @@ const guestFields = ['uid', 'anonymous', 'role', 'edition', 'badge', 'badges', '
 const upgradeFields = ['anonymous', 'role', 'edition', 'badges', 'email', 'provider'];
 const dateFields = ['updatedAt', 'lastActive', 'lastSeen', 'chatPolicyAcceptedAt', 'usernameChangedAt'];
 const profileFields = [...Object.keys(editable), 'username', ...dateFields];
+const photos = ['photoURL', 'avatarUrl', 'avatar'];
+const rankedFields = [...photos, 'displayName', 'nickname', 'username', 'avatarFrameId', 'countryCode'];
+
+// Old clients write just one alias, while schema backfills may add empty
+// aliases. Only an explicit edit of an existing value is a request to clear it.
+function syncAliases(data, before, keys) {
+  const changed = keys.find(key => Object.hasOwn(data, key) && data[key] !== before?.[key] &&
+    (data[key] || before?.[key]));
+  if (changed) for (const key of keys) data[key] = data[changed];
+}
 
 async function profileWrite(ctx, write) {
   const {uid} = ctx;
@@ -204,6 +218,11 @@ async function profileWrite(ctx, write) {
   valid(('chatPolicyVersion' in data) === ('chatPolicyAcceptedAt' in data));
   if (retainedConnections) data.connections = retainedConnections;
   if (data.shareActivity === false && before?.liveActivity) data.liveActivity = {};
+  syncAliases(data, before, photos);
+  syncAliases(data, before, ['displayName', 'nickname']);
+  for (const [field, legacy] of [['bannerUrl', 'banner'], ['bio', 'aboutMe'], ['countryCode', 'country'], ['avatarFrameId', 'frame']]) {
+    if (Object.hasOwn(data, field) && Object.hasOwn(before ?? {}, legacy)) data[legacy] = data[field];
+  }
   const after = {...before, ...data};
   valid((after.showStatus !== false || !after.customStatus) && (after.showSocialLinks !== false || empty(after.socialLinks ?? [])));
   const previous = handleOf(before);
@@ -224,6 +243,9 @@ async function profileWrite(ctx, write) {
         Date.now() > changed.toMillis() + 14 * 86400000)));
     }
   } else allow(!data.usernameChangedAt);
+  if (before?.anonymous === false && rankedFields.some(key => Object.hasOwn(data, key) && data[key] !== before[key])) {
+    ctx.tx.set(ctx.db.doc('nchat_meta/rank_user'), {updatedAt: FieldValue.serverTimestamp()});
+  }
   if (Object.keys(data).some(k => k !== 'online' && k !== 'lastSeen' && k !== 'lastActive')) {
     data.updatedAt = FieldValue.serverTimestamp();
   }
@@ -234,8 +256,10 @@ function userChild(ctx, write) {
   allow(owner === ctx.uid);
   switch (collection) {
     case 'private':
-      allow(id === 'profile' && op !== 'delete' && only(data, ['socialLinks', 'customStatus']));
-      valid((!('socialLinks' in data) || links(data.socialLinks)) && (!('customStatus' in data) || text(data.customStatus, 120)));
+      allow(id === 'profile' && op !== 'delete' && only(data, ['socialLinks', 'customStatus', 'note']));
+      valid((!('socialLinks' in data) || links(data.socialLinks)) && (!('customStatus' in data) || text(data.customStatus, 120)) &&
+        (!('note' in data) || text(data.note, 300)));
+      if (op === 'set') write.merge = true;
       break;
     case 'mutedChats':
       allow(op === 'delete' || (op === 'set' && exact(data, ['muted']) && data.muted === true));

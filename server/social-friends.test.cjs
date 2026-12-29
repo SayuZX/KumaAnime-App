@@ -31,6 +31,10 @@ test('crossed invitations settle once, survive a fresh SQLite reader and disappe
   assert.equal(race.filter(row => row.status === 'fulfilled').length, 1);
   const [sender, recipient] = race[0].status === 'fulfilled' ? ['Alice', 'Bob'] : ['Bob', 'Alice'];
   await change(recipient, sender, 'accept');
+  const revision = async uid => (await db.doc(`users/${uid}`).get()).get('socialRevision');
+  const accepted = await revision(sender);
+  assert.ok(accepted);
+  assert.deepEqual(await revision(recipient), accepted);
   const reopened = openStore(path);
   try {
     for (const [owner, peer] of [['Alice', 'Bob'], ['Bob', 'Alice']]) {
@@ -41,6 +45,8 @@ test('crossed invitations settle once, survive a fresh SQLite reader and disappe
   }
   assert.equal((await discover('Bob', 'search', {query: '@alice'}))[0].status, 'accepted');
   await change('Alice', 'Bob', 'block');
+  assert.notDeepEqual(await revision(sender), accepted);
+  assert.deepEqual(await revision(sender), await revision(recipient));
   for (const [owner, peer] of [['Alice', 'Bob'], ['Bob', 'Alice']]) {
     assert.equal((await db.doc(`users/${owner}/friends/${peer}`).get()).exists, false);
     assert.deepEqual(await discover(owner, 'search', {query: peer}), []);
@@ -59,6 +65,8 @@ test('suggestions respect both friend lists, invitation opt-out and changed mutu
   const suggest = async () => (await discover('Dara', 'suggest')).find(row => row.uid === 'Fira');
   const set = (uid, values) => db.doc(`users/${uid}/nchatSettings/account`).set({values});
   assert.equal((await suggest()).knownBy, 'Eka');
+  await db.doc('users/Eka').update({displayName: 'Eka Rose'});
+  assert.equal((await suggest()).knownBy, 'Eka Rose');
   await set('Eka', {friendsPrivacy: 'nobody', avatarPrivacy: 'nobody'});
   assert.equal((await suggest()).knownBy, '');
   const [mutual] = await discover('Dara', 'mutual', {peer: 'Fira'});
