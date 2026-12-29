@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:intl/intl.dart' show NumberFormat;
+import 'package:kumaanime/core/messages/deviceMediaService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -6,6 +8,7 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../media/preferences.dart';
 import '../controllers/settings.dart';
 import '../navigation/setting_anchor.dart';
 import 'downloads.dart';
@@ -205,6 +208,109 @@ class UsageControls {
     30: loc.nstoreMonth,
     90: loc.nstoreQuarter,
   });
+}
+
+class UploadPreferences extends StatelessWidget {
+  const UploadPreferences({
+    super.key,
+    required this.settings,
+    required this.gallerySupported,
+  });
+
+  final NChatSettings settings;
+  final bool gallerySupported;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final owner = settings.owner;
+    final levels = {
+      0: loc.novaSettingsStandard,
+      1: loc.ncmHd,
+      2: loc.ncmNatural,
+    };
+
+    Future<void> save(Map<String, dynamic> patch) async {
+      if (!context.mounted || owner != settings.owner) return;
+      final ok = await settings.update(patch);
+      if (!ok && context.mounted && owner == settings.owner) {
+        AppNotification.error(loc.stateErrorGeneric);
+      }
+    }
+
+    Future<void> saveGallery(bool enabled) async {
+      if (enabled) {
+        final media = DeviceMediaService.instance;
+        final granted = await media.ensurePermission(force: true);
+        if (!context.mounted || owner != settings.owner) return;
+        if (!granted) {
+          final open = await AppDialog.confirm(
+            context,
+            title: loc.statePermissionTitle,
+            body: '${loc.ncGallerySave} · ${loc.statePermissionBody}',
+            confirmLabel: loc.stateOpenSettings,
+          );
+          if (open && context.mounted && owner == settings.owner) {
+            try {
+              await media.openSettings();
+            } on PlatformException {
+              AppNotification.error(loc.ncActionFailed);
+            }
+          }
+          return;
+        }
+      }
+      await save({'saveToGallery': enabled});
+    }
+
+    Widget quality({required bool video}) {
+      final current = MediaPreferences.resolveQuality(settings, '', video: video);
+      final title = video ? loc.nstoreVideoQuality : loc.nstoreImageQuality;
+      return SettingsAnchor(
+        id: video ? 'videoUploadQuality' : 'compressImages',
+        child: NChatSettingsRow(
+          label: title,
+          value: levels[current],
+          onTap: () async {
+            final next = await AppBottomSheet.choose<int>(
+              context,
+              title: title,
+              selected: current,
+              choices: levels,
+            );
+            if (next != null && next != current) {
+              await save(MediaPreferences.qualityPatch(next, video: video));
+            }
+          },
+        ),
+      );
+    }
+
+    Widget toggle(String key, String label, ValueChanged<bool> change) =>
+        SettingsAnchor(
+          id: key,
+          child: NChatSettingsToggle(
+            label: label,
+            value: settings.flag(key),
+            onChanged: change,
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        UsageSection(loc.nstoreUploadQuality, [
+          quality(video: false),
+          quality(video: true),
+          toggle('stripMetadata', loc.nstoreMetadata, (value) => save({'stripMetadata': value})),
+        ], note: loc.ncmOriginalPrivacy),
+        if (gallerySupported)
+          UsageSection(loc.ncGallerySave, [
+            toggle('saveToGallery', loc.nstoreGallery, saveGallery),
+          ], note: loc.nstoreGalleryNote),
+      ],
+    );
+  }
 }
 
 class UsageBody extends StatelessWidget {

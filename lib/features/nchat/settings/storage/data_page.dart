@@ -65,7 +65,7 @@ class _NChatDataPageState extends State<NChatDataPage> {
           NChatDownloads.instance,
         ]),
         builder: (context, _) {
-          if (_owner == null || _owner != storageOwner)
+          if (_owner == null || _owner != storageOwner || _owner != NChatSettings.instance.owner)
             return Center(child: Text(loc.nstoreAccount));
           final controls = UsageControls(context);
           final quality = {
@@ -89,14 +89,18 @@ class _NChatDataPageState extends State<NChatDataPage> {
                 ),
                 controls.toggle('backgroundSync', loc.nstoreBackgroundSync),
               ], note: loc.nstoreSaverNote),
-              controls.autoDownloads(),
-              UsageSection(loc.nstoreMedia, [
-                controls.toggle('compressImages', loc.nstoreCompress),
-                controls.choice(
-                  'videoUploadQuality',
-                  loc.nstoreVideoQuality,
-                  quality,
+              SettingsAnchor(
+                id: 'automaticDownloads',
+                child: controls.autoDownloads(),
+              ),
+              SettingsAnchor(
+                id: 'uploadQuality',
+                child: UploadPreferences(
+                  settings: NChatSettings.instance,
+                  gallerySupported: Platform.isAndroid || Platform.isIOS,
                 ),
+              ),
+              UsageSection(loc.nstoreMedia, [
                 controls.choice(
                   'thumbnailQuality',
                   loc.nstoreThumbQuality,

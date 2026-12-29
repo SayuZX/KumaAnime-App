@@ -4,10 +4,12 @@ import 'dart:typed_data';
 import 'package:hive/hive.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../media/local_media.dart';
 import '../controllers/settings.dart';
 import 'cache.dart';
 import 'downloads.dart';
 import 'media_policy.dart';
+import 'originals_index.dart';
 import 'usage.dart';
 
 /// Hive mixes apps and accounts in one file. Count the logical payload of the
@@ -75,11 +77,25 @@ class StorageCleanup {
 }
 
 class StorageReport {
-  StorageReport(this.uid, this.room, this.files, this.available) {
+  StorageReport(
+    this.uid,
+    this.room,
+    this.files,
+    this.available, {
+    this.originals,
+  }) {
+    final index = originals;
+    if (index != null) {
+      if (index.vault.owner != uid || index.room != room) {
+        throw ArgumentError('Media scope mismatch');
+      }
+      rooms.addAll(index.rooms);
+    }
     for (final file in files) {
       _add(file.category, file.size, file.record.room);
     }
   }
+  final OriginalsIndex? originals;
   final String uid;
   final String? room;
   final List<CacheFile> files;
@@ -89,7 +105,10 @@ class StorageReport {
   final rooms = <String, int>{};
   final names = <String, String>{};
   final history = <int, int>{};
-  int get total => bytes.values.fold(0, (a, b) => a + b);
+  int get total => bytes.values.fold(
+    (originals?.total ?? 0) + (originals?.stagingBytes ?? 0),
+    (a, b) => a + b,
+  );
 
   static Future<StorageReport> load(String uid, String? room) async {
     final cache = await NChatDownloads.instance.cacheFor(uid);
@@ -98,6 +117,7 @@ class StorageReport {
       room,
       await cache.scan(room: room),
       await NChatUsage.instance.availableSpace(),
+      originals: await OriginalsIndex.load(await LocalMedia.open(uid), room: room),
     );
     if (uid != storageOwner) throw const FileSystemException('Account changed');
     await result._readHive(cache);
