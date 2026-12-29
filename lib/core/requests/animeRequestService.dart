@@ -1,18 +1,31 @@
 import 'dart:async';
 
-import 'package:kumaanime/core/database/nova_store.dart';
+import 'package:flutter/foundation.dart' show Listenable;
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/auth/models/user_role.dart';
 import 'package:kumaanime/core/auth/services/roleGate.dart';
+import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/requests/animeRequestModels.dart';
 import 'package:kumaanime/core/requests/request_metadata.dart'
     show requestHttpsUri;
 import 'package:kumaanime/core/social/socialService.dart';
 
-class AnimeRequestService {
+abstract interface class RequestFeedSource {
+  Listenable get sessionChanges;
+  String? get uid;
+  Future<bool> canModerate();
+  Future<List<ContentRequest>> cachedRequests();
+  Stream<RequestWindow> watchFeed(
+    RequestFilter filter,
+    int limit,
+    String search,
+  );
+}
+
+class AnimeRequestService implements RequestFeedSource {
   AnimeRequestService._();
 
   static final AnimeRequestService instance = AnimeRequestService._();
@@ -22,12 +35,18 @@ class AnimeRequestService {
   final _social = SocialService.instance;
 
   bool get available => uid != null;
+
+  @override
+  Listenable get sessionChanges => _social.profileNotifier;
+
+  @override
   String? get uid =>
       FirebaseBootstrap.supportsMobile ? _social.memberUid : null;
 
   NovaCollection get _requests =>
       NovaStore.instance.collection('content_requests');
 
+  @override
   Future<bool> canModerate() async {
     final owner = uid;
     if (owner == null) return false;
@@ -163,16 +182,21 @@ class AnimeRequestService {
     return Hive.isBoxOpen(name) ? Hive.box(name) : Hive.openBox(name);
   }
 
+  @override
   Future<List<ContentRequest>> cachedRequests() async {
     try {
       final raw = (await _box()).get(_cacheKey);
       if (raw is! List) return const [];
-      return [
-        for (final row in raw.whereType<Map>())
-          if (row['id'] is String &&
-              row['status'] != RequestStatus.cancelled.name)
-            ContentRequest.fromMap(Map<String, dynamic>.from(row), row['id']),
-      ];
+      final saved = <ContentRequest>[];
+      for (final row in raw.whereType<Map>()) {
+        final id = row['id'];
+        if (id is! String ||
+            id.isEmpty ||
+            row['status'] == RequestStatus.cancelled.name)
+          continue;
+        saved.add(ContentRequest.fromMap(row.cast<String, dynamic>(), id));
+      }
+      return saved;
     } on HiveError catch (error) {
       Logs.app.log('[REQUESTS] Cache read: ${error.runtimeType}');
       return const [];
@@ -194,6 +218,7 @@ class AnimeRequestService {
 
   // A single live window keeps vote reordering, deletes and inserts consistent
   // across page boundaries. Only the unfiltered public first page goes to Hive.
+  @override
   Stream<RequestWindow> watchFeed(
     RequestFilter filter,
     int limit,

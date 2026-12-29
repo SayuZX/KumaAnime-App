@@ -1,19 +1,25 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/requests/animeRequestModels.dart';
 import 'package:kumaanime/core/requests/animeRequestService.dart';
-import 'package:kumaanime/core/social/socialService.dart';
+
+enum RequestFeedFailure { timeout, denied, unavailable }
 
 class RequestFeed extends ChangeNotifier {
-  RequestFeed({bool review = false}) : _openReview = review {
-    SocialService.instance.profileNotifier.addListener(_session);
+  RequestFeed({bool review = false, RequestFeedSource? source})
+    : _source = source ?? AnimeRequestService.instance,
+      _openReview = review {
+    _source.sessionChanges.addListener(_session);
     _session();
   }
 
-  final _service = AnimeRequestService.instance;
+  static const _firstResponse = Duration(seconds: 12);
+  final RequestFeedSource _source;
   StreamSubscription<RequestWindow>? _subscription;
   Completer<void>? _refresh;
+  Timer? _deadline;
   String? _owner;
   int _revision = 0;
   int _limit = AnimeRequestService.pageSize;
@@ -24,17 +30,20 @@ class RequestFeed extends ChangeNotifier {
   bool loading = true;
   bool hasMore = false;
   bool cached = false;
-  Object? error;
+  RequestFeedFailure? error;
   RequestFilter filter = const RequestFilter();
   String _query = '';
   List<ContentRequest> _items = const [];
   List<ContentRequest> results = const [];
+  String? get owner => _owner;
   bool get signedIn => _owner != null;
   bool get searching => _query.isNotEmpty;
+  bool get paginating => _limit > AnimeRequestService.pageSize;
 
   void _session() {
-    final owner = _service.uid;
+    final owner = _source.uid;
     if (_owner == owner) return;
+    if (_owner != null) _openReview = false;
     _owner = owner;
     canReview = reviewing = false;
     filter = const RequestFilter();
@@ -46,26 +55,41 @@ class RequestFeed extends ChangeNotifier {
     if (_visible == visible) return;
     _visible = visible;
     if (visible) {
-      _listen();
+      unawaited(_listen());
     } else {
       _stop();
     }
   }
 
+  bool _current(int revision) {
+    if (_revision != revision) return false;
+    if (_owner == _source.uid) return true;
+    _session();
+    return false;
+  }
+
   void _stop() {
     ++_revision;
-    _subscription?.cancel();
+    unawaited(_subscription?.cancel());
     _subscription = null;
     _complete();
   }
 
   void _complete() {
+    _deadline?.cancel();
+    _deadline = null;
     _refresh?.complete();
     _refresh = null;
   }
 
-  void select({required RequestFilter next, bool admin = false}) {
+  void select({
+    required RequestFilter next,
+    bool admin = false,
+    bool clearSearch = false,
+  }) {
     if (admin && !canReview) return;
+    _openReview = false;
+    if (clearSearch) _query = '';
     filter = next;
     reviewing = admin;
     _reset();
@@ -88,7 +112,8 @@ class RequestFeed extends ChangeNotifier {
   void search(String text) {
     final query = text.toLowerCase().trim();
     if (_query == query) return;
-    final reload = signedIn &&
+    final reload =
+        signedIn &&
         RequestFilter.searchKey(query) != RequestFilter.searchKey(_query);
     _query = query;
     if (reload) {
@@ -105,6 +130,9 @@ class RequestFeed extends ChangeNotifier {
           (item) => filter.accepts(item, _owner, _query, reviewing: reviewing),
         )
         .toList(growable: false);
+    if (!signedIn && results.length > 1) {
+      results.sort((a, b) => _score(b).compareTo(_score(a)));
+    }
   }
 
   Future<void> refresh() {
@@ -113,8 +141,14 @@ class RequestFeed extends ChangeNotifier {
     return _listen();
   }
 
+  Future<void> retry() {
+    if (!_visible || loading) return Future.value();
+    return _listen();
+  }
+
   Future<void> more() {
-    if (!_visible || !hasMore || loading) return Future.value();
+    if (!_visible || !hasMore || loading || error != null)
+      return Future.value();
     _limit += AnimeRequestService.pageSize;
     return _listen();
   }
@@ -128,19 +162,28 @@ class RequestFeed extends ChangeNotifier {
   };
 
   Future<void> _readCache(int revision) async {
-    final saved = await _service.cachedRequests();
-    if (_revision != revision) return;
-    if (saved.length > 1) saved.sort((a, b) => _score(b).compareTo(_score(a)));
-    _items = saved;
-    _filterResults();
-    loading = false;
-    cached = saved.isNotEmpty;
-    notifyListeners();
+    try {
+      final saved = await _source.cachedRequests();
+      if (!_current(revision)) return;
+      _items = saved;
+      _filterResults();
+      loading = false;
+      cached = saved.isNotEmpty;
+      _complete();
+      notifyListeners();
+    } on Exception catch (failure) {
+      _failed(revision, failure);
+    }
   }
 
   Future<void> _checkReview(int revision) async {
-    final allowed = await _service.canModerate();
-    if (revision != _revision) return;
+    bool allowed;
+    try {
+      allowed = await _source.canModerate();
+    } on Exception {
+      allowed = false;
+    }
+    if (!_current(revision)) return;
     final initial = _openReview;
     _openReview = false;
     if (allowed == canReview && !initial) return;
@@ -159,51 +202,81 @@ class RequestFeed extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _listen() async {
+  void _failed(int revision, Object failure) {
+    if (!_current(revision)) return;
+    _stop();
+    loading = false;
+    error = switch (failure) {
+      TimeoutException() || FirebaseException(code: 'deadline-exceeded') =>
+        RequestFeedFailure.timeout,
+      FirebaseException(code: 'permission-denied' || 'unauthenticated') =>
+        RequestFeedFailure.denied,
+      _ => RequestFeedFailure.unavailable,
+    };
+    if (error == RequestFeedFailure.denied) {
+      canReview = reviewing = false;
+      _items = results = const [];
+      cached = hasMore = false;
+      _limit = AnimeRequestService.pageSize;
+    }
+    notifyListeners();
+  }
+
+  void _accept(int revision, RequestWindow page) {
+    if (!_current(revision)) return;
+    // A locally empty snapshot is not proof that the server has no matches.
+    if (loading && page.cached && page.items.isEmpty && _items.isEmpty) return;
+    if (!page.cached || page.items.length >= _items.length) {
+      _items = page.items;
+      hasMore = page.hasMore;
+      _filterResults();
+    }
+    cached = page.cached;
+    loading = false;
+    error = null;
+    _complete();
+    notifyListeners();
+  }
+
+  Future<void> _listen() {
     _stop();
     final revision = _revision;
-    final owner = _owner;
     error = null;
     loading = true;
-    if (owner == null) {
-      notifyListeners();
-      return _readCache(revision);
-    }
-    if (_limit == AnimeRequestService.pageSize) {
-      unawaited(_checkReview(revision));
-    }
     final pending = _refresh = Completer<void>();
-    _subscription = _service
-        .watchFeed(filter, _limit, _query)
-        .listen(
-          (page) {
-            if (_revision != revision || owner != _service.uid) return;
-            if (!page.cached || page.items.length >= _items.length) {
-              _items = page.items;
-              hasMore = page.hasMore;
-              _filterResults();
-            }
-            cached = page.cached;
-            loading = false;
-            error = null;
-            _complete();
-            notifyListeners();
-          },
-          onError: (Object failure) {
-            if (_revision != revision) return;
-            loading = false;
-            error = failure;
-            _complete();
-            notifyListeners();
-          },
-        );
+    // Only bound the first useful snapshot. Live subscriptions can legitimately
+    // stay quiet for hours after that, including while waiting to reconnect.
+    _deadline = Timer(_firstResponse, () {
+      _failed(revision, TimeoutException('request_feed', _firstResponse));
+    });
+    if (!signedIn) {
+      unawaited(_readCache(revision));
+    } else {
+      unawaited(_checkReview(revision));
+      try {
+        _subscription = _source
+            .watchFeed(filter, _limit, _query)
+            .listen(
+              (page) => _accept(revision, page),
+              onError: (Object failure) => _failed(revision, failure),
+              onDone: () {
+                if (_current(revision) && loading) {
+                  _failed(revision, StateError('request_feed_closed'));
+                }
+              },
+            );
+      } on Exception catch (failure) {
+        _failed(revision, failure);
+        return pending.future;
+      }
+    }
     notifyListeners();
-    await pending.future;
+    return pending.future;
   }
 
   @override
   void dispose() {
-    SocialService.instance.profileNotifier.removeListener(_session);
+    _source.sessionChanges.removeListener(_session);
     _stop();
     super.dispose();
   }

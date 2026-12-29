@@ -150,6 +150,7 @@ void main() {
         expect(r.count, 28);
         expect(r.creator, 'Madhouse');
         expect(r.releaseStatus, 'Finished');
+        expect(r.status, RequestStatus.processing);
         expect(r.type, RequestContentType.tv);
         expect(r.votes, 42);
       },

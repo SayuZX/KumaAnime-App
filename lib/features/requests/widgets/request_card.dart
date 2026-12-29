@@ -1,10 +1,11 @@
-import 'package:kumaanime/core/commons/relativeTime.dart';
 import 'package:kumaanime/core/requests/animeRequestModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'request_shared.dart';
+
+const _coverWidth = 64.0;
 
 class RequestCard extends StatelessWidget {
   const RequestCard({
@@ -21,113 +22,144 @@ class RequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
-    final created = request.createdAt;
+    final text = colors.typography;
     final tags = [
       requestCategoryLabel(request.category, loc),
+      if (request.category == RequestCategory.anime) request.type.label,
       if (request.year > 0) '${request.year}',
       if (request.genre.isNotEmpty) request.genre.split(',').first.trim(),
     ].join(' · ');
-    return AppCard(
-      border: false,
-      padding: AppSpacing.cardInsets,
-      onTap: onOpen,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final poster = RequestPoster(request: request, width: _coverWidth);
+    final title = request.title.isEmpty ? loc.caUnknown : request.title;
+    final status = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        RequestStatusBadge(status: request.status),
+        if (request.createdAt case final created?)
+          Text(
+            MaterialLocalizations.of(context)
+                .formatShortDate(created.toLocal()),
+            style: text.caption,
+          ),
+        if (review)
+          Text(
+            '${loc.reqPriority} · ${request.priorityScore}',
+            style: text.caption,
+          ),
+      ],
+    );
+    final author = Text(
+      request.requesterName.isEmpty ? loc.reqAnon : request.requesterName,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: text.caption,
+    );
+    final comments = Tooltip(
+      message: loc.reqCommentsCount(request.commentCount),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: AppSpacing.xs,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              RequestPoster(request: request, width: 60),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    RequestStatusBadge(status: request.status),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      request.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: colors.typography.subtitle,
-                    ),
-                    Text(
-                      tags,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: colors.typography.caption,
-                    ),
-                    if (review)
-                      Text(
-                        '${loc.reqPriority} · ${request.priorityScore}',
-                        style: colors.typography.caption,
-                      ),
-                  ],
-                ),
-              ),
-            ],
+          AppIcon(
+            AppIcons.comment01,
+            size: AppIconSize.sm,
+            color: colors.textSub,
           ),
-          if (request.status == RequestStatus.processing) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Semantics(
-              label: loc.reqProgressDone(request.progress),
-              child: FluentProgressBar(value: request.progress / 100),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      request.requesterName.isEmpty
-                          ? loc.reqAnon
-                          : request.requesterName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: colors.typography.bodyStrong,
-                    ),
-                    if (created != null)
-                      Text(
-                        relativeTimeLabel(loc, created),
-                        style: colors.typography.caption,
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Tooltip(
-                message: loc.reqCommentsCount(request.commentCount),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AppIcon(
-                      AppIcons.comment01,
-                      size: 16,
-                      color: colors.textSub,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      compactRequestCount(request.commentCount),
-                      style: colors.typography.caption,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.textScalerOf(context)
-                      .scale(85)
-                      .clamp(85.0, 118.0),
-                ),
-                child: RequestVoteButton(request: request),
-              ),
-            ],
-          ),
+          Text(compactRequestCount(request.commentCount), style: text.caption),
         ],
+      ),
+    );
+    final vote = RequestVoteButton(request: request);
+    return AppPressable(
+      onTap: onOpen,
+      transparentSurface: true,
+      pressedScale: .99,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth <
+              MediaQuery.textScalerOf(context).scale(14) * 21;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  poster,
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: AppSpacing.xs,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: stacked ? 6 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.subtitle,
+                        ),
+                        Text(
+                          tags,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySub,
+                        ),
+                        if (!stacked)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.xs),
+                            child: status,
+                          ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: AppSpacing.xs,
+                    ),
+                    child: AppIcon(
+                      AppIcons.arrowRight01,
+                      semanticLabel: loc.reqDetails,
+                      size: AppIconSize.sm,
+                      color: colors.muted,
+                    ),
+                  ),
+                ],
+              ),
+              if (stacked) ...[const SizedBox(height: AppSpacing.sm), status],
+              if (request.status == RequestStatus.processing ||
+                  request.status == RequestStatus.underReview &&
+                      request.progress > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Semantics(
+                    label: loc.reqProgressDone(request.progress),
+                    child: FluentProgressBar(value: request.progress / 100),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.xs),
+              if (stacked)
+                Wrap(
+                  spacing: AppSpacing.md,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [author, comments, vote],
+                )
+              else
+                Row(
+                  spacing: AppSpacing.md,
+                  children: [
+                    Expanded(child: author),
+                    comments,
+                    vote,
+                  ],
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -137,35 +169,75 @@ class RequestSkeleton extends StatelessWidget {
   const RequestSkeleton({super.key});
 
   @override
-  Widget build(BuildContext context) => KumaShimmer(
-    child: Column(
-      children: [
-        for (var i = 0; i < 3; i++)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: Row(
-              children: [
-                ShimmerBox(width: 60, height: 88, radius: AppRadius.sm),
-                SizedBox(width: AppSpacing.md),
-                Expanded(
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final count = (MediaQuery.sizeOf(context).height / 158).ceil().clamp(3, 8);
+    return Semantics(
+      liveRegion: true,
+      label: loc.reqFeedLoading,
+      child: ExcludeSemantics(
+        child: KumaShimmer(
+          child: Column(
+            children: [
+              for (var i = 0; i < count; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: AppSpacing.sm,
                     children: [
-                      ShimmerBox(width: 88, height: 18),
-                      SizedBox(height: 10),
-                      ShimmerBox(height: 16),
-                      SizedBox(height: 8),
-                      FractionallySizedBox(
-                        widthFactor: .6,
-                        child: ShimmerBox(height: 13),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: AppSpacing.md,
+                        children: [
+                          const ShimmerBox(
+                            width: _coverWidth,
+                            height: 91,
+                            radius: AppRadius.sm,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: AppSpacing.md,
+                              children: [
+                                FractionallySizedBox(
+                                  widthFactor: const [.86, .64, .78][i % 3],
+                                  child: const ShimmerBox(height: 18),
+                                ),
+                                const FractionallySizedBox(
+                                  widthFactor: .54,
+                                  child: ShimmerBox(height: 13),
+                                ),
+                                const Row(
+                                  spacing: AppSpacing.sm,
+                                  children: [
+                                    ShimmerBox(width: 80, height: 24),
+                                    Flexible(
+                                      child: ShimmerBox(width: 72, height: 12),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const ShimmerBox(width: 14, height: 14),
+                        ],
+                      ),
+                      const Row(
+                        spacing: AppSpacing.md,
+                        children: [
+                          Flexible(child: ShimmerBox(width: 84, height: 12)),
+                          Spacer(),
+                          ShimmerBox(width: 30, height: 12),
+                          ShimmerBox(width: 64, height: 32),
+                        ],
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
-      ],
-    ),
-  );
+        ),
+      ),
+    );
+  }
 }
