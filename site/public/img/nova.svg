@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Nova — rising ribbon</title>
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2=".45" y2="1">
+      <stop stop-color="#7587EC"/>
+      <stop offset=".55" stop-color="#5968D9"/>
+      <stop offset="1" stop-color="#4149A9"/>
+    </linearGradient>
+    <linearGradient id="tail" x1=".26" y1=".18" x2=".6" y2="1">
+      <stop stop-color="#9DAFFE"/>
+      <stop offset="1" stop-color="#F2F5FF"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".35" y1=".2" x2=".78" y2=".85">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".65" stop-color="#F7F8FF"/>
+      <stop offset="1" stop-color="#D0D8FF"/>
+    </linearGradient>
+    <linearGradient id="tip" x1=".35" y1="1" x2=".54" y2=".1">
+      <stop stop-color="#9CAFFF"/>
+      <stop offset="1" stop-color="#F6FCFF"/>
+    </linearGradient>
+  </defs>
+  <rect id="background" width="1024" height="1024" fill="url(#field)"/>
+  <g id="foreground">
+    <path fill="url(#tail)" d="M235 341C241 276 277 242 333 242L426 373L397 622C385 717 329 778 234 792C213 795 199 782 201 761Z"/>
+    <path fill="url(#tip)" d="M782 509L757 691C748 749 716 782 659 782L566 648L578 597C590 533 664 482 749 481C771 481 785 490 782 509Z"/>
+    <path fill="url(#face)" d="M235 341C241 276 277 242 333 242C380 242 419 268 454 323L694 691C710 716 735 724 754 705C741 758 709 782 659 782C612 782 573 756 538 701L298 333C282 308 255 310 235 341Z"/>
+    <path fill="#FFFFFF" transform="translate(85 32) scale(.88)" d="M715 180C725 180 731 186 734 199C749 267 769 287 837 302C850 305 856 311 856 321C856 331 850 337 837 340C769 355 749 375 734 443C731 456 725 462 715 462C705 462 699 456 696 443C681 375 661 355 593 340C580 337 574 331 574 321C574 311 580 305 593 302C661 287 681 267 696 199C699 186 705 180 715 180Z"/>
+  </g>
+</svg>

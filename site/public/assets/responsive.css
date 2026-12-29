@@ -1,0 +1,46 @@
+.icons { position: absolute; }
+.fx-cursor :is(.cursor-ring,.cursor-dot) { opacity: 1; }
+.cursor-ring.hot { background: color-mix(in srgb, var(--coral) 10%, transparent); }
+.nav .btn { min-width: 154px; }
+.btn svg { transition: transform .25s var(--ease); }
+.footer-grid > :first-child p { margin: 12px 0; max-width: 34ch; }
+.footer-grid > * { min-width: 0; overflow-wrap: anywhere; }
+.footer a.language { text-decoration: underline; text-underline-offset: 4px; }
+.footer a, .hero-meta a, .np-note a, .release-chip { transition: color .2s, border-color .2s; }
+.prose { margin-inline: max(var(--gutter), (100% - var(--max)) / 2); overflow-wrap: anywhere; }
+.world img { border-radius: 18px; }
+#download { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .nav .btn { min-width: min(146px, 53vw); }
+  .nav nav { display: none; }
+}
+@media (max-width: 359px) {
+  .nav .btn { min-width: 146px; padding-inline: 12px; gap: 6px; }
+  .nav .brand { gap: 7px; }
+  .nav-in { gap: 5px; }
+  .android, .duo > *, .world { padding-inline: 22px; }
+  .world .btn, .android .btn { white-space: normal; max-width: 100%; }
+}
+@media (hover:hover) and (pointer:fine) {
+  .btn-primary:hover svg { transform: translateY(2px); }
+  .btn:not(.btn-primary):hover svg { transform: translateX(2px); }
+  .hero-meta a:hover { color: var(--ink); }
+  .np-searchbtn:hover svg { transform: scale(1.06); }
+  .screen { transition: transform .3s var(--ease); }
+  figure:hover .screen { transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .faq details[open] p { animation: answer .35s var(--ease); }
+  @keyframes answer { from { opacity: 0; transform: translateY(-6px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-copy > *, .np, .reveal, .looks figure, .trio figure { animation: none; }
+  .np, .btn, .btn svg, figure .screen { transform: none !important; }
+  html.fx-cursor, html.fx-cursor * { cursor: revert !important; }
+  .cursor-dot, .cursor-ring, .np-lights { display: none; }
+}
+@media (scripting: none) {
+  .nav-in::before, .nav-in::after { opacity: 1; }
+  #np button, #np input { pointer-events: none; }
+  .np-note { visibility: hidden; }
+}

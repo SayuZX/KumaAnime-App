@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: GPL-3.0-only | Adapted for Nova, 2026. See /licenses/NOTICE.txt. */
+/* While the opening runs, the page does not scroll (assets/splash.js holds the class). */
+html.opening { overflow: hidden; }
+#splash { display: none; }
+html.opening #splash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 100dvh;
+  z-index: 2147483647; display: grid; place-items: center;
+  background: #000; pointer-events: none; }
+#splash .smark { position: relative; overflow: hidden; width: min(240px, 42vmin); height: min(240px, 42vmin);
+  background: #fff;
+  -webkit-mask: url("../img/mark.png") center / contain no-repeat;
+  mask: url("../img/mark.png") center / contain no-repeat;
+  animation: splash-settle .62s cubic-bezier(.2, 0, 0, 1) forwards; will-change: transform; }
+#splash .sglint { position: absolute; inset: -20%; transform: translateX(-70%);
+  background: linear-gradient(105deg, transparent 38%, rgb(218 218 218 / .9) 50%, transparent 62%);
+  animation: splash-glint .62s cubic-bezier(.2, 0, 0, 1) forwards; will-change: transform; }
+@keyframes splash-settle { to { transform: scale(1.05); } }
+@keyframes splash-glint { to { transform: translateX(70%); } }
+
+html.opening:not(.diving) :is(.hero-copy > *, .np) { animation-play-state: paused; }
+#splashCanvas { position: fixed; inset: 0 auto auto 0; z-index: 2147483647; pointer-events: none; }
