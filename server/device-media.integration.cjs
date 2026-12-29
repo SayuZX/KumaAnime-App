@@ -21,10 +21,11 @@ const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 assert.equal(emulator, '127.0.0.1:9099');
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-nova-nchat');
 assert.notEqual(first,second);
-const files = ['photo.jpg','trip.mp4','memo.m4a','motion.gif','notes.pdf','archive.zip','badge.png','sample.bin'];
+const journey = source === '--profile-sessions';
+const files = journey ? [] : ['photo.jpg','trip.mp4','memo.m4a','motion.gif','notes.pdf','archive.zip','badge.png','sample.bin'];
 for(const name of files) assert.ok(statSync(join(source,name)).size>0);
 const dir = mkdtempSync(join(tmpdir(),'nova-media-devices-'));
-const evidence=resolve('output/nchat-media');
+const evidence=resolve(journey ? 'build/qa19/frames' : 'output/nchat-media');
 mkdirSync(evidence,{recursive:true});
 process.env.NOVA_DATABASE=join(dir,'chat.sqlite');
 process.env.NOVA_MEDIA_DIR=join(dir,'private');
@@ -136,6 +137,10 @@ async function main(){
   await once(server,'listening');
   const [a,b]=await Promise.all([account(0),account(1)]);
   console.log('Two authenticated QA profiles, isolated chat and media stores');
+  if (journey) {
+    const {profileSessions} = require('./device-profile-sessions.cjs');
+    return profileSessions({a,b,first,second,attach,until,db,capture});
+  }
   const rooms=['direct','group','community','clan'];
   for(const room of rooms)await db.doc(`chats/${room}`).set({participants:[a.uid,b.uid],kind:room==='clan'?'group':room,name:room,ownerId:a.uid,...(room==='clan'?{clanId:'reading'}:{})});
   let [sender,receiver]=await Promise.all([attach(first,a),attach(second,b)]);

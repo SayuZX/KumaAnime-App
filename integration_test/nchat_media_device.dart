@@ -8,6 +8,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart' show KeyboardInsertedContent, rootBundle;
+import 'package:flutter_test/flutter_test.dart'
+    show LiveWidgetController, Finder, find;
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
@@ -19,6 +22,10 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/design_system/design_system.dart'
+    show NovaEventScope;
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/backup/backup.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
@@ -27,7 +34,15 @@ import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/media/local_media.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/sync.dart';
-import 'package:kumaanime/features/nchat/media/upload_indicator.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
+import 'package:kumaanime/features/nchat/profile/profile.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance_store.dart';
+import 'package:kumaanime/features/nchat/settings/security/devices_page.dart';
+import 'package:kumaanime/features/nchat/settings/security/session_client.dart';
+import 'package:kumaanime/features/nchat/settings/security/session_registry.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/recording_strip.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/admin_usage.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
@@ -134,6 +149,8 @@ Future<void> main() async {
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
+      builder: (_, child) =>
+          AppNotificationHost(child: NovaEventScope(child: child!)),
       home: ValueListenableBuilder<Widget>(
         valueListenable: _surface,
         builder: (_, page, _) => RepaintBoundary(key: _view, child: page),
@@ -173,7 +190,7 @@ Future<void> main() async {
           'failed': e.runtimeType.toString(),
           'code': e is NovaMemberException ? e.code : null,
           'reason': e is NovaMemberException ? e.message : null,
-          'at': trace.toString().split('\n').take(3).toList(),
+          'at': trace.toString().split('\n').take(7).toList(),
         }),
       );
     }
@@ -184,6 +201,31 @@ Future<void> _draw(Widget page) async {
   _surface.value = page;
   await WidgetsBinding.instance.endOfFrame;
 }
+
+final _driver = LiveWidgetController(WidgetsBinding.instance);
+final _sessions = NChatSessionClient.instance;
+
+Future<void> _visible(Finder finder) async {
+  final until = DateTime.now().add(const Duration(seconds: 15));
+  while (finder.evaluate().length != 1) {
+    if (DateTime.now().isAfter(until))
+      throw StateError('Missing UI: $finder');
+    await _driver.pump(const Duration(milliseconds: 100));
+  }
+  await _driver.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> _tap(Finder finder) async {
+  await _visible(finder);
+  await _driver.tap(finder);
+  await _driver.pump(const Duration(milliseconds: 350));
+}
+
+_Data _sessionResult(NChatSessionRegistry view) => {
+  'handle': view.current.handle,
+  'others': [for (final row in view.others) row.handle],
+  'events': [for (final item in view.activity) item.event],
+};
 
 Future<_Data> _run(_Data command) async {
   final room = command['room'] as String? ?? '';
@@ -219,6 +261,163 @@ Future<_Data> _run(_Data command) async {
         'member': _uid == ChatService.instance.uid,
         'drive': ChatBackup.instance.account != null,
       };
+    case 'sessions':
+      final view = await _sessions.register(_uid);
+      await _draw(const NChatDevicesPage());
+      await _visible(find.byKey(ValueKey(view.current.handle)));
+      return _sessionResult(view);
+    case 'sessionAction':
+      await _sessions.reauthenticate(
+        _uid,
+        command['password'],
+        (_) => throw StateError('Unexpected second factor'),
+      );
+      final value = await _sessions.request(_uid, command['operation'], {
+        'handle': id,
+        if (command.containsKey('name')) 'name': command['name'],
+      });
+      return _sessionResult(NChatSessionRegistry.parse(value));
+    case 'revoked':
+      await FirebaseAuth.instance.currentUser!.getIdToken(true);
+      try {
+        await NovaStore.instance.doc('users/$_uid').get(serverOnly: true);
+        return {'rejected': false};
+      } on FirebaseException catch (error) {
+        await _sessions.refresh();
+        return {
+          'rejected':
+              error.code == 'unauthenticated' &&
+              error.message == 'session_revoked',
+          'signedOut': FirebaseAuth.instance.currentUser == null,
+        };
+      }
+    case 'profile':
+      await _draw(AndroidUserProfilePage(peerUid: id, peerInfo: const {}));
+      return {};
+    case 'projection':
+      final headers = find.byType(NChatProfileHeader).evaluate();
+      if (headers.isEmpty) return {'loaded': false};
+      final header = headers.single.widget as NChatProfileHeader;
+      final view = header.profile ?? UserProfile.fromMap(header.document);
+      return {
+        'loaded': true,
+        'avatar': view.avatarUrl,
+        'banner': view.bannerUrl,
+      };
+    case 'edit':
+      final social = SocialService.instance;
+      final next = social.profile.copy();
+      if (command['banner'] case String banner) next.bannerUrl = banner;
+      if (command['avatar'] case String avatar) next.avatarUrl = avatar;
+      return {'saved': await social.saveUserProfile(next)};
+    case 'privacy':
+      return {
+        'saved': await _settings.update({
+          'avatarPrivacy': command['mode'],
+          'bannerPrivacy': command['mode'],
+        }),
+      };
+    case 'publish':
+      final repo = ProfileRepository(_uid);
+      final post = await repo.call('savePost', {
+        'body': 'Festival film',
+        'pinned': false,
+        'privacy': 'public',
+        'media': null,
+        'shared': null,
+      });
+      final wish = await repo.call('saveWish', {
+        'privacy': 'private',
+        'favorite': true,
+        'collection': '',
+        'progress': 1,
+        'total': 12,
+        'shared': {
+          'type': 'anime',
+          'ref': '11',
+          'title': 'River',
+          'poster': '',
+          'source': 'anilist',
+          'url': '',
+        },
+      });
+      return {'post': post['id'], 'wish': wish['id']};
+    case 'readback':
+      final repo = ProfileRepository(_uid);
+      final board = await repo.call('board');
+      final wishes = await repo.call('wishlist');
+      final look = AppearanceStore.read(null);
+      return {
+        'post': board['items'].single['id'],
+        'body': board['items'].single['body'],
+        'wish': wishes['items'].single['id'],
+        'wallpaper': look['wallpaper'],
+        'radius': look['bubbleRadius'],
+        'style': look['style'],
+        'swipe': _settings.flag('swipeReply'),
+        'pending': _settings.syncing,
+      };
+    case 'theme':
+      return {
+        'saved': await AppearanceStore.apply(null, {
+          'wallpaper': 'gradient',
+          'style': 'rounded',
+          'bubbleRadius': 24,
+        }),
+      };
+    case 'offlineSettings':
+      _network.offline = true;
+      final changed = await _settings.update({'swipeReply': false});
+      return {
+        'changed': changed,
+        'pending': _settings.syncing,
+        'swipe': _settings.flag('swipeReply'),
+      };
+    case 'room':
+      await _draw(
+        AndroidChatRoomPage(conversationId: room, peerInfo: {'uid': id}),
+      );
+      await _visible(find.byType(NChatVoiceRecorder));
+      return {};
+    case 'composeImage':
+      final data = await rootBundle.load(
+        'assets/img/profile_decorations/kuma_wraith_frame_v1.webp',
+      );
+      final editor = _driver.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      editor.insertContent(
+        KeyboardInsertedContent(
+          mimeType: 'image/webp',
+          uri: 'content://nova/cover',
+          data: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        ),
+      );
+      final loc = AppLocalizations.of(_view.currentContext!);
+      await _tap(find.byTooltip(loc.ncAttachSendCount('1')));
+      return {};
+    case 'record':
+      final loc = AppLocalizations.of(_view.currentContext!);
+      final mic = find.byType(NChatVoiceRecorder);
+      await _tap(mic);
+      await _visible(find.byTooltip(loc.ncvPreview));
+      final recording = _driver.widget<NChatVoiceRecorder>(mic).controller;
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (recording.busy || (recording.recorder?.elapsedMs ?? 0) < 1500) {
+        if (!recording.active || DateTime.now().isAfter(deadline)) {
+          throw StateError('Native recording not ready');
+        }
+        await _driver.pump(const Duration(milliseconds: 100));
+      }
+      if (command['cancel'] == true) {
+        await _tap(find.byTooltip(loc.ncvDelete));
+      } else {
+        await _tap(find.byTooltip(loc.ncvPreview));
+        await _tap(find.byTooltip(loc.ncvSend));
+      }
+      await _visible(find.byType(NChatVoiceRecorder));
+      final recorder = _driver.widget<NChatVoiceRecorder>(mic).controller;
+      return {'active': recorder.active};
     case 'auto':
       final enabled = command['enabled'] == true;
       if (!await _settings.update({
@@ -262,15 +461,18 @@ Future<_Data> _run(_Data command) async {
           http.close();
         }
       }
+      final type = MessageType.fromName(command['type']);
+      final dimensions = await MediaPreparation.previewMetadata(file, type);
       final pending = PendingText(
         sender: _uid,
         text: command['caption'] ?? '',
         reply: null,
         replyName: '',
-        type: MessageType.fromName(command['type']),
+        type: type,
         localPath: file.path,
         original: command['hd'] != true,
         extras: {
+          ...dimensions,
           'fileName': fileName,
           if (command['hd'] == true) 'mediaQuality': 'hd',
           if (command['voice'] == true) ...{
@@ -285,9 +487,13 @@ Future<_Data> _run(_Data command) async {
         Scaffold(
           body: SafeArea(
             child: Center(
-              child: MediaUploadIndicator(
-                item: pending,
-                room: room,
+              child: NChatBubble(
+                message: pending.message,
+                pending: [pending],
+                conversationId: room,
+                mine: true,
+                delivery: NChatDelivery.sending,
+                canPlayVoice: false,
                 canRetry: true,
               ),
             ),
@@ -404,9 +610,11 @@ Future<_Data> _run(_Data command) async {
         'downloaded': rights['downloadedBytes'],
       };
     case 'logout':
+      await _draw(const Scaffold());
       MediaSync.instance.bind(null);
+      await _sessions.leave(_uid);
       _settings.detach();
-      await FirebaseAuth.instance.signOut();
+      await _sessions.signOut(_uid);
       return {};
     default:
       throw ArgumentError('unknown command');
