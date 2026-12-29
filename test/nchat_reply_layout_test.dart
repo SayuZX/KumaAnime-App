@@ -6,6 +6,7 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 
@@ -244,9 +245,8 @@ void main() {
     final play = find.byWidgetPredicate(
       (w) => w is AppIcon && identical(w.icon, AppIcons.play),
     );
-    final media = tester.getRect(
-      find.ancestor(of: play, matching: find.byType(ClipRRect)).first,
-    );
+    final media = tester.getRect(find.byType(NChatMediaBubble));
+    expect(media.contains(tester.getCenter(play)), isTrue);
     final time = tester.getCenter(find.text('13:37'));
     expect(media.contains(time), isTrue);
     await tester.tapAt(time);

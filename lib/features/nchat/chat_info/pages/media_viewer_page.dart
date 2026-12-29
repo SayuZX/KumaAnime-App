@@ -66,8 +66,7 @@ abstract final class NChatMediaViewer {
     ValueChanged<String>? onSenderInfo,
     ValueChanged<ChatMessage>? onDelete,
     Map<String, Map<String, String>> profiles = const {},
-    Object? heroTag,
-    Object Function(ChatMessage)? tagFor,
+    required Object Function(ChatMessage) tagFor,
   }) async {
     final support = room.kind == 'support' || room.id.startsWith('support_');
     String? owner() =>
@@ -105,9 +104,7 @@ abstract final class NChatMediaViewer {
           canDelete: !support,
           video: m.type == MessageType.video,
           resolveDownload: () => NChatDownloads.instance.task(room.id, m),
-          heroTag: motion
-              ? tagFor?.call(m) ?? (m.id == initial.id ? heroTag : null)
-              : null,
+          heroTag: motion ? tagFor(m) : null,
         ),
     ];
     bool current() => context.mounted && owner() == uid;

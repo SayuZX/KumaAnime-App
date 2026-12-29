@@ -7,37 +7,51 @@ import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 
 /// Album members remain distinct messages for actions, receipts and jumps.
 /// Never join across an unread boundary, another sender or an edited caption.
-List<ChatMessage> roomAlbum(List<ChatMessage> rows, int index, String unread) {
-  final row = rows[index];
+List<ChatMessage> roomAlbum(
+  List<ChatMessage> rows,
+  int index,
+  String unread, {
+  List<PendingText> pending = const [],
+}) {
+  // Negative indices extend the reverse timeline without copying its history
+  // or moving server indices used for jumps, unread markers and reactions.
+  ChatMessage at(int i) =>
+      i < 0 ? pending[pending.length + i].message : rows[i];
+  final row = at(index);
   final album = row.extras['albumId'];
   if (album is! String || album.isEmpty) return const [];
   final day = row.createdAt?.toLocal();
-  bool eligible(ChatMessage m) =>
-      !m.deleted &&
-      m.senderId == row.senderId &&
-      m.extras['albumId'] == album &&
-      m.mediaUrl.isNotEmpty &&
-      (m.type == MessageType.image || m.type == MessageType.video) &&
-      m.reactions.isEmpty &&
-      m.isForwarded == row.isForwarded &&
-      m.hidesForwardedSender == row.hidesForwardedSender &&
-      m.forwardedSenderId == row.forwardedSenderId &&
-      m.forwardedSenderName == row.forwardedSenderName;
+  bool eligible(int i) {
+    final m = at(i);
+    return !m.deleted &&
+        m.senderId == row.senderId &&
+        m.extras['albumId'] == album &&
+        (i < 0
+            ? pending[pending.length + i].localPath.isNotEmpty
+            : m.mediaUrl.isNotEmpty) &&
+        (m.type == MessageType.image || m.type == MessageType.video) &&
+        m.reactions.isEmpty &&
+        m.isForwarded == row.isForwarded &&
+        m.hidesForwardedSender == row.hidesForwardedSender &&
+        m.forwardedSenderId == row.forwardedSenderId &&
+        m.forwardedSenderName == row.forwardedSenderName;
+  }
+
   bool joined(int newer) {
-    final m = rows[newer];
+    final m = at(newer);
     return m.id != unread &&
         m.text.isEmpty &&
         (m.extras['forwardCaption'] ?? '') == '' &&
         m.replyToId.isEmpty &&
-        eligible(m) &&
-        eligible(rows[newer + 1]) &&
+        eligible(newer) &&
+        eligible(newer + 1) &&
         DateUtils.isSameDay(day, m.createdAt?.toLocal()) &&
-        DateUtils.isSameDay(day, rows[newer + 1].createdAt?.toLocal());
+        DateUtils.isSameDay(day, at(newer + 1).createdAt?.toLocal());
   }
 
-  if (!eligible(row)) return const [];
+  if (!eligible(index)) return const [];
   var start = index;
-  while (start > 0 && joined(start - 1)) {
+  while (start > -pending.length && joined(start - 1)) {
     start--;
   }
   start += ((index - start) ~/ 9) * 9;
@@ -46,7 +60,7 @@ List<ChatMessage> roomAlbum(List<ChatMessage> rows, int index, String unread) {
     end++;
   }
   if (end == start) return const [];
-  return [for (var i = end; i >= start; i--) rows[i]];
+  return [for (var i = end; i >= start; i--) at(i)];
 }
 
 class NChatMessageList extends StatefulWidget {
@@ -76,9 +90,9 @@ class NChatMessageList extends StatefulWidget {
   final List<PendingText> pending;
   final bool loading;
   final int? Function(String) indexOf;
-  final Widget Function(PendingText) pendingBuilder;
+  final Widget Function(PendingText, List<ChatMessage>) pendingBuilder;
   final Widget Function(int, List<ChatMessage>) builder;
-  final Object Function(int) signature;
+  final Object Function(int, ChatMessage) signature;
   final Set<String> removing;
   final Map<String, BuildContext> anchors;
 
@@ -159,17 +173,26 @@ class _MessageListState extends State<NChatMessageList> {
           return staged < 0 ? null : staged;
         },
         itemBuilder: (context, position) {
-          if (position < pending.length) {
+          final index = position - pending.length;
+          if (index < 0) {
             final item = pending[position];
+            final album = roomAlbum(
+              widget.selecting ? const [] : rows,
+              index,
+              widget.unread,
+              pending: pending,
+            );
+            if (album.isNotEmpty && album.first != item.message) {
+              return SizedBox.shrink(key: ValueKey(item.message.id));
+            }
             return NChatMessageAnimation(
               key: ValueKey(item.message.id),
               mine: true,
               enter: item.saving,
               removing: false,
-              child: widget.pendingBuilder(item),
+              child: widget.pendingBuilder(item, album),
             );
           }
-          final index = position - pending.length;
           if (index == rows.length) {
             return const Center(
               child: Padding(
@@ -184,16 +207,19 @@ class _MessageListState extends State<NChatMessageList> {
           final row = rows[index];
           final album = widget.selecting
               ? const <ChatMessage>[]
-              : roomAlbum(rows, index, widget.unread);
+              : roomAlbum(rows, index, widget.unread, pending: pending);
           if (album.isNotEmpty && album.first != row)
             return SizedBox.shrink(key: ValueKey(row.id));
           return _VisibleMessage(
             key: ValueKey(row.id),
-            signature: (
-              row,
-              widget.signature(index),
-              album.isEmpty ? null : Object.hashAll(album),
-            ),
+            // Outbox controls can change without changing the message objects.
+            signature: album.length > index + 1
+                ? null
+                : (
+                    row,
+                    widget.signature(index, album.lastOrNull ?? row),
+                    album.isEmpty ? null : Object.hashAll(album),
+                  ),
             builder: () => widget.builder(index, album),
             enter: _enter == row.id && row.senderId != widget.owner,
             mine: row.senderId == widget.owner,
@@ -216,7 +242,7 @@ class _VisibleMessage extends StatefulWidget {
     required this.mine,
     required this.removing,
   });
-  final Object signature;
+  final Object? signature;
   final Widget Function() builder;
   final bool enter;
   final bool mine;
@@ -230,7 +256,9 @@ class _VisibleMessageState extends State<_VisibleMessage> {
   @override
   void didUpdateWidget(_VisibleMessage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.signature != oldWidget.signature) _row = null;
+    if (widget.signature == null || widget.signature != oldWidget.signature) {
+      _row = null;
+    }
   }
 
   @override

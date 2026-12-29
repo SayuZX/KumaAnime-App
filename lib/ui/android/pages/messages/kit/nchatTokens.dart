@@ -121,8 +121,8 @@ class NChatTokens {
   static const double bubbleTailRadius = AppSpacing.xs;
   static const double pillRadius = 26;
   static const double floatRadius = AppRadius.lg;
-  static const double mediaRadius = bubbleRadius - mediaFrame;
-  static const double mediaFrame = 3;
+  static const double mediaRadius = bubbleRadius;
+  static Color get mediaScrim => AppTokens.scrim.withValues(alpha: .75);
   static const double metaChipRadius = AppRadius.sm;
   static const double unreadRule = 0.5;
   static const double swipeReplyTrigger = 64;

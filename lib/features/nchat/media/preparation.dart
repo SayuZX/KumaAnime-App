@@ -90,6 +90,29 @@ abstract final class MediaPreparation {
         _ => 'standard',
       };
 
+  /// Layout hints only. Delivery still validates and measures the encoded file.
+  static Future<Map<String, int>> previewMetadata(
+    File source,
+    MessageType type,
+  ) async {
+    try {
+      if (type == MessageType.video) {
+        final info = await _inspectVideo(source).timeout(const Duration(seconds: 10));
+        return {'width': info.width, 'height': info.height};
+      }
+      if (type == MessageType.image || type == MessageType.gif) {
+        final info = await _dimensions(source);
+        return {'width': info.width, 'height': info.height};
+      }
+    } on Exception {
+      // A failed preview must not bypass the normal outbox error/retry path.
+      return const {};
+    } on UnsupportedError {
+      return const {};
+    }
+    return const {};
+  }
+
   static Future<File> prepare(
     File source,
     Directory staging,

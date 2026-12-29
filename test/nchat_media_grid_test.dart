@@ -12,6 +12,7 @@ import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/group_details.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
@@ -19,6 +20,8 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -139,6 +142,68 @@ void main() {
     PathProviderPlatform.instance = paths;
     await Hive.close();
     await root.delete(recursive: true);
+  });
+
+  testWidgets('cached visual messages share a single clipped surface with the clock or caption', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+    final previous = appTheme;
+    addTearDown(() {
+      appTheme = previous;
+    });
+    await tester.pumpWidget(_app(const Scaffold(body: SizedBox())));
+    final context = tester.element(find.byType(Scaffold));
+    await tester.runAsync(() async {
+      for (final provider in previews.take(2)) {
+        await precacheImage(provider, context);
+      }
+    });
+    final original = _photos.first;
+    final photo = ChatMessage(
+      id: original.id,
+      type: original.type,
+      senderId: original.senderId,
+      mediaUrl: original.mediaUrl,
+      createdAt: original.createdAt,
+      extras: const {'width': 1600, 'height': 900},
+    );
+    final album = [
+      ChatMessage(
+        id: original.id,
+        type: original.type,
+        senderId: original.senderId,
+        mediaUrl: original.mediaUrl,
+        createdAt: original.createdAt,
+        text: 'Sore di kota',
+      ),
+      _photos[1],
+    ];
+    for (final colors in [AppColors.light, AppColors.dark]) {
+      appTheme = colors;
+      await tester.pumpWidget(_app(Scaffold(body: SafeArea(child: Column(children: [
+        NChatBubble(message: photo, mine: true, conversationId: _room, delivery: NChatDelivery.read),
+        NChatBubble(
+          message: album.first,
+          album: album,
+          mine: false,
+          conversationId: _room,
+          delivery: NChatDelivery.sent,
+        ),
+      ])))));
+      await tester.pumpAndSettle();
+      final surfaces = find.byType(MessageBubbleSurface);
+      final tiles = find.byType(NChatMediaBubble);
+      final previews = find.descendant(of: tiles, matching: find.byType(Image));
+      expect(previews, findsNWidgets(3));
+      expect(tester.getRect(previews.first), tester.getRect(surfaces.first));
+      expect(tester.getRect(surfaces.first).contains(tester.getCenter(find.byType(NChatMessageStatus).first)), isTrue);
+      expect(tester.getRect(previews.at(1)).left, tester.getRect(surfaces.last).left);
+      expect(tester.getRect(previews.last).right, closeTo(tester.getRect(surfaces.last).right, .01));
+      expect(tester.getRect(previews.last).bottom, lessThan(tester.getRect(find.text('Sore di kota', findRichText: true)).top));
+      expect(tester.takeException(), isNull);
+      await captureNova(tester, '19-media-bubbles-${colors.isDark ? 'dark' : 'light'}');
+    }
   });
 
   testWidgets(

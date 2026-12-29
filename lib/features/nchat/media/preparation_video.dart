@@ -77,12 +77,7 @@ Future<Uint8List?> _cover(File file) => _nativeVideo
 // The platform compressor owns one process-wide encoder and cancel handle.
 Future<void> _encoder = Future.value();
 
-Future<_Video> _video(
-  File source,
-  Directory staging,
-  String quality,
-  bool Function() active,
-) async {
+Future<_Video> _inspectVideo(File source) async {
   if (!_nativeVideo) {
     return _probe(source, (player) {
       final state = player.state;
@@ -101,8 +96,17 @@ Future<_Video> _video(
     // Native getMediaInfo returns null or an empty map for an invalid track.
     throw const FormatException('invalid_video');
   }
-  final original = _videoInfo(source, info.width, info.height, info.duration);
-  if (quality == 'original') return original;
+  return _videoInfo(source, info.width, info.height, info.duration);
+}
+
+Future<_Video> _video(
+  File source,
+  Directory staging,
+  String quality,
+  bool Function() active,
+) async {
+  final original = await _inspectVideo(source);
+  if (!_nativeVideo || quality == 'original') return original;
   final previous = _encoder;
   final done = Completer<void>();
   _encoder = done.future;

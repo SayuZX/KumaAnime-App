@@ -11,7 +11,6 @@ import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
     show mediaExtension;
-import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -257,9 +256,11 @@ class NChatMediaThumbnail extends StatefulWidget {
     super.key,
     required this.room,
     required this.message,
+    this.fit = BoxFit.cover,
   });
   final String room;
   final ChatMessage message;
+  final BoxFit fit;
 
   @override
   State<NChatMediaThumbnail> createState() => _NChatMediaThumbnailState();
@@ -403,10 +404,7 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
     final unavailable = Center(
       child: AppIcon(
         _video ? AppIcons.videoOff : AppIcons.imageNotFound01,
-        semanticLabel: context.spaceText(
-          'Preview unavailable',
-          'Pratinjau tidak tersedia',
-        ),
+        semanticLabel: local.roomNoPreview,
         size: AppIconSize.xl,
         color: colors.textSub,
       ),
@@ -435,7 +433,7 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
             enabled: animate,
             child: Image.file(
               file,
-              fit: widget.message.type == MessageType.sticker ? BoxFit.contain : BoxFit.cover,
+              fit: widget.message.type == MessageType.sticker ? BoxFit.contain : widget.fit,
               cacheWidth: NChatDownloads.instance.thumbnailWidth(widget.room),
               errorBuilder: (_, _, _) {
                 _decodeFailed(task);

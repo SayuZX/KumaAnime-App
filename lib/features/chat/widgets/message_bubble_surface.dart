@@ -13,6 +13,7 @@ class MessageBubbleSurface extends StatelessWidget {
     required this.selected,
     required this.padding,
     required this.child,
+    this.edgeToEdge = false,
   });
 
   final bool mine;
@@ -21,6 +22,7 @@ class MessageBubbleSurface extends StatelessWidget {
   final bool selected;
   final EdgeInsetsGeometry padding;
   final Widget child;
+  final bool edgeToEdge;
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +41,22 @@ class MessageBubbleSurface extends StatelessWidget {
       bottomLeft: right ? corner : bottom,
       bottomRight: right ? bottom : corner,
     );
+    if (edgeToEdge) {
+      final fill = bubble.decoration(radius);
+      return Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: fill.color,
+          gradient: fill.gradient,
+          borderRadius: radius,
+          boxShadow: fill.boxShadow,
+        ),
+        foregroundDecoration: selected
+            ? BoxDecoration(color: look.accent.withValues(alpha: .25), borderRadius: radius)
+            : null,
+        child: child,
+      );
+    }
     return CustomPaint(
       painter: showTail && look.showTail
           ? _BubblePainter(right: right, fill: bubble.fill, radius: look.radius)

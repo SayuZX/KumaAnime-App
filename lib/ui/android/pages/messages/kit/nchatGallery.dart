@@ -776,7 +776,8 @@ class _NChatGalleryPageState extends State<_NChatGalleryPage> {
         ),
       );
     }
-    return item.heroTag == null ||
+    return !widget.active ||
+            item.heroTag == null ||
             NChatTokens.reduceMotion ||
             MediaQuery.disableAnimationsOf(context)
         ? child

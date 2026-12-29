@@ -95,6 +95,20 @@ void main() {
     expect(find.text('3 of 5'), findsOneWidget);
   });
 
+  testWidgets('the gallery returns to the current media tile after swiping', (tester) async {
+    final items = [
+      for (final item in _items(2))
+        NChatGalleryItem(id: item.id, url: item.url, heroTag: 'media:room:${item.id}'),
+    ];
+    await _pump(tester, NChatGalleryViewer(items: items, initialIndex: 0));
+    final hero = find.descendant(of: find.byType(PageView), matching: find.byType(Hero));
+    expect(tester.widget<Hero>(hero).tag, items.first.heroTag);
+    await tester.drag(find.byType(PageView), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Hero>(hero).tag, items.last.heroTag);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('swiping left and right walks the whole chat gallery', (
     tester,
   ) async {

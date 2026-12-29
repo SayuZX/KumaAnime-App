@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -11,6 +10,8 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart'
     show NChatFileKind;
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/media/upload_indicator.dart';
+import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart' show mediaExtension;
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/reply/reply_preview.dart';
@@ -48,13 +49,6 @@ String _nchatClock(BuildContext context, DateTime? value) {
   if (value == null) return '';
   return DateFormat.Hm(AppLocalizations.of(context).localeName)
       .format(value.toLocal());
-}
-
-String _nchatDurationLabel(int seconds) {
-  final safe = seconds < 0 ? 0 : seconds;
-  final minutes = safe ~/ 60;
-  final rest = safe % 60;
-  return '$minutes:${rest.toString().padLeft(2, '0')}';
 }
 
 class NChatDateChip extends StatelessWidget {
@@ -216,8 +210,11 @@ class NChatBubble extends StatelessWidget {
     this.showSender = false,
     this.canPlayVoice = true,
     this.album = const [],
+    this.pending = const [],
+    this.canRetry = false,
     this.openAlbumItem,
     this.albumActions,
+    this.onAlbumDoubleTap,
     this.onViewReactions,
     this.trailing,
     this.senderRole = '',
@@ -254,8 +251,11 @@ class NChatBubble extends StatelessWidget {
   final bool showSender;
   final bool canPlayVoice;
   final List<ChatMessage> album;
+  final List<PendingText> pending;
+  final bool canRetry;
   final ValueChanged<ChatMessage>? openAlbumItem;
   final ValueChanged<ChatMessage>? albumActions;
+  final ValueChanged<ChatMessage>? onAlbumDoubleTap;
   final VoidCallback? onViewReactions;
 
   final Widget? trailing;
@@ -296,15 +296,18 @@ class NChatBubble extends StatelessWidget {
         .min(available, width * (width < 360 ? 0.84 : 0.79))
         .clamp(0.0, NChatTokens.maxBubbleWidth);
     final isSticker = message.type == MessageType.sticker && !message.deleted;
+    final staged = album.isEmpty && pending.isNotEmpty && pending.first.message == message
+        ? pending.first
+        : null;
     final isMedia =
         !message.deleted &&
         (message.type == MessageType.image ||
             message.type == MessageType.gif ||
             message.type == MessageType.video) &&
-        message.mediaUrl.isNotEmpty;
+        (message.mediaUrl.isNotEmpty || staged != null || album.isNotEmpty);
     final body = isSticker
         ? _stickerBody(context, loc, width)
-        : _bubbleBody(context, loc, nchatSubtypeOf(message), isMedia, width);
+        : _bubbleBody(context, loc, nchatSubtypeOf(message), isMedia, width, bubbleMax, staged);
     final hasReactions =
         !message.deleted && reactions.values.any((e) => e.isNotEmpty);
     final bounds = BoxConstraints(maxWidth: bubbleMax);
@@ -363,6 +366,8 @@ class NChatBubble extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           row,
+          if (!isMedia && staged != null && staged.serverId == null)
+            MediaUploadIndicator(item: staged, room: conversationId, canRetry: canRetry),
           AppAnimatedSize(
             duration: look.duration,
             alignment: mine ? Alignment.topRight : Alignment.topLeft,
@@ -456,6 +461,8 @@ class NChatBubble extends StatelessWidget {
     NChatSubtype subtype,
     bool isMedia,
     double screenWidth,
+    double bubbleMax,
+    PendingText? staged,
   ) {
     final isVoice =
         !message.deleted &&
@@ -465,7 +472,7 @@ class NChatBubble extends StatelessWidget {
         !message.deleted && (replyName.isNotEmpty || replyText.isNotEmpty);
     final children = <Widget>[];
 
-    final headerInset = isMedia || hasReply || isVoice || isFile;
+    final headerInset = !isMedia && (hasReply || isVoice || isFile);
     if (_showSender) children.add(_senderLabel(inset: headerInset));
     if (_comment case final caption?) children.add(caption);
     if (_forwarded && !message.deleted)
@@ -487,7 +494,7 @@ class NChatBubble extends StatelessWidget {
     } else if (attachBody != null) {
       children.add(attachBody);
     } else if (isMedia) {
-      children.add(_mediaContent(context, screenWidth));
+      return _mediaContent(context, screenWidth, bubbleMax, children, staged);
     } else if (isVoice) {
       children.add(
         NChatVoiceNoteBubble(
@@ -538,9 +545,7 @@ class NChatBubble extends StatelessWidget {
     }
 
     final EdgeInsets padding;
-    if (isMedia) {
-      padding = const EdgeInsets.all(NChatTokens.mediaFrame);
-    } else if (hasReply || attach == NChatAttachSubtype.location) {
+    if (hasReply || attach == NChatAttachSubtype.location) {
       padding = const EdgeInsets.fromLTRB(5, 5, 5, 6);
     } else if (isVoice || isFile) {
       padding = const EdgeInsets.fromLTRB(6, 5, 10, 5);
@@ -746,6 +751,9 @@ class NChatBubble extends StatelessWidget {
   }
 
   Widget _tappable(Widget child) {
+    if (album.isNotEmpty) {
+      return selected ? Semantics(selected: true, child: child) : child;
+    }
     if (onTap == null && onLongPress == null && onDoubleTap == null) {
       return child;
     }
@@ -848,63 +856,6 @@ class NChatBubble extends StatelessWidget {
     },
   );
 
-  Widget _videoTile(BuildContext context, double width) {
-    final duration = nchatDurationOf(message);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(NChatTokens.mediaRadius),
-      child: Semantics(
-        button: onTapImage != null,
-        label: AppLocalizations.of(context).msgPreviewVideo,
-        child: GestureDetector(
-          onTap: onTapImage,
-          child: Container(
-            width: width,
-            height: width * 0.62,
-            color: Colors.black.withValues(alpha: 0.82),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: kMinInteractiveDimension,
-                  height: kMinInteractiveDimension,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: 0.22),
-                  ),
-                  alignment: Alignment.center,
-                  child: const AppIcon(
-                    AppIcons.play,
-                    size: AppIconSize.nav,
-                    color: Colors.white,
-                  ),
-                ),
-                if (duration > 0)
-                  PositionedDirectional(
-                    start: AppSpacing.sm,
-                    end: AppSpacing.sm,
-                    top: AppSpacing.sm,
-                    child: Align(
-                      alignment: AlignmentDirectional.topStart,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          _nchatDurationLabel(duration),
-                          style: context.appColors.typography.caption.copyWith(
-                            color: AppTokens.overlayIcon,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _metaChip() {
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -919,125 +870,118 @@ class NChatBubble extends StatelessWidget {
     );
   }
 
-  Widget _mediaContent(BuildContext context, double screenWidth) {
+  Widget _mediaContent(
+    BuildContext context,
+    double screenWidth,
+    double bubbleMax,
+    List<Widget> header,
+    PendingText? staged,
+  ) {
+    final width = math.min(bubbleMax, NChatPhotoSizing.maxWidth(screenWidth));
+    final display = album.isEmpty
+        ? NChatPhotoSizing.forMessage(message, screenWidth, bubbleMax)
+        : null;
     final caption = message.text.trim();
-
-    Widget layout(BuildContext context, Size display, Widget media) {
-      final stampHeight = MediaQuery.textScalerOf(context).scale(12) * 1.15 + 6;
-      if (caption.isEmpty &&
-          !message.edited &&
-          display.height >= 80 + stampHeight * 2 &&
-          display.width >= stampHeight * 5 &&
-          (message.createdAt != null || mine)) {
-        return Stack(
-          alignment: AlignmentDirectional.bottomEnd,
-          children: [
-            media,
-            PositionedDirectional(
-              start: AppSpacing.xs,
-              end: AppSpacing.xs,
-              bottom: AppSpacing.xs,
-              child: IgnorePointer(
-                child: Align(
-                  alignment: AlignmentDirectional.bottomEnd,
-                  child: _metaChip(),
-                ),
-              ),
-            ),
-          ],
-        );
-      }
-      return SizedBox(
-        width: display.width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            media,
-            if (caption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(7, 5, 7, 2),
-                child: _textContent(caption, false),
-              )
-            else
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(4, 3, 6, 1),
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: _meta,
-                ),
-              ),
-          ],
-        ),
+    final inset = NChatLook.of(context).padding;
+    final textPadding = EdgeInsets.symmetric(horizontal: inset, vertical: AppSpacing.sm);
+    Widget textRegion(Widget content) {
+      final padded = Padding(padding: textPadding, child: content);
+      if (album.isEmpty) return padded;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: onLongPress,
+        onSecondaryTap: onLongPress,
+        onDoubleTap: onDoubleTap,
+        child: padded,
       );
     }
-
-    if (conversationId.isNotEmpty) {
-      final widthHint = message.extras['width'];
-      final heightHint = message.extras['height'];
-      final width = NChatPhotoSizing.maxWidth(screenWidth);
-      if (album.isNotEmpty) {
-        final columns = album.length <= 4 ? 2 : 3;
-        return layout(
-          context,
-          Size(width, width / columns * (album.length / columns).ceil()),
-          NChatAlbum(
+    final media = display == null
+        ? NChatAlbum(
             items: album,
             width: width,
             room: conversationId,
+            pending: pending,
+            canRetry: canRetry,
             open: openAlbumItem,
             actions: albumActions,
-          ),
-        );
-      }
-      final hinted = widthHint is num && heightHint is num && widthHint > 0 && heightHint > 0;
-      final fitted = !hinted && message.type == MessageType.video
-          ? Size(width, width * .62)
-          : NChatPhotoSizing.fit(
-              widthHint is num ? widthHint.toDouble() : 0,
-              heightHint is num ? heightHint.toDouble() : 0,
-              screenWidth,
-            );
-      final display = Size(fitted.width, math.max(fitted.height, AppSpacing.touchTarget * 2));
-      return layout(
-        context,
-        display,
-        NChatMediaBubble(
-          room: conversationId,
-          message: message,
-          size: display,
-          onTap: onTapImage,
+            onDoubleTap: onAlbumDoubleTap,
+          )
+        : NChatMediaBubble(
+            room: conversationId,
+            message: message,
+            size: display,
+            onTap: onTapImage,
+            pending: staged,
+            canRetry: canRetry,
+          );
+    return _tappable(MessageBubbleSurface(
+      mine: mine,
+      joinedAbove: joinedAbove,
+      showTail: showTail,
+      selected: selected,
+      edgeToEdge: true,
+      padding: EdgeInsets.zero,
+      child: SizedBox(
+        width: display?.width ?? width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (header.isNotEmpty)
+              textRegion(Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: header,
+              )),
+            if (caption.isNotEmpty) ...[
+              media,
+              textRegion(_textContent(caption, false)),
+            ] else if (mine || message.createdAt != null || message.edited)
+              Stack(children: [
+                media,
+                PositionedDirectional(
+                  start: 0,
+                  end: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            NChatTokens.mediaScrim.withValues(alpha: 0),
+                            NChatTokens.mediaScrim,
+                            NChatTokens.mediaScrim,
+                          ],
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(AppSpacing.sm, AppSpacing.xxxl, AppSpacing.sm, AppSpacing.itemTight),
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomEnd,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: NChatMessageStatus(
+                              message: message,
+                              mine: mine,
+                              delivery: delivery,
+                              overlay: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ])
+            else
+              media,
+            if (trailing case final extra?) textRegion(extra),
+          ],
         ),
-      );
-    }
-    if (message.type == MessageType.video) {
-      final width = NChatPhotoSizing.maxWidth(screenWidth);
-      return layout(
-        context,
-        Size(width, width * 0.62),
-        _videoTile(context, width),
-      );
-    }
-
-    if (mediaIdOf(message.mediaUrl) != null) {
-      final display = NChatPhotoSizing.fit(0, 0, screenWidth);
-      return layout(context, display, SizedBox.fromSize(size: display, child: const Center(child: AppIcon(AppIcons.image01))));
-    }
-    final width = message.extras['width'];
-    final height = message.extras['height'];
-    return _NChatPhoto(
-      url: message.mediaUrl,
-      hint: width is num && height is num
-          ? Size(width.toDouble(), height.toDouble())
-          : null,
-      label: message.type == MessageType.gif
-          ? AppLocalizations.of(context).msgPreviewGif
-          : AppLocalizations.of(context).msgPreviewPhoto,
-      screenWidth: screenWidth,
-      radius: NChatTokens.mediaRadius,
-      onTap: onTapImage,
-      builder: layout,
-    );
+      ),
+    ));
   }
 
   Widget _fileContent(AppLocalizations loc) {
@@ -1604,159 +1548,34 @@ class NChatPhotoSizing {
   static const double maxHeight = 360.0;
   static const double minWidth = 130.0;
 
-  static Size fit(double w, double h, double screenWidth) {
-    final maxW = maxWidth(screenWidth);
+  static Size forMessage(ChatMessage message, double screenWidth, double available) {
+    final w = message.extras['width'];
+    final h = message.extras['height'];
+    final size = fit(
+      w is num ? w.toDouble() : 0,
+      h is num ? h.toDouble() : 0,
+      screenWidth,
+      available: available,
+      video: message.type == MessageType.video,
+    );
+    return Size(size.width, math.max(size.height, AppSpacing.touchTarget * 2));
+  }
+
+  static Size fit(
+    double w,
+    double h,
+    double screenWidth, {
+    double available = double.infinity,
+    bool video = false,
+  }) {
+    final maxW = math.min(available, maxWidth(screenWidth));
     if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0) {
-      return Size(maxW, maxW * 0.72);
+      return Size(maxW, maxW * (video ? .62 : .72));
     }
     final scale = math.min(maxW / w, maxHeight / h);
     final outW = (w * scale).clamp(math.min(minWidth, maxW), maxW).toDouble();
     final outH = h * (outW / w);
     return Size(outW, math.min(outH, maxHeight));
-  }
-}
-
-class _NChatPhoto extends StatefulWidget {
-  const _NChatPhoto({
-    required this.url,
-    required this.hint,
-    required this.label,
-    required this.screenWidth,
-    required this.radius,
-    required this.builder,
-    this.onTap,
-  });
-
-  final String url;
-  final Size? hint;
-  final String label;
-  final double screenWidth;
-  final double radius;
-  final VoidCallback? onTap;
-
-  final Widget Function(BuildContext context, Size display, Widget image)
-  builder;
-
-  @override
-  State<_NChatPhoto> createState() => _NChatPhotoState();
-}
-
-class _NChatPhotoState extends State<_NChatPhoto> {
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
-  ImageProvider? _provider;
-  Size? _intrinsic;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _resolve();
-  }
-
-  @override
-  void didUpdateWidget(covariant _NChatPhoto old) {
-    super.didUpdateWidget(old);
-    if (old.url != widget.url || old.screenWidth != widget.screenWidth) {
-      if (old.url != widget.url) _intrinsic = null;
-      _resolve();
-    }
-  }
-
-  void _resolve() {
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final provider = ResizeImage(
-      CachedNetworkImageProvider(widget.url),
-      width: math.max(
-        1,
-        (NChatPhotoSizing.maxWidth(widget.screenWidth) * dpr).ceil(),
-      ),
-      height: (NChatPhotoSizing.maxHeight * dpr).ceil(),
-      policy: ResizeImagePolicy.fit,
-    );
-    if (_provider == provider) return;
-    _detach();
-    _provider = provider;
-    final stream = provider.resolve(createLocalImageConfiguration(context));
-    _listener = ImageStreamListener((info, synchronous) {
-      final size = Size(
-        info.image.width.toDouble(),
-        info.image.height.toDouble(),
-      );
-      info.dispose();
-      _detach();
-      if (!mounted || _intrinsic == size) return;
-      if (synchronous) {
-        _intrinsic = size;
-      } else {
-        setState(() => _intrinsic = size);
-      }
-    }, onError: (_, __) => _detach());
-    _stream = stream;
-    stream.addListener(_listener!);
-  }
-
-  void _detach() {
-    if (_stream != null) _stream!.removeListener(_listener!);
-    _stream = null;
-    _listener = null;
-  }
-
-  @override
-  void dispose() {
-    _detach();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.appColors;
-    final intrinsic = _intrinsic ?? widget.hint ?? Size.zero;
-    final display = NChatPhotoSizing.fit(
-      intrinsic.width,
-      intrinsic.height,
-      widget.screenWidth,
-    );
-    final reduced =
-        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
-    final image = Semantics(
-      image: true,
-      button: widget.onTap != null,
-      label: widget.label,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.radius),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: SizedBox.fromSize(
-            size: display,
-            child: Image(
-              image: _provider!,
-              fit: BoxFit.cover,
-              excludeFromSemantics: true,
-              frameBuilder: (_, child, frame, synchronous) {
-                if (synchronous || frame != null) return child;
-                if (reduced) return ColoredBox(color: palette.layerAlt);
-                return ShimmerBox(
-                  width: display.width,
-                  height: display.height,
-                  radius: 0,
-                );
-              },
-              errorBuilder: (_, __, ___) => ColoredBox(
-                color: palette.layerAlt,
-                child: Center(
-                  child: AppIcon(
-                    AppIcons.image01,
-                    size: AppIconSize.lg,
-                    color: palette.textSub,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return widget.builder(context, display, image);
   }
 }
 
@@ -1874,7 +1693,10 @@ class NChatMessageStatus extends StatelessWidget {
     required this.message,
     required this.mine,
     required this.delivery,
+    this.overlay = false,
   });
+
+  final bool overlay;
 
   final ChatMessage message;
   final bool mine;
@@ -1884,9 +1706,8 @@ class NChatMessageStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final time = _nchatClock(context, message.createdAt);
     final bubble = NChatLook.of(context).bubble(mine);
-    final textColor = bubble.timestamp;
+    final textColor = overlay ? AppTokens.overlayIcon : bubble.timestamp;
     final style = context.appColors.typography.caption.copyWith(
-      fontSize: 12,
       height: 1.15,
       fontWeight: FontWeight.w400,
       color: textColor,
@@ -1919,7 +1740,7 @@ class NChatMessageStatus extends StatelessWidget {
                   NChatReceiptIcon(
                     delivery: delivery,
                     color: textColor,
-                    readColor: bubble.receipt,
+                    readColor: overlay ? AppColors.dark.sky : bubble.receipt,
                   ),
                 ],
               ],

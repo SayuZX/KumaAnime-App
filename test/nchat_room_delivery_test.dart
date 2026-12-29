@@ -105,13 +105,19 @@ void main() {
       reply: null,
       replyName: '',
       localPath: '/spool/source.jpg',
-      extras: const {'fileName': 'Evening.jpg', 'mediaQuality': 'hd'},
+      extras: const {
+        'fileName': 'Evening.jpg', 'mediaQuality': 'hd',
+        'width': 760, 'height': 1240, 'albumId': 'outgoing',
+      },
     )..paused = true;
     final restarted = PendingText.fromMap(image.toMap('home'));
     expect(restarted.paused, isTrue);
     expect(restarted.message.id, image.message.id);
     expect(restarted.message.extras['fileName'], 'Evening.jpg');
     expect(restarted.message.extras['mediaQuality'], 'hd');
+    expect(restarted.message.extras['width'], 760);
+    expect(restarted.message.extras['height'], 1240);
+    expect(restarted.message.extras['albumId'], 'outgoing');
     final old = image.toMap('home')..remove('paused');
     expect(PendingText.fromMap(old).paused, isFalse);
   });

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
@@ -22,12 +23,62 @@ Future<void> requestMediaResend(BuildContext context, NChatDownload task) async 
     if (context.mounted && task.uid == downloadOwner(task.room)) {
       AppNotification.success(l.ncmResendRequested);
     }
-  } on Exception {
+  } on Exception catch (error) {
     if (context.mounted && task.uid == downloadOwner(task.room)) {
-      AppNotification.error(l.ncActionFailed);
+      AppNotification.error(novaErrorText(l, error, fallback: l.nstoreRecoverFailed));
     }
   } finally {
     _requests.remove(task);
+  }
+}
+
+class NChatTransferRing extends StatelessWidget {
+  const NChatTransferRing({
+    super.key,
+    required this.value,
+    required this.color,
+    required this.label,
+  });
+
+  final double? value;
+  final Color color;
+  final String label;
+  static final _percent = <String, NumberFormat>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
+    final target = value?.clamp(0.0, 1.0);
+    Widget ring(double? progress) => CircularProgressIndicator(
+      value: progress,
+      color: color,
+      backgroundColor: color.withValues(alpha: .25),
+      strokeWidth: AppSpacing.xs / 2,
+    );
+    final locale = AppLocalizations.of(context).localeName;
+    final percent = target == null
+        ? null
+        : (_percent[locale] ??= NumberFormat.percentPattern(locale)).format(target);
+    return IgnorePointer(
+      child: Semantics(
+        label: label,
+        value: percent,
+        excludeSemantics: true,
+        child: SizedBox.square(
+          dimension: AppSpacing.touchTarget - AppSpacing.xs,
+          child: reduced
+              ? ring(target ?? 0)
+              : target == null
+              ? ring(null)
+              : TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: target),
+                  duration: NChatTokens.fast,
+                  curve: AppAnimations.curve,
+                  builder: (_, progress, _) => ring(progress),
+                ),
+        ),
+      ),
+    );
   }
 }
 
@@ -74,7 +125,6 @@ class NChatTransferControl extends StatelessWidget {
         _ => (AppIcons.download04, l.ncmDownload, onStart ?? start),
       };
       final color = overlay ? AppTokens.overlayIcon : context.appColors.accent;
-      final reduced = NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
       return Stack(
         alignment: Alignment.center,
         children: [
@@ -83,22 +133,11 @@ class NChatTransferControl extends StatelessWidget {
             tooltip: label,
             tonal: true,
             color: color,
-            backgroundColor: overlay ? Colors.black.withValues(alpha: .75) : null,
+            backgroundColor: overlay ? NChatTokens.mediaScrim : null,
             onPressed: action,
           ),
           if (running)
-            IgnorePointer(
-              child: SizedBox.square(
-                dimension: AppSpacing.touchTarget - AppSpacing.xs,
-                child: CircularProgressIndicator(
-                  value: task.progress ?? (reduced ? 0 : null),
-                  color: color,
-                  backgroundColor: color.withValues(alpha: .25),
-                  strokeWidth: 2,
-                  semanticsLabel: l.ncmDownloading,
-                ),
-              ),
-            ),
+            NChatTransferRing(value: task.progress, color: color, label: l.ncmDownloading),
         ],
       );
     },
@@ -124,7 +163,7 @@ class NChatViewerTransfer extends StatelessWidget {
               Text(l.ncmExpired, style: const TextStyle(color: AppTokens.overlayIcon))
             else if (task.expired)
               TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: AppTokens.overlayIcon, backgroundColor: Colors.black.withValues(alpha: .75)),
+                style: TextButton.styleFrom(foregroundColor: AppTokens.overlayIcon, backgroundColor: NChatTokens.mediaScrim),
                 icon: const AppIcon(AppIcons.repeat),
                 label: Text('${l.ncmExpired}\n${l.ncmRequestResend}', textAlign: TextAlign.center),
                 onPressed: () => requestMediaResend(context, task),
@@ -135,7 +174,7 @@ class NChatViewerTransfer extends StatelessWidget {
                 AppIconButton(
                   icon: AppIcons.cancel01,
                   color: AppTokens.overlayIcon,
-                  backgroundColor: Colors.black.withValues(alpha: .75),
+                  backgroundColor: NChatTokens.mediaScrim,
                   tooltip: l.ncCancel,
                   onPressed: task.cancel,
                 ),

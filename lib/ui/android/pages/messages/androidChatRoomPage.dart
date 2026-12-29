@@ -35,7 +35,6 @@ import 'package:kumaanime/features/nchat/chat_room/controllers/reactions.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
 import 'package:kumaanime/features/nchat/media/preferences.dart';
 import 'package:kumaanime/features/nchat/media/camera.dart';
-import 'package:kumaanime/features/nchat/media/upload_indicator.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/attachments/attachment_menu.dart';
@@ -237,7 +236,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
       room: room,
       messages: messages,
       initial: message,
-      heroTag: 'media:${room.id}:${message.id}',
+      tagFor: (item) => 'media:${room.id}:${item.id}',
     );
   }
 
@@ -2652,7 +2651,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     if (!_current) return;
     final index = _timeline?.indexOf(id);
     if (index != null && !_selecting) {
-      final album = roomAlbum(_allMessages(), index, _unreadAnchorId);
+      final album = roomAlbum(_allMessages(), index, _unreadAnchorId, pending: _outbox.snapshot);
       if (album.isNotEmpty) id = album.first.id;
     }
     if (index == null) {
@@ -2783,7 +2782,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final index = _timeline?.indexOf(message.id);
     final album = index == null
         ? const <ChatMessage>[]
-        : roomAlbum(_allMessages(), index, _unreadAnchorId);
+        : roomAlbum(_allMessages(), index, _unreadAnchorId, pending: _outbox.snapshot);
     final object = _liveBubbleContext(album.firstOrNull?.id ?? message.id)
         ?.findRenderObject();
     if (object is! RenderBox || !object.hasSize) {
@@ -3452,11 +3451,14 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         : null;
     final enabled = interactive && !_selecting;
     final canInteract = enabled && !_muted;
-    final delivery = nchatReceipt(
-      _conversation,
-      message.senderId,
-      message.createdAt,
-    );
+    final mixed = album.length > index + 1;
+    final delivery = mixed
+        ? NChatDelivery.sending
+        : nchatReceipt(
+            _conversation,
+            message.senderId,
+            album.isEmpty ? message.createdAt : album.last.createdAt,
+          );
     final showTail =
         !grouped || !layout.joinedBelow(index - math.max(0, album.length - 1));
     final joinedAbove = grouped && layout.joinedBelow(index + 1);
@@ -3466,8 +3468,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final reaction = _reaction(message.id);
     NChatBubble buildBubble() => NChatBubble(
       album: album,
+      pending: mixed ? _outbox.snapshot : const [],
+      canRetry: _canPost,
       openAlbumItem: enabled ? _openMedia : null,
       albumActions: enabled ? _showMessageActions : null,
+      onAlbumDoubleTap: canInteract && album.isNotEmpty && _flag('doubleTap')
+          ? (item) => _react(item.id, _setting('quickReaction'))
+          : null,
       canPlayVoice: enabled && message.mediaUrl.isNotEmpty,
       message: message,
       mine: mine,
@@ -3657,7 +3664,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           for (final m in media)
             if (_members[m.senderId] case final card?) m.senderId: card,
         },
-        heroTag: 'media:${widget.conversationId}:${message.id}',
+        tagFor: (item) => 'media:${widget.conversationId}:${item.id}',
         onJump: _jumpToMessage,
         onSenderInfo: _openSenderProfile,
         onForward: (item) => _forwardMessages([item]),
@@ -4174,7 +4181,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
   }
 
-  Widget _pendingBubble(AppLocalizations loc, PendingText item) {
+  Widget _pendingBubble(AppLocalizations loc, PendingText item, List<ChatMessage> album) {
     final id = item.message.replyToId;
     final reply = _hiddenReply(id) || item.reply?.isExpired == true
         ? null
@@ -4189,9 +4196,14 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         NChatBubble(
           message: item.message,
           conversationId: widget.conversationId,
+          pending: album.isNotEmpty
+              ? _outbox.snapshot
+              : item.localPath.isNotEmpty ? [item] : const [],
+          canRetry: _canPost,
+          album: album,
           canPlayVoice: false,
           mine: true,
-          delivery: item.serverId == null
+          delivery: item.serverId == null || album.length > 1
               ? NChatDelivery.sending
               : NChatDelivery.sent,
           replyName: reply == null ? '' : item.replyName,
@@ -4204,12 +4216,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           onProfile: _group ? _openSenderProfile : null,
           onLinkTap: _openLink,
         ),
-        if (item.localPath.isNotEmpty && item.serverId == null)
-          MediaUploadIndicator(
-            item: item,
-            room: widget.conversationId,
-            canRetry: _canPost,
-          ),
         if (item.localPath.isEmpty && (item.failed || item.waiting))
           Padding(
             padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
@@ -4339,8 +4345,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       removing: _removing,
       unread: unread,
       indexOf: (id) => _timeline?.indexOf(id),
-      pendingBuilder: (item) => _pendingBubble(loc, item),
-      signature: (index) {
+      pendingBuilder: (item, album) => _pendingBubble(loc, item, album),
+      signature: (index, last) {
         final m = all[index];
         final card = _members[m.senderId];
         return (
@@ -4366,7 +4372,11 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           layout.joinedBelow(index + 1),
           m.id == unread,
           m.senderId == _myUid
-              ? nchatReceipt(_conversation, m.senderId, m.createdAt)
+              ? nchatReceipt(
+                  _conversation,
+                  m.senderId,
+                  last.createdAt,
+                )
               : null,
         );
       },

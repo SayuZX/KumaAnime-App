@@ -27,6 +27,8 @@ void main() {
     final bytes = image.encodePng(frame);
     final source = await File('${root.path}/camera.bin').writeAsBytes(bytes);
     final metadata = <String, dynamic>{'mediaQuality': 'standard', 'albumId': 'a', 'width': 99};
+    final preview = await MediaPreparation.previewMetadata(source, photo.type);
+    expect(preview, {'width': frame.width, 'height': frame.height});
     final sd = await prep(source, metadata);
     expect(sd.parent.path, staging.path);
     expect(metadata, containsPair('fileSize', await sd.length()));
@@ -111,6 +113,7 @@ void main() {
 
   test('invalid photo bytes never produce a trusted preview', () async {
     final file = await File('${root.path}/invalid.jpg').writeAsBytes([1,2,3]);
+    expect(await MediaPreparation.previewMetadata(file, photo.type), isEmpty);
     expect(await MediaPreparation.thumbnail(file, photo, 320), isNull);
     await expectLater(prep(file, {}), throwsA(isA<Exception>()));
   });

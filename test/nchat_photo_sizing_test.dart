@@ -48,6 +48,12 @@ void main() {
       expect(s.height, closeTo(NChatPhotoSizing.maxWidth(_screen), 0.5));
     });
 
+    test('a group avatar or narrow side pane constrains both axes, not just width', () {
+      final size = NChatPhotoSizing.fit(1920, 1080, _screen, available: 200);
+      expect(size.width, 200);
+      expect(size.width / size.height, closeTo(16 / 9, .001));
+    });
+
     test('never collapses below the minimum width', () {
       final s = NChatPhotoSizing.fit(200, 4000, _screen);
       expect(s.width >= NChatPhotoSizing.minWidth - 0.5, true);
