@@ -10,6 +10,185 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
+  String get musicLocalLibrary => 'Koleksimu';
+
+  @override
+  String get musicAddLocalTracks => 'Tambahkan lagu dari koleksimu.';
+
+  @override
+  String get musicPopularArtists => 'Artis favorit';
+
+  @override
+  String get musicRecentPlays => 'Baru diputar';
+
+  @override
+  String get musicMoveSong => 'Pindahkan lagu';
+
+  @override
+  String get musicMoveUp => 'Naik';
+
+  @override
+  String get musicMoveDown => 'Turun';
+
+  @override
+  String get musicFindForPlaylist => 'Cari lagu untuk ditambahkan ke playlist.';
+
+  @override
+  String get spPostsHeader => 'Postingan';
+
+  @override
+  String get spFirstPostHint =>
+      'Bagikan cerita, foto, atau judul favorit. Kamu bisa memilih siapa yang boleh melihatnya.';
+
+  @override
+  String get spPublishPost => 'Kirim';
+
+  @override
+  String get spLoadFailed => 'Bagian ini tidak dapat dimuat. Coba lagi.';
+
+  @override
+  String get spRelationshipFailed => 'Status pertemanan tidak dapat dimuat.';
+
+  @override
+  String get spActionsUnavailable => 'Aksi profil tidak tersedia';
+
+  @override
+  String get ncCopyIdFailed => 'ID tidak dapat disalin.';
+
+  @override
+  String get ncDevicesSessions => 'Perangkat & sesi';
+
+  @override
+  String get ncProfileLinks => 'Tautan profil';
+
+  @override
+  String get ncStandingFailed => 'Status akun belum dapat diperiksa.';
+
+  @override
+  String get nstoreUsedLabel => 'terpakai';
+
+  @override
+  String get nstoreRemovableLabel => 'Dapat dibersihkan';
+
+  @override
+  String get nstoreAvailableLabel => 'Tersedia di perangkat';
+
+  @override
+  String get reqFeedLoading => 'Memuat request';
+
+  @override
+  String get reqFeedDenied => 'Akun ini tidak dapat melihat request.';
+
+  @override
+  String get reqFeedTimeout => 'Waktu memuat request habis.';
+
+  @override
+  String get reqPageFailed => 'Gagal memuat request berikutnya.';
+
+  @override
+  String get reqFeedFailed => 'Gagal memuat request. Periksa koneksimu.';
+
+  @override
+  String get reqPageEmpty => 'Belum ada yang cocok di halaman ini.';
+
+  @override
+  String get reqClearAllFilters => 'Hapus filter';
+
+  @override
+  String get reqNoReviews => 'Tidak ada request untuk ditinjau.';
+
+  @override
+  String get musicAddTracks => 'Tambah lagu';
+
+  @override
+  String get musicEmptyPlaylist => 'Belum ada lagu dalam playlist ini.';
+
+  @override
+  String get musicSlowDown =>
+      'Terlalu banyak permintaan. Coba lagi sebentar lagi.';
+
+  @override
+  String get musicLoadTimedOut => 'Musik terlalu lama dimuat. Coba lagi.';
+
+  @override
+  String get musicNoProviderKey => 'YouTube belum tersedia di versi Nova ini.';
+
+  @override
+  String get musicProviderDisabled =>
+      'Akses YouTube di Nova sedang dinonaktifkan.';
+
+  @override
+  String get musicUnverifiedInstall =>
+      'Nova tidak dapat memverifikasi aplikasi di perangkat ini. Buka ulang Nova.';
+
+  @override
+  String get musicCheckForUpdate =>
+      'YouTube tidak dapat memverifikasi Nova. Periksa pembaruan aplikasi.';
+
+  @override
+  String get musicAccessDenied =>
+      'YouTube tidak mengizinkan akses ke konten ini.';
+
+  @override
+  String get musicTryLater => 'YouTube sedang sibuk. Coba lagi sebentar lagi.';
+
+  @override
+  String get musicContentUnavailable =>
+      'Konten YouTube belum bisa dimuat. Coba lagi nanti.';
+
+  @override
+  String get musicLateNight => 'Larut malam';
+
+  @override
+  String get musicFindContent => 'Cari lagu, artis, atau playlist';
+
+  @override
+  String get musicPreferencesTitle => 'Pengaturan musik';
+
+  @override
+  String get musicMadeForYou => 'Dibuat untukmu';
+
+  @override
+  String get musicFeaturedCollections => 'Playlist pilihan';
+
+  @override
+  String get musicSpeedDial => 'Akses cepat';
+
+  @override
+  String get musicRecommendedTracks => 'Rekomendasi lagu';
+
+  @override
+  String get musicRemoveHistoryHint =>
+      'Riwayat dan jumlah pemutaran akan dihapus. Favorit dan playlist tetap tersimpan.';
+
+  @override
+  String get musicHistoryRemoved => 'Riwayat dihapus.';
+
+  @override
+  String get musicSourcePicker => 'Sumber musik';
+
+  @override
+  String get musicYoutubeVideo => 'Video YouTube';
+
+  @override
+  String get ncLinkedHeading => 'Akun tertaut';
+
+  @override
+  String musicSongCount(int count) {
+    return '$count lagu';
+  }
+
+  @override
+  String musicHoursShort(int count) {
+    return '${count}j';
+  }
+
+  @override
+  String musicMinutesShort(int count) {
+    return '$count mnt';
+  }
+
+  @override
   String get roomDraftFailed =>
       'Draf tidak tersimpan. Periksa ruang penyimpanan.';
 

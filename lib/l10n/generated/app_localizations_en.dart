@@ -10,6 +10,192 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get musicLocalLibrary => 'Your library';
+
+  @override
+  String get musicAddLocalTracks => 'Add songs from your library.';
+
+  @override
+  String get musicPopularArtists => 'Favorite artists';
+
+  @override
+  String get musicRecentPlays => 'Recently played';
+
+  @override
+  String get musicMoveSong => 'Move song';
+
+  @override
+  String get musicMoveUp => 'Move up';
+
+  @override
+  String get musicMoveDown => 'Move down';
+
+  @override
+  String get musicFindForPlaylist =>
+      'Search for songs to add to your playlist.';
+
+  @override
+  String get spPostsHeader => 'Posts';
+
+  @override
+  String get spFirstPostHint =>
+      'Share a thought, photo or favorite title. You choose who can see each post.';
+
+  @override
+  String get spPublishPost => 'Post';
+
+  @override
+  String get spLoadFailed => 'Couldn’t load this section. Try again.';
+
+  @override
+  String get spRelationshipFailed => 'Couldn’t check friendship status.';
+
+  @override
+  String get spActionsUnavailable => 'Profile actions unavailable';
+
+  @override
+  String get ncCopyIdFailed => 'Couldn’t copy the ID.';
+
+  @override
+  String get ncDevicesSessions => 'Devices & sessions';
+
+  @override
+  String get ncProfileLinks => 'Profile links';
+
+  @override
+  String get ncStandingFailed => 'Couldn’t check your account standing.';
+
+  @override
+  String get nstoreUsedLabel => 'used';
+
+  @override
+  String get nstoreRemovableLabel => 'Can be cleared';
+
+  @override
+  String get nstoreAvailableLabel => 'Free on device';
+
+  @override
+  String get reqFeedLoading => 'Loading requests';
+
+  @override
+  String get reqFeedDenied => 'This account can’t view requests.';
+
+  @override
+  String get reqFeedTimeout => 'Requests took too long to load.';
+
+  @override
+  String get reqPageFailed => 'Couldn’t load more requests.';
+
+  @override
+  String get reqFeedFailed => 'Couldn’t load requests. Check your connection.';
+
+  @override
+  String get reqPageEmpty => 'No matches on this page.';
+
+  @override
+  String get reqClearAllFilters => 'Clear filters';
+
+  @override
+  String get reqNoReviews => 'No requests to review.';
+
+  @override
+  String get musicAddTracks => 'Add songs';
+
+  @override
+  String get musicEmptyPlaylist => 'No songs in this playlist yet.';
+
+  @override
+  String get musicSlowDown => 'Too many requests. Wait a moment and try again.';
+
+  @override
+  String get musicLoadTimedOut => 'Music took too long to load. Try again.';
+
+  @override
+  String get musicNoProviderKey =>
+      'YouTube is not available in this version of Nova.';
+
+  @override
+  String get musicProviderDisabled =>
+      'YouTube access is currently turned off for Nova.';
+
+  @override
+  String get musicUnverifiedInstall =>
+      'Nova couldn’t verify this installation. Reopen the app and try again.';
+
+  @override
+  String get musicCheckForUpdate =>
+      'YouTube couldn’t verify Nova. Check for an app update.';
+
+  @override
+  String get musicAccessDenied =>
+      'YouTube hasn’t allowed access to this content.';
+
+  @override
+  String get musicTryLater => 'YouTube is busy. Wait a moment and try again.';
+
+  @override
+  String get musicContentUnavailable =>
+      'YouTube content couldn’t load. Try again later.';
+
+  @override
+  String get musicLateNight => 'Late night';
+
+  @override
+  String get musicFindContent => 'Songs, artists or playlists';
+
+  @override
+  String get musicPreferencesTitle => 'Music settings';
+
+  @override
+  String get musicMadeForYou => 'Made for you';
+
+  @override
+  String get musicFeaturedCollections => 'Featured playlists';
+
+  @override
+  String get musicSpeedDial => 'Speed dial';
+
+  @override
+  String get musicRecommendedTracks => 'Recommended tracks';
+
+  @override
+  String get musicRemoveHistoryHint =>
+      'This clears history and play counts, not favorites or playlists.';
+
+  @override
+  String get musicHistoryRemoved => 'Listening history cleared.';
+
+  @override
+  String get musicSourcePicker => 'Music source';
+
+  @override
+  String get musicYoutubeVideo => 'YouTube video';
+
+  @override
+  String get ncLinkedHeading => 'Linked accounts';
+
+  @override
+  String musicSongCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count songs',
+      one: '1 song',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String musicHoursShort(int count) {
+    return '${count}h';
+  }
+
+  @override
+  String musicMinutesShort(int count) {
+    return '${count}m';
+  }
+
+  @override
   String get roomDraftFailed =>
       'Couldn’t save your draft. Check available storage.';
 

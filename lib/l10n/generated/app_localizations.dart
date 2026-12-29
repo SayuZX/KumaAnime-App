@@ -98,6 +98,336 @@ abstract class AppLocalizations {
     Locale('id'),
   ];
 
+  /// No description provided for @musicLocalLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Your library'**
+  String get musicLocalLibrary;
+
+  /// No description provided for @musicAddLocalTracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Add songs from your library.'**
+  String get musicAddLocalTracks;
+
+  /// No description provided for @musicPopularArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite artists'**
+  String get musicPopularArtists;
+
+  /// No description provided for @musicRecentPlays.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently played'**
+  String get musicRecentPlays;
+
+  /// No description provided for @musicMoveSong.
+  ///
+  /// In en, this message translates to:
+  /// **'Move song'**
+  String get musicMoveSong;
+
+  /// No description provided for @musicMoveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get musicMoveUp;
+
+  /// No description provided for @musicMoveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get musicMoveDown;
+
+  /// No description provided for @musicFindForPlaylist.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for songs to add to your playlist.'**
+  String get musicFindForPlaylist;
+
+  /// No description provided for @spPostsHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Posts'**
+  String get spPostsHeader;
+
+  /// No description provided for @spFirstPostHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Share a thought, photo or favorite title. You choose who can see each post.'**
+  String get spFirstPostHint;
+
+  /// No description provided for @spPublishPost.
+  ///
+  /// In en, this message translates to:
+  /// **'Post'**
+  String get spPublishPost;
+
+  /// No description provided for @spLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load this section. Try again.'**
+  String get spLoadFailed;
+
+  /// No description provided for @spRelationshipFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t check friendship status.'**
+  String get spRelationshipFailed;
+
+  /// No description provided for @spActionsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile actions unavailable'**
+  String get spActionsUnavailable;
+
+  /// No description provided for @ncCopyIdFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t copy the ID.'**
+  String get ncCopyIdFailed;
+
+  /// No description provided for @ncDevicesSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Devices & sessions'**
+  String get ncDevicesSessions;
+
+  /// No description provided for @ncProfileLinks.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile links'**
+  String get ncProfileLinks;
+
+  /// No description provided for @ncStandingFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t check your account standing.'**
+  String get ncStandingFailed;
+
+  /// No description provided for @nstoreUsedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'used'**
+  String get nstoreUsedLabel;
+
+  /// No description provided for @nstoreRemovableLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Can be cleared'**
+  String get nstoreRemovableLabel;
+
+  /// No description provided for @nstoreAvailableLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Free on device'**
+  String get nstoreAvailableLabel;
+
+  /// No description provided for @reqFeedLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading requests'**
+  String get reqFeedLoading;
+
+  /// No description provided for @reqFeedDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'This account can’t view requests.'**
+  String get reqFeedDenied;
+
+  /// No description provided for @reqFeedTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Requests took too long to load.'**
+  String get reqFeedTimeout;
+
+  /// No description provided for @reqPageFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load more requests.'**
+  String get reqPageFailed;
+
+  /// No description provided for @reqFeedFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load requests. Check your connection.'**
+  String get reqFeedFailed;
+
+  /// No description provided for @reqPageEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No matches on this page.'**
+  String get reqPageEmpty;
+
+  /// No description provided for @reqClearAllFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get reqClearAllFilters;
+
+  /// No description provided for @reqNoReviews.
+  ///
+  /// In en, this message translates to:
+  /// **'No requests to review.'**
+  String get reqNoReviews;
+
+  /// No description provided for @musicAddTracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Add songs'**
+  String get musicAddTracks;
+
+  /// No description provided for @musicEmptyPlaylist.
+  ///
+  /// In en, this message translates to:
+  /// **'No songs in this playlist yet.'**
+  String get musicEmptyPlaylist;
+
+  /// No description provided for @musicSlowDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests. Wait a moment and try again.'**
+  String get musicSlowDown;
+
+  /// No description provided for @musicLoadTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Music took too long to load. Try again.'**
+  String get musicLoadTimedOut;
+
+  /// No description provided for @musicNoProviderKey.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube is not available in this version of Nova.'**
+  String get musicNoProviderKey;
+
+  /// No description provided for @musicProviderDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube access is currently turned off for Nova.'**
+  String get musicProviderDisabled;
+
+  /// No description provided for @musicUnverifiedInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova couldn’t verify this installation. Reopen the app and try again.'**
+  String get musicUnverifiedInstall;
+
+  /// No description provided for @musicCheckForUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube couldn’t verify Nova. Check for an app update.'**
+  String get musicCheckForUpdate;
+
+  /// No description provided for @musicAccessDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube hasn’t allowed access to this content.'**
+  String get musicAccessDenied;
+
+  /// No description provided for @musicTryLater.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube is busy. Wait a moment and try again.'**
+  String get musicTryLater;
+
+  /// No description provided for @musicContentUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube content couldn’t load. Try again later.'**
+  String get musicContentUnavailable;
+
+  /// No description provided for @musicLateNight.
+  ///
+  /// In en, this message translates to:
+  /// **'Late night'**
+  String get musicLateNight;
+
+  /// No description provided for @musicFindContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs, artists or playlists'**
+  String get musicFindContent;
+
+  /// No description provided for @musicPreferencesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Music settings'**
+  String get musicPreferencesTitle;
+
+  /// No description provided for @musicMadeForYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Made for you'**
+  String get musicMadeForYou;
+
+  /// No description provided for @musicFeaturedCollections.
+  ///
+  /// In en, this message translates to:
+  /// **'Featured playlists'**
+  String get musicFeaturedCollections;
+
+  /// No description provided for @musicSpeedDial.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed dial'**
+  String get musicSpeedDial;
+
+  /// No description provided for @musicRecommendedTracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended tracks'**
+  String get musicRecommendedTracks;
+
+  /// No description provided for @musicRemoveHistoryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This clears history and play counts, not favorites or playlists.'**
+  String get musicRemoveHistoryHint;
+
+  /// No description provided for @musicHistoryRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening history cleared.'**
+  String get musicHistoryRemoved;
+
+  /// No description provided for @musicSourcePicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Music source'**
+  String get musicSourcePicker;
+
+  /// No description provided for @musicYoutubeVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube video'**
+  String get musicYoutubeVideo;
+
+  /// No description provided for @ncLinkedHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked accounts'**
+  String get ncLinkedHeading;
+
+  /// No description provided for @musicSongCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song} other{{count} songs}}'**
+  String musicSongCount(int count);
+
+  /// No description provided for @musicHoursShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}h'**
+  String musicHoursShort(int count);
+
+  /// No description provided for @musicMinutesShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}m'**
+  String musicMinutesShort(int count);
+
   /// No description provided for @roomDraftFailed.
   ///
   /// In en, this message translates to:
