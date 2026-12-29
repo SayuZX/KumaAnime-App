@@ -1,0 +1,210 @@
+'use strict';
+
+const {filterItems, fold} = require('../../core/catalog.cjs');
+const {failure} = require('../../core/request.cjs');
+const {countryCode, languageCode, day, empty, origin, paginate, requireId, unique, yearTerm} = require('./common.cjs');
+const {discover, hosts: wikimediaHosts} = require('./wikidata.cjs');
+
+const api = 'https://api.tvmaze.com';
+const site = 'https://www.tvmaze.com';
+const license = 'TVmaze · CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0/';
+const image = value => origin(value, 'static.tvmaze.com');
+const text = html => (html || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'").replace(/&nbsp;|\s+/g, ' ').trim();
+const info = (ctx, path) => ctx.json(`${api}/${path}`);
+const positive = id => Number.isSafeInteger(id) && id > 0;
+const validShow = show => positive(show?.id) && typeof show.name === 'string' && show.name.trim();
+function episode(row, showId) {
+  if (!positive(row?.id) || row._links?.show?.href !== `${api}/shows/${showId}`) throw failure('not-found', 'unrelated_episode');
+  return {
+    id: String(row.id), title: row.name, number: row.number ?? 0, season: row.season, type: row.type,
+    synopsis: text(row.summary), thumbnail: image(row.image?.medium || row.image?.original),
+    duration: row.runtime || 0, release: row.airstamp || row.airdate, rating: row.rating?.average,
+    url: origin(row.url, 'www.tvmaze.com'), provider: 'tvmaze', license, playable: false, downloadable: false,
+  };
+}
+function series(show, locale) {
+  const {cast = [], crew = [], akas = [], seasons = [], images = [], nextepisode, previousepisode} = show._embedded || {};
+  const backdrop = images.find(row => row.type === 'background' && row.main) ||
+    images.find(row => row.type === 'background') || images.find(row => row.type === 'banner');
+  const channels = [show.network, show.webChannel].filter(Boolean);
+  const country = channels.find(channel => channel.country)?.country || show.dvdCountry;
+  const animation = show.type === 'Animation';
+  const language = show.language || '';
+  const kind = animation && language === 'Japanese' ? 'anime' : animation && language === 'Chinese' ? 'donghua' : 'series';
+  const status = {Ended: 'completed', Running: 'ongoing', 'In Development': 'upcoming', 'In Production': 'upcoming'}[show.status] || show.status;
+  const local = akas.find(aka => aka.country?.code === (locale === 'id' ? 'ID' : 'US'));
+  const externalIds = {tvmaze: String(show.id)};
+  for (const [key, value] of Object.entries(show.externals || {})) if (value) externalIds[key] = String(value);
+  const item = {
+    id: `tvmaze:${show.id}`, kind, title: local?.name || show.name, originalTitle: show.name,
+    aliases: unique([show.name, ...akas.map(aka => aka.name)]), synopsis: text(show.summary),
+    provider: 'tvmaze', url: origin(show.url, 'www.tvmaze.com') || `${site}/shows/${show.id}`, license,
+    poster: image(show.image?.medium || show.image?.original), banner: image(backdrop?.resolutions?.original?.url),
+    format: show.type, genres: unique([...(show.genres || []), show.type !== 'Scripted' && show.type]),
+    language, languageCode: languageCode(language), country: country?.name || '', countryCode: country?.code || '',
+    externalIds, releaseDate: show.premiered, year: Number(show.premiered?.slice(0, 4)) || 0,
+    duration: show.averageRuntime || show.runtime || 0, rating: show.rating?.average, status,
+    popularity: show.weight || 0, updatedAt: show.updated ? new Date(show.updated * 1000).toISOString() : null,
+    networks: channels.map(row => row.name), cast: unique(cast.map(row => row.person?.name)),
+    characters: unique(cast.map(row => row.character?.name)), playable: false,
+  };
+  if (crew.length) {
+    item.authors = unique(crew.filter(row => row.type === 'Creator').map(row => row.person?.name));
+    item.crew = unique(crew.filter(row => row.person?.name).map(row => `${row.person.name} · ${row.type}`));
+  }
+  if (seasons.length) {
+    item.seasons = seasons.map(row => ({number: row.number, name: row.name, episodeCount: row.episodeOrder || 0,
+      release: row.premiereDate, thumbnail: image(row.image?.medium)}));
+    if (seasons.every(row => positive(row.episodeOrder))) item.episodeCount = seasons.reduce((sum, row) => sum + row.episodeOrder, 0);
+  }
+  if (nextepisode) item.nextEpisode = episode(nextepisode, show.id);
+  if (previousepisode) item.previousEpisode = episode(previousepisode, show.id);
+  return item;
+}
+function matchesKind(item, kind) {
+  return kind === 'all' || item.kind === kind;
+}
+function listShows(rows, ctx) {
+  const shows = new Map();
+  for (const row of rows) {
+    const show = row.show || row._embedded?.show || row;
+    if (!validShow(show)) continue;
+    const item = shows.get(show.id) || series(show, ctx.locale);
+    if (!matchesKind(item, ctx.kind)) continue;
+    if (ctx.filters.actor && !item.cast.length) item.cast.push(ctx.filters.actor);
+    if (row._embedded?.character?.name) item.characters.push(row._embedded.character.name);
+    if (row.airstamp) {
+      const unit = episode(row, show.id);
+      const at = Date.parse(unit.release);
+      if (at > Date.now()) {
+        if (!item.nextEpisode || at < Date.parse(item.nextEpisode.release)) item.nextEpisode = unit;
+      } else if (!item.previousEpisode || at > Date.parse(item.previousEpisode.release)) item.previousEpisode = unit;
+      item.scheduledEpisode = item.nextEpisode || item.previousEpisode;
+    }
+    shows.set(show.id, item);
+  }
+  return filterItems([...shows.values()], ctx);
+}
+async function query(ctx) {
+  if (ctx.page > 1) return empty();
+  const results = await info(ctx, `search/shows?q=${encodeURIComponent(ctx.query)}`);
+  const items = [];
+  for (const {show} of results) {
+    if (!validShow(show)) continue;
+    const item = series(show, ctx.locale);
+    if (matchesKind(item, ctx.kind)) items.push(item);
+  }
+  // TVmaze also matches foreign AKAs. Only retain aliases the provider confirms.
+  const first = results[0]?.show;
+  if (validShow(first) && items[0]?.id === `tvmaze:${first.id}` && !fold(first.name).includes(fold(ctx.query))) {
+    const aliases = await info(ctx, `shows/${first.id}/akas`);
+    items[0].aliases = unique([...items[0].aliases, ...aliases.map(alias => alias.name)]);
+  }
+  return {items, more: false};
+}
+async function byActor(ctx) {
+  const people = await info(ctx, `search/people?q=${encodeURIComponent(ctx.filters.actor)}`);
+  const person = people.find(row => fold(row.person?.name) === fold(ctx.filters.actor))?.person || people[0]?.person;
+  if (!positive(person?.id)) return empty();
+  const rows = await info(ctx, `people/${person.id}/castcredits?embed%5B%5D=show&embed%5B%5D=character`);
+  const items = listShows(rows, {...ctx, filters: {...ctx.filters, actor: person.name}});
+  return paginate(items, ctx.page);
+}
+async function schedules(ctx) {
+  const region = countryCode(ctx.filters.country) || (ctx.kind === 'anime' ? 'JP' : ctx.kind === 'donghua' ? 'CN' : 'US');
+  const future = ['schedule', 'upcoming'].includes(ctx.sort);
+  const delta = future ? ctx.page - 1 : 1 - ctx.page;
+  if (Math.abs(delta) >= 31) return empty();
+  const date = day(delta);
+  const [local, global] = await Promise.all([
+    info(ctx, `schedule?country=${region}&date=${date}`), info(ctx, `schedule/web?date=${date}`),
+  ]);
+  let items = listShows([...local, ...global], ctx);
+  if (ctx.sort === 'upcoming') items = items.filter(item => item.nextEpisode);
+  if (ctx.sort === 'ongoing') items = items.filter(item => item.status === 'ongoing');
+  if (ctx.sort === 'latest' || ctx.sort === 'playing') {
+    items = items.filter(item => item.previousEpisode);
+    for (const item of items) item.scheduledEpisode = item.previousEpisode;
+    if (ctx.sort === 'playing') {
+      const now = Date.now();
+      items = items.filter(({previousEpisode: row}) => Date.parse(row.release) + row.duration * 60000 > now);
+    }
+  }
+  items.sort((a, b) => (Date.parse(a.scheduledEpisode?.release) - Date.parse(b.scheduledEpisode?.release)) * (future ? 1 : -1));
+  return {items, more: ctx.sort !== 'playing' && Math.abs(delta) < 30};
+}
+// An exact P8600 mapping keeps series discovery on TVmaze's episode resolver. Never infer a match by title.
+async function discoverSeries(ctx) {
+  const batch = await discover(ctx, true);
+  const items = [];
+  for (const row of batch.items) {
+    const id = row.externalIds.tvmaze;
+    if (!id) continue;
+    if (ctx.sort === 'completed' && row.status !== 'completed') continue;
+    items.push({...row, id: `tvmaze:${id}`, provider: 'tvmaze', url: `${site}/shows/${id}`,
+      metadataUrl: row.url, license: `${row.license} · ${license}`});
+  }
+  return {items: filterItems(items, ctx), more: batch.more};
+}
+async function index(ctx) {
+  // TVmaze indexes blocks of 250 *IDs*, not 250 surviving rows. Deleted IDs must not shift later blocks.
+  const block = Math.floor((ctx.page - 1) / 10);
+  const offset = ((ctx.page - 1) % 10) * 25;
+  let rows;
+  try { rows = await info(ctx, `shows?page=${block}`); }
+  catch (error) { if (error.code === 'not-found') return empty(); throw error; }
+  const items = rows.filter(validShow).map(row => series(row, ctx.locale));
+  if (ctx.sort === 'top') items.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  else if (ctx.sort === 'name') items.sort((a, b) => a.title.localeCompare(b.title, ctx.locale));
+  else items.sort((a, b) => b.popularity - a.popularity);
+  const selected = items.slice(offset, offset + 25).filter(item => matchesKind(item, ctx.kind) &&
+    (ctx.sort !== 'completed' || item.status === 'completed'));
+  return {items: selected, more: true};
+}
+module.exports = {
+  id: 'tvmaze', name: 'TVmaze', site, license, kinds: ['series', 'anime', 'donghua'],
+  hosts: ['api.tvmaze.com', 'www.tvmaze.com', 'static.tvmaze.com', ...wikimediaHosts], mediaHosts: [], priority: 25,
+  minIntervalMs: 550, ttlMs: 3600000, minTtlMinutes: 60, minIntervalMinutes: 60,
+  async search(ctx) {
+    const f = ctx.filters;
+    if (f.sub) return empty();
+    if (f.actor && !f.studio && !f.character && !f.author && !f.collection) return byActor(ctx);
+    if (ctx.query && !yearTerm(ctx.query) && !f.studio && !f.author && !f.character && !f.country && !f.collection) return query(ctx);
+    if (ctx.sort === 'playing' && ctx.page > 1) return empty();
+    if (['anime', 'donghua'].includes(ctx.kind)) return ['trending', 'weekly'].includes(ctx.sort) ? empty() : schedules(ctx);
+    if (['schedule', 'upcoming', 'latest', 'ongoing', 'playing', 'seasonal'].includes(ctx.sort)) return schedules(ctx);
+    if (f.studio || f.author || f.character || f.collection || f.country || f.language || f.year || f.genre || f.genres?.length ||
+        yearTerm(ctx.query) || ['added', 'weekly', 'trending'].includes(ctx.sort)) return discoverSeries(ctx);
+    return index(ctx);
+  },
+  async detail(ctx) {
+    const embeds = ['seasons', 'cast', 'crew', 'akas', 'images', 'nextepisode', 'previousepisode'].map(key => `embed%5B%5D=${key}`).join('&');
+    const row = await info(ctx, `shows/${requireId(ctx.id)}?${embeds}`);
+    if (!validShow(row) || String(row.id) !== ctx.id) throw failure('not-found', 'unknown_series');
+    return series(row, ctx.locale);
+  },
+  async units(ctx) {
+    const id = requireId(ctx.id);
+    let path = `shows/${id}/episodes?specials=1`;
+    if (ctx.season !== undefined) {
+      const rows = await info(ctx, `shows/${id}/seasons`);
+      const season = rows.find(row => row.number === ctx.season);
+      if (!positive(season?.id)) return empty();
+      path = `seasons/${season.id}/episodes`;
+    }
+    const episodes = await info(ctx, path);
+    const page = paginate(episodes, ctx.page, 60);
+    return {items: page.items.map(row => episode(row, id)), more: page.more};
+  },
+  async resolve(ctx) {
+    const id = requireId(ctx.id);
+    const row = await info(ctx, `episodes/${requireId(ctx.unitId)}`);
+    if (String(row.id) !== ctx.unitId) throw failure('not-found', 'unknown_episode');
+    return episode(row, id);
+  },
+  async health(ctx) {
+    const row = await info(ctx, 'shows/1');
+    return validShow(row) && row.id === 1 && row.language === 'English' && !!image(row.image?.medium);
+  },
+};

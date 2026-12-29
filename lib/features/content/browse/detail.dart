@@ -1,0 +1,545 @@
+import 'dart:async';
+
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../admin/admin.dart';
+import '../content.dart';
+import '../downloads/downloads.dart';
+import '../playback/playback.dart';
+import '../reader/reader.dart';
+import '../tracking/tracking.dart';
+import 'cards.dart';
+import 'catalog.dart';
+import 'detail_loader.dart';
+import 'discovery.dart';
+import 'metadata.dart';
+import 'presentation.dart';
+import 'share.dart';
+import 'shelves.dart';
+import 'units.dart';
+
+class NovaContentDetailPage extends StatefulWidget {
+  const NovaContentDetailPage({
+    super.key,
+    required this.id,
+    this.initial,
+    this.heroTag,
+    this.repository,
+  });
+  final String id;
+  final ContentItem? initial;
+  final Object? heroTag;
+  final ContentRepository? repository;
+  @override
+  State<NovaContentDetailPage> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<NovaContentDetailPage> {
+  late final _repo = widget.repository ?? ContentRepository.instance;
+  final _tracking = ContentTracking.instance;
+  late List<ContentData> _alternatives =
+      widget.initial?.rows('providers') ?? const [];
+  final _scroll = ScrollController();
+  late String _id = widget.id;
+  late ContentItem? _item = widget.initial;
+  UnitCatalog? _catalog;
+  Completer<void>? _signal;
+  List<ContentItem> _similar = const [];
+  String? _error;
+  bool _substituted = false;
+  bool _switching = false;
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_more);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _catalog?.dispose();
+    _signal?.complete();
+    super.dispose();
+  }
+
+  void _more() {
+    final catalog = _catalog;
+    if (catalog != null &&
+        !catalog.failed &&
+        _scroll.position.extentAfter < 360)
+      unawaited(catalog.load());
+  }
+
+  Future<void> _load({bool refresh = false, String? provider}) async {
+    if (removedCodes.contains(_error) && provider == null) return;
+    _signal?.complete();
+    final signal = _signal = Completer<void>();
+    if (provider != null) {
+      _id = provider;
+      _scroll.jumpTo(0);
+    }
+    setState(() {
+      _error = null;
+      _switching = _item != null && _item!.id != _id;
+    });
+    try {
+      final detail = await fetchDetail(
+        _repo,
+        _id,
+        _alternatives,
+        refresh: refresh,
+        cancellation: signal.future,
+      );
+      if (signal.isCompleted) return;
+      final initial = widget.initial;
+      final supplements = <String, dynamic>{
+        if (initial != null && initial.id == detail.id)
+          for (final key in [
+            'latestChapter',
+            'latestChapterDate',
+            'nextEpisode',
+          ])
+            if (initial.data[key] != null && detail.data[key] == null)
+              key: initial.data[key],
+      };
+      final result = supplements.isEmpty
+          ? detail
+          : ContentItem.fromMap({...detail.data, ...supplements});
+      final editions = result.rows('providers');
+      if (editions.isNotEmpty) {
+        _alternatives = {
+          for (final row in _alternatives) row['id']: row,
+          result.id: {
+            'id': result.id,
+            'providerName': result.text('providerName'),
+            'playable': result.data['playable'] == true,
+          },
+          for (final row in editions) row['id']: row,
+        }.values.toList(growable: false);
+      }
+      final catalog = UnitCatalog(result, _repo);
+      final previous = _catalog;
+      setState(() {
+        _switching = false;
+        _substituted = result.id != _id;
+        _id = result.id;
+        _item = result;
+        _catalog = catalog;
+        _similar = const [];
+      });
+      previous?.dispose();
+      unawaited(_tracking.remember(result));
+      if (catalog.nextPage != null) unawaited(catalog.load());
+      if (result.related.isEmpty && result.genres.isNotEmpty)
+        unawaited(_loadSimilar(result, signal));
+    } on ContentFailure catch (e) {
+      if (signal.isCompleted) return;
+      if (removedCodes.contains(e.code)) {
+        _catalog?.dispose();
+        _catalog = null;
+        _item = null;
+      }
+      setState(() {
+        _error = e.code;
+        _switching = false;
+      });
+    }
+  }
+
+  Future<void> _loadSimilar(ContentItem item, Completer<void> signal) async {
+    try {
+      final page = await _repo.search(
+        kind: item.kind.name,
+        filters: {'genre': item.genres.first},
+        abortTrigger: signal.future,
+      );
+      if (!signal.isCompleted)
+        setState(
+          () => _similar = page.items
+              .where((i) => i.id != item.id && !_tracking.hidden(i.id))
+              .toList(),
+        );
+    } on ContentFailure {
+      /* Related titles must not block opening an available item. */
+    }
+  }
+
+  void _explore(String field, String value) {
+    openBrowsePage(
+      context,
+      NovaContentPage(
+        filters: field == 'genre'
+            ? {
+                'genres': [value],
+              }
+            : {field: value},
+      ),
+    );
+  }
+
+  void _open(ContentUnit unit) {
+    final catalog = _catalog!;
+    if (!playableUnit(catalog.item, unit)) {
+      if (unit.url.isNotEmpty) unawaited(openSource(context, unit.url));
+      return;
+    }
+    final page = catalog.item.readable
+        ? NovaReaderPage(
+            item: catalog.item,
+            unit: unit,
+            units: catalog.all,
+            nextPage: catalog.nextPage,
+          )
+        : NovaPlaybackPage(
+            item: catalog.item,
+            unit: unit,
+            nextPage: catalog.nextPage,
+            season: catalog.season,
+            units: catalog.ordered
+                .where((e) => playableUnit(catalog.item, e))
+                .toList(),
+          );
+    unawaited(openBrowsePage(context, page));
+  }
+
+  void _released() {
+    if (mounted) unawaited(_load(refresh: true));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final item = _item;
+    final catalog = _catalog;
+    final colors = context.appColors;
+    final padding = EdgeInsets.symmetric(
+      horizontal: AppSpacing.gutter(MediaQuery.sizeOf(context).width),
+    );
+    Widget block(Widget child) => SliverPadding(
+      padding: padding,
+      sliver: SliverToBoxAdapter(child: child),
+    );
+    return Scaffold(
+      backgroundColor: colors.background,
+      appBar: AppBar(
+        title: Text(
+          item?.title ?? l.cbDiscover,
+          style: colors.typography.subtitle,
+        ),
+        actions: [
+          if (item != null) ...[
+            AppIconButton(
+              icon: AppIcons.share01,
+              tooltip: l.cbShare,
+              onPressed: () => shareContent(context, item),
+            ),
+            AppIconButton(
+              icon: AppIcons.flag02,
+              tooltip: l.cbReport,
+              onPressed: () => reportContent(context, item),
+            ),
+          ],
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: RefreshIndicator(
+              onRefresh: () => _load(refresh: true),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_tracking, catalog]),
+                builder: (context, _) {
+                  final schedule = item == null ? null : upcoming(item);
+                  final release = schedule?.release;
+                  return CustomScrollView(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      if (item != null)
+                        SliverToBoxAdapter(
+                          child: AppSwap(
+                            child: NovaContentBanner(
+                              key: ValueKey(item.id),
+                              item: item,
+                              heroTag: item.id == widget.id
+                                  ? widget.heroTag
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      if (_switching) block(const LinearProgressIndicator()),
+                      if (_substituted && item != null)
+                        block(
+                          Text(
+                            l.cbFallback(
+                              item.text('providerName').isEmpty
+                                  ? item.provider
+                                  : item.text('providerName'),
+                            ),
+                            style: colors.typography.bodySub,
+                          ),
+                        ),
+                      if (_error != null)
+                        block(
+                          NovaContentError(
+                            message: removedCodes.contains(_error)
+                                ? l.cbRemoved
+                                : l.cbLoadError,
+                            onRetry: removedCodes.contains(_error)
+                                ? null
+                                : () => _load(refresh: true),
+                          ),
+                        )
+                      else if (catalog == null)
+                        block(
+                          const KumaShimmer(
+                            child: Column(
+                              children: [
+                                ShimmerBox(height: 174),
+                                SizedBox(height: AppSpacing.sm),
+                                ShimmerBox(height: 44),
+                                SizedBox(height: AppSpacing.sm),
+                                ShimmerBox(height: 90),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (item != null) ...[
+                        block(
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: AppSpacing.md),
+                              if (catalog != null) _primary(l, catalog),
+                              if (release != null &&
+                                  release.isAfter(DateTime.now()))
+                                Padding(
+                                  padding: AppSpacing.cardInsets,
+                                  child: ReleaseClock(
+                                    release: release,
+                                    dateOnly: dayOnly(schedule!),
+                                    label: l.unitTitle(schedule, item.readable),
+                                    onRelease: _released,
+                                  ),
+                                ),
+                              if (item.trailer.isNotEmpty)
+                                AppButton.secondary(
+                                  label: l.cbTrailer,
+                                  icon: AppIcons.playCircle,
+                                  onPressed: () =>
+                                      openSource(context, item.trailer),
+                                ),
+                              ContentTrackingActions(
+                                key: ValueKey(('tracking', item.id)),
+                                item: item,
+                              ),
+                              ProviderCredits(
+                                item: item,
+                                alternatives: _alternatives,
+                                onProvider: (id) => _load(provider: id),
+                              ),
+                              DetailMetadata(
+                                key: ValueKey(('metadata', item.id)),
+                                item: item,
+                                onExplore: _explore,
+                              ),
+                              if (catalog != null && catalog.all.isNotEmpty)
+                                NovaDownloadCard(
+                                  item: item,
+                                  units: catalog.all,
+                                ),
+                              if (catalog != null &&
+                                  (item.kind != ContentKind.movie ||
+                                      catalog.all.length > 1))
+                                UnitControls(
+                                  key: ObjectKey(catalog),
+                                  catalog: catalog,
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (catalog != null) ...[
+                          if (item.kind != ContentKind.movie ||
+                              catalog.all.length > 1)
+                            SliverPadding(
+                              padding: padding,
+                              sliver: SliverList.builder(
+                                itemCount: catalog.visible.length,
+                                itemBuilder: (context, index) {
+                                  final unit = catalog.visible[index];
+                                  final tap =
+                                      playableUnit(item, unit) ||
+                                          unit.url.isNotEmpty
+                                      ? () => _open(unit)
+                                      : null;
+                                  return item.readable
+                                      ? NovaChapterTile(
+                                          key: ValueKey(unit.id),
+                                          item: item,
+                                          unit: unit,
+                                          onTap: tap,
+                                          onRelease: _released,
+                                        )
+                                      : NovaEpisodeTile(
+                                          key: ValueKey(unit.id),
+                                          item: item,
+                                          unit: unit,
+                                          onTap: tap,
+                                          onRelease: _released,
+                                        );
+                                },
+                              ),
+                            ),
+                          if (catalog.loading)
+                            block(const LinearProgressIndicator())
+                          else if (catalog.failed)
+                            block(
+                              NovaContentError(
+                                message: l.cbUnitsError,
+                                onRetry: catalog.load,
+                              ),
+                            )
+                          else if (catalog.nextPage != null)
+                            block(
+                              AppButton.secondary(
+                                label: l.cbMore,
+                                onPressed: catalog.load,
+                              ),
+                            ),
+                        ],
+                        block(_Related(item: item, similar: _similar)),
+                      ],
+                      const SliverToBoxAdapter(
+                        child: SizedBox(height: AppSpacing.xxxl),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _primary(AppLocalizations l, UnitCatalog catalog) {
+    final item = catalog.item;
+    final last = _tracking.lastUnit(item.id);
+    final next = resumeUnit(
+      item,
+      catalog.ordered,
+      last,
+      (id) => _tracking.completed(item.id, id),
+    );
+    if (next == null) {
+      if (catalog.loading) return const LinearProgressIndicator();
+      final edition = item
+          .rows('providers')
+          .where(
+            (row) =>
+                row['playable'] == true &&
+                row['id'] is String &&
+                row['id'] != item.id,
+          )
+          .firstOrNull;
+      if (edition != null) {
+        return AppButton.primary(
+          expand: true,
+          label: l.cbProvider(edition['providerName'] as String),
+          icon: AppIcons.film01,
+          onPressed: _switching
+              ? null
+              : () => _load(provider: edition['id'] as String),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            item.readable ? l.cbNoPages : l.cbNoPlayback,
+            style: context.appColors.typography.bodySub,
+          ),
+          if (item.url.isNotEmpty)
+            AppButton.secondary(
+              label: l.cbSource,
+              icon: AppIcons.arrowUpRight01,
+              onPressed: () => openSource(context, item.url),
+            ),
+        ],
+      );
+    }
+    final continuing =
+        last == next.id && !_tracking.completed(item.id, next.id);
+    final action = item.readable
+        ? (continuing ? l.cbContinueReading : l.cbRead)
+        : (continuing ? l.cbContinueWatching : l.cbPlay);
+    final label = item.kind == ContentKind.movie
+        ? action
+        : '$action · ${l.unitTitle(next, item.readable)}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppButton.primary(
+          label: label,
+          icon: item.readable ? AppIcons.bookmark01 : AppIcons.play,
+          onPressed: () => _open(next),
+        ),
+        if (!item.readable)
+          AppButton.text(
+            label: l.cbParty,
+            icon: AppIcons.userGroup,
+            onPressed: () => shareContent(context, item, party: next),
+          ),
+      ],
+    );
+  }
+}
+
+class _Related extends StatelessWidget {
+  const _Related({required this.item, required this.similar});
+  final ContentItem item;
+  final List<ContentItem> similar;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final related = item.related
+        .where((i) => !ContentTracking.instance.hidden(i.id) && i.id != item.id)
+        .toList();
+    final chronological = related
+        .where(
+          (e) => const {
+            'prequel',
+            'sequel',
+            'collection',
+            'franchise',
+          }.contains(e.text('relation').toLowerCase()),
+        )
+        .toList();
+    final order = chronological.toSet();
+    return Column(
+      children: [
+        if (chronological.isNotEmpty)
+          ContentShelf(
+            title: l.cbOrder,
+            items: [...chronological, item]
+              ..sort((a, b) => a.year.compareTo(b.year)),
+            scope: 'order',
+          ),
+        ContentShelf(
+          title: l.cbRelated,
+          items: related.where((i) => !order.contains(i)).toList(),
+          scope: 'related',
+        ),
+        ContentShelf(title: l.cbSimilar, items: similar, scope: 'similar'),
+      ],
+    );
+  }
+}

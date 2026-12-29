@@ -1,0 +1,69 @@
+'use strict';
+
+const {DatabaseSync} = require('node:sqlite');
+const {execFileSync} = require('node:child_process');
+const {renameSync, rmSync, chmodSync} = require('node:fs');
+const {join} = require('node:path');
+
+// Only the existing billing OS identity can open the ledger. The independently
+// running NChat worker sees receipts, never invoices or checkout credentials.
+function projectRewards(source, directory) {
+  const db = new DatabaseSync(source, {readOnly: true});
+  const tmp = join(directory, 'rewards.next');
+  const final = join(directory, 'rewards.sqlite');
+  db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=3000');
+  const revision = db.prepare('PRAGMA data_version');
+  const lastReward = db.prepare('SELECT max(rowid) AS last FROM watch_rewards');
+  const rows = db.prepare('SELECT rowid, doc_id, uid, created_at FROM watch_rewards ORDER BY rowid');
+  const members = db.prepare('SELECT uid, data_json, updated_at FROM entitlements ORDER BY uid');
+  const revisionOfGrants = db.prepare('SELECT max(updated_at) AS latest, count(*) AS total FROM entitlements');
+  let lastVersion, lastRow, lastGrant, lastCount;
+  function update() {
+    const version = revision.get().data_version;
+    if (lastVersion === version) return;
+    const high = lastReward.get().last;
+    const {latest, total} = revisionOfGrants.get();
+    if (high === lastRow && latest === lastGrant && total === lastCount) {
+      lastVersion = version;
+      return;
+    }
+    rmSync(tmp, {force: true});
+    const copy = new DatabaseSync(tmp);
+    try {
+      copy.exec('PRAGMA journal_mode=MEMORY; BEGIN; CREATE TABLE watch_rewards (doc_id TEXT PRIMARY KEY, uid TEXT NOT NULL, created_at INTEGER NOT NULL)');
+      const insert = copy.prepare('INSERT INTO watch_rewards(rowid,doc_id,uid,created_at) VALUES (?,?,?,?)');
+      for (const row of rows.iterate()) insert.run(row.rowid, row.doc_id, row.uid, row.created_at);
+      copy.exec('CREATE TABLE memberships(uid TEXT PRIMARY KEY, grant_json TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+      const grant = copy.prepare('INSERT INTO memberships VALUES(?,?,?)');
+      const period = value => value && ({tierId: value.tierId, tierName: value.tierName,
+        activeUntil: value.activeUntil, lifetime: value.lifetime, subscriberRole: value.subscriberRole,
+        badgeIds: value.badgeIds, featureIds: value.featureIds, watchQuotaLimit: value.watchQuotaLimit,
+        entitlement: value.entitlement, sandbox: value.sandbox});
+      for (const row of members.iterate()) {
+        const value = JSON.parse(row.data_json);
+        grant.run(row.uid, JSON.stringify({...period(value), next: period(value.next) ?? null}), row.updated_at);
+      }
+      copy.exec('COMMIT');
+    } finally {
+      copy.close();
+    }
+    chmodSync(tmp, 0o640);
+    renameSync(tmp, final);
+    lastRow = high;
+    lastGrant = latest;
+    lastCount = total;
+    lastVersion = version;
+  }
+  return {update, close: () => db.close()};
+}
+
+if (require.main === module) {
+  const projection = projectRewards('/var/lib/nova-billing/billing.sqlite', '/run/nova-nchat-rewards');
+  projection.update();
+  if (process.env.NOTIFY_SOCKET) execFileSync('/usr/bin/systemd-notify', ['--ready']);
+  const timer = setInterval(projection.update, 5000);
+  const stop = () => { clearInterval(timer); projection.close(); };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}
+module.exports = {projectRewards};

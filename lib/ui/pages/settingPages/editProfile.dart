@@ -1,0 +1,700 @@
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:image_picker/image_picker.dart';
+import 'package:kumaanime/core/app/featureFlags.dart';
+import 'package:kumaanime/core/auth/models/user_badge.dart';
+import 'package:kumaanime/core/auth/repositories/user_repository.dart';
+import 'package:kumaanime/core/auth/services/username_policy.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/cosmetics/cosmetics.dart';
+import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/logic/cosmetics.dart' as legacy;
+import 'package:kumaanime/ui/android/pages/account/androidCosmeticPicker.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
+import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'profileEditorPreview.dart';
+import 'profileImage.dart';
+
+part 'profileEditorFields.dart';
+
+class EditProfilePage extends StatefulWidget {
+  const EditProfilePage({super.key, this.avatarTag})
+    : _initial = _Section.identity;
+  const EditProfilePage.connections({super.key})
+    : _initial = _Section.privacy,
+      avatarTag = null;
+
+  final _Section _initial;
+
+  final Object? avatarTag;
+
+  @override
+  State<EditProfilePage> createState() => _EditProfilePageState();
+}
+
+enum _Section { identity, appearance, privacy }
+
+class _EditProfilePageState extends State<EditProfilePage> {
+  final _social = SocialService.instance;
+  final _cosmetics = DecorationController.instance;
+  final _selections = <DecorationSlot, String>{};
+  final _selectionBase = <DecorationSlot, String>{};
+  final _removedConnections = <ProfileConnection>{};
+  List<ProfileConnection> _connections = const [];
+  final _name = TextEditingController();
+  final _username = TextEditingController();
+  final _bio = TextEditingController();
+  final _status = TextEditingController();
+  final _pronouns = TextEditingController();
+  final _links = List.generate(
+    ProfileLinks.limit,
+    (_) => TextEditingController(),
+  );
+  final _errors = <TextEditingController, String>{};
+  final _progress = ValueNotifier<double?>(null);
+  final _preview = ValueNotifier(0);
+  final _scroll = ScrollController();
+  final _focus = <TextEditingController, FocusNode>{};
+  late UserProfile _original, _draft;
+  String? _uid;
+  ProfileImage? _photo, _banner;
+  late _Section _section = widget._initial;
+  bool _loading = true, _failed = false, _dirty = false, _busy = false;
+  bool _picking = false, _rename = false, _uploadCancelled = false;
+  ProfileImage? _uploading;
+  String? _takenHandle;
+  int _linkCount = 1;
+
+  bool get _current => mounted && _uid == _social.uid && _social.isReady;
+  String _selected(DecorationSlot slot) =>
+      _selections[slot] ?? _cosmetics.selected(slot);
+
+  @override
+  void initState() {
+    super.initState();
+    _cosmetics.openPicker();
+    _cosmetics.addListener(_selectionChanged);
+    _social.profileNotifier.addListener(_accountChanged);
+    if (_social.isReady) _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_dirty) _validate(AppLocalizations.of(context));
+  }
+
+  void _accountChanged() {
+    if (_uid != null && _uid != _social.uid) {
+      _cancelUpload();
+      setState(() {
+        _failed = true;
+        _loading = false;
+        _dirty = false;
+      });
+      return;
+    }
+    if (!_social.isReady) return;
+    if (_uid == null && _loading) {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    _uid = _social.uid;
+    try {
+      final profile = await _social.profileForEditing();
+      if (!_current) return;
+      _original = profile;
+      _connections = _social.connections;
+      _restore();
+    } on Exception {
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+    } on StateError {
+      if (mounted) _accountChanged();
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelUpload();
+    _social.profileNotifier.removeListener(_accountChanged);
+    _cosmetics.removeListener(_selectionChanged);
+    _cosmetics.closePicker();
+    for (final controller in [
+      _name,
+      _username,
+      _bio,
+      _status,
+      _pronouns,
+      ..._links,
+    ]) {
+      controller.dispose();
+    }
+    for (final node in _focus.values) {
+      node.dispose();
+    }
+    _progress.dispose();
+    _preview.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _restore() {
+    final profile = _original.copy()..profileEffect = _original.profileEffect;
+    if (profile.displayName.isEmpty) profile.displayName = _social.nickname;
+    _name.text = profile.displayName;
+    _username.text = profile.username;
+    _rename = false;
+    _takenHandle = null;
+    _bio.text = profile.bio;
+    _status.text = profile.customStatus;
+    _pronouns.text = profile.pronouns;
+    _linkCount = profile.socialLinks.length.clamp(1, ProfileLinks.limit);
+    for (var i = 0; i < _links.length; i++) {
+      _links[i].text = profile.socialLinks.elementAtOrNull(i) ?? '';
+    }
+    setState(() {
+      _draft = profile;
+      _photo = _banner = null;
+      _selections.clear();
+      _selectionBase.clear();
+      _removedConnections.clear();
+      _errors.clear();
+      _loading = _failed = false;
+      _dirty = false;
+    });
+  }
+
+  void _selectionChanged() {
+    if (!_current || _loading || _failed || _busy) return;
+    _selections.removeWhere((slot, id) => _cosmetics.selected(slot) == id);
+    _selectionBase.removeWhere((slot, _) => !_selections.containsKey(slot));
+    _refresh(controls: _section == _Section.appearance);
+  }
+
+  bool get _changed {
+    final a = _original, b = _draft;
+    return _selections.isNotEmpty ||
+        _removedConnections.isNotEmpty ||
+        (a.displayName.isEmpty ? _social.nickname : a.displayName) !=
+            b.displayName ||
+        _rename ||
+        a.bio != b.bio ||
+        a.customStatus != b.customStatus ||
+        a.pronouns != b.pronouns ||
+        a.avatar != b.avatar ||
+        a.banner != b.banner ||
+        a.country != b.country ||
+        a.showStatus != b.showStatus ||
+        a.shareActivity != b.shareActivity ||
+        a.showSocialLinks != b.showSocialLinks ||
+        !listEquals(a.socialLinks, b.socialLinks) ||
+        a.themeId != b.themeId ||
+        a.usernameEffect != b.usernameEffect ||
+        a.legacyUsername != b.legacyUsername ||
+        a.frame != b.frame ||
+        a.serverTag != b.serverTag ||
+        (!identical(a.profileEffect, b.profileEffect) &&
+            !mapEquals(a.profileEffect.toMap(), b.profileEffect.toMap()));
+  }
+
+  void _refresh({bool controls = true}) {
+    final dirty = _changed;
+    final hadErrors = _errors.isNotEmpty;
+    if (dirty) {
+      _validate(AppLocalizations.of(context));
+    } else {
+      _errors.clear();
+    }
+    if (controls || dirty != _dirty || hadErrors || _errors.isNotEmpty) {
+      setState(() => _dirty = dirty);
+    } else {
+      _preview.value++;
+    }
+  }
+
+  Future<void> _discard({required bool leave}) async {
+    if (_busy) return;
+    final loc = AppLocalizations.of(context);
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: leave ? loc.epDiscardQuestion : loc.epResetQuestion,
+      body: loc.epDiscardDetail,
+      confirmLabel: leave ? loc.epDiscard : loc.epReset,
+      danger: true,
+    );
+    if (!mounted || !confirmed) return;
+    if (leave) {
+      Navigator.pop(context);
+    } else {
+      _restore();
+    }
+  }
+
+  Future<void> _editImage(bool banner) async {
+    FocusScope.of(context).unfocus();
+    final loc = AppLocalizations.of(context);
+    final current = banner ? _draft.banner : _draft.avatar;
+    final selection = await AppBottomSheet.show<String>(
+      context,
+      title: banner ? loc.epChangeBanner : loc.epAvatar,
+      child: Builder(
+        builder: (sheet) {
+          void choose(String value) => Navigator.pop(sheet, value);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppSheetOption(
+                label: banner ? loc.epChangeBanner : loc.epUploadAvatar,
+                icon: AppIcons.image01,
+                selected: false,
+                onTap: () => choose('upload'),
+              ),
+              if (current.isNotEmpty)
+                AppSheetOption(
+                  label: loc.friendsRemove,
+                  icon: AppIcons.delete02,
+                  selected: false,
+                  onTap: () => choose(''),
+                ),
+              if (!banner)
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final emoji in const [
+                      '😺',
+                      '🦊',
+                      '🐼',
+                      '🐯',
+                      '🐧',
+                      '🐨',
+                      '🦁',
+                      '🐸',
+                      '🐙',
+                      '👾',
+                      '🍥',
+                      '⭐',
+                    ])
+                      AppPressable(
+                        selected: current == emoji,
+                        shape: const CircleBorder(),
+                        selectedBorderColor: context.appColors.accent,
+                        onTap: () => choose(emoji),
+                        child: SizedBox.square(
+                          dimension: AppSpacing.touchTarget,
+                          child: Center(
+                            child: Text(
+                              emoji,
+                              textScaler: TextScaler.noScaling,
+                              style: const TextStyle(fontSize: 22),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!_current || selection == null) return;
+    ProfileImage? image;
+    if (selection == 'upload') {
+      setState(() => _picking = _busy = true);
+      try {
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+        if (!_current || file == null) return;
+        image = await Navigator.of(context).push<ProfileImage>(
+          MaterialPageRoute(
+            builder: (_) => ProfileCropPage(file: file, banner: banner),
+          ),
+        );
+        if (!_current || image == null) return;
+      } on Exception {
+        if (mounted) AppNotification.error(loc.epImageFailed);
+        return;
+      } finally {
+        if (mounted) setState(() => _picking = _busy = false);
+      }
+    }
+    if (banner) {
+      _banner = image;
+      _draft.banner = image?.preview ?? selection;
+    } else {
+      _photo = image;
+      _draft.avatar = image?.preview ?? selection;
+    }
+    _refresh();
+  }
+
+  void _choose(DecorationSlot slot) {
+    FocusScope.of(context).unfocus();
+    final previous = _cosmetics.selected(slot);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NovaCosmeticPicker(
+          imageUrl: _draft.avatar,
+          name: _draft.displayName,
+          initialSlot: slot,
+          initialId: _selected(slot),
+          onSelect: (id) {
+            if (!_current || _busy) return;
+            if (id == _cosmetics.selected(slot)) {
+              _selections.remove(slot);
+              _selectionBase.remove(slot);
+            } else {
+              _selectionBase.putIfAbsent(slot, () => previous);
+              _selections[slot] = id;
+            }
+            _refresh();
+          },
+        ),
+      ),
+    );
+  }
+
+  void _cancelUpload() {
+    if (_uploadCancelled) return;
+    _uploadCancelled = true;
+    _uploading?.cancelUpload();
+  }
+
+  Future<void> _upload(UserProfile profile) async {
+    if (!_social.isOnline || (_photo == null && _banner == null)) return;
+    final files = [?_photo, ?_banner];
+    final total = files.fold(0, (sum, file) => sum + file.bytes.length);
+    var done = 0;
+    for (final file in files) {
+      if (!_current || _uploadCancelled) return;
+      _uploading = file;
+      _progress.value = done / total;
+      final url = await file.upload(_uid!, (fraction) {
+        if (_current)
+          _progress.value = (done + fraction * file.bytes.length) / total;
+      });
+      done += file.bytes.length;
+      if (file.banner) {
+        profile.banner = url;
+      } else {
+        profile.avatar = url;
+      }
+    }
+    if (mounted) _progress.value = null;
+  }
+
+  Future<void> _save() async {
+    if (!_current || !_dirty || _busy || _errors.isNotEmpty) return;
+    final loc = AppLocalizations.of(context);
+    FocusScope.of(context).unfocus();
+    _validate(loc);
+    if (_errors.isNotEmpty) {
+      _showError(_errors.keys.first);
+      return;
+    }
+    if (_selections.values.any((id) => !_cosmetics.canApply(id))) {
+      _switch(_Section.appearance);
+      AppNotification.warning(
+        _cosmetics.loading ? loc.ncCheckingEllipsis : loc.epApplyFailed,
+      );
+      return;
+    }
+    _uploadCancelled = false;
+    final changedHandle = _rename;
+    final profile = _draft.copy();
+    if (profile.displayName != _original.displayName)
+      profile.nickname = profile.displayName;
+    if (!changedHandle) profile.username = _original.username;
+    setState(() => _busy = true);
+    var failure = loc.epSaveFailed;
+    try {
+      if (_social.isOnline && changedHandle) {
+        failure = loc.usernameCheckFailed;
+        final taken = await UserRepository().isUsernameTaken(
+          profile.username,
+          exceptUid: _uid,
+        );
+        if (!_current) return;
+        if (taken) {
+          _takenHandle = profile.username;
+          _errors[_username] = loc.usernameTaken;
+          _showError(_username);
+          return;
+        }
+      }
+      failure = loc.msgUploadFailed;
+      await _upload(profile);
+      if (!_current || _uploadCancelled) return;
+      failure = loc.epSaveFailed;
+      ProfileSaveFailure? saveFailure;
+      final ok = await _social.saveUserProfile(
+        profile,
+        usernameChanged: changedHandle,
+        original: _original,
+        removedConnections: _removedConnections,
+        onFailure: (error) => saveFailure = error,
+        selections: {
+          for (final entry in _selections.entries)
+            entry.key: (before: _selectionBase[entry.key]!, after: entry.value),
+        },
+      );
+      if (!_current) return;
+      if (!ok) {
+        if (saveFailure == ProfileSaveFailure.usernameTaken) {
+          _takenHandle = profile.username;
+          _errors[_username] = loc.usernameTaken;
+          _showError(_username);
+        } else {
+          AppNotification.error(switch (saveFailure) {
+            ProfileSaveFailure.conflict => loc.spStale,
+            ProfileSaveFailure.disconnected => loc.spNoConnection,
+            ProfileSaveFailure.locked => loc.epApplyFailed,
+            _ => loc.epSaveFailed,
+          });
+        }
+        return;
+      }
+      AppNotification.success(loc.epSaved);
+      Navigator.pop(context, true);
+    } on Exception {
+      if (_current && !_uploadCancelled) AppNotification.error(failure);
+    } finally {
+      _uploading = null;
+      if (mounted) {
+        _progress.value = null;
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  void _switch(_Section section) {
+    FocusScope.of(context).unfocus();
+    setState(() => _section = section);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final conflict = _uid != null && _uid != _social.uid;
+    return PopScope<Object?>(
+      canPop: !_busy && !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy && _dirty) _discard(leave: true);
+      },
+      child: Scaffold(
+        backgroundColor: context.appColors.background,
+        appBar: FluentAppBar(
+          title: loc.epTitle,
+          actions: [
+            if (_dirty)
+              AppIconButton(
+                icon: AppIcons.refresh,
+                tooltip: loc.epReset,
+                onPressed: _busy ? null : () => _discard(leave: false),
+              ),
+            if (!_loading && !_failed && !conflict)
+              AppIconButton(
+                icon: AppIcons.view,
+                tooltip: loc.epPreview,
+                onPressed: _busy ? null : () => _scrollToPreview(context),
+              ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: _loading
+              ? const Center(child: AppLoading())
+              : _failed || conflict
+              ? Center(
+                  child: Padding(
+                    padding: AppSpacing.cardInsetsRoomy,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          conflict ? loc.epChangesConflict : loc.epLoadFailed,
+                          textAlign: TextAlign.center,
+                        ),
+                        if (!conflict)
+                          AppButton.subtle(
+                            label: loc.retry,
+                            onPressed: () {
+                              setState(() => _loading = true);
+                              _load();
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: ExcludeFocus(
+                        excluding: _busy,
+                        child: AbsorbPointer(
+                          absorbing: _busy,
+                          child: _body(context, loc),
+                        ),
+                      ),
+                    ),
+                    _saveBar(context, loc),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  void _scrollToPreview(BuildContext context) {
+    FocusScope.of(context).unfocus();
+    if (!_scroll.hasClients) return;
+    if (AppAnimations.disabled(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(
+        0,
+        duration: AppAnimations.normal,
+        curve: AppAnimations.curve,
+      );
+    }
+  }
+
+  Widget _body(BuildContext context, AppLocalizations loc) {
+    final preview = ValueListenableBuilder<int>(
+      valueListenable: _preview,
+      builder: (context, _, _) => ProfileEditorPreview(
+        profile: _draft,
+        selection: _selected,
+        avatarTag: widget.avatarTag,
+        onPhoto: () => _editImage(false),
+        onBanner: () => _editImage(true),
+      ),
+    );
+    final editor = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FluentSegmented<_Section>(
+          values: _Section.values,
+          selected: _section,
+          labelOf: (tab) => switch (tab) {
+            _Section.identity => loc.epIdentity,
+            _Section.appearance => loc.epAppearanceSection,
+            _Section.privacy => loc.nchatAccountPrivacy,
+          },
+          onChanged: _switch,
+          margin: EdgeInsets.zero,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppEntrance(
+          child: KeyedSubtree(
+            key: ValueKey(_section),
+            child: switch (_section) {
+              _Section.identity => _identity(context, loc),
+              _Section.appearance => _appearance(context, loc),
+              _Section.privacy => _privacy(context, loc),
+            },
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= 800;
+        final gutter = AppSpacing.gutter(box.maxWidth);
+        Widget scroll(Widget child, {bool primary = false}) =>
+            SingleChildScrollView(
+              controller: primary ? _scroll : null,
+              primary: false,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.symmetric(
+                vertical: AppSpacing.sm,
+                horizontal: gutter,
+              ),
+              child: child,
+            );
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: wide ? 1060 : 600),
+            child: wide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 5, child: scroll(preview, primary: true)),
+                      Expanded(flex: 6, child: scroll(editor)),
+                    ],
+                  )
+                : scroll(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        preview,
+                        const SizedBox(height: AppSpacing.md),
+                        editor,
+                      ],
+                    ),
+                    primary: true,
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _saveBar(BuildContext context, AppLocalizations loc) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 600),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.sm,
+        ),
+        child: ValueListenableBuilder<double?>(
+          valueListenable: _progress,
+          builder: (context, progress, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (progress != null) FluentProgressBar(value: progress),
+              if (progress != null)
+                TextButton(onPressed: _cancelUpload, child: Text(loc.ncCancel)),
+              if (_errors.isNotEmpty &&
+                  !_busy &&
+                  (_links.contains(_errors.keys.first)
+                          ? _Section.privacy
+                          : _Section.identity) !=
+                      _section)
+                TextButton(
+                  onPressed: () => _showError(_errors.keys.first),
+                  child: Text(_errors.values.first),
+                ),
+              AppButton.primary(
+                expand: true,
+                label: progress != null
+                    ? '${loc.accountUploading} ${(progress * 100).round()}%'
+                    : _busy && !_picking
+                    ? loc.epSaving
+                    : loc.epSaveChanges,
+                loading: _busy && !_picking,
+                onPressed: _busy || !_dirty || _errors.isNotEmpty
+                    ? null
+                    : _save,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

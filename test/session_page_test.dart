@@ -1,0 +1,125 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/auth/models/app_user.dart';
+import 'package:kumaanime/core/auth/models/user_role.dart';
+import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/core/auth/repositories/auth_repository.dart';
+import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+
+class _Session extends Fake implements AuthRepository {
+  @override
+  AppUser? session = AppUser(
+    uid: 'guest',
+    anonymous: true,
+    nickname: 'Viewer',
+    role: UserRole.guest,
+    badges: const [],
+    createdAt: DateTime(2020),
+    updatedAt: DateTime(2020),
+  );
+  @override
+  Stream<AppUser?> get sessions => Stream.value(session);
+  @override
+  Stream<AppUser?> watchProfile(String uid) => const Stream.empty();
+  @override
+  Future<void> signInWithEmailPassword(
+    String identifier,
+    String password,
+  ) async {
+    if (identifier != 'fan' || password != 'long-password')
+      throw Exception('Invalid');
+    session = session!.copyWith(anonymous: false, role: UserRole.member);
+  }
+
+  @override
+  Future<void> sendPasswordReset(String identifier) async {
+    if (identifier != 'test@example.org') throw Exception('Invalid');
+  }
+}
+
+void main() {
+  Future<AuthProvider> open(WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    currentUserSettings = SettingsModal.fromMap({'reduceMotion': true});
+    appTheme = AppColors.dark;
+    final auth = AuthProvider(_Session());
+    addTearDown(auth.dispose);
+    await auth.initialize();
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: auth,
+        child: MaterialApp(
+          locale: const Locale('id'),
+          theme: AppTheme.build(appTheme),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const Scaffold(body: Text('Nova')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Navigator.push(
+      tester.element(find.text('Nova')),
+      MaterialPageRoute<bool>(builder: (_) => const SessionPage()),
+    );
+    await tester.pumpAndSettle();
+    return auth;
+  }
+
+  testWidgets('guest can dismiss login without credentials', (tester) async {
+    final auth = await open(tester);
+    final guest = find.text('Lanjut sebagai Tamu');
+    await tester.ensureVisible(guest);
+    await tester.tap(guest);
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionPage), findsNothing);
+    expect(auth.isAnonymous, isTrue);
+  });
+
+  testWidgets('empty form stays open and a valid username returns to the app', (
+    tester,
+  ) async {
+    final auth = await open(tester);
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mohon isi semua kolom yang diperlukan.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'fan');
+    await tester.enterText(find.byType(TextField).last, 'long-password');
+    await tester.ensureVisible(find.text('Masuk'));
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+    expect(auth.isLoggedIn, isTrue);
+    expect(find.byType(SessionPage), findsNothing);
+  });
+
+  testWidgets('recovery does not sign in and clears credentials on return', (
+    tester,
+  ) async {
+    final auth = await open(tester);
+    await tester.enterText(find.byType(TextField).last, 'do-not-retain');
+    await tester.tap(find.text('Lupa kata sandi?'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'test@example.org');
+    await tester.tap(find.text('Kirim tautan reset'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Jika email terdaftar'), findsOneWidget);
+    expect(auth.isAnonymous, isTrue);
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      isEmpty,
+    );
+  });
+}
