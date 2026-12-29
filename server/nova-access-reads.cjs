@@ -7,7 +7,7 @@ const {visibleProfile, mayAccess} = require('./nchat-privacy.cjs');
 const columns = names => names.split(' ');
 const directoryFields = columns('kind name visibility avatar banner description welcome rules verification theme interests subscriberCount publicSlug lastMessageAt lastBoardAt verified');
 const roomFields = [...directoryFields, ...columns('participants title avatarUrl bannerUrl ownerId requesterId requesterName admins moderators mutedMembers memberRoles customRoles roleNames lastMessageId lastMessage lastMessageType lastSenderId typing recording lastMentions lastRead lastDelivered pinnedMessageIds clanId waitingForStaff createdAt updatedAt slowModeSeconds postingPolicy restrictedUntil disappearSeconds lastMessageExpiresAt')];
-const messageFields = columns('type text senderId senderName senderRole senderAvatar mediaUrl replyToId replyPreview replySenderId replySenderName reactions edited deleted createdAt expiresAt albumId forwardCaption subtype duration fileName fileSize forwardedFrom forwardedFromName forwardedMessageType clientMessageId eventKind width height waveform hideSender suppressNotification callType callStatus callId location poll pollVotes checklist checklistDone share');
+const messageFields = columns('type text senderId senderName senderRole senderAvatar mediaUrl mediaQuality mime replyToId replyPreview replySenderId replySenderName reactions edited deleted createdAt expiresAt albumId forwardCaption subtype duration fileName fileSize forwardedFrom forwardedFromName forwardedMessageType clientMessageId eventKind width height waveform hideSender suppressNotification callType callStatus callId location poll pollVotes checklist checklistDone share');
 const boardFields = columns('uid name avatar body title kind channelId createdAt feedAt pinnedAt announcedAt locked reactions commentCount options votes closed startsAt endsAt attending media channels categories updatedAt');
 const requestFields = columns('requesterId uid requesterName category title altTitle japaneseTitle poster type count episodes year genre creator studio releaseStatus airingStatus reason synopsis description notes note contentId contentUrl url rejectionReason rejectReason timeline priorityScore trendingScore priority status progress votes commentCount createdAt updatedAt');
 const callHistory = columns('callerId calleeId participants chatId convId callerName callerAvatar type status createdAt answeredAt endedAt endedBy');
@@ -354,4 +354,4 @@ async function read(ctx, spec) {
   return {docs};
 }
 
-module.exports = {read, readVersion, participant, supportAccess, callAccess, shape};
+module.exports = {read, readVersion, participant, supportAccess, callAccess, shape, unavailable};

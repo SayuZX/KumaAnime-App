@@ -27,6 +27,7 @@ const {nchatSearch} = require('./nchat-search.cjs');
 const {nchatSecurity, checkNChatSession} = require('./nchat-security.cjs');
 const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
 const {mountLive} = require('./nova-live.cjs');
+const {mountMedia} = require('./media/index.cjs');
 const novaContent = require('./content_engine/index.cjs').contentService(db);
 
 const routes = {nchatSpace, nchatMessage, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
@@ -39,7 +40,8 @@ const status = new Map(Object.entries({
   'already-exists': 409, aborted: 409, 'failed-precondition': 412, 'resource-exhausted': 429,
   'deadline-exceeded': 504, unavailable: 503, 'out-of-range': 400,
 }));
-const quotas = {watch: 400, connect: 30, lookup: 15, command: 360, write: 600, read: 1200, catalog: 120};
+const quotas = {watch: 400, connect: 30, lookup: 15, command: 360, write: 600, read: 1200, catalog: 120,
+  media: 600, mediaBody: 2400, mediaBegin: 30, mediaDiscovery: 60};
 
 function failure(err) {
   if (err.type === 'entity.too.large') return {status: 413, error: {code: 'resource-exhausted', message: 'payload_too_large'}};
@@ -108,6 +110,7 @@ function gateway({mode}) {
     next();
   });
   api.get('/health', (req, res) => res.json({ok: true, service: 'nova-nchat', mode, database: 'sqlite', protocol: 2}));
+  const media = mountMedia({api, express, db, mode, authenticate, requireSignedIn, allow});
   const parse = express.json({limit: '128kb', inflate: false});
   const large = express.json({limit: '640kb', inflate: false});
   api.post('/v2/catalog', express.json({limit:'8kb',inflate:false}), async (req,res)=>{
@@ -143,7 +146,8 @@ function gateway({mode}) {
       const request = {auth: {uid, token}, data, rawRequest: req};
       requireSignedIn(request);
       if (data.owner !== uid) throw new HttpsError('permission-denied', 'account_changed');
-      result = await routes[name].run(request);
+      result = name === 'nchatMessage' && data.action === 'send' && media.protectedMessage(data.message)
+        ? await media.publish(request) : await routes[name].run(request);
       if (name === 'orbsUnlockCosmetic') await sdk('./lib/src/avatarDecorations/callables.js').project(uid);
       if (name === 'nchatMessage' && data.action === 'send') console.info('nova_message_accepted');
     } else if (kind === 'write') result = await commitData(db, token, data);
@@ -159,7 +163,7 @@ function gateway({mode}) {
   });
   const server = createServer({requestTimeout: 30000, headersTimeout: 10000}, api);
   const stopLive = mountLive(server, db, authenticate, failure, allow, mode);
-  server.once('close', () => { clearInterval(gc); stopLive(); });
+  server.once('close', () => { clearInterval(gc); stopLive(); media.close(); });
   return {server, stopLive};
 }
 
