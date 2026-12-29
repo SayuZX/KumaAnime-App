@@ -1,0 +1,13 @@
+export 'controllers/update_controller.dart';
+export 'download/download_manager.dart';
+export 'models/manifest.dart';
+export 'models/update_state.dart';
+export 'models/version.dart';
+export 'presentation/update_center.dart';
+export 'repositories/update_history_repository.dart';
+export 'services/module_update_service.dart';
+export 'services/update_manifest_service.dart';
+export 'storage/resource_assets.dart';
+export 'storage/resource_manager.dart';
+export 'storage/update_store.dart';
+export 'verification/update_verifier.dart';

@@ -57,6 +57,7 @@ import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/app/version.dart';
+import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/core/data/downloadHistory.dart';
 import 'package:kumaanime/core/data/resumeSession.dart';
 import 'package:kumaanime/core/data/preferences.dart';
@@ -576,6 +577,11 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
         unawaited(push.flushPendingOpen());
         unawaited(push.refreshRegistration());
         _refreshAuthProfile();
+        final updates = UpdateController.instance;
+        final overlay = KumaAnime.navigatorKey.currentState?.overlay;
+        if (overlay != null && updates.checkDue && !updates.mandatory) {
+          unawaited(showUpdatePrompts(overlay.context));
+        }
         NChatSettings.instance.resume();
         if (ChatService.instance.available)
           unawaited(RoomDelivery.instance.resume());
@@ -789,7 +795,7 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
                           navigatorKey: KumaAnime.navigatorKey,
                           child: CallSessionHost(
                             navigatorKey: KumaAnime.navigatorKey,
-                            child: child!,
+                            child: ResourceScope(child: child!),
                           ),
                         ),
                       ),

@@ -13,11 +13,6 @@ class BetaAnnouncementDialog extends StatelessWidget {
 
   static Future<void> showBetaAnnouncementDialogIfNeeded(
       BuildContext context, String currentVersion) async {
-    // Check if the version contains 'beta' (case-insensitive)
-    if (!currentVersion.toLowerCase().contains('beta')) {
-      return;
-    }
-
     final dynamic savedVersion = await getMiscVal("beta_banner_shown_version");
 
     if (savedVersion == null || savedVersion != currentVersion) {
@@ -70,7 +65,7 @@ class BetaAnnouncementDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              "Version: $version",
+              '${loc.aiRowVersion}: $version',
               style: TextStyle(
                 color: palette.textSub.withValues(alpha: 0.6),
                 fontSize: 12,

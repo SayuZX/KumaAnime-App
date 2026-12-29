@@ -1,0 +1,202 @@
+part of 'update_center.dart';
+
+extension UpdateStrings on AppLocalizations {
+  bool get _id => localeName == 'id';
+
+  String get updateCenter => _id ? 'Pusat Pembaruan' : 'Update Center';
+  String get updateCenterDetail => _id
+      ? 'Nova, Nova World, dan paket tambahan'
+      : 'Nova, Nova World and additional packs';
+  String get updateChannel => _id ? 'Kanal rilis' : 'Release channel';
+  String updateChannelName(String channel) => switch (channel) {
+    'internal' => _id ? 'Pengembangan internal' : 'Internal development',
+    'beta' => 'Beta',
+    'nightly' => 'Nightly',
+    'stable' => _id ? 'Stabil' : 'Stable',
+    _ => channel,
+  };
+
+  String get updatePacks => _id ? 'Modul dan unduhan' : 'Modules and downloads';
+  String get updateInstalled => _id ? 'Modul terpasang' : 'Installed modules';
+  String get updateResources => _id ? 'Kelola sumber daya' : 'Resource manager';
+  String get updateAvailable =>
+      _id ? 'Pembaruan tersedia' : 'Available updates';
+  String get updateHistory => _id ? 'Riwayat pembaruan' : 'Update history';
+  String get updateChannelWarning => _id
+      ? 'Mengganti kanal akan membatalkan unduhan pembaruan dan menghapus paket aplikasi yang belum dipasang.'
+      : 'Switching channels cancels update downloads and removes any pending app installer.';
+  String get updatePreferences =>
+      _id ? 'Preferensi pembaruan' : 'Update preferences';
+  String get updateHighlights => _id ? 'Yang baru' : 'What’s new';
+  String get updateAll => _id ? 'Perbarui semua' : 'Update all';
+  String get updateNow => _id ? 'Perbarui sekarang' : 'Update now';
+  String get updateLater => _id ? 'Ingatkan nanti' : 'Remind me later';
+  String get updateRequired => _id ? 'Pembaruan wajib' : 'Update required';
+  String get updateRequiredReason => _id
+      ? 'Versi Nova ini tidak lagi didukung. Perbarui untuk melanjutkan.'
+      : 'This version of Nova is no longer supported. Update to continue.';
+  String get updateDetails => _id ? 'Detail modul' : 'Module details';
+  String get updateLatest => _id ? 'Versi terbaru' : 'Latest version';
+  String get updateCurrent => _id ? 'Versi terpasang' : 'Installed version';
+  String get updateMinimum => _id ? 'Versi minimum Nova' : 'Requires Nova';
+  String get updateMaximum =>
+      _id ? 'Versi maksimum Nova' : 'Maximum Nova version';
+  String get updateDependencies =>
+      _id ? 'Paket yang diperlukan' : 'Required packs';
+  String get updateChecksums =>
+      _id ? 'Sidik berkas SHA-256' : 'SHA-256 checksums';
+  String get updateRestore => _id ? 'Pulihkan' : 'Restore';
+  String get updateStorage => _id ? 'Ruang terpakai' : 'Storage used';
+  String get updateFree => _id ? 'Ruang tersedia' : 'Free space';
+  String get updateSize => _id ? 'Ukuran unduhan' : 'Download size';
+  String get updateChecked => _id ? 'Terakhir dicek' : 'Last checked';
+  String get updateNever => _id ? 'Belum dicek' : 'Not checked yet';
+  String get updateDate => _id ? 'Tanggal rilis' : 'Release date';
+  String get updateRemove => _id ? 'Hapus paket' : 'Remove pack';
+  String get updateRollback =>
+      _id ? 'Pulihkan versi sebelumnya' : 'Restore previous version';
+  String get updateRemoveBody => _id
+      ? 'Kamu perlu mengunduh paket ini lagi untuk memakainya. Data akun dan progres permainan tetap tersimpan.'
+      : 'You’ll need to download this pack again to use it. Your account and game progress will be kept.';
+  String get updateClear =>
+      _id ? 'Hapus cache pembaruan' : 'Clear update cache';
+  String get updateClearBody => _id
+      ? 'Hapus berkas unduhan sementara. Paket terpasang dan data pribadi tidak dihapus.'
+      : 'Delete temporary download files. Installed packs and personal data will be kept.';
+  String get updateEmpty =>
+      _id ? 'Belum ada paket terpasang.' : 'No packs installed yet.';
+  String get updateNoHistory =>
+      _id ? 'Belum ada riwayat pembaruan.' : 'No update history yet.';
+  String get updateNoNotes =>
+      _id ? 'Belum ada catatan rilis.' : 'No release notes yet.';
+  String get updateNoPacks => _id
+      ? 'Tidak ada paket yang tersedia di kanal ini.'
+      : 'No packs available on this channel.';
+  String get updateNotInstalled => _id ? 'Belum terpasang' : 'Not installed';
+  String get updateRequiredPacks =>
+      _id ? 'Wajib untuk bermain' : 'Required to play';
+  String get updateOptionalPacks => _id ? 'Paket opsional' : 'Optional packs';
+  String get updateGraphics => _id ? 'Kualitas grafis' : 'Graphics quality';
+  String get updatePlay => _id ? 'Masuk ke Nova World' : 'Enter Nova World';
+  String get updateWorld => _id ? 'Unduh untuk bermain' : 'Download to play';
+  String get updateWorldReady => _id ? 'Siap dimainkan' : 'Ready to play';
+  String get updateWorldHint => _id
+      ? 'Unduh peta dan aset saat ingin bermain.'
+      : 'Download maps and assets when you want to play.';
+  String get updateAutoCheck =>
+      _id ? 'Cek pembaruan otomatis' : 'Check for updates automatically';
+  String get updateAutoDownload => _id
+      ? 'Unduh pembaruan sumber daya otomatis'
+      : 'Download resource updates automatically';
+  String get updateAutoOptional =>
+      _id ? 'Perbarui modul opsional otomatis' : 'Auto-update optional modules';
+  String get updateMobileData =>
+      _id ? 'Izinkan data seluler' : 'Allow mobile data';
+  String get updateCharging =>
+      _id ? 'Hanya saat mengisi daya' : 'Only while charging';
+  String get updateBackground =>
+      _id ? 'Unduh di latar belakang' : 'Background downloads';
+  String get updateNotifications =>
+      _id ? 'Notifikasi pembaruan' : 'Update notifications';
+
+  String updateModuleName(String id) =>
+      UpdateController.instance.installedResources?.labels[localeName]?[id] ??
+      switch (id) {
+        'core' => _id ? 'Aplikasi Nova' : 'Nova application',
+        'world' => 'Nova World',
+        'world.maps' => _id ? 'Peta dunia' : 'World maps',
+        'world.assets' => _id ? 'Aset dunia' : 'World assets',
+        'world.characters' => _id ? 'Model karakter' : 'Character models',
+        'world.environment' => _id ? 'Lingkungan' : 'Environment',
+        'world.textures' => _id ? 'Tekstur' : 'Textures',
+        'world.audio' => 'Audio',
+        'world.animations' => _id ? 'Animasi' : 'Animations',
+        'world.monsters' => _id ? 'Monster' : 'Monsters',
+        'world.buildings' => _id ? 'Bangunan' : 'Buildings',
+        'world.equipment' => _id ? 'Peralatan' : 'Equipment',
+        'world.regions' => _id ? 'Wilayah tambahan' : 'Additional regions',
+        'world.hd' => _id ? 'Tekstur HD' : 'HD textures',
+        'avatar' => _id ? 'Dekorasi avatar' : 'Avatar decorations',
+        'effects' => epProfileEffects,
+        'nameplates' => epNameplate,
+        'stickers' => _id ? 'Paket stiker' : 'Sticker packs',
+        'themes' => _id ? 'Tema musiman' : 'Seasonal themes',
+        'music' => _id ? 'Sumber daya musik' : 'Music resources',
+        'nchat' => _id ? 'Sumber daya NChat' : 'NChat resources',
+        'localization' => _id ? 'Paket bahasa' : 'Language packs',
+        'content' => _id ? 'Konten tambahan' : 'Additional content',
+        _ => id,
+      };
+
+  String updateState(UpdateStatus status) => switch (status) {
+    UpdateStatus.current => _id ? 'Sudah terbaru' : 'Up to date',
+    UpdateStatus.available => updAvailableBadge,
+    UpdateStatus.checking => updChecking,
+    UpdateStatus.queued => offlineQueued,
+    UpdateStatus.downloading => offlineRunning,
+    UpdateStatus.paused => offlinePaused,
+    UpdateStatus.verifying => _id ? 'Memverifikasi' : 'Verifying',
+    UpdateStatus.installing => _id ? 'Memasang' : 'Installing',
+    UpdateStatus.restartRequired =>
+      _id ? 'Perlu mulai ulang' : 'Restart required',
+    UpdateStatus.success => _id ? 'Pembaruan berhasil' : 'Update successful',
+    UpdateStatus.failed => _id ? 'Pembaruan gagal' : 'Update failed',
+    UpdateStatus.incompatible =>
+      _id ? 'Versi tidak kompatibel' : 'Incompatible version',
+  };
+
+  String updateError(String error) => switch (error) {
+    'offline' =>
+      _id ? 'Periksa koneksi internet.' : 'Check your internet connection.',
+    'storage' =>
+      _id
+          ? 'Ruang tidak cukup. Kosongkan penyimpanan lalu coba lagi.'
+          : 'Free up some storage, then try again.',
+    'wifi' => _id ? 'Menunggu Wi-Fi.' : 'Waiting for Wi-Fi.',
+    'charging' => _id ? 'Menunggu pengisi daya.' : 'Waiting for power.',
+    'verification' =>
+      _id
+          ? 'Verifikasi gagal. Paket tidak dipasang.'
+          : 'Verification failed. The package was not installed.',
+    'incompatible' => updateState(UpdateStatus.incompatible),
+    'unauthorized' =>
+      _id
+          ? 'Akses ditolak. Pilih kanal lain.'
+          : 'Access denied. Choose another channel.',
+    'install' =>
+      _id
+          ? 'Pemasangan gagal. Periksa izin lalu coba lagi.'
+          : 'Installation failed. Check permissions and try again.',
+    'download' => usIssueDownloading,
+    'background' =>
+      _id
+          ? 'Buka kembali Nova untuk melanjutkan.'
+          : 'Return to Nova to resume.',
+    'manifest' =>
+      _id
+          ? 'Daftar rilis tidak dapat diverifikasi.'
+          : 'The release list could not be verified.',
+    _ => updCheckFailed,
+  };
+
+  String _bytes(num bytes) {
+    var size = bytes.toDouble();
+    var unit = 0;
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit++;
+    }
+    final digits = unit > 0 && size < 100 && size != size.round() ? 1 : 0;
+    final text = size.toStringAsFixed(digits);
+    return '${_id ? text.replaceFirst('.', ',') : text} ${units[unit]}';
+  }
+
+  String _eta(Duration time) {
+    final minutes = time.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = time.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = time.inHours > 0 ? '${time.inHours}:' : '';
+    final clock = '$hours$minutes:$seconds';
+    return _id ? '$clock lagi' : '$clock left';
+  }
+}

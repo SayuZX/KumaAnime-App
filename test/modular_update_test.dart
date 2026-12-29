@@ -1,0 +1,575 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kumaanime/core/update/update.dart';
+
+const app = '5.0.261229.01';
+const next = '5.0.261229.02';
+const pack = '1.2.261229.01';
+const changed = '1.2.261229.02';
+final origin = Uri.parse('https://updates.example/nova-api');
+final _date = DateTime.utc(2026, 12, 29);
+final _signer = Ed25519();
+late SimpleKeyPair _identity;
+late String _pin;
+
+Future<Uint8List> signed(
+  List<Map<String, Object?>> modules, {
+  int generation = 1,
+  String channel = 'stable',
+}) async {
+  final date = _date.add(Duration(milliseconds: generation));
+  final bytes = utf8.encode(
+    jsonEncode({
+      'schema': 1,
+      'publishedAt': date.toIso8601String(),
+      'generation': date.millisecondsSinceEpoch,
+      'channel': channel,
+      'modules': modules,
+    }),
+  );
+  final signature = await _signer.sign(bytes, keyPair: _identity);
+  return utf8.encode(
+    jsonEncode({
+      'payload': base64Encode(bytes),
+      'signature': base64Encode(signature.bytes),
+    }),
+  );
+}
+
+Map<String, Object?> module(
+  String id,
+  Map<String, String> files, {
+  String version = pack,
+  String min = app,
+  Map<String, String> dependencies = const {},
+  String channel = 'stable',
+}) => {
+  'id': id,
+  'minAppVersion': min,
+  'version': version,
+  'releaseDate': _date.toIso8601String(),
+  'notes': 'Notes for $id',
+  'required': false,
+  'dependencies': dependencies,
+  'files': files.entries.map((entry) {
+    final bytes = utf8.encode(entry.value);
+    final hash = sha256.convert(bytes).toString();
+    return {
+      'path': entry.key,
+      'size': bytes.length,
+      'sha256': hash,
+      'url': '$origin/updates/files/$channel/$hash',
+    };
+  }).toList(),
+};
+
+Map<String, Object?> core({
+  String distribution = 'apk',
+  String arch = 'arm64-v8a',
+  String floor = app,
+  bool critical = false,
+}) {
+  final ios = distribution == 'appstore' || distribution == 'testflight';
+  return {
+    ...module(
+      'core',
+      distribution == 'apk' ? {'nova.apk': 'package bytes'} : {},
+      version: next,
+    ),
+    'platform': ios ? 'ios' : 'android',
+    'distribution': distribution,
+    'architecture': distribution == 'apk' ? arch : 'universal',
+    'buildNumber': ios ? '2612.29.2' : '261229022',
+    'minimumSupportedVersion': floor,
+    'critical': critical,
+    if (floor != app || critical) 'mandatoryReason': 'Unsupported API',
+    if (distribution != 'apk')
+      'storeUrl': switch (distribution) {
+        'play' => 'https://play.google.com/store/apps/details?id=app.kumaanime',
+        'appstore' => 'https://apps.apple.com/app/id1234',
+        _ => 'https://testflight.apple.com/join/1234',
+      },
+  };
+}
+
+class _Device extends DownloadManager {
+  final conditions = StreamController<void>.broadcast();
+  final requests = <String>[];
+  final data = <String, List<int>>{};
+  String? corrupt;
+  String? launched;
+  bool online = true, wifi = true, onPower = true;
+  int free = 1 << 30;
+  void provide(String body) {
+    final bytes = utf8.encode(body);
+    data[sha256.convert(bytes).toString()] = bytes;
+  }
+
+  @override
+  Stream<void> get changes => conditions.stream;
+  @override
+  Future<bool> charging() async => onPower;
+  @override
+  Future<Set<String>> networks() async => {
+    if (!online) 'none' else if (wifi) 'wifi' else 'mobile',
+  };
+  @override
+  Future<int?> availableStorage() async => free;
+  @override
+  Future<Map<String, String>> platformInfo() async => {
+    'platform': 'android',
+    'distribution': 'apk',
+    'architecture': 'arm64-v8a',
+    'buildNumber': '261229012',
+  };
+  @override
+  Future<void> download({
+    required String id,
+    required Uri url,
+    required File target,
+    required int size,
+    required Map<String, String> headers,
+    required void Function(int, double) onProgress,
+  }) async {
+    requests.add(id);
+    final bytes = data[id]!;
+    await target.writeAsBytes(
+      id == corrupt ? List.filled(size, 0) : bytes,
+      flush: true,
+    );
+    onProgress(bytes.length, 1024);
+  }
+
+  @override
+  Future<void> installApk(File file, String expectedBuild) async {
+    launched = '$expectedBuild:${await file.readAsString()}';
+  }
+}
+
+Future<void> settle(UpdateController controller, bool Function() done) async {
+  if (done()) return;
+  final ready = Completer<void>();
+  void listen() {
+    if (done() && !ready.isCompleted) ready.complete();
+  }
+
+  controller.addListener(listen);
+  try {
+    await ready.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => fail(
+        'State ${controller.error}: ${controller.modules.map((e) => '${e.id}: ${e.status}, ${e.error}')}',
+      ),
+    );
+  } finally {
+    controller.removeListener(listen);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late UpdateStore store;
+  late UpdateVerifier verifier;
+  late _Device device;
+  late UpdateController controller;
+  late Uint8List wire;
+  var checks = 0;
+  UpdateController open({String version = app}) {
+    store = UpdateStore(Directory('${root.path}/nova-updates'), verifier);
+    final service = UpdateManifestService(
+      store,
+      client: MockClient((request) async {
+        checks++;
+        return http.Response.bytes(wire, 200);
+      }),
+      authorize: () async => null,
+    );
+    return UpdateController(
+      service: service,
+      downloads: device,
+      version: VersionManager.fromPackage(
+        version,
+        '261229012',
+        display: version,
+      ),
+    );
+  }
+
+  ModuleState state(String id) =>
+      controller.modules.singleWhere((m) => m.id == id);
+  setUpAll(() async {
+    _identity = await _signer.newKeyPairFromSeed(
+      List<int>.generate(32, (i) => i),
+    );
+    _pin = base64Encode((await _identity.extractPublicKey()).bytes);
+  });
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('nova-update-');
+    verifier = UpdateVerifier(origin: origin, publicKey: _pin);
+    device = _Device()
+      ..provide('old')
+      ..provide('new')
+      ..provide('other')
+      ..provide('package bytes');
+    checks = 0;
+    controller = open();
+  });
+  tearDown(() async {
+    controller.dispose();
+    await device.conditions.close();
+    await root.delete(recursive: true);
+  });
+
+  test('platform metadata and comparison use valid dates, sequence and numeric release order', () {
+    final android = VersionManager.fromPackage(app, '261229012', display: '');
+    final ios = VersionManager.fromPackage(
+      '5.0.26122901',
+      '2612.29.1',
+      display: '',
+    );
+    expect(android.displayVersion, app);
+    expect(ios.displayVersion, app);
+    expect(ios.semanticVersion, '5.0.26122901');
+    expect(ios.build, '2026122901');
+    expect(android.platformBuild, '261229012');
+    for (final (a, b) in [
+      (app, next),
+      (next, '5.0.261230.01'),
+      ('5.0.261230.01', '5.0.270101.01'),
+      ('5.9.270101.01', '5.10.270101.01'),
+    ]) {
+      expect(VersionComparator.compare(a, b), isNegative);
+    }
+    for (final value in [
+      '5.0.261229.00',
+      '5.0.270229.01',
+      '5.0.261229.1',
+      '5.0.261300.03',
+      '5.0.261229.100',
+    ]) {
+      expect(() => VersionComparator.order(value), throwsFormatException);
+    }
+  });
+
+  test('rejects tampering, wrong channel, executable paths, cycles and untrusted internal hosts', () async {
+    final good = module('themes', {'events.json': '[]'});
+    final envelope = jsonDecode(utf8.decode(await signed([good])));
+    envelope['payload'] = base64Encode(utf8.encode('{}'));
+    final reject = throwsA(isA<UpdateFailure>());
+    await expectLater(
+      verifier.verify(utf8.encode(jsonEncode(envelope)), 'stable'),
+      reject,
+    );
+    await expectLater(verifier.verify(await signed([good]), 'beta'), reject);
+    for (final path in [
+      '../index.json',
+      '/app.bin',
+      'engine.js',
+      'meta/evil.apk',
+      'net.html',
+      'x.dart',
+      'x.so',
+      'x.wasm',
+    ]) {
+      await expectLater(
+        verifier.verify(
+          await signed([
+            module('world', {path: 'bytes'}),
+          ]),
+          'stable',
+        ),
+        reject,
+      );
+    }
+    final private = module('themes', {'file.json': '{}'}, channel: 'internal');
+    final item = (private['files'] as List).single as Map;
+    item['url'] = (item['url'] as String).replaceFirst(
+      origin.host,
+      'other.example',
+    );
+    await expectLater(
+      verifier.verify(await signed([private], channel: 'internal'), 'internal'),
+      reject,
+    );
+    await expectLater(
+      verifier.verify(
+        await signed([
+          module('music', {}, dependencies: {'themes': pack}),
+          module('themes', {}, dependencies: {'music': pack}),
+        ]),
+        'stable',
+      ),
+      reject,
+    );
+    await expectLater(
+      verifier.verify(
+        await signed([
+          module('music', {}, dependencies: {'themes': pack}),
+        ]),
+        'stable',
+      ),
+      reject,
+    );
+    await expectLater(
+      verifier.verify(
+        await signed([
+          {...good, 'critical': true},
+        ]),
+        'stable',
+      ),
+      reject,
+    );
+    await expectLater(
+      verifier.verify(
+        await signed([
+          {
+            ...core(distribution: 'play'),
+            'storeUrl': 'https://other.example/download',
+          },
+        ]),
+        'stable',
+      ),
+      reject,
+    );
+  });
+
+  test('choose exact Android ABI, Play, App Store or TestFlight without switching distribution', () async {
+    final manifest = await verifier.verify(
+      await signed([
+        core(arch: 'universal'),
+        core(),
+        core(distribution: 'play'),
+        core(distribution: 'appstore'),
+        core(distribution: 'testflight'),
+      ]),
+      'stable',
+    );
+    for (final mode in ['apk', 'play', 'appstore', 'testflight']) {
+      final ios = mode == 'appstore' || mode == 'testflight';
+      final apps = AppUpdateService(
+        device,
+        store,
+        VersionManager.fromPackage(
+          app,
+          ios ? '2612.29.1' : '261229012',
+          display: app,
+        ),
+        {
+          'platform': ios ? 'ios' : 'android',
+          'distribution': mode,
+          'architecture': 'arm64-v8a',
+        },
+      );
+      final release = apps.select(manifest)!;
+      expect(release.distribution, mode);
+      expect(release.architecture, mode == 'apk' ? 'arm64-v8a' : 'universal');
+      expect(apps.newer(release), isTrue);
+      expect(release.mandatoryFor(app), isFalse);
+    }
+    for (final entry in [core(critical: true), core(floor: next)]) {
+      final result = (await verifier.verify(
+        await signed([entry]),
+        'stable',
+      )).applications.single;
+      expect(result.mandatoryFor(app), isTrue);
+      expect(result.mandatoryFor(next), isFalse);
+    }
+  });
+
+  test('no unrequested packs; changed files only; corrupt update and rollback preserve previous files and user state', () async {
+    final save = File('${root.path}/world-save');
+    const progress = '{"clan":"Nova","inventory":[1],"quest":10,"level":52}';
+    await save.writeAsString(progress);
+    Map<String, Object?> entry(String version, String body) => module(
+      'content',
+      {'a.bin': body, 'fixed.bin': 'other'},
+      version: version,
+    );
+    wire = await signed([
+      entry(pack, 'old'),
+      module('music', {'player.webp': 'other'}),
+    ]);
+    await controller.check();
+    expect(controller.error, isNull);
+    await controller.updateAll();
+    expect(device.requests, isEmpty);
+    await controller.update('content');
+    await settle(
+      controller,
+      () => state('content').status == UpdateStatus.success,
+    );
+    expect(
+      await controller.resources.read('content', 'a.bin'),
+      utf8.encode('old'),
+    );
+    expect(device.requests, hasLength(2));
+    final first = wire;
+    wire = await signed([
+      entry(changed, 'new'),
+      module('music', {'player.webp': 'other'}),
+    ], generation: 2);
+    await controller.check();
+    expect(state('content').downloadSize, 3);
+    device.corrupt = sha256.convert(utf8.encode('new')).toString();
+    await controller.updateAll();
+    await settle(
+      controller,
+      () => state('content').status == UpdateStatus.failed,
+    );
+    expect(device.requests.skip(2), [device.corrupt, device.corrupt]);
+    expect(
+      await controller.resources.read('content', 'a.bin'),
+      utf8.encode('old'),
+    );
+    device.corrupt = null;
+    await controller.update('content');
+    await settle(
+      controller,
+      () => state('content').status == UpdateStatus.success,
+    );
+    expect(state('content').canRollback, isTrue);
+    expect(device.requests, hasLength(5));
+    await controller.clearCache();
+    expect(
+      await controller.resources.read('content', 'a.bin'),
+      utf8.encode('new'),
+    );
+    controller.dispose();
+    controller = open();
+    await controller.initialize();
+    expect(state('content').installedVersion, changed);
+    wire = first;
+    await controller.check();
+    expect(controller.error, 'verification');
+    await controller.rollback('content');
+    expect(
+      await controller.resources.read('content', 'a.bin'),
+      utf8.encode('old'),
+    );
+    expect(state('content').canRollback, isFalse);
+    await controller.remove('content');
+    expect(controller.resources.installedVersion('content'), isNull);
+    expect(await save.readAsString(), progress);
+  });
+
+  test('restores paused queue on restart and enforces storage, network and charging policy', () async {
+    wire = await signed([
+      module('content', {'a.bin': 'old'}),
+      module('themes', {'a.bin': 'new'}, min: next),
+    ]);
+    await controller.check();
+    expect(state('themes').status, UpdateStatus.incompatible);
+    device.free = 1;
+    await controller.update('content');
+    expect(controller.error, 'storage');
+    device.free = 1024;
+    device.wifi = false;
+    await controller.update('content');
+    expect(state('content').error, 'wifi');
+    await controller.pause('content');
+    controller.dispose();
+    controller = open();
+    await controller.initialize();
+    expect(state('content').status, UpdateStatus.paused);
+    device.onPower = false;
+    await controller.savePreferences(
+      controller.preferences.copyWith(mobileData: true, chargingOnly: true),
+    );
+    await controller.resume('content');
+    expect(state('content').error, 'charging');
+    device.online = false;
+    await controller.resume('content');
+    expect(state('content').error, 'offline');
+    expect(device.requests, isEmpty);
+    device.onPower = true;
+    device.online = true;
+    device.conditions.add(null);
+    await settle(
+      controller,
+      () => state('content').status == UpdateStatus.success,
+    );
+    expect(device.requests, hasLength(1));
+    await controller.savePreferences(
+      controller.preferences.copyWith(channel: 'internal'),
+    );
+    expect(controller.preferences.channel, 'stable');
+    expect(controller.error, 'unauthorized');
+  });
+
+  test('signed dependency closure activates atomically and accepts no unsigned override after restart', () async {
+    wire = await signed([
+      module('themes', {'a.bin': 'other'}),
+      module('music', {'cover.webp': 'old'}, dependencies: {'themes': pack}),
+    ]);
+    await controller.check();
+    device.corrupt = sha256.convert(utf8.encode('old')).toString();
+    await controller.update('music');
+    await settle(
+      controller,
+      () => state('music').status == UpdateStatus.failed,
+    );
+    expect(controller.resources.installed, isEmpty);
+    await controller.cancel('music');
+    device.corrupt = null;
+    await controller.update('music');
+    await settle(
+      controller,
+      () => state('music').status == UpdateStatus.success,
+    );
+    expect(
+      controller.resources.installed,
+      unorderedEquals(['music', 'themes']),
+    );
+    final file = controller.resources.file('themes', 'a.bin')!;
+    controller.dispose();
+    await file.writeAsString('other'.toUpperCase());
+    controller = open();
+    await controller.initialize();
+    expect(controller.resources.installed, isEmpty);
+    expect(state('music').status, UpdateStatus.available);
+  });
+
+  test('notification cooldown, APK recheck, successful platform transition and unread history', () async {
+    wire = await signed([core()]);
+    await controller.check(automatic: true);
+    expect(controller.shouldNotify, isTrue);
+    await controller.remindLater();
+    await controller.check(automatic: true);
+    expect(controller.shouldNotify, isFalse);
+    expect(checks, 1);
+    await controller.update('core');
+    await settle(
+      controller,
+      () => controller.core.status == UpdateStatus.restartRequired,
+    );
+    expect(device.launched, isNull);
+    await store.apk.writeAsString('forged');
+    await controller.update('core');
+    expect(controller.error, 'verification');
+    expect(device.launched, isNull);
+    await controller.update('core');
+    await settle(
+      controller,
+      () => controller.core.status == UpdateStatus.restartRequired,
+    );
+    await controller.update('core');
+    expect(device.launched, '261229022:package bytes');
+    controller.dispose();
+    controller = open(version: next);
+    await controller.initialize();
+    expect(controller.whatsNew?.version, next);
+    expect(controller.whatsNew?.notes, 'Notes for core');
+    expect(await store.apk.exists(), isFalse);
+    await controller.markWhatsNewRead();
+    expect(controller.whatsNew, isNull);
+  });
+}

@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/music/musicController.dart';
+import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/music/settings/music_settings.dart';
 import 'package:kumaanime/features/settings/sections/accessibility.dart';
@@ -40,6 +41,8 @@ void openSettingsTarget(
   required bool android,
 }) {
   switch (target) {
+    case SettingsTarget.updates:
+      openUpdateCenter(context);
     case SettingsTarget.music:
       openMusicSettings(context, context.read<MusicController>());
     case SettingsTarget.subscription:
@@ -110,6 +113,7 @@ Widget settingsDetailPage(
   SettingsTarget.privacy => PrivacySettings(embedded: embedded),
   SettingsTarget.help => GeneralSetting(embedded: embedded, android: android),
   SettingsTarget.about => AppInfoSetting(embedded: embedded, android: android),
+  SettingsTarget.updates ||
   SettingsTarget.music ||
   SettingsTarget.subscription ||
   SettingsTarget.messages ||

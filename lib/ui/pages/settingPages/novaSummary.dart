@@ -5,24 +5,22 @@ import 'package:kumaanime/ui/pages/settingPages/logs.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 class NovaSummary extends StatelessWidget {
   const NovaSummary({
     super.key,
     required this.version,
-    required this.date,
+    required this.buildNumber,
+    required this.channel,
     required this.onLogoTap,
   });
 
   final String version;
-  final String date;
+  final String buildNumber;
+  final String channel;
   final VoidCallback onLogoTap;
-
-  static String buildDate(String build) {
-    if (!RegExp(r'^\d{8}').hasMatch(build)) return '—';
-    return '${build.substring(0, 4)}-${build.substring(4, 6)}-${build.substring(6, 8)}';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,20 +46,11 @@ class NovaSummary extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text('Nova', style: palette.typography.title),
-                        if (version.isNotEmpty)
-                          FluentPill(label: 'v$version', color: palette.text),
-                      ],
+                    Text('Nova', style: palette.typography.title),
+                    Text(
+                      '${loc.aiRowVersion} $version\n${loc.aiRowBuild} $buildNumber\n${loc.updateChannel} · $channel',
+                      style: palette.typography.bodySub,
                     ),
-                    if (date != '—' && date != '-')
-                      Text(
-                        '${loc.aiRowBuildTime}: $date',
-                        style: palette.typography.caption,
-                      ),
                   ],
                 ),
               ),

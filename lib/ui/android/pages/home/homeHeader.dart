@@ -80,21 +80,23 @@ class _Greeting extends StatelessWidget {
             },
           ),
         ),
-        ValueListenableBuilder<UpdateCheckResult?>(
-          valueListenable: availableUpdate,
-          builder: (context, update, _) => ValueListenableBuilder<FriendEntry?>(
+        ListenableBuilder(
+          listenable: UpdateController.instance,
+          builder: (context, _) => ValueListenableBuilder<FriendEntry?>(
             valueListenable: FriendRequestListener.latest,
             builder: (context, request, child) => Badge(
-              isLabelVisible: update != null || request != null,
+              isLabelVisible:
+                  UpdateController.instance.hasPendingUpdates ||
+                  request != null,
               backgroundColor: context.appColors.accent,
               alignment: const Alignment(.48, -.5),
               child: child,
             ),
             child: AppIconButton(
               icon: AppIcons.notification03,
-              tooltip: update == null
-                  ? loc.ntfNotifications
-                  : loc.updAvailableBadge,
+              tooltip: UpdateController.instance.hasPendingUpdates
+                  ? loc.updAvailableBadge
+                  : loc.ntfNotifications,
               onPressed: () => AppBottomSheet.show<void>(
                 context,
                 title: loc.ntfNotifications,
@@ -113,78 +115,32 @@ class _Greeting extends StatelessWidget {
   }
 }
 
-class _Notifications extends StatefulWidget {
+class _Notifications extends StatelessWidget {
   const _Notifications({required this.onUpdates});
   final VoidCallback onUpdates;
-  @override
-  State<_Notifications> createState() => _NotificationsState();
-}
-
-class _NotificationsState extends State<_Notifications> {
-  bool _checkingUpdate = false;
-  Future<void> _onUpdatePressed() async {
-    final loc = AppLocalizations.of(context);
-    final pending = availableUpdate.value;
-    if (pending != null) {
-      showUpdateSheet(
-        context,
-        pending.description,
-        pending.downloadLink,
-        pending.preRelease,
-        pending.latestVersion,
-        forceTrigger: true,
-      );
-      return;
-    }
-    if (_checkingUpdate) return;
-    setState(() => _checkingUpdate = true);
-    AppNotification.info(loc.updChecking);
-    UpdateCheckResult? result;
-    var failed = false;
-    try {
-      result = await checkForUpdates();
-    } catch (_) {
-      failed = true;
-    }
-    if (!mounted) return;
-    setState(() => _checkingUpdate = false);
-    if (failed) {
-      AppNotification.error(loc.updCheckFailed);
-      return;
-    }
-    if (result == null) {
-      AppNotification.success(loc.updUpToDate(AppVersion.instance.version));
-      return;
-    }
-    showUpdateSheet(
-      context,
-      result.description,
-      result.downloadLink,
-      result.preRelease,
-      result.latestVersion,
-      forceTrigger: true,
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final nav = Navigator.of(context);
+    final updates = UpdateController.instance;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ValueListenableBuilder<UpdateCheckResult?>(
-          valueListenable: availableUpdate,
-          builder: (context, update, _) => FluentTile(
+        ListenableBuilder(
+          listenable: updates,
+          builder: (context, _) => FluentNavTile(
             icon: AppIcons.download01,
-            title: _checkingUpdate
+            title: loc.updateCenter,
+            description: updates.checking
                 ? loc.updChecking
-                : update == null
-                ? loc.updCheckTooltip
-                : loc.updAvailableBadge,
-            description: update?.latestVersion,
-            trailing: _checkingUpdate ? const AppLoading(size: 20) : null,
-            onTap: _checkingUpdate ? null : _onUpdatePressed,
+                : updates.hasPendingUpdates
+                ? loc.updAvailableBadge
+                : loc.updCheckTooltip,
+            onTap: () {
+              nav.pop();
+              openUpdateCenter(context);
+            },
           ),
         ),
         ValueListenableBuilder<FriendEntry?>(
@@ -220,7 +176,7 @@ class _NotificationsState extends State<_Notifications> {
           title: loc.tabTerbaruEpisodes,
           onTap: () {
             nav.pop();
-            widget.onUpdates();
+            onUpdates();
           },
         ),
         FluentNavTile(

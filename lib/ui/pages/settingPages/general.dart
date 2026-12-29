@@ -102,14 +102,6 @@ class _GeneralSettingState extends State<GeneralSetting> {
               onChanged: (v) => _write(SettingsModal(showErrors: v)),
             ),
             SettingsSwitch(
-              icon: AppIcons.sparkles,
-              tone: colors.iris,
-              title: l.receiveBetaUpdates,
-              detail: l.receiveBetaUpdatesDesc,
-              value: s?.receivePreReleases ?? false,
-              onChanged: (v) => _write(SettingsModal(receivePreReleases: v)),
-            ),
-            SettingsSwitch(
               icon: AppIcons.workHistory,
               tone: colors.sky,
               title: l.enableLogging,

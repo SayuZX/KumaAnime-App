@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:kumaanime/core/app/launcherIconService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart' show Color;
 
@@ -28,6 +29,7 @@ enum SettingsTarget {
   notifications,
   storage,
   privacy,
+  updates,
   help,
   about;
 
@@ -39,6 +41,7 @@ enum SettingsTarget {
     request ||
     subscription ||
     music ||
+    updates ||
     subtitles ||
     chat ||
     messages => true,
@@ -474,6 +477,24 @@ List<SettingsGroup> buildSettingsGroups(
         ],
       ),
       SettingsEntry(
+        SettingsTarget.updates,
+        AppIcons.refresh,
+        _blue,
+        l.updateCenter,
+        description: l.updateCenterDetail,
+        terms: [
+          l.updCheckTooltip,
+          l.receiveBetaUpdates,
+          l.updateChannel,
+          l.updateResources,
+          l.updateHistory,
+          l.updatePreferences,
+          l.nstoreTransfers,
+          'Nova World',
+          'Nightly',
+        ],
+      ),
+      SettingsEntry(
         SettingsTarget.help,
         AppIcons.customerSupport,
         _coral,
@@ -486,7 +507,6 @@ List<SettingsGroup> buildSettingsGroups(
           l.settingsGeneral,
           l.genSystemDiagnostics,
           l.showErrors,
-          l.receiveBetaUpdates,
           l.enableLogging,
           l.settingsLogs,
         ],
