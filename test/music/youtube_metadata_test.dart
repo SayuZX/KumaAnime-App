@@ -110,6 +110,78 @@ void main() {
     expect(requests, 3);
   });
 
+  test('an inaccessible channel cannot hide other public playlists', () async {
+    final api = _api((request) async {
+      final channel = request.url.queryParameters['channelId'];
+      if (channel == 'UCprivate') {
+        return _json({
+          'error': {'status': 'PERMISSION_DENIED'},
+        }, 403);
+      }
+      return _items([
+        {
+          'id': 'PLmix',
+          'snippet': {'title': 'Open skies', 'channelTitle': 'More'},
+          'contentDetails': {'itemCount': 4},
+          'status': {'privacyStatus': 'public'},
+        },
+      ]);
+    });
+    final repo = MusicRepository(dataApi: api);
+    addTearDown(repo.dispose);
+    final seeds = [
+      for (final channel in ['UCprivate', 'UCmore'])
+        MusicTrack.youtube(
+          videoId: channel == 'UCprivate' ? _first : _second,
+          artistId: channel,
+          title: 'Song',
+          artist: channel,
+        )!,
+    ];
+    final lists = await repo.featuredCollections(seeds);
+    expect(lists.single.title, 'Open skies');
+    await expectLater(
+      repo.featuredCollections([seeds.first]),
+      _fails(YouTubeApiErrorKind.accessDenied),
+    );
+  });
+
+  for (final broken in ['ID', 'JP']) {
+    test('Explore keeps the other chart when $broken is malformed', () async {
+      final api = _api((request) async {
+        final region = request.url.queryParameters['regionCode'];
+        return region == broken
+            ? _json({'items': null})
+            : _items([_video(_first)]);
+      });
+      final repo = MusicRepository(dataApi: api);
+      addTearDown(repo.dispose);
+      final shelf = (await repo.loadExploreShelves()).single;
+      expect(shelf.tracks.single.id, _first);
+      expect(
+        shelf.kind,
+        broken == 'ID' ? MusicShelfKind.japan : MusicShelfKind.indonesia,
+      );
+    });
+  }
+
+  test('a failed refresh retains the unexpired chart, not the error', () async {
+    var calls = 0;
+    final api = _api((request) async {
+      calls++;
+      if (calls == 2) return _json({'items': 'not a list'});
+      return _items([_video(calls == 1 ? _first : _second)]);
+    });
+    expect((await api.fetchTrendingMusic()).single.id, _first);
+    await expectLater(
+      api.fetchTrendingMusic(refresh: true),
+      _fails(YouTubeApiErrorKind.invalidResponse),
+    );
+    expect((await api.fetchTrendingMusic()).single.id, _first);
+    expect(calls, 2);
+    expect((await api.fetchTrendingMusic(refresh: true)).single.id, _second);
+  });
+
   test('chart coalesces requests, rejects unavailable items and preserves true metadata', () async {
     var calls = 0;
     final api = _api((request) async {
@@ -365,59 +437,103 @@ void main() {
     expect(list.albums, isEmpty);
   });
 
-  test('request preview loads only selected metadata and retains the provider', () async {
-    var calls = 0;
-    final api = _api((request) async {
-      calls++;
-      expect(request.url.queryParameters['id'], _first);
-      return _items([
-        {
-          'id': _first,
-          'snippet': {
-            'description': '  Studio recording  ',
-            'publishedAt': '2023-03-15T12:30:00Z',
+  test(
+    'request preview loads only selected metadata and retains the provider',
+    () async {
+      var calls = 0;
+      final api = _api((request) async {
+        calls++;
+        expect(request.url.queryParameters['id'], _first);
+        return _items([
+          {
+            'id': _first,
+            'snippet': {
+              'description': '  Studio recording  ',
+              'publishedAt': '2023-03-15T12:30:00Z',
+            },
+            'topicDetails': {
+              'topicCategories': [
+                'https://en.wikipedia.org/wiki/Music',
+                'https://en.wikipedia.org/wiki/Pop_music',
+              ],
+            },
           },
-          'topicDetails': {
-            'topicCategories': [
-              'https://en.wikipedia.org/wiki/Music',
-              'https://en.wikipedia.org/wiki/Pop_music',
-            ],
-          },
-        },
-      ]);
-    });
-    final repo = MusicRepository(dataApi: api);
-    addTearDown(repo.dispose);
-    final song = MusicTrack.youtube(videoId: _first, title: 'Song', artist: 'Singer')!;
-    final details = await repo.fetchRequestMetadata(song);
-    expect(details.releaseYear, 2023);
-    expect(details.description, 'Studio recording');
-    expect(details.genre, 'Pop music');
-    await repo.fetchRequestMetadata(song);
-    expect(calls, 1);
-  });
+        ]);
+      });
+      final repo = MusicRepository(dataApi: api);
+      addTearDown(repo.dispose);
+      final song = MusicTrack.youtube(
+        videoId: _first,
+        title: 'Song',
+        artist: 'Singer',
+      )!;
+      final details = await repo.fetchRequestMetadata(song);
+      expect(details.releaseYear, 2023);
+      expect(details.description, 'Studio recording');
+      expect(details.genre, 'Pop music');
+      await repo.fetchRequestMetadata(song);
+      expect(calls, 1);
+    },
+  );
 
-  test('mixed search keeps collections when video hydration hits quota', () async {
-    final api = _api((request) async {
-      if (request.url.path.endsWith('/videos')) {
-        return _json({
-          'error': {
-            'errors': [
-              {'reason': 'quotaExceeded'},
-            ],
+  test(
+    'a failed follow-up lookup does not discard a matched playlist',
+    () async {
+      final api = _api((request) async {
+        if (request.url.path.endsWith('/videos')) {
+          return _json({
+            'error': {
+              'details': [
+                {'reason': 'API_KEY_SERVICE_BLOCKED'},
+              ],
+            },
+          }, 403);
+        }
+        return _items([
+          {
+            'id': {'videoId': _first},
           },
-        }, 403);
-      }
-      expect(request.url.queryParameters['type'], 'video,channel,playlist');
-      return _items([
-        {'id': {'videoId': _first}},
-        {'id': {'playlistId': 'PLmix'}, 'snippet': {'title': 'Mix'}},
-      ]);
-    });
-    final result = await api.search('Mix');
-    expect(result.playlists.single.id, 'PLmix');
-    expect(result.allTracks, isEmpty);
-  });
+          {
+            'id': {'playlistId': 'PLsky'},
+            'snippet': {'title': 'Sky'},
+          },
+        ]);
+      });
+      final result = await api.search('Sky');
+      expect(result.playlists.single.title, 'Sky');
+      expect(result.allTracks, isEmpty);
+    },
+  );
+
+  test(
+    'mixed search keeps collections when video hydration hits quota',
+    () async {
+      final api = _api((request) async {
+        if (request.url.path.endsWith('/videos')) {
+          return _json({
+            'error': {
+              'errors': [
+                {'reason': 'quotaExceeded'},
+              ],
+            },
+          }, 403);
+        }
+        expect(request.url.queryParameters['type'], 'video,channel,playlist');
+        return _items([
+          {
+            'id': {'videoId': _first},
+          },
+          {
+            'id': {'playlistId': 'PLmix'},
+            'snippet': {'title': 'Mix'},
+          },
+        ]);
+      });
+      final result = await api.search('Mix');
+      expect(result.playlists.single.id, 'PLmix');
+      expect(result.allTracks, isEmpty);
+    },
+  );
 
   test('share links resolve directly without leaking share parameters or spending search quota', () async {
     var headers = 0;
@@ -455,7 +571,9 @@ void main() {
     expect(track.songs.single.id, _first);
     final short = await repo.searchAll('youtu.be/$_first/?si=share-token');
     expect(short.songs.single.id, _first);
-    final unrelated = await repo.searchAll('https://example.org/?si=share-token');
+    final unrelated = await repo.searchAll(
+      'https://example.org/?si=share-token',
+    );
     expect(unrelated.isEmpty, isTrue);
     final result = await repo.searchAll(
       'https://music.youtube.com/browse/VLOLAK5uy_one?si=share-token',
@@ -1093,6 +1211,12 @@ void main() {
   for (final (reason, kind) in [
     ('API_KEY_INVALID', YouTubeApiErrorKind.invalidKey),
     ('API_KEY_ANDROID_APP_BLOCKED', YouTubeApiErrorKind.restricted),
+    ('API_KEY_IOS_APP_BLOCKED', YouTubeApiErrorKind.restricted),
+    ('API_KEY_SERVICE_BLOCKED', YouTubeApiErrorKind.restricted),
+    ('ipRefererBlocked', YouTubeApiErrorKind.restricted),
+    ('forbidden', YouTubeApiErrorKind.accessDenied),
+    ('dailyLimitExceeded', YouTubeApiErrorKind.quotaExceeded),
+    ('SERVICE_DISABLED', YouTubeApiErrorKind.apiDisabled),
     ('accessNotConfigured', YouTubeApiErrorKind.apiDisabled),
   ]) {
     test(
@@ -1203,6 +1327,18 @@ void main() {
     expect(calls, 1);
   });
 
+  test('a malformed key never leaves the client', () async {
+    final api = YouTubeDataApiClient(
+      apiKey: 'bad\nvalue',
+      client: MockClient((_) async => fail('No invalid key in HTTP headers')),
+    );
+    addTearDown(api.dispose);
+    await expectLater(
+      api.fetchTrendingMusic(),
+      _fails(YouTubeApiErrorKind.invalidKey),
+    );
+  });
+
   test('missing key never redirects home, search, explore or artist to another service', () async {
     final repo = MusicRepository(
       dataApi: YouTubeDataApiClient(
@@ -1219,6 +1355,7 @@ void main() {
       () => repo.loadExploreShelves(),
       () => repo.searchAll('Night'),
       () => repo.fetchArtist(_channel, fallbackName: 'Artist'),
+      () => repo.fetchAlbumOrPlaylist('PLsaved'),
     ]) {
       await expectLater(request(), _fails(YouTubeApiErrorKind.notConfigured));
     }

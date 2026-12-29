@@ -8,7 +8,8 @@ class _ListeningShelf extends StatelessWidget {
     final music = context.read<MusicController>();
     final (current, duration) = context.select((MusicController m) {
       final track = m.current;
-      final resumable = track != null &&
+      final resumable =
+          track != null &&
           !m.playing &&
           !m.loading &&
           (track.isYouTube || !m.failed) &&
@@ -26,18 +27,21 @@ class _ListeningShelf extends StatelessWidget {
             builder: (context, ms, _) {
               if (ms <= 0 || ms >= duration) return const SizedBox.shrink();
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      loc.homeContinueListening,
-                      style: colors.typography.title,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        loc.homeContinueListening,
+                        style: colors.typography.title,
+                      ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: AppSpacing.sm),
                     Material(
                       color: colors.layer,
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: music.toggle,
@@ -45,13 +49,20 @@ class _ListeningShelf extends StatelessWidget {
                           padding: const EdgeInsets.all(10),
                           child: Row(
                             children: [
-                              FluentPoster(
-                                url: current.art,
-                                width: current.isAudius ? 70 : 120,
-                                height: 70,
-                                radius: 12,
-                              ),
-                              const SizedBox(width: 12),
+                              if (current.isYouTube)
+                                FluentPoster(
+                                  url: current.art,
+                                  width: 120,
+                                  height: 70,
+                                  radius: AppRadius.sm,
+                                )
+                              else
+                                TrackCover(
+                                  current,
+                                  size: 64,
+                                  radius: AppRadius.sm,
+                                ),
+                              const SizedBox(width: AppSpacing.md),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -64,21 +75,28 @@ class _ListeningShelf extends StatelessWidget {
                                     ),
                                     Text(
                                       '${musicTime(ms ~/ 1000)} / ${musicTime(duration ~/ 1000)}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: colors.typography.caption,
                                     ),
                                     const SizedBox(height: 8),
                                     LinearProgressIndicator(
                                       value: (ms / duration).clamp(0.0, 1.0),
                                       minHeight: 3,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
                                       color: colors.accent,
+                                      backgroundColor: colors.divider,
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Icon(
-                                Icons.play_arrow_rounded,
-                                size: 32,
+                              const SizedBox(width: AppSpacing.md),
+                              NovaIcon(
+                                NovaIcons.play,
+                                variant: NovaIconVariant.filled,
+                                size: 24,
                                 color: colors.text,
                                 semanticLabel: loc.musicPlay,
                               ),
@@ -104,21 +122,19 @@ class _RecentlyPlayed extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (current, _, _) = context.select(
-      (MusicController m) => (m.current, m.history.firstOrNull, m.history.length),
+      (MusicController m) =>
+          (m.current, m.history.firstOrNull, m.history.length),
     );
-    final recent = context.read<MusicController>().history
+    final recent = context
+        .read<MusicController>()
+        .history
         .where((t) => current?.provider != t.provider || current?.id != t.id)
         .take(10)
         .toList(growable: false);
     if (recent.isEmpty) return const SizedBox.shrink();
     final loc = AppLocalizations.of(context);
     return MusicShelfRail(
-      shelf: MusicShelf(
-        title: loc.localeName.startsWith('id')
-            ? 'Baru diputar'
-            : 'Recently played',
-        tracks: recent,
-      ),
+      shelf: MusicShelf(title: loc.musicRecentPlays, tracks: recent),
     );
   }
 }

@@ -286,14 +286,14 @@ class _ArtworkTintState extends State<_ArtworkTint> {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final strength = colors.isDark ? .43 : .24;
+    final strength = colors.isDark ? .28 : .15;
     return FutureBuilder<MusicArtworkPalette?>(
       future: _palette,
       builder: (context, snapshot) {
         final palette = _palette == null ? null : snapshot.data;
         return AnimatedContainer(
           duration: widget.animate
-              ? const Duration(milliseconds: 600)
+              ? NovaMotion.duration(context, NovaMotion.complex)
               : Duration.zero,
           curve: AppAnimations.curve,
           decoration: BoxDecoration(

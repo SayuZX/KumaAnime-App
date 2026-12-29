@@ -67,13 +67,16 @@ class MusicMetadataCache {
   }) async {
     if (!isCurrent) return load();
     final id = (key, variesByDataSaver && dataSaver);
-    final cached = _entries.remove(id);
-    if (!refresh && cached != null && DateTime.now().isBefore(cached.expires)) {
-      _entries[id] = cached;
-      return cached.value as T;
-    }
     final pending = _pending[id];
     if (pending != null) return await pending as T;
+    // A failed refresh must not evict the last unexpired result.
+    if (!refresh) {
+      final cached = _entries.remove(id);
+      if (cached != null && DateTime.now().isBefore(cached.expires)) {
+        _entries[id] = cached;
+        return cached.value as T;
+      }
+    }
 
     final future = request(load);
     _pending[id] = future;
@@ -81,6 +84,7 @@ class MusicMetadataCache {
       final value = await future;
       if (identical(_pending[id], future) &&
           (shouldCache?.call(value) ?? true)) {
+        if (refresh) _entries.remove(id);
         _entries[id] = (value: value, expires: DateTime.now().add(ttl));
         _trim();
       }

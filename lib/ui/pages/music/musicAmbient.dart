@@ -298,7 +298,8 @@ class PlaylistCollageCover extends StatelessWidget {
       if (track.art.isNotEmpty) arts.add(track.art);
       if (arts.length == 4) break;
     }
-    final side = arts.length == 4 ? size / 2 : size;
+    final grid = arts.length == 4;
+    final side = grid ? size / 2 : size;
     final colors = context.appColors;
     return Semantics(
       image: true,
@@ -309,18 +310,18 @@ class PlaylistCollageCover extends StatelessWidget {
           dimension: size,
           child: arts.isEmpty
               ? ColoredBox(
-                  color: colors.layerAlt,
+                  color: colors.tint(colors.iris),
                   child: Center(
                     child: NovaIcon(
-                      NovaIcons.music,
-                      color: colors.accent,
+                      NovaIcons.queue,
+                      color: colors.iris,
                       size: (size * .42).clamp(16.0, 36.0),
                     ),
                   ),
                 )
               : Wrap(
                   children: [
-                    for (final url in arts.take(arts.length == 4 ? 4 : 1))
+                    for (final url in arts.take(grid ? 4 : 1))
                       FluentPoster(
                         url: url,
                         width: side,

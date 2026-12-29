@@ -321,6 +321,31 @@ void main() {
     expect(find.byTooltip('Play'), findsOneWidget);
   });
 
+  testWidgets('large text keeps transport and title tappable at phone width', (
+    tester,
+  ) async {
+    final music = await _showMini(
+      tester,
+      width: 320,
+      scale: 1.8,
+      reduced: true,
+    );
+    final title = tester.getRect(find.text('First'));
+    final pause = tester.getRect(find.byTooltip('Pause'));
+    final stop = tester.getRect(find.byTooltip('Stop playback'));
+    expect(title.width, greaterThanOrEqualTo(48));
+    expect(title.right, lessThanOrEqualTo(pause.left));
+    expect(pause.right, lessThanOrEqualTo(stop.left));
+    expect(stop.right, lessThanOrEqualTo(320));
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pumpAndSettle();
+    expect(music.playing, isFalse);
+    await tester.tap(find.byTooltip('Stop playback'));
+    await tester.pumpAndSettle();
+    expect(music.current, isNull);
+    expect(find.text('First'), findsNothing);
+  });
+
   testWidgets('reduced motion keeps the compact bar still but operable', (
     tester,
   ) async {

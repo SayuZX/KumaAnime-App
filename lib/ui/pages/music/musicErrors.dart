@@ -1,27 +1,31 @@
+import 'dart:async';
+
+import 'package:kumaanime/core/music/providers/music_http_client.dart';
 import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 String musicErrorMessage(AppLocalizations loc, Object? error) {
+  if (error is MusicRateLimitException) {
+    return loc.musicSlowDown;
+  }
+  if (error is TimeoutException) {
+    return loc.musicLoadTimedOut;
+  }
   if (error is! YouTubeApiException) return loc.musicListError;
-  final id = loc.localeName.startsWith('id');
   return switch (error.kind) {
-    YouTubeApiErrorKind.notConfigured => loc.musicApiSetup,
-    YouTubeApiErrorKind.invalidKey =>
-      id
-          ? 'Kunci YouTube Data API tidak valid.'
-          : 'Invalid YouTube Data API key.',
-    YouTubeApiErrorKind.restricted =>
-      id
-          ? 'Akses YouTube ditolak untuk aplikasi ini. Periksa batasan kunci API.'
-          : 'YouTube denied access to this app. Check the API key restrictions.',
-    YouTubeApiErrorKind.apiDisabled =>
-      id
-          ? 'YouTube Data API v3 belum aktif untuk proyek ini.'
-          : 'YouTube Data API v3 is not enabled for this project.',
-    YouTubeApiErrorKind.quotaExceeded ||
-    YouTubeApiErrorKind.rateLimited => loc.musicApiQuota,
+    YouTubeApiErrorKind.notConfigured => loc.musicNoProviderKey,
+    YouTubeApiErrorKind.apiDisabled => loc.musicProviderDisabled,
+    YouTubeApiErrorKind.identityUnavailable => loc.musicUnverifiedInstall,
+    YouTubeApiErrorKind.invalidKey ||
+    YouTubeApiErrorKind.restricted => loc.musicCheckForUpdate,
+    YouTubeApiErrorKind.accessDenied => loc.musicAccessDenied,
+    YouTubeApiErrorKind.quotaExceeded => loc.musicApiQuota,
+    YouTubeApiErrorKind.rateLimited => loc.musicTryLater,
     YouTubeApiErrorKind.timeout => loc.musicApiTimeout,
     YouTubeApiErrorKind.notFound => loc.musicApiUnavailable,
-    _ => loc.musicListError,
+    YouTubeApiErrorKind.network => loc.musicListError,
+    YouTubeApiErrorKind.invalidRequest ||
+    YouTubeApiErrorKind.invalidResponse ||
+    YouTubeApiErrorKind.unavailable => loc.musicContentUnavailable,
   };
 }

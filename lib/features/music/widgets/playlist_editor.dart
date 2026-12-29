@@ -10,7 +10,6 @@ class _PlaylistEditor extends StatelessWidget {
     final music = context.read<MusicController>();
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
-    final id = loc.localeName.startsWith('id');
     void move(int from, int to) => music.reorderPlaylist(name, from, to);
     return SliverReorderableList(
       itemCount: tracks.length,
@@ -34,19 +33,19 @@ class _PlaylistEditor extends StatelessWidget {
               ReorderableDragStartListener(
                 index: index,
                 child: PopupMenuButton<int>(
-                  tooltip: id ? 'Pindahkan lagu' : 'Move song',
+                  tooltip: loc.musicMoveSong,
                   icon: const Icon(Icons.drag_handle_rounded),
                   onSelected: (to) => move(index, to),
                   itemBuilder: (_) => [
                     if (index > 0)
                       PopupMenuItem(
                         value: index - 1,
-                        child: Text(id ? 'Naik' : 'Move up'),
+                        child: Text(loc.musicMoveUp),
                       ),
                     if (index + 1 < tracks.length)
                       PopupMenuItem(
                         value: index + 1,
-                        child: Text(id ? 'Turun' : 'Move down'),
+                        child: Text(loc.musicMoveDown),
                       ),
                   ],
                 ),
@@ -90,9 +89,24 @@ class _SongPickerState extends State<_SongPicker> {
       for (final song
           in _music.favorites
               .followedBy(_music.history)
-              .followedBy(_music.queue))
+              .followedBy(_music.queue)
+              .followedBy(
+                _music.playlists.entries
+                    .where((entry) => entry.key != widget.name)
+                    .expand((entry) => entry.value),
+              ))
         if (seen.add((song.provider, song.id))) song,
     ];
+  }
+
+  List<MusicTrack> _matches(String text) {
+    final terms = text.toLowerCase().split(RegExp(r'\s+'));
+    return _library
+        .where((track) {
+          final name = '${track.title} ${track.artist}'.toLowerCase();
+          return terms.every(name.contains);
+        })
+        .toList(growable: false);
   }
 
   void _search(String text, {MusicSourceType? source, bool retry = false}) {
@@ -116,7 +130,6 @@ class _SongPickerState extends State<_SongPicker> {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final id = loc.localeName.startsWith('id');
     context.select((MusicController m) => m.playlistsRevision);
     final selected = {
       for (final track in _music.playlists[widget.name]!)
@@ -165,32 +178,30 @@ class _SongPickerState extends State<_SongPicker> {
                           snapshot.connectionState != ConnectionState.done) {
                         return const Center(child: AppLoading());
                       }
-                      final songs = _request == null ? _library : snapshot.data;
-                      if (songs == null || songs.isEmpty) {
+                      final failed = _request != null && snapshot.hasError;
+                      final local =
+                          _request != null && (snapshot.data?.isEmpty ?? true);
+                      final songs = _request == null
+                          ? _library
+                          : local
+                          ? _matches(_query)
+                          : snapshot.requireData;
+                      if (songs.isEmpty) {
                         return Center(
                           child: SingleChildScrollView(
                             padding: const EdgeInsets.all(AppSpacing.lg),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _request == null
-                                      ? (id
-                                            ? 'Cari lagu untuk ditambahkan ke playlist.'
-                                            : 'Search for songs to add to your playlist.')
-                                      : snapshot.hasError
-                                      ? musicErrorMessage(loc, snapshot.error)
-                                      : loc.musicEmpty,
-                                  textAlign: TextAlign.center,
-                                  style: context.appColors.typography.bodySub,
-                                ),
-                                if (_request != null && snapshot.hasError)
-                                  TextButton(
-                                    onPressed: () =>
-                                        _search(_query, retry: true),
-                                    child: Text(loc.retry),
-                                  ),
-                              ],
+                            child: NovaFeedback(
+                              icon: NovaIcons.music,
+                              error: failed,
+                              message: _request == null
+                                  ? (loc.musicFindForPlaylist)
+                                  : failed
+                                  ? musicErrorMessage(loc, snapshot.error)
+                                  : loc.musicEmpty,
+                              actionLabel: failed ? loc.retry : null,
+                              onAction: failed
+                                  ? () => _search(_query, retry: true)
+                                  : null,
                             ),
                           ),
                         );
@@ -200,9 +211,25 @@ class _SongPickerState extends State<_SongPicker> {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.all(AppSpacing.md),
-                        itemCount: songs.length,
+                        itemCount: songs.length + (local ? 1 : 0),
                         itemBuilder: (context, index) {
-                          final track = songs[index];
+                          if (local && index == 0) {
+                            return NovaFeedback(
+                              title: loc.musicLocalLibrary,
+                              icon: NovaIcons.library,
+                              compact: true,
+                              error: failed,
+                              message: failed
+                                  ? musicErrorMessage(loc, snapshot.error)
+                                  : '',
+                              actionIcon: failed ? AppIcons.refresh : null,
+                              actionLabel: failed ? loc.retry : null,
+                              onAction: failed
+                                  ? () => _search(_query, retry: true)
+                                  : null,
+                            );
+                          }
+                          final track = songs[index - (local ? 1 : 0)];
                           final saved = selected.contains((
                             track.provider,
                             track.id,

@@ -10,6 +10,38 @@ import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
 import 'package:kumaanime/core/music/services/recommendation_engine.dart';
 import 'package:kumaanime/features/music/services/music_metadata_cache.dart';
 
+/// Keep successful siblings, but report the cause if none returned content.
+class _ShelfFailures {
+  Exception? first;
+  bool blocked = false;
+
+  Future<List<T>> collect<T>(Future<List<T>> request) async {
+    try {
+      return await request;
+    } on YouTubeApiException catch (error) {
+      blocked = blocked || error.blocksDiscovery;
+      first ??= error;
+    } on MusicRateLimitException catch (error) {
+      blocked = true;
+      first ??= error;
+    } on http.ClientException catch (error) {
+      first ??= error;
+    } on IOException catch (error) {
+      first ??= error;
+    } on TimeoutException catch (error) {
+      first ??= error;
+    } on FormatException catch (error) {
+      first ??= error;
+    }
+    return List<T>.empty();
+  }
+
+  List<T> finish<T>(List<T> items) {
+    if (items.isEmpty && first != null) throw first!;
+    return items;
+  }
+}
+
 class MusicRepository {
   MusicRepository({
     MusicCatalog? audiusCatalog,
@@ -111,15 +143,12 @@ class MusicRepository {
       if (track.isYouTube && track.artistId != null) ids.add(track.artistId!);
       if (ids.length >= (_cache.dataSaver ? 1 : 3)) break;
     }
+    final failures = _ShelfFailures();
     final groups = await Future.wait(
-      ids.map((id) async {
-        try {
-          return await _dataApi.channelPlaylists(id, refresh: refresh);
-        } on YouTubeApiException catch (error) {
-          if (error.kind != YouTubeApiErrorKind.notFound) rethrow;
-          return const <MusicAlbum>[];
-        }
-      }),
+      ids.map(
+        (id) =>
+            failures.collect(_dataApi.channelPlaylists(id, refresh: refresh)),
+      ),
     );
     final result = <MusicAlbum>[];
     final seen = <String>{};
@@ -132,7 +161,7 @@ class MusicRepository {
         if (row < list.length && seen.add(list[row].id)) result.add(list[row]);
       }
     }
-    return result;
+    return failures.finish(result);
   });
 
   /// The main track list already shows the chart. Prefer discoveries over
@@ -141,20 +170,20 @@ class MusicRepository {
     MusicSourceType? source,
     List<MusicTrack> history = const [],
     List<MusicTrack> favorites = const [],
+    List<MusicTrack>? chart,
     bool refresh = false,
   }) => _cache.request(() async {
     _rememberTracks(favorites);
     _rememberTracks(history);
     if (history.isEmpty && favorites.isEmpty) return const <MusicShelf>[];
-    final youtube = await _useVideo(source);
-    List<MusicTrack> active(List<MusicTrack> tracks) =>
-        tracks.every((track) => track.isYouTube == youtube)
-        ? tracks
-        : tracks
-              .where((track) => track.isYouTube == youtube)
-              .toList(growable: false);
+    final youtube = source != MusicSourceType.audius;
+    List<MusicTrack> active(List<MusicTrack> tracks) => tracks
+        .where((track) => track.isYouTube == youtube)
+        .toList(growable: false);
     final listens = active(history);
     final likes = active(favorites);
+    if (listens.isEmpty && likes.isEmpty) return const <MusicShelf>[];
+    await _useVideo(source);
     final artists = MusicRecommendationEngine.topAffinityArtists(
       history: listens,
       favorites: likes,
@@ -165,104 +194,85 @@ class MusicRepository {
       for (final artist in artists)
         listens.followedBy(likes).firstWhere((t) => t.artist.trim() == artist),
     ];
-    final shelves = <MusicShelf>[];
-    try {
-      final trending = await loadShelfTracks(
-        '',
-        source: source,
-        refresh: refresh,
-      );
-      final excluded = {
-        for (final track in trending.followedBy(seeds))
-          (track.provider, track.id),
-      };
-      final recent = {
-        for (final track in listens.take(20)) (track.provider, track.id),
-      };
-      for (final seed in seeds) {
-        final candidates = await fetchRelatedSongs(seed);
-        final fresh = <MusicTrack>[];
-        final repeats = <MusicTrack>[];
-        for (final track in candidates) {
-          final key = (track.provider, track.id);
-          if (excluded.contains(key)) continue;
-          (recent.contains(key) ? repeats : fresh).add(track);
-          if (fresh.length == 15) break;
-        }
-        if (fresh.length < 3) fresh.addAll(repeats.take(15 - fresh.length));
-        if (fresh.isEmpty) continue;
-        excluded.addAll(fresh.map((t) => (t.provider, t.id)));
-        shelves.add(
-          MusicShelf(
-            title: seed.artist,
-            kind: MusicShelfKind.related,
-            tracks: fresh,
-          ),
+    final failures = _ShelfFailures();
+    final trending =
+        chart ??
+        await failures.collect(
+          loadShelfTracks('', source: source, refresh: refresh),
         );
+    final excluded = {
+      for (final track in trending.followedBy(seeds))
+        (track.provider, track.id),
+    };
+    final recent = {
+      for (final track in listens.take(20)) (track.provider, track.id),
+    };
+    final shelves = <MusicShelf>[];
+    for (final seed in seeds) {
+      if (failures.blocked) break;
+      final candidates = await failures.collect(
+        fetchRelatedSongs(seed, refresh: refresh),
+      );
+      final fresh = <MusicTrack>[];
+      final repeats = <MusicTrack>[];
+      for (final track in candidates) {
+        final key = (track.provider, track.id);
+        if (excluded.contains(key)) continue;
+        (recent.contains(key) ? repeats : fresh).add(track);
+        if (fresh.length == 15) break;
       }
-      return shelves;
-    } on YouTubeApiException catch (error) {
-      if (error.kind == YouTubeApiErrorKind.invalidKey ||
-          error.kind == YouTubeApiErrorKind.restricted ||
-          error.kind == YouTubeApiErrorKind.apiDisabled ||
-          error.kind == YouTubeApiErrorKind.notConfigured) {
-        rethrow;
-      }
-      return shelves;
-    } on MusicRateLimitException {
-      return shelves;
-    } on http.ClientException {
-      return shelves;
-    } on TimeoutException {
-      return shelves;
-    } on IOException {
-      return shelves;
-    } on FormatException {
-      return shelves;
+      if (fresh.length < 3) fresh.addAll(repeats.take(15 - fresh.length));
+      if (fresh.isEmpty) continue;
+      excluded.addAll(fresh.map((t) => (t.provider, t.id)));
+      shelves.add(
+        MusicShelf(
+          title: seed.artist,
+          kind: MusicShelfKind.related,
+          tracks: fresh,
+        ),
+      );
     }
+    return failures.finish(shelves);
   });
 
   Future<List<MusicShelf>> loadExploreShelves({
     MusicSourceType? source,
     bool refresh = false,
   }) => _cache.request(() async {
-    final tracks = await loadShelfTracks('', source: source, refresh: refresh);
-    if (!await _useVideo(source)) {
-      final soundtrack = await loadShelfTracks(
-        'anime ost',
-        source: source,
-        refresh: refresh,
-      );
-      return [
-        if (tracks.isNotEmpty)
-          MusicShelf(
-            title: 'Audius',
-            kind: MusicShelfKind.audius,
-            tracks: tracks,
-          ),
-        if (soundtrack.isNotEmpty)
-          MusicShelf(
-            title: 'Anime OST',
-            kind: MusicShelfKind.soundtrack,
-            tracks: soundtrack,
-          ),
-      ];
-    }
-    final japan = await _dataApi.fetchTrendingMusic(
-      regionCode: 'JP',
-      refresh: refresh,
+    final youtube = await _useVideo(source);
+    final failures = _ShelfFailures();
+    final tracks = await failures.collect(
+      loadShelfTracks('', source: source, refresh: refresh),
     );
-    _rememberTracks(japan);
-    return [
+    final other = failures.blocked
+        ? const <MusicTrack>[]
+        : await failures.collect(
+            youtube
+                ? _dataApi.fetchTrendingMusic(
+                    regionCode: 'JP',
+                    refresh: refresh,
+                  )
+                : loadShelfTracks(
+                    'anime ost',
+                    source: source,
+                    refresh: refresh,
+                  ),
+          );
+    if (youtube) _rememberTracks(other);
+    return failures.finish([
       if (tracks.isNotEmpty)
         MusicShelf(
-          title: 'Indonesia',
-          kind: MusicShelfKind.indonesia,
+          title: youtube ? 'Indonesia' : 'Audius',
+          kind: youtube ? MusicShelfKind.indonesia : MusicShelfKind.audius,
           tracks: tracks,
         ),
-      if (japan.isNotEmpty)
-        MusicShelf(title: 'Japan', kind: MusicShelfKind.japan, tracks: japan),
-    ];
+      if (other.isNotEmpty)
+        MusicShelf(
+          title: youtube ? 'Japan' : 'Anime OST',
+          kind: youtube ? MusicShelfKind.japan : MusicShelfKind.soundtrack,
+          tracks: other,
+        ),
+    ]);
   });
 
   Future<MusicSearchResult> searchAll(
@@ -360,7 +370,10 @@ class MusicRepository {
     );
   });
 
-  Future<List<MusicTrack>> _audiusArtistTracks(String artist, {bool refresh = false}) async {
+  Future<List<MusicTrack>> _audiusArtistTracks(
+    String artist, {
+    bool refresh = false,
+  }) async {
     final tracks = await audius.load(artist, refresh: refresh);
     final label = artist.toLowerCase();
     return tracks
@@ -368,49 +381,59 @@ class MusicRepository {
         .toList(growable: false);
   }
 
-  Future<MusicAlbum?> fetchAlbumOrPlaylist(String browseId) => _cache.request(
-    () async {
-      if (browseId.startsWith('audius:')) {
-        final tracks = await audius.playlistTracks(browseId.substring(7));
-        return MusicAlbum(
-          id: browseId,
-          title: '',
-          artist: 'Audius',
-          isPlaylist: true,
-          tracks: tracks,
-        );
-      }
-      if (browseId.trim().isEmpty || !await _dataApi.configured()) return null;
-      return _dataApi.fetchPlaylist(
-        browseId.trim().replaceFirst(RegExp(r'^VL'), ''),
-      );
-    },
-  );
-
-  Future<List<MusicTrack>> fetchRelatedSongs(MusicTrack track, {bool refresh = false}) =>
+  Future<MusicAlbum?> fetchAlbumOrPlaylist(String browseId) =>
       _cache.request(() async {
-        if (track.isYouTube && !await _dataApi.configured()) {
-          return const <MusicTrack>[];
+        if (browseId.startsWith('audius:')) {
+          final tracks = await audius.playlistTracks(browseId.substring(7));
+          return MusicAlbum(
+            id: browseId,
+            title: '',
+            artist: 'Audius',
+            isPlaylist: true,
+            tracks: tracks,
+          );
         }
-        final key = 'related:${track.provider}:${track.id}';
-        return _cache.getOrLoad(key, () async {
-          if (track.isAudius) {
-            final related = await audius.related(track);
-            if (related.isNotEmpty) return related;
-            final tracks = await _audiusArtistTracks(track.artist, refresh: refresh);
-            return tracks
-                .where((t) => t.id != track.id)
-                .toList(growable: false);
-          }
-          var channel = track.artistId;
-          if (channel == null) {
-            final metadata = await _dataApi.fetchVideosByIds([track.id], refresh: refresh);
-            channel = metadata.firstOrNull?.artistId;
-            if (channel == null) return const <MusicTrack>[];
-          }
-          return _dataApi.relatedUploads(channel, track.id, refresh: refresh);
-        }, ttl: const Duration(minutes: 10), refresh: refresh);
+        if (browseId.trim().isEmpty) return null;
+        await _useVideo(MusicSourceType.youtube);
+        return _dataApi.fetchPlaylist(
+          browseId.trim().replaceFirst(RegExp(r'^VL'), ''),
+        );
       });
+
+  Future<List<MusicTrack>> fetchRelatedSongs(
+    MusicTrack track, {
+    bool refresh = false,
+  }) => _cache.request(() async {
+    if (track.isYouTube && !await _dataApi.configured()) {
+      return const <MusicTrack>[];
+    }
+    final key = 'related:${track.provider}:${track.id}';
+    return _cache.getOrLoad(
+      key,
+      () async {
+        if (track.isAudius) {
+          final related = await audius.related(track);
+          if (related.isNotEmpty) return related;
+          final tracks = await _audiusArtistTracks(
+            track.artist,
+            refresh: refresh,
+          );
+          return tracks.where((t) => t.id != track.id).toList(growable: false);
+        }
+        var channel = track.artistId;
+        if (channel == null) {
+          final metadata = await _dataApi.fetchVideosByIds([
+            track.id,
+          ], refresh: refresh);
+          channel = metadata.firstOrNull?.artistId;
+          if (channel == null) return const <MusicTrack>[];
+        }
+        return _dataApi.relatedUploads(channel, track.id, refresh: refresh);
+      },
+      ttl: const Duration(minutes: 10),
+      refresh: refresh,
+    );
+  });
 
   Future<MusicRequestMetadata> fetchRequestMetadata(MusicTrack track) =>
       _cache.getOrLoad(

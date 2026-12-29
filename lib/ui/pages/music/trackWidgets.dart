@@ -23,20 +23,26 @@ class MusicSourcePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final id = Localizations.localeOf(context).languageCode == 'id';
+    final loc = AppLocalizations.of(context);
     return PopupMenuButton<MusicSourceType>(
-      tooltip: id ? 'Sumber musik' : 'Music source',
+      tooltip: loc.musicSourcePicker,
       initialValue: source,
-      icon: Icon(
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(AppSpacing.touchTarget),
+        visualDensity: VisualDensity.standard,
+      ),
+      icon: AppIcon(
         source == MusicSourceType.audius
             ? Icons.graphic_eq_rounded
             : Icons.smart_display_outlined,
+        size: AppIconSize.md,
+        color: context.appColors.text,
       ),
       onSelected: onChanged,
       itemBuilder: (_) => [
         PopupMenuItem(
           value: MusicSourceType.youtube,
-          child: Text(id ? 'Video YouTube' : 'YouTube video'),
+          child: Text(loc.musicYoutubeVideo),
         ),
         PopupMenuItem(
           value: MusicSourceType.audius,

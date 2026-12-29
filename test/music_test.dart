@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -14,6 +15,7 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
+import 'package:kumaanime/ui/pages/music/musicErrors.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/music/playback.dart';
 import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
@@ -30,6 +32,8 @@ import 'package:kumaanime/ui/pages/music/musicPlayer.dart';
 import 'package:kumaanime/ui/pages/music/musicFullPlayer.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:provider/provider.dart';
+
+import 'nova_capture.dart';
 
 Map<String, Object> _track(String id) => {
   'id': id,
@@ -1133,11 +1137,18 @@ void main() {
   testWidgets(
     'missing API key shows retry without silently switching providers',
     (tester) async {
+      await tester.runAsync(loadNovaFonts);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.padding = const FakeViewPadding(top: 48, bottom: 24);
+      tester.view.viewPadding = tester.view.padding;
+      addTearDown(tester.view.reset);
       final music = await widgetMusic();
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: music,
           child: MaterialApp(
+            debugShowCheckedModeBanner: false,
             theme: AppTheme.build(appTheme),
             locale: const Locale('en'),
             localizationsDelegates: const [
@@ -1154,15 +1165,406 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('YouTube is not available with this app configuration.'),
+        find.text('YouTube is not available in this version of Nova.'),
         findsOneWidget,
       );
       expect(find.byTooltip('Music source'), findsOneWidget);
       expect(find.text('Audius audio'), findsNothing);
+      expect(find.text('New playlist'), findsOneWidget);
+      await captureNova(tester, '07-music-empty');
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(requests, isEmpty);
       expect(music.current, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('a pending chart cannot block local playlists or change tabs', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 710);
+    addTearDown(tester.view.reset);
+    await tester.runAsync(loadNovaFonts);
+    final storage = await Hive.openBox('pending_chart', bytes: Uint8List(0));
+    final chart = Completer<http.Response>();
+    final music = MusicController(
+      storage: storage,
+      playback: _Playback(),
+      catalog: controller.catalog,
+      repository: MusicRepository(
+        audiusCatalog: controller.catalog,
+        dataApi: YouTubeDataApiClient(
+          apiKey: 'test-only',
+          client: MockClient((request) async {
+            requests.add(request.url);
+            return chart.future;
+          }),
+        ),
+      ),
+    );
+    addTearDown(() async {
+      music.dispose();
+      await storage.close();
+    });
+    const playlist = 'Musik untuk perjalanan pulang di malam hari';
+    music.createPlaylist(playlist, [MusicTrack.fromApi(_track('A'))!]);
+    final colors = AppColors.create(
+      brightness: Brightness.light,
+      accent: const Color(0xff007f76),
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: music,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.build(colors, fontFamily: 'NotoSans'),
+          locale: const Locale('id'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(1.6),
+              disableAnimations: true,
+            ),
+            child: child!,
+          ),
+          home: const Scaffold(body: MusicPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(KumaShimmer), findsOneWidget);
+    expect(requests.single.pathSegments.last, 'videos');
+    await captureNova(tester, '07-music-loading-id');
+    expect(find.text('Koleksimu'), findsOneWidget);
+    await tester.ensureVisible(find.text('Playlist').last);
+    await tester.tap(find.text('Playlist').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Playlist baru'), findsOneWidget);
+    chart.complete(http.Response('Access denied', 403));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('YouTube'), findsNothing);
+    expect(find.text(playlist), findsOneWidget);
+    await tester.tap(find.text(playlist));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Soundtrack A'));
+    await tester.tap(find.text('Soundtrack A'));
+    await tester.pumpAndSettle();
+    expect(music.current?.id, 'A');
+    expect(requests, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('Music failures are localized without provider diagnostics', () async {
+    for (final code in ['en', 'id']) {
+      final loc = await AppLocalizations.delegate.load(Locale(code));
+      String message(YouTubeApiErrorKind kind) =>
+          musicErrorMessage(loc, YouTubeApiException(kind, statusCode: 403));
+      expect(message(YouTubeApiErrorKind.quotaExceeded), loc.musicApiQuota);
+      expect(message(YouTubeApiErrorKind.timeout), loc.musicApiTimeout);
+      expect(message(YouTubeApiErrorKind.network), loc.musicListError);
+      expect(
+        message(YouTubeApiErrorKind.restricted),
+        contains(code == 'id' ? 'memverifikasi Nova' : 'verify Nova'),
+      );
+      expect(
+        message(YouTubeApiErrorKind.accessDenied),
+        isNot(message(YouTubeApiErrorKind.restricted)),
+      );
+      final diagnostics = RegExp(
+        r'\b(api|key|403|exception|kunci|project)\b',
+        caseSensitive: false,
+      );
+      for (final kind in YouTubeApiErrorKind.values) {
+        expect(message(kind), isNot(matches(diagnostics)));
+      }
+      expect(
+        musicErrorMessage(loc, StateError('sensitive')),
+        loc.musicListError,
+      );
+    }
+  });
+
+  testWidgets(
+    'YouTube access failure leaves the library, artist and search usable',
+    (tester) async {
+      await tester.runAsync(loadNovaFonts);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final storage = await Hive.openBox('music_denied', bytes: Uint8List(0));
+      var chartAvailable = false;
+      final music = MusicController(
+        storage: storage,
+        playback: _Playback(),
+        catalog: controller.catalog,
+        repository: MusicRepository(
+          audiusCatalog: controller.catalog,
+          dataApi: YouTubeDataApiClient(
+            apiKey: 'test-only',
+            client: MockClient((request) async {
+              requests.add(request.url);
+              if (chartAvailable && request.url.path.endsWith('/videos')) {
+                return http.Response(
+                  jsonEncode({
+                    'items': [
+                      {
+                        'id': 'soundtrackA',
+                        'snippet': {
+                          'title': 'Better in Blue',
+                          'channelTitle': 'Kite House',
+                          'categoryId': '10',
+                          'thumbnails': {
+                            'high': {
+                              'url': 'https://library.invalid/fantasy.webp',
+                            },
+                          },
+                        },
+                        'contentDetails': {'duration': 'PT3M12S'},
+                        'status': {
+                          'privacyStatus': 'public',
+                          'embeddable': true,
+                        },
+                      },
+                    ],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(
+                jsonEncode({
+                  'error': {
+                    'message': 'secret-project',
+                    'details': [
+                      {'reason': 'API_KEY_ANDROID_APP_BLOCKED'},
+                    ],
+                  },
+                }),
+                403,
+              );
+            }),
+          ),
+        ),
+      );
+      addTearDown(() async {
+        music.dispose();
+        await storage.close();
+      });
+      music.preferences.dynamicColors = false;
+      final app = ChangeNotifierProvider.value(
+        value: music,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.build(appTheme, fontFamily: 'NotoSans'),
+          locale: const Locale('en'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: MusicPage(),
+            bottomNavigationBar: MusicMiniPlayer(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(app);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('verify Nova'), findsOneWidget);
+      expect(find.text('New playlist'), findsOneWidget);
+      await captureNova(tester, '07-music-denied-empty');
+      final songs = <MusicTrack>[];
+      // Prime the same image providers as FluentPoster with local test art.
+      for (final (id, title, artist) in [
+        ('galaxy', 'After Midnight', 'Orbit Lane'),
+        ('fantasy', 'Paper Lanterns', 'Mira June'),
+        ('neon', 'Night Train', 'City Signals'),
+        ('anime', 'Blue Horizon', 'Summer Club'),
+      ]) {
+        final art = 'https://library.invalid/$id.webp';
+        final track = MusicTrack.fromStorage({
+          'id': id,
+          'title': title,
+          'artist': artist,
+          'art': art,
+          'path': '/artist/$id',
+          'seconds': 192,
+        })!;
+        songs.add(track);
+        final keys = <Object>[];
+        await tester.runAsync(() async {
+          final bytes = File('assets/decorations/banners/$id.webp')
+              .readAsBytesSync();
+          final image = await decodeImageFromList(bytes);
+          for (final size in [32, 64, 96, 128, 160, 224]) {
+            final key = await ResizeImage.resizeIfNeeded(
+              size,
+              null,
+              CachedNetworkImageProvider(art),
+            ).obtainKey(ImageConfiguration.empty);
+            imageCache.putIfAbsent(
+              key,
+              () => OneFrameImageStreamCompleter(
+                Future.value(ImageInfo(image: image.clone())),
+              ),
+            );
+            keys.add(key);
+          }
+          image.dispose();
+        });
+        addTearDown(() {
+          for (final key in keys) {
+            imageCache.evict(key);
+          }
+        });
+        await music.start([track], 0);
+      }
+      await music.pause();
+      music.position.value = 42000;
+      music.favorite(songs.first);
+      music.createPlaylist('Night rides', songs);
+      await tester.pumpAndSettle();
+      expect(requests.single.pathSegments.last, 'videos');
+      expect(find.textContaining('secret-project'), findsNothing);
+      expect(find.textContaining('API_KEY'), findsNothing);
+      expect(find.textContaining('verify Nova'), findsOneWidget);
+      expect(find.text('Recently played'), findsOneWidget);
+      expect(find.text('Continue listening'), findsOneWidget);
+      expect(find.byType(MusicMiniPlayer), findsOneWidget);
+      expect(find.text('Your library'), findsOneWidget);
+      await captureNova(tester, '07-music-denied');
+      final discovery = find
+          .descendant(
+            of: find.byType(MusicPage),
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Favorite artists'),
+        220,
+        scrollable: discovery,
+        maxScrolls: 8,
+      );
+      expect(find.text('Favorite artists'), findsOneWidget);
+      await tester.pumpAndSettle();
+      final artist = find.descendant(
+        of: find.ancestor(
+          of: find.text('Favorite artists'),
+          matching: find.byType(AppRail),
+        ),
+        matching: find.text('Orbit Lane'),
+      );
+      await tester.ensureVisible(artist);
+      await tester.tap(artist);
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicArtistPage), findsOneWidget);
+      expect(find.text('After Midnight'), findsOneWidget);
+      expect(requests.last.host, 'api.audius.co');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byTooltip('Music settings'),
+        -220,
+        scrollable: discovery,
+        maxScrolls: 8,
+      );
+      await tester.pumpAndSettle();
+      chartAvailable = true;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Better in Blue'), findsOneWidget);
+      expect(find.textContaining('verify Nova'), findsNothing);
+      await captureNova(tester, '07-music');
+      for (final width in [320.0, 360.0, 412.0, 430.0, 768.0]) {
+        tester.view.physicalSize = Size(width, 852);
+        await tester.pumpAndSettle();
+        final title = tester.getRect(find.text('Better in Blue'));
+        expect(title.left, greaterThanOrEqualTo(0));
+        expect(title.right, lessThanOrEqualTo(width));
+        expect(
+          tester.getSize(find.byTooltip('Music source')).shortestSide,
+          greaterThanOrEqualTo(48),
+        );
+      }
+      tester.view.physicalSize = const Size(393, 852);
+      await tester.pumpAndSettle();
+      chartAvailable = false;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Better in Blue'), findsOneWidget);
+      expect(find.textContaining('verify Nova'), findsOneWidget);
+      final playlist = find.text('Night rides');
+      await tester.scrollUntilVisible(
+        playlist,
+        220,
+        scrollable: discovery,
+        maxScrolls: 8,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(playlist);
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicCollectionPage), findsOneWidget);
+      expect(find.text('Add songs'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('History').last);
+      await tester.tap(find.text('History').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Clear history'), findsOneWidget);
+      expect(find.text('Paper Lanterns'), findsOneWidget);
+      expect(requests, hasLength(4));
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        -220,
+        scrollable: discovery,
+        maxScrolls: 8,
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.enterText(find.byType(TextField), 'night');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(requests.map((uri) => uri.pathSegments.last), [
+        'videos',
+        'search',
+        'videos',
+        'videos',
+        'search',
+      ]);
+      expect(find.text('Night rides'), findsOneWidget);
+      expect(find.text('Night Train'), findsOneWidget);
+      expect(find.text('Paper Lanterns'), findsNothing);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Night Train'));
+      await tester.tap(find.text('Night Train'));
+      await tester.pumpAndSettle();
+      expect(music.current?.id, 'neon');
+      await tester.ensureVisible(find.text('Night rides'));
+      await tester.tap(find.text('Night rides'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add songs'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Paper');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('verify Nova'), findsOneWidget);
+      expect(find.text('Paper Lanterns'), findsOneWidget);
+      await tester.tap(find.byTooltip('Remove from playlist'));
+      await tester.pumpAndSettle();
+      expect(music.playlists['Night rides']!.map((track) => track.id), [
+        'galaxy',
+        'neon',
+        'anime',
+      ]);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1288,7 +1690,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Soundtrack A'), findsWidgets);
     expect(
-      find.text('YouTube is not available with this app configuration.'),
+      find.text('YouTube is not available in this version of Nova.'),
       findsNothing,
     );
     expect(

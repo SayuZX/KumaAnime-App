@@ -20,29 +20,22 @@ class _QuickPicks extends StatelessWidget {
       builder: (context, constraints) {
         final pages = (count + 3) ~/ 4;
         final columns = (constraints.maxWidth ~/ 340).clamp(1, pages);
-        final peek = pages > columns && constraints.maxWidth > 316 ? 36 : 0;
+        final peek = pages > columns && constraints.maxWidth > 340 ? 24 : 0;
         final width = (constraints.maxWidth - peek) / columns;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      loc.musicQuickPicks,
-                      style: colors.typography.title.copyWith(
-                        fontSize: 23,
-                        letterSpacing: -.6,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    tracks.first.isAudius ? 'Audius' : 'YouTube',
-                    style: colors.typography.caption,
-                  ),
-                ],
+              padding: const EdgeInsets.only(
+                top: AppSpacing.lg,
+                bottom: AppSpacing.xs,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  loc.musicQuickPicks,
+                  style: colors.typography.title,
+                ),
               ),
             ),
             SizedBox(
@@ -68,7 +61,6 @@ class _QuickPicks extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
           ],
         );
       },
@@ -169,7 +161,7 @@ class _QuickPickRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: colors.typography.bodyStrong.copyWith(
-                          fontSize: 16,
+                          fontSize: 15,
                           height: 1.3,
                           color: active ? colors.accent : colors.text,
                         ),

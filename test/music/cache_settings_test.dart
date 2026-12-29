@@ -74,41 +74,46 @@ MusicRepository _repository({
 }
 
 void main() {
-  test('changing sources during a filtered search drops the old filter', () async {
-    final pending = Completer<http.Response>();
-    final repo = _repository(
-      youtube: (request) async {
-        if (request.url.path.endsWith('/search')) return pending.future;
-        return _items([_video(_seed)]);
-      },
-      audius: (_) async => _audius(),
-    );
-    final discovery = MusicDiscoveryController(repo);
-    addTearDown(discovery.dispose);
-    await discovery.value.results!;
-    discovery.select(
-      MusicSection.search,
-      'night',
-      filter: MusicSearchFilter.videos,
-    );
-    final previous = discovery.value.richSearch!;
-    discovery.changeSource(MusicSourceType.audius, '  day  ');
-    final current = discovery.value;
-    expect(current.filter, MusicSearchFilter.all);
-    expect(current.query, 'day');
-    expect((await current.richSearch!).songs.map((t) => t.id), ['A', 'B']);
-    pending.complete(_items([
-      {
-        'id': {'videoId': _seed},
-      },
-    ]));
-    await previous;
-    expect(discovery.value.source, MusicSourceType.audius);
-    expect((await discovery.value.richSearch!).query, 'day');
-    discovery.select(MusicSection.search, '   ');
-    expect(discovery.value.shelf, MusicSection.trending);
-    expect((await discovery.value.results!).first.isAudius, isTrue);
-  });
+  test(
+    'changing sources during a filtered search drops the old filter',
+    () async {
+      final pending = Completer<http.Response>();
+      final repo = _repository(
+        youtube: (request) async {
+          if (request.url.path.endsWith('/search')) return pending.future;
+          return _items([_video(_seed)]);
+        },
+        audius: (_) async => _audius(),
+      );
+      final discovery = MusicDiscoveryController(repo);
+      addTearDown(discovery.dispose);
+      await discovery.value.results!;
+      discovery.select(
+        MusicSection.search,
+        'night',
+        filter: MusicSearchFilter.videos,
+      );
+      final previous = discovery.value.richSearch!;
+      discovery.changeSource(MusicSourceType.audius, '  day  ');
+      final current = discovery.value;
+      expect(current.filter, MusicSearchFilter.all);
+      expect(current.query, 'day');
+      expect((await current.richSearch!).songs.map((t) => t.id), ['A', 'B']);
+      pending.complete(
+        _items([
+          {
+            'id': {'videoId': _seed},
+          },
+        ]),
+      );
+      await previous;
+      expect(discovery.value.source, MusicSourceType.audius);
+      expect((await discovery.value.richSearch!).query, 'day');
+      discovery.select(MusicSection.search, '   ');
+      expect(discovery.value.shelf, MusicSection.trending);
+      expect((await discovery.value.results!).first.isAudius, isTrue);
+    },
+  );
 
   test('explicit audio and YouTube catalogs stay isolated with valid YouTube credentials', () async {
     final calls = <String>[];
@@ -390,6 +395,48 @@ void main() {
       expect(featuredCalls, 1);
     },
   );
+
+  test('a broken Audius chart does not cancel the soundtrack shelf', () async {
+    final repo = _repository(
+      youtube: (_) async => fail('No cross-provider fallback'),
+      audius: (request) async {
+        if (request.url.path.endsWith('/trending')) return _json({}, 404);
+        expect(request.url.queryParameters['query'], 'anime ost');
+        return _audius();
+      },
+    );
+    final shelves = await repo.loadExploreShelves(
+      source: MusicSourceType.audius,
+    );
+    expect(shelves.single.kind, MusicShelfKind.soundtrack);
+    expect(shelves.single.tracks.map((track) => track.title), [
+      'Day A',
+      'Day B',
+    ]);
+  });
+
+  test('working recommendations survive a missing regional chart', () async {
+    final repo = _repository(
+      youtube: (_) async => fail('No cross-provider fallback'),
+      audius: (request) async {
+        if (request.url.path.endsWith('/trending')) return _json({}, 404);
+        expect(request.url.path, '/v1/tracks/A/related');
+        return _audius();
+      },
+    );
+    final seed = MusicTrack.fromStorage({
+      'id': 'A',
+      'artist': 'Artist',
+      'title': 'Day A',
+      'path': '/artist/A',
+      'seconds': 180,
+    })!;
+    final shelves = await repo.loadHomeShelves(
+      source: MusicSourceType.audius,
+      favorites: [seed],
+    );
+    expect(shelves.single.tracks.single.id, 'B');
+  });
 
   test(
     'YouTube recommendations never cross providers or hide auth failures',

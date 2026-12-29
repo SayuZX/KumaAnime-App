@@ -44,14 +44,37 @@ class _MusicArtistPageState extends State<MusicArtistPage> {
         source: widget.source,
       );
 
+  List<MusicTrack> _savedTracks(MusicController music) {
+    final youtube = widget.source == MusicSourceType.youtube;
+    final artist = widget.artistName.trim().toLowerCase();
+    final seen = <String>{};
+    return [
+      for (final track
+          in music.favorites
+              .followedBy(music.history)
+              .followedBy(music.playlists.values.expand((tracks) => tracks)))
+        if (track.isYouTube == youtube &&
+            (widget.artistId.isNotEmpty && track.artistId != null
+                ? track.artistId == widget.artistId
+                : track.artist.trim().toLowerCase() == artist) &&
+            seen.add(track.id))
+          track,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
+    context.select(
+      (MusicController m) => (m.tasteRevision, m.playlistsRevision),
+    );
     return FutureBuilder<MusicArtist?>(
       future: _artist,
       builder: (context, snapshot) {
         final artist = snapshot.data;
         final songs = artist?.topSongs ?? const <MusicTrack>[];
+        final fallback =
+            snapshot.connectionState == ConnectionState.done && songs.isEmpty;
         final albums = artist?.albums ?? const <MusicAlbum>[];
         final singles = artist?.singles ?? const <MusicAlbum>[];
         final related = artist?.relatedArtists ?? const <MusicArtist>[];
@@ -65,10 +88,15 @@ class _MusicArtistPageState extends State<MusicArtistPage> {
               ? artist.thumbnail
               : widget.thumbnail,
           artist: true,
-          tracks: songs,
+          savedArtistTracks: fallback,
+          tracks: fallback
+              ? _savedTracks(context.read<MusicController>())
+              : songs,
           loading: snapshot.connectionState != ConnectionState.done,
           error: snapshot.error,
-          retry: () => setState(() => _artist = _load()),
+          retry: () => setState(() {
+            _artist = _load()..ignore();
+          }),
           shelves: [
             if (albums.isNotEmpty)
               MusicShelf(title: loc.musicCollections, albums: albums),
@@ -195,7 +223,9 @@ class _MusicCollectionPageState extends State<MusicCollectionPage> {
           tracks: album?.tracks ?? const [],
           loading: snapshot.connectionState != ConnectionState.done,
           error: snapshot.error,
-          retry: () => setState(() => _album = _load()),
+          retry: () => setState(() {
+            _album = _load()..ignore();
+          }),
         );
       },
     );
@@ -210,6 +240,7 @@ class _MusicDetail extends StatelessWidget {
     this.thumbnail = '',
     this.artworkTag,
     this.artist = false,
+    this.savedArtistTracks = false,
     this.local = false,
     this.editing = false,
     this.collage = false,
@@ -226,6 +257,7 @@ class _MusicDetail extends StatelessWidget {
   final String thumbnail;
   final Object? artworkTag;
   final bool artist;
+  final bool savedArtistTracks;
   final bool local;
   final bool editing;
   final bool collage;
@@ -247,8 +279,8 @@ class _MusicDetail extends StatelessWidget {
     final side = size.height < 500
         ? 96.0
         : artist
-        ? 156.0
-        : (size.width * .55).clamp(156.0, 240.0);
+        ? 144.0
+        : (size.width * .46).clamp(140.0, 196.0);
     final byline =
         subtitle ??
         (tracks.firstOrNull?.isAudius == true ? 'Audius' : 'YouTube');
@@ -256,20 +288,15 @@ class _MusicDetail extends StatelessWidget {
       0,
       (total, track) => total + track.seconds,
     );
-    final id = loc.localeName.startsWith('id');
     final hours = seconds ~/ 3600;
     final minutes = seconds ~/ 60 % 60;
     final duration = seconds < 60
         ? musicTime(seconds)
         : [
-            if (hours > 0) '$hours${id ? 'j' : 'h'}',
-            if (minutes > 0) '$minutes${id ? ' mnt' : 'm'}',
+            if (hours > 0) loc.musicHoursShort(hours),
+            if (minutes > 0) loc.musicMinutesShort(minutes),
           ].join(' ');
-    final songCount = id
-        ? '${tracks.length} lagu'
-        : tracks.length == 1
-        ? '1 song'
-        : '${tracks.length} songs';
+    final songCount = loc.musicSongCount(tracks.length);
     final artwork = local || collage
         ? PlaylistCollageCover(name: title, tracks: tracks, size: side)
         : FluentPoster(
@@ -307,23 +334,20 @@ class _MusicDetail extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(
-                              artist ? side / 2 : 20,
+                              artist ? side / 2 : AppRadius.md,
                             ),
                             boxShadow: AppTokens.shadow(2),
                           ),
                           child: artwork,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: AppSpacing.lg),
                     ],
                     Semantics(
                       header: true,
                       child: Text(
                         title,
-                        style: type.title.copyWith(
-                          fontSize: 24,
-                          letterSpacing: -.6,
-                        ),
+                        style: type.title.copyWith(fontSize: 21),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -331,7 +355,7 @@ class _MusicDetail extends StatelessWidget {
                     if (!local)
                       Text(
                         byline,
-                        style: type.subtitle,
+                        style: type.bodySub,
                         textAlign: TextAlign.center,
                       ),
                     if (tracks.isNotEmpty) ...[
@@ -345,59 +369,79 @@ class _MusicDetail extends StatelessWidget {
                     if (local)
                       TextButton.icon(
                         icon: const Icon(Icons.add_rounded),
-                        label: Text(id ? 'Tambah lagu' : 'Add songs'),
+                        label: Text(loc.musicAddTracks),
                         onPressed: () => _addSongs(context, music, title),
                       ),
                     if (!editing && tracks.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: FilledButton.tonalIcon(
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 56),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
+                      LayoutBuilder(
+                        builder: (context, bounds) {
+                          final save = !local && !artist;
+                          final stacked =
+                              bounds.maxWidth - (save ? 56 : 0) <
+                              MediaQuery.textScalerOf(context).scale(14) * 18;
+                          final shuffle = FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(
+                                0,
+                                AppSpacing.touchTarget,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: const NovaIcon(NovaIcons.shuffle),
+                            label: Text(
+                              loc.musicShuffle,
+                              textAlign: TextAlign.center,
+                            ),
+                            onPressed: () =>
+                                music.playCollection(tracks, shuffled: true),
+                          );
+                          return Row(
+                            spacing: AppSpacing.sm,
+                            children: [
+                              if (stacked)
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    spacing: AppSpacing.sm,
+                                    children: [
+                                      _CollectionPlay(tracks),
+                                      shuffle,
+                                    ],
+                                  ),
+                                )
+                              else ...[
+                                Expanded(child: _CollectionPlay(tracks)),
+                                Expanded(child: shuffle),
+                              ],
+                              if (save)
+                                AppIconButton(
+                                  backgroundColor: context.appColors.layer,
+                                  tooltip: loc.accountSave,
+                                  icon: NovaIcons.add,
+                                  onPressed: () async {
+                                    final name = await showCreatePlaylistDialog(
+                                      context,
+                                      music,
+                                      initialValue: title.characters
+                                          .take(60)
+                                          .toString(),
+                                    );
+                                    if (!context.mounted || name == null)
+                                      return;
+                                    music.createPlaylist(name, tracks);
+                                    AppNotification.success(
+                                      '${loc.musicPlaylists} · $name',
+                                    );
+                                  },
                                 ),
-                                shape: const StadiumBorder(),
-                              ),
-                              icon: const Icon(Icons.shuffle_rounded),
-                              label: Text(
-                                loc.musicShuffle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onPressed: () =>
-                                  music.playCollection(tracks, shuffled: true),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(child: _CollectionPlay(tracks)),
-                          if (!local && !artist) ...[
-                            const SizedBox(width: 10),
-                            AppIconButton(
-                              size: 56,
-                              backgroundColor: context.appColors.layer,
-                              tooltip: loc.accountSave,
-                              icon: Icons.add_rounded,
-                              onPressed: () async {
-                                final name = await showCreatePlaylistDialog(
-                                  context,
-                                  music,
-                                  initialValue: title.characters
-                                      .take(60)
-                                      .toString(),
-                                );
-                                if (!context.mounted || name == null) return;
-                                music.createPlaylist(name, tracks);
-                                AppNotification.success(
-                                  '${loc.musicPlaylists} · $name',
-                                );
-                              },
-                            ),
-                          ],
-                        ],
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ],
@@ -425,34 +469,28 @@ class _MusicDetail extends StatelessWidget {
             else if (error != null || (tracks.isEmpty && shelves.isEmpty))
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: gutter,
-                    vertical: AppSpacing.xxl,
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        error != null
-                            ? musicErrorMessage(loc, error)
-                            : local
-                            ? (id
-                                  ? 'Belum ada lagu dalam playlist ini.'
-                                  : 'No songs in this playlist yet.')
-                            : loc.musicEmpty,
-                        style: type.bodySub,
-                        textAlign: TextAlign.center,
-                      ),
-                      if (retry != null)
-                        AppButton.text(label: loc.retry, onPressed: retry),
-                    ],
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
+                  child: NovaFeedback(
+                    icon: NovaIcons.music,
+                    compact: tracks.isNotEmpty,
+                    error: error != null,
+                    message: error != null
+                        ? musicErrorMessage(loc, error)
+                        : local
+                        ? (loc.musicEmptyPlaylist)
+                        : loc.musicEmpty,
+                    actionLabel: retry == null ? null : loc.retry,
+                    onAction: retry,
                   ),
                 ),
-              )
-            else ...[
+              ),
+            if (!loading && (tracks.isNotEmpty || shelves.isNotEmpty)) ...[
               if (artist && tracks.isNotEmpty)
                 SliverToBoxAdapter(
                   child: AppSectionHeading(
-                    title: loc.musicUploads,
+                    title: savedArtistTracks
+                        ? (loc.musicLocalLibrary)
+                        : loc.musicUploads,
                     gutter: gutter,
                   ),
                 ),
@@ -512,11 +550,15 @@ class _CollectionPlay extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: colors.text,
         foregroundColor: colors.background,
-        minimumSize: const Size(0, 56),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: const Size(0, AppSpacing.touchTarget),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
         shape: const StadiumBorder(),
       ),
-      icon: Icon(pause ? Icons.pause_rounded : Icons.play_arrow_rounded),
+      icon: NovaIcon(
+        pause ? NovaIcons.pause : NovaIcons.play,
+        variant: NovaIconVariant.filled,
+        color: colors.background,
+      ),
       label: Text(
         pause ? loc.dlPause : loc.musicPlayAll,
         maxLines: 2,

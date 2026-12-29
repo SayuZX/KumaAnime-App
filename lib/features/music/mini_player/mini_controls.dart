@@ -32,7 +32,7 @@ class _MiniControls extends StatelessWidget {
         : track.artist;
     final reduced = AppAnimations.disabled(context);
     final minHeight = compact ? 52.0 : 64.0;
-    final baseSize = compact ? 38.0 : 48.0;
+    final baseSize = compact ? 40.0 : 48.0;
     // Keep the decode width stable as the surrounding Hero grows.
     final image = TrackCover(
       track,
@@ -43,9 +43,18 @@ class _MiniControls extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final showArt = width >= 226;
+        final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
         final showNext =
-            !compact && multiple && width >= (track.isAudius ? 290 : 308);
-        final showPrevious = track.isAudius && showNext && width >= 390;
+            !compact &&
+            multiple &&
+            width >=
+                (largeText
+                    ? 356
+                    : track.isAudius
+                    ? 290
+                    : 308);
+        final showPrevious =
+            track.isAudius && showNext && width >= (largeText ? 440 : 390);
         final showStop = width >= 168;
         final controls =
             1 +
@@ -63,8 +72,10 @@ class _MiniControls extends StatelessWidget {
             children: [
               Expanded(
                 child: Semantics(
-                  label: loc.musicNow,
+                  label: '${loc.musicNow} · ${track.title} · $subtitle',
                   button: true,
+                  excludeSemantics: true,
+                  onTap: expand,
                   child: InkWell(
                     onTap: expand,
                     child: ConstrainedBox(
@@ -186,8 +197,13 @@ class _MiniControls extends StatelessWidget {
                 alignment: Alignment.center,
                 children: [
                   if (!failed && !external)
-                    SizedBox.square(
-                      dimension: compact ? 36 : 40,
+                    Container(
+                      width: compact ? 36 : 40,
+                      height: compact ? 36 : 40,
+                      decoration: BoxDecoration(
+                        color: colors.text.withValues(alpha: .06),
+                        shape: BoxShape.circle,
+                      ),
                       child: _MiniProgress(
                         key: ValueKey(track),
                         loading: loading,
@@ -328,7 +344,7 @@ class _MiniProgress extends StatelessWidget {
     final colors = context.appColors;
     Widget ring(double? value) => CircularProgressIndicator(
       value: value,
-      strokeWidth: 2.5,
+      strokeWidth: 2,
       strokeCap: StrokeCap.round,
       padding: EdgeInsets.zero,
       color: colors.accent,

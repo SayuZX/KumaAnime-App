@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:html/parser.dart' show parseFragment;
 import 'package:http/http.dart' as http;
@@ -18,7 +17,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 enum YouTubeApiErrorKind {
   notConfigured,
   invalidKey,
+  identityUnavailable,
   restricted,
+  accessDenied,
   apiDisabled,
   quotaExceeded,
   rateLimited,
@@ -36,6 +37,17 @@ class YouTubeApiException implements Exception {
 
   final YouTubeApiErrorKind kind;
   final int? statusCode;
+
+  bool get blocksDiscovery => switch (kind) {
+    YouTubeApiErrorKind.notConfigured ||
+    YouTubeApiErrorKind.invalidKey ||
+    YouTubeApiErrorKind.identityUnavailable ||
+    YouTubeApiErrorKind.restricted ||
+    YouTubeApiErrorKind.apiDisabled ||
+    YouTubeApiErrorKind.quotaExceeded ||
+    YouTubeApiErrorKind.rateLimited => true,
+    _ => false,
+  };
 
   @override
   String toString() => 'YouTube Data API: ${kind.name} ($statusCode)';
@@ -60,13 +72,8 @@ class YouTubeDataApiClient {
 
   void useMetadataCache(MusicMetadataCache cache) => _cache = cache;
 
-  String get _apiKey {
-    if (_explicitApiKey != null) return _explicitApiKey;
-    final key = RuntimeKeys.youtubeApiKey;
-    if (key.isNotEmpty || !Platform.isAndroid) return key;
-    if (Firebase.apps.isEmpty) return '';
-    return Firebase.app().options.apiKey.trim();
-  }
+  // A Firebase app key does not grant access to YouTube Data API v3.
+  String get _apiKey => _explicitApiKey ?? RuntimeKeys.youtubeApiKey;
 
   bool get isConfigured => _apiKey.isNotEmpty;
 
@@ -79,18 +86,18 @@ class YouTubeDataApiClient {
 
   static Future<Map<String, String>> _applicationHeaders() async {
     if (!Platform.isAndroid && !Platform.isIOS) return const {};
-    final package = await PackageInfo.fromPlatform();
-    if (Platform.isIOS) return {'X-Ios-Bundle-Identifier': package.packageName};
-    // package_info_plus reports SHA-256; Google requires the signing SHA-1.
-    const fingerprint = String.fromEnvironment('YOUTUBE_ANDROID_CERT_SHA1');
-    final signingKey = fingerprint.trim().isNotEmpty
-        ? fingerprint
-        : await AndroidMusicPlayback.signingCertificateSha1() ?? '';
-    final cert = signingKey.replaceAll(':', '').trim().toUpperCase();
-    if (!RegExp(r'^[0-9A-F]{40}$').hasMatch(cert)) {
-      throw const YouTubeApiException(YouTubeApiErrorKind.restricted);
-    }
-    return {'X-Android-Package': package.packageName, 'X-Android-Cert': cert};
+    final name = (await PackageInfo.fromPlatform()).packageName.trim();
+    const missing = YouTubeApiException(
+      YouTubeApiErrorKind.identityUnavailable,
+    );
+    if (name.isEmpty) throw missing;
+    if (Platform.isIOS) return {'X-Ios-Bundle-Identifier': name};
+    // Play App Signing can replace the upload certificate. Only the installed
+    // package's signer identifies this build, not a build-time fingerprint.
+    final signer = await AndroidMusicPlayback.signingCertificateSha1();
+    final cert = signer?.replaceAll(':', '').trim().toUpperCase() ?? '';
+    if (!RegExp(r'^[0-9A-F]{40}$').hasMatch(cert)) throw missing;
+    return {'X-Android-Package': name, 'X-Android-Cert': cert};
   }
 
   static final _duration = RegExp(
@@ -163,6 +170,7 @@ class YouTubeDataApiClient {
     try {
       final body = _map(jsonDecode(utf8.decode(response.bodyBytes)));
       final error = _map(body['error']);
+      reasons.add(_text(error['status']));
       for (final list in [error['details'], error['errors']]) {
         if (list is! List) continue;
         for (final entry in list.whereType<_Json>()) {
@@ -173,7 +181,12 @@ class YouTubeDataApiClient {
       // Proxies and service outages may return text or HTML, not JSON.
     }
     if (reasons.any(
-      const {'quotaExceeded', 'dailyLimitExceeded', 'QUOTA_EXCEEDED'}.contains,
+      const {
+        'quotaExceeded',
+        'dailyLimitExceeded',
+        'dailyLimitExceededUnreg',
+        'QUOTA_EXCEEDED',
+      }.contains,
     )) {
       return YouTubeApiErrorKind.quotaExceeded;
     }
@@ -203,7 +216,9 @@ class YouTubeDataApiClient {
       return YouTubeApiErrorKind.apiDisabled;
     }
     if (reasons.any(
-      (r) => r.startsWith('API_KEY_') && r.endsWith('_BLOCKED'),
+      (r) =>
+          r == 'ipRefererBlocked' ||
+          (r.startsWith('API_KEY_') && r.endsWith('_BLOCKED')),
     )) {
       return YouTubeApiErrorKind.restricted;
     }
@@ -212,13 +227,14 @@ class YouTubeDataApiClient {
         'rateLimitExceeded',
         'userRateLimitExceeded',
         'RATE_LIMIT_EXCEEDED',
+        'RESOURCE_EXHAUSTED',
       }.contains,
     )) {
       return YouTubeApiErrorKind.rateLimited;
     }
     return switch (response.statusCode) {
       401 => YouTubeApiErrorKind.invalidKey,
-      403 => YouTubeApiErrorKind.restricted,
+      403 => YouTubeApiErrorKind.accessDenied,
       404 => YouTubeApiErrorKind.notFound,
       408 || 504 => YouTubeApiErrorKind.timeout,
       429 => YouTubeApiErrorKind.rateLimited,
@@ -290,9 +306,9 @@ class YouTubeDataApiClient {
       }
       return (items: records, next: _text(json['nextPageToken']));
     } on PlatformException {
-      throw const YouTubeApiException(YouTubeApiErrorKind.restricted);
+      throw const YouTubeApiException(YouTubeApiErrorKind.identityUnavailable);
     } on MissingPluginException {
-      throw const YouTubeApiException(YouTubeApiErrorKind.restricted);
+      throw const YouTubeApiException(YouTubeApiErrorKind.identityUnavailable);
     } on TimeoutException {
       throw const YouTubeApiException(YouTubeApiErrorKind.timeout);
     } on MusicRateLimitException {
@@ -538,8 +554,8 @@ class YouTubeDataApiClient {
     List<MusicTrack> tracks;
     try {
       tracks = await _videos(ids.toList(growable: false), refresh: refresh);
-    } on YouTubeApiException catch (error) {
-      if (!hasCollections || !_optionalFailure(error)) rethrow;
+    } on YouTubeApiException {
+      if (!hasCollections) rethrow;
       // The mixed search page already contains usable artist/playlist results.
       // Don't spend another search request when videos.list itself failed.
       ids.clear();
@@ -555,8 +571,8 @@ class YouTubeDataApiClient {
     if (filter == MusicSearchFilter.all && ids.isNotEmpty && tracks.isEmpty) {
       try {
         tracks = await searchMusic(q, maxResults: count, refresh: refresh);
-      } on YouTubeApiException catch (error) {
-        if (!_optionalFailure(error) || !hasCollections) rethrow;
+      } on YouTubeApiException {
+        if (!hasCollections) rethrow;
       }
     }
     if (filter == MusicSearchFilter.all && tracks.length > count) {
@@ -599,7 +615,9 @@ class YouTubeDataApiClient {
     bool includeMusicVideos,
   ) async {
     final empty = MusicSearchResult(query: query);
-    final uri = Uri.tryParse(_shareHost.hasMatch(query) ? 'https://$query' : query);
+    final uri = Uri.tryParse(
+      _shareHost.hasMatch(query) ? 'https://$query' : query,
+    );
     if (uri == null ||
         uri.userInfo.isNotEmpty ||
         (uri.scheme != 'https' && uri.scheme != 'http') ||
@@ -626,7 +644,8 @@ class YouTubeDataApiClient {
     final all = filter == MusicSearchFilter.all;
     final artist = switch (path) {
       ['channel', final id, ...] when _resourceId.hasMatch(id) => id,
-      [final handle, ...] when handle.startsWith('@') && handle.length > 1 => handle,
+      [final handle, ...] when handle.startsWith('@') && handle.length > 1 =>
+        handle,
       _ => null,
     };
     if (artist != null) {
@@ -680,17 +699,6 @@ class YouTubeDataApiClient {
     return empty;
   }
 
-  static bool _optionalFailure(YouTubeApiException error) =>
-      switch (error.kind) {
-        YouTubeApiErrorKind.notFound ||
-        YouTubeApiErrorKind.quotaExceeded ||
-        YouTubeApiErrorKind.rateLimited ||
-        YouTubeApiErrorKind.unavailable ||
-        YouTubeApiErrorKind.timeout ||
-        YouTubeApiErrorKind.network => true,
-        _ => false,
-      };
-
   /// Fetch descriptions and topics only when a request preview needs them.
   Future<MusicRequestMetadata> requestMetadata(MusicTrack track) async {
     if (!track.isYouTube) throw ArgumentError('Expected a YouTube track');
@@ -700,7 +708,8 @@ class YouTubeDataApiClient {
       'fields': 'items(id,snippet(publishedAt,description),topicDetails/topicCategories,status/privacyStatus)',
     });
     final item = page.items.firstOrNull;
-    if (item == null || item['id'] != track.id ||
+    if (item == null ||
+        item['id'] != track.id ||
         _map(item['status'])['privacyStatus'] == 'private') {
       throw const YouTubeApiException(YouTubeApiErrorKind.notFound);
     }
@@ -957,64 +966,84 @@ class YouTubeDataApiClient {
     );
   }
 
-  Future<List<MusicTrack>> channelTracks(String channelId, {bool refresh = false}) =>
-      _cache.request(() async {
-        final id = channelId.trim();
-        if (!_resourceId.hasMatch(id)) return const <MusicTrack>[];
-        return _preview(
-          _uploadsId(await _channel(id, refresh: refresh)),
-          refresh: refresh,
-        );
-      });
+  Future<List<MusicTrack>> channelTracks(
+    String channelId, {
+    bool refresh = false,
+  }) => _cache.request(() async {
+    final id = channelId.trim();
+    if (!_resourceId.hasMatch(id)) return const <MusicTrack>[];
+    return _preview(
+      _uploadsId(await _channel(id, refresh: refresh)),
+      refresh: refresh,
+    );
+  });
 
   Future<_Features> _features(String id, {bool refresh = false}) =>
-      _cache.getOrLoad('featured:$id', () async {
-    final sections = await _request('channelSections', {
-      'part': 'contentDetails',
-      'fields': 'items(contentDetails(channels,playlists))',
-      'channelId': id,
-    });
-    final ids = <String>{};
-    String? playlist;
-    for (final section in sections.items) {
-      final details = _map(section['contentDetails']);
-      if (details['channels'] case List channels) {
-        ids.addAll(channels.whereType<String>().where(_resourceId.hasMatch));
-      }
-      if (details['playlists'] case List lists) {
-        playlist ??= lists
-            .whereType<String>()
-            .where(_resourceId.hasMatch)
-            .firstOrNull;
-      }
-    }
-    ids.remove(id);
-    return (channels: ids.take(12).toList(growable: false), playlist: playlist);
-  }, ttl: const Duration(minutes: 15), refresh: refresh);
+      _cache.getOrLoad(
+        'featured:$id',
+        () async {
+          final sections = await _request('channelSections', {
+            'part': 'contentDetails',
+            'fields': 'items(contentDetails(channels,playlists))',
+            'channelId': id,
+          });
+          final ids = <String>{};
+          String? playlist;
+          for (final section in sections.items) {
+            final details = _map(section['contentDetails']);
+            if (details['channels'] case List channels) {
+              ids.addAll(
+                channels.whereType<String>().where(_resourceId.hasMatch),
+              );
+            }
+            if (details['playlists'] case List lists) {
+              playlist ??= lists
+                  .whereType<String>()
+                  .where(_resourceId.hasMatch)
+                  .firstOrNull;
+            }
+          }
+          ids.remove(id);
+          return (
+            channels: ids.take(12).toList(growable: false),
+            playlist: playlist,
+          );
+        },
+        ttl: const Duration(minutes: 15),
+        refresh: refresh,
+      );
 
   // Fetch names and upload IDs together. channels.list need not return them in
   // the artist's chosen order, and can omit unavailable channels entirely.
-  Future<List<_Json>> _featuredChannels(List<String> ids, {bool refresh = false}) async {
+  Future<List<_Json>> _featuredChannels(
+    List<String> ids, {
+    bool refresh = false,
+  }) async {
     if (ids.isEmpty) return const [];
     if (ids.length == 1) {
       final channel = await _channel(ids.single, refresh: refresh);
       return [if (channel != null) channel];
     }
-    return _cache.getOrLoad('featured-channels:${ids.join(',')}', () async {
-      final channels = await _request('channels', {
-        'part': 'snippet,contentDetails',
-        'id': ids.join(','),
-        'maxResults': '${ids.length}',
-        'fields': 'items(id,snippet(title,thumbnails),contentDetails/relatedPlaylists/uploads)',
-      });
-      final byId = <String, _Json>{
-        for (final item in channels.items) _text(item['id']): item,
-      };
-      return [
-        for (final id in ids)
-          if (byId[id] case final item?) item,
-      ];
-    }, ttl: const Duration(minutes: 15), refresh: refresh);
+    return _cache.getOrLoad(
+      'featured-channels:${ids.join(',')}',
+      () async {
+        final channels = await _request('channels', {
+          'part': 'snippet,contentDetails',
+          'id': ids.join(','),
+          'maxResults': '${ids.length}',
+          'fields': 'items(id,snippet(title,thumbnails),contentDetails/relatedPlaylists/uploads)',
+        });
+        final byId = <String, _Json>{
+          for (final item in channels.items) _text(item['id']): item,
+        };
+        return [
+          for (final id in ids)
+            if (byId[id] case final item?) item,
+        ];
+      },
+      ttl: const Duration(minutes: 15),
+      refresh: refresh,
+    );
   }
 
   Future<List<MusicArtist>> _featuredArtists(String id) async {
@@ -1035,73 +1064,74 @@ class YouTubeDataApiClient {
 
   /// Use the artist's own curation instead of unrelated chart tracks or a
   /// search per song. Previews and channel relationships are shared by seeds.
-  Future<List<MusicTrack>> relatedUploads(String channelId, String seedId, {bool refresh = false}) =>
-      _cache.request(() async {
-        final id = channelId.trim();
-        if (!_resourceId.hasMatch(id)) return const <MusicTrack>[];
-        YouTubeApiException? failure;
-        Future<T> available<T>(Future<T> request, T empty) async {
-          try {
-            return await request;
-          } on YouTubeApiException catch (error) {
-            if (!_optionalFailure(error)) rethrow;
-            if (error.kind != YouTubeApiErrorKind.notFound) failure ??= error;
-            return empty;
+  Future<List<MusicTrack>> relatedUploads(
+    String channelId,
+    String seedId, {
+    bool refresh = false,
+  }) => _cache.request(() async {
+    final id = channelId.trim();
+    if (!_resourceId.hasMatch(id)) return const <MusicTrack>[];
+    YouTubeApiException? failure;
+    Future<T> available<T>(Future<T> request, T empty) async {
+      try {
+        return await request;
+      } on YouTubeApiException catch (error) {
+        if (error.kind != YouTubeApiErrorKind.notFound) failure ??= error;
+        return empty;
+      }
+    }
+
+    Future<List<List<MusicTrack>>> curated() async {
+      final features = await available<_Features>(
+        _features(id, refresh: refresh),
+        const (channels: <String>[], playlist: null),
+      );
+      final channels = await available(
+        _featuredChannels(features.channels, refresh: refresh),
+        const <_Json>[],
+      );
+      final previews = <String>{
+        if (features.playlist case final playlist?) playlist,
+        ...channels.map(_uploadsId).where(_resourceId.hasMatch),
+      };
+      return Future.wait(
+        previews
+            .take(2)
+            .map(
+              (playlist) => available(
+                _preview(playlist, refresh: refresh),
+                const <MusicTrack>[],
+              ),
+            ),
+      );
+    }
+
+    late List<MusicTrack> own;
+    List<List<MusicTrack>> other = const [];
+    await Future.wait<void>([
+      available(
+        channelTracks(id, refresh: refresh),
+        const <MusicTrack>[],
+      ).then((value) => own = value),
+      if (!_cache.dataSaver) curated().then((value) => other = value),
+    ], eagerError: true);
+    final seen = <String>{seedId};
+    final tracks = <MusicTrack>[];
+    final queues = [own.iterator, for (final songs in other) songs.iterator];
+    while (queues.isNotEmpty) {
+      queues.removeWhere((queue) {
+        while (queue.moveNext()) {
+          if (seen.add(queue.current.id)) {
+            tracks.add(queue.current);
+            return false;
           }
         }
-
-        Future<List<List<MusicTrack>>> curated() async {
-          final features = await available<_Features>(_features(id, refresh: refresh), const (
-            channels: <String>[],
-            playlist: null,
-          ));
-          final channels = await available(
-            _featuredChannels(features.channels, refresh: refresh),
-            const <_Json>[],
-          );
-          final previews = <String>{
-            if (features.playlist case final playlist?) playlist,
-            ...channels.map(_uploadsId).where(_resourceId.hasMatch),
-          };
-          return Future.wait(
-            previews
-                .take(2)
-                .map(
-                  (playlist) =>
-                      available(_preview(playlist, refresh: refresh), const <MusicTrack>[]),
-                ),
-          );
-        }
-
-        late List<MusicTrack> own;
-        List<List<MusicTrack>> other = const [];
-        await Future.wait<void>([
-          available(
-            channelTracks(id, refresh: refresh),
-            const <MusicTrack>[],
-          ).then((value) => own = value),
-          if (!_cache.dataSaver) curated().then((value) => other = value),
-        ], eagerError: true);
-        final seen = <String>{seedId};
-        final tracks = <MusicTrack>[];
-        final queues = [
-          own.iterator,
-          for (final songs in other) songs.iterator,
-        ];
-        while (queues.isNotEmpty) {
-          queues.removeWhere((queue) {
-            while (queue.moveNext()) {
-              if (seen.add(queue.current.id)) {
-                tracks.add(queue.current);
-                return false;
-              }
-            }
-            return true;
-          });
-        }
-        if (tracks.isEmpty && failure != null) throw failure!;
-        return tracks;
+        return true;
       });
+    }
+    if (tracks.isEmpty && failure != null) throw failure!;
+    return tracks;
+  });
 
   Future<MusicArtist?> fetchArtist(String channelId) async {
     final id = channelId.trim();
@@ -1112,7 +1142,6 @@ class YouTubeDataApiClient {
         return await request;
       } on YouTubeApiException catch (error) {
         if (error.kind == YouTubeApiErrorKind.notFound) return empty;
-        if (!_optionalFailure(error)) rethrow;
         failure ??= error;
         return empty;
       }

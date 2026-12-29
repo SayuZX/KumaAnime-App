@@ -27,7 +27,10 @@ class MusicShelfRail extends StatelessWidget {
         (MediaQuery.textScalerOf(context).scale(caption.fontSize!) *
                 caption.height!)
             .ceilToDouble();
-    final side = artists ? 112.0 : 156.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = artists ? 104.0 : (width * .365).clamp(120.0, 156.0);
+    final video = !albums && !artists && shelf.tracks.every((t) => t.isYouTube);
+    final artHeight = video ? (side * 9 / 16).clamp(70.0, side) : side;
     final loc = shelf.kind == null ? null : AppLocalizations.of(context);
     return AppRail(
       title: switch (shelf.kind) {
@@ -40,7 +43,7 @@ class MusicShelfRail extends StatelessWidget {
       },
       subtitle: shelf.subtitle,
       gutter: gutter,
-      height: side + AppSpacing.sm + 2 * line + AppSpacing.xs,
+      height: artHeight + AppSpacing.sm + 2 * line + AppSpacing.xs,
       itemCount: count,
       itemBuilder: (context, index) {
         if (albums) {
@@ -119,7 +122,14 @@ class MusicShelfRail extends StatelessWidget {
           side: side,
           titleStyle: title,
           captionStyle: caption,
-          artwork: TrackCover(track, size: side, radius: AppRadius.md),
+          artwork: video
+              ? FluentPoster(
+                  url: track.art,
+                  width: side,
+                  height: artHeight,
+                  radius: AppRadius.sm,
+                )
+              : TrackCover(track, size: side, radius: AppRadius.sm),
           onTap: () => music.start(shelf.tracks, index),
           onLongPress: () => showTrackContextSheet(context, music, track),
         );
@@ -135,7 +145,7 @@ class _MixCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(22),
+    borderRadius: BorderRadius.circular(AppRadius.md),
     child: Stack(
       children: [
         PlaylistCollageCover(
