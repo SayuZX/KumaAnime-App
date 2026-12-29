@@ -14,7 +14,11 @@ import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 final class MediaFeed extends ChangeNotifier {
   MediaFeed(this.room, this.tab, {this.sort = MediaSort.newest, this.through})
     : uid = ChatService.instance.uid {
-    if (!current || !room.participants.contains(uid)) return;
+    if (!current ||
+        !room.participants.contains(uid) ||
+        room.isHiddenFor(uid!)) {
+      return;
+    }
     final timeline = _timeline = ChatTimeline(
       owner: uid!,
       clearedAt: cutoff,
@@ -45,13 +49,18 @@ final class MediaFeed extends ChangeNotifier {
   DateTime? get cutoff => room.clearedAt[uid];
   bool get more => _timeline?.hasMore == true && !failed && !offline;
   bool get loading => _timeline?.loading == true && !offline && !failed;
-  bool get failed =>
-      _timeline?.failure != null || _timeline == null && uid != null;
+  bool get failed => _timeline?.failure != null || _timeline == null;
   bool get offline => _timeline?.fromCache == true && _timeline?.loaded == true;
-  bool get _denied {
+  bool get denied {
+    if (_timeline == null) return true;
     final error = _timeline?.failure;
-    return error is FirebaseException &&
-        const {'permission-denied', 'unauthenticated'}.contains(error.code);
+    return error is ChatAccessDenied ||
+        error is FirebaseException &&
+            const {
+              'permission-denied',
+              'unauthenticated',
+              'not-found',
+            }.contains(error.code);
   }
 
   DateTime? get _upper {
@@ -105,7 +114,8 @@ final class MediaFeed extends ChangeNotifier {
 
   void _changed() {
     final timeline = _timeline!;
-    if (!current || _denied) {
+    if (!current || denied) {
+      _requested.clear();
       _messages.clear();
       _parsed.clear();
       profiles.clear();
@@ -137,7 +147,7 @@ final class MediaFeed extends ChangeNotifier {
   Future<void> _profiles(List<String> ids) async {
     try {
       final cards = await ChatService.instance.peerCards(ids);
-      if (!current || _denied) return;
+      if (!current || denied) return;
       profiles.addAll(cards);
       if (nchatKindFrom(room.kind) == NChatKind.direct) {
         final peer = room.otherParticipant(uid!);
@@ -155,7 +165,7 @@ final class MediaFeed extends ChangeNotifier {
   void next() => _timeline?.loadMore();
 
   List<SpaceAttachment> matching(String query) {
-    if (!current || _denied || _timeline == null) return const [];
+    if (!current || denied) return const [];
     if (_visible != null && query == _query) return _visible!;
     _query = query;
     final result = <SpaceAttachment>[

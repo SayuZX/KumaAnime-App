@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
@@ -12,6 +13,7 @@ import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatGallery.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 Stream<void> galleryRevocations({
@@ -87,6 +89,8 @@ abstract final class NChatMediaViewer {
       AppNotification.warning(AppLocalizations.of(context).ncmMissing);
       return;
     }
+    final motion =
+        !AppAnimations.disabled(context) && !NChatTokens.reduceMotion;
     final items = [
       for (final m in byId.values)
         NChatGalleryItem(
@@ -101,7 +105,9 @@ abstract final class NChatMediaViewer {
           canDelete: !support,
           video: m.type == MessageType.video,
           resolveDownload: () => NChatDownloads.instance.task(room.id, m),
-          heroTag: tagFor?.call(m) ?? (m.id == initial.id ? heroTag : null),
+          heroTag: motion
+              ? tagFor?.call(m) ?? (m.id == initial.id ? heroTag : null)
+              : null,
         ),
     ];
     bool current() => context.mounted && owner() == uid;

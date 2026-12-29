@@ -144,10 +144,12 @@ class SpaceIdentity extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: colors.background,
-                border: Border.all(color: accent, width: 2),
+                border: Border.all(
+                  color: theme.isEmpty ? colors.divider : accent,
+                ),
               ),
               child: Padding(
-                padding: const EdgeInsets.all(4),
+                padding: const EdgeInsets.all(AppSpacing.xs),
                 child: Semantics(
                   button: avatar.isNotEmpty,
                   label: name,

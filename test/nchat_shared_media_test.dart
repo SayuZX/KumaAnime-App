@@ -9,6 +9,8 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/group_details.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/links/link_metadata.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
+    show thumbnailUri;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -49,31 +51,35 @@ void main() {
               ),
               child: Scaffold(
                 body: SingleChildScrollView(
-                  child: NChatInfoHeader(
-                    room: room,
-                    identity: const Text('Team'),
-                    actions: [
-                      NChatQuickAction(
-                        icon: AppIcons.call,
-                        label: labels.ncCallVoice,
-                        onTap: () => calls++,
+                  child: Column(
+                    children: [
+                      NChatInfoHeader(
+                        room: room,
+                        identity: const Text('Team'),
+                        actions: [
+                          NChatQuickAction(
+                            icon: AppIcons.call,
+                            label: labels.ncCallVoice,
+                            onTap: () => calls++,
+                          ),
+                          NChatQuickAction(
+                            icon: AppIcons.video01,
+                            label: labels.ncCallVideo,
+                            onTap: () => calls++,
+                          ),
+                          NChatQuickAction(
+                            icon: AppIcons.share01,
+                            label: labels.nciShare,
+                            onTap: () => calls++,
+                          ),
+                        ],
                       ),
-                      NChatQuickAction(
-                        icon: AppIcons.video01,
-                        label: labels.ncCallVideo,
-                        onTap: () => calls++,
-                      ),
-                      NChatQuickAction(
-                        icon: AppIcons.share01,
-                        label: labels.nciShare,
-                        onTap: () => calls++,
+                      GroupDetails(
+                        room: room,
+                        board: ({bool pinned = false}) async =>
+                            fail('Unexpected board navigation'),
                       ),
                     ],
-                    after: GroupDetails(
-                      room: room,
-                      board: ({bool pinned = false}) async =>
-                          fail('Unexpected board navigation'),
-                    ),
                   ),
                 ),
               ),
@@ -103,6 +109,29 @@ void main() {
     },
   );
 
+  test('same-origin visual derivatives survive cache serialization without accepting unrelated hosts', () {
+    const origin = 'https://res.cloudinary.com/nova/video/upload';
+    const url = '$origin/clip.mp4?version=1';
+    const preview = '$origin/so_0,w_320/clip.jpg';
+    ChatMessage parse(Object value) => ChatMessage.fromMap({
+      'senderId': 'alice',
+      'type': 'video',
+      'mediaUrl': url,
+      'thumbnailUrl': value,
+    }, 'clip');
+    final row = parse(preview);
+    final restored = ChatMessage.fromMap(row.toMap(), row.id);
+    expect(thumbnailUri(restored, 320), Uri.parse(preview));
+    for (final other in [
+      'https://example.org/preview',
+      'https://user@res.cloudinary.com/image',
+      'https://res.cloudinary.com:444/image',
+      'http://res.cloudinary.com/image',
+      123,
+    ]) {
+      expect(thumbnailUri(parse(other), 320), isNull);
+    }
+  });
   ChatMessage file(String name, {String subtype = '', DateTime? expiresAt}) =>
       ChatMessage(
         senderId: 'alice',

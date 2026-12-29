@@ -10,6 +10,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.d
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_feed.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart';
 import 'package:kumaanime/features/nchat/forward/forward.dart';
 import 'package:kumaanime/features/nchat/forward/forward_models.dart'
@@ -52,7 +53,7 @@ class _SpaceMediaState extends State<SpaceMedia> {
   final _scope = Object();
   String _keyword = '';
   DateTime? _through;
-  int _columnDelta = 0;
+  int? _columns;
   double _scale = 1;
   bool _working = false;
   int _automaticPages = 0;
@@ -79,6 +80,10 @@ class _SpaceMediaState extends State<SpaceMedia> {
     super.didUpdateWidget(oldWidget);
     if (widget.room.id != oldWidget.room.id ||
         _feed.uid != ChatService.instance.uid ||
+        widget.room.participants.contains(_feed.uid) !=
+            oldWidget.room.participants.contains(_feed.uid) ||
+        widget.room.isHiddenFor(_feed.uid ?? '') !=
+            oldWidget.room.isHiddenFor(_feed.uid ?? '') ||
         widget.room.clearedAt[_feed.uid] !=
             oldWidget.room.clearedAt[_feed.uid]) {
       _reset(tab: widget.initialTab);
@@ -134,7 +139,8 @@ class _SpaceMediaState extends State<SpaceMedia> {
   }
 
   void _toggle(SpaceAttachment item) {
-    if (_working) return;
+    if (_working || !_feed.current || _feed.denied) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       if (_selected.remove(item.message.id) == null)
         _selected[item.message.id] = item.message;
@@ -169,7 +175,7 @@ class _SpaceMediaState extends State<SpaceMedia> {
       },
       selected: _fileKind?.index ?? -1,
     );
-    if (!mounted || chosen == null) return;
+    if (!mounted || chosen == null || _tab != SpaceMediaTab.files) return;
     setState(() {
       _fileKind = chosen < 0 ? null : NChatFileKind.values[chosen];
       _automaticPages = 0;
@@ -178,7 +184,7 @@ class _SpaceMediaState extends State<SpaceMedia> {
   }
 
   Future<void> _batch(Future<bool> Function(List<ChatMessage>) action) async {
-    if (_working || !_feed.current) return;
+    if (_working || !_feed.current || _feed.denied) return;
     final messages = _selected.values.toList()..sort(compareMediaTime);
     setState(() => _working = true);
     try {
@@ -204,6 +210,34 @@ class _SpaceMediaState extends State<SpaceMedia> {
       await jumpToMedia(context, widget.room, jump, widget.onJump);
   }
 
+  Future<void> _chooseSort() async {
+    final l = _loc;
+    final value = await AppBottomSheet.choose<MediaSort>(
+      context,
+      title: l.ncmSort,
+      choices: {
+        MediaSort.newest: l.ncmNewest,
+        MediaSort.oldest: l.ncmOldest,
+        if (_tab == SpaceMediaTab.files) ...{
+          MediaSort.name: l.ncmName,
+          MediaSort.size: l.ncmSize,
+        },
+      },
+      selected: _sort,
+    );
+    if (!mounted || value == null || value == _sort) return;
+    setState(() {
+      _sort = value;
+      _reset();
+    });
+  }
+
+  double get _gridWidth {
+    final viewport = Scrollable.of(context, axis: Axis.vertical).context.size!;
+    return viewport.width -
+        2 * AppSpacing.gutter(MediaQuery.sizeOf(context).width);
+  }
+
   List<NChatMenuEntry> _options() {
     final l = _loc;
     return [
@@ -217,18 +251,18 @@ class _SpaceMediaState extends State<SpaceMedia> {
           icon: AppIcons.grid,
           label: l.ncmColumns,
           onTap: () async {
-            final current = _columns(MediaQuery.sizeOf(context).width);
+            final width = _gridWidth;
+            final current = NovaMediaGrid.columnsFor(width, _columns);
             final chosen = await AppBottomSheet.choose<int>(
               context,
               title: l.ncmColumns,
               choices: {
-                for (var i = 2; i <= 8; i++)
+                for (var i = 2; i <= NovaMediaGrid.maxColumns(width); i++)
                   i: NumberFormat.decimalPattern(l.localeName).format(i),
               },
               selected: current,
             );
-            if (mounted && chosen != null)
-              setState(() => _columnDelta += chosen - current);
+            if (mounted && chosen != null) setState(() => _columns = chosen);
           },
         ),
         NChatMenuEntry(
@@ -255,41 +289,20 @@ class _SpaceMediaState extends State<SpaceMedia> {
           label: l.ncmFilter,
           onTap: _chooseType,
         ),
-      NChatMenuEntry(
-        icon: AppIcons.sortByDown01,
-        label: l.ncmSort,
-        onTap: () async {
-          final value = await AppBottomSheet.choose<MediaSort>(
-            context,
-            title: l.ncmSort,
-            choices: {
-              MediaSort.newest: l.ncmNewest,
-              MediaSort.oldest: l.ncmOldest,
-              if (_tab == SpaceMediaTab.files) ...{
-                MediaSort.name: l.ncmName,
-                MediaSort.size: l.ncmSize,
-              },
-            },
-            selected: _sort,
-          );
-          if (!mounted || value == null || value == _sort) return;
-          setState(() {
-            _sort = value;
-            _reset();
-          });
-        },
-      ),
-      if (!widget.expanded)
+      if (!widget.expanded) ...[
+        NChatMenuEntry(
+          icon: AppIcons.fitToScreen,
+          label: l.ncmTitle,
+          onTap: _expand,
+        ),
         NChatMenuEntry(
           icon: AppIcons.download04,
           label: l.ncmDownloads,
           onTap: () => showNChatDownloads(context, widget.room),
         ),
+      ],
     ];
   }
-
-  int _columns(double width) =>
-      ((width / 118).round() + _columnDelta).clamp(2, 8);
 
   Widget _toolbar() {
     final l = _loc;
@@ -301,31 +314,16 @@ class _SpaceMediaState extends State<SpaceMedia> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!selecting)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-              child: Row(
-                children: [
-                  for (final tab in SpaceMediaTab.values)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        end: AppSpacing.xs,
-                      ),
-                      child: FluentChip(
-                        label: tab.label(l),
-                        selected: tab == _tab,
-                        onTap: () {
-                          if (tab != _tab) setState(() => _reset(tab: tab));
-                        },
-                      ),
-                    ),
-                ],
-              ),
+            NovaMediaCategories(
+              selected: _tab,
+              onChanged: (tab) {
+                if (tab != _tab) setState(() => _reset(tab: tab));
+              },
             ),
           AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
+            duration: NChatTokens.reduceMotion
                 ? Duration.zero
-                : NChatTokens.fast,
+                : NovaMotion.duration(context, NovaMotion.micro),
             child: selecting
                 ? Row(
                     key: const ValueKey('selection'),
@@ -352,20 +350,20 @@ class _SpaceMediaState extends State<SpaceMedia> {
                           AppIconButton(
                             icon: AppIcons.image01,
                             tooltip: l.ncGallerySave,
-                            onPressed: () => _batch((messages) async {
-                              await saveMediaBatch(
+                            onPressed: () => _batch(
+                              (messages) => saveMediaBatch(
                                 context,
                                 widget.room.id,
                                 messages,
-                              );
-                              return true;
-                            }),
+                              ),
+                            ),
                           ),
                         if (!_links)
                           AppIconButton(
                             icon: AppIcons.download04,
                             tooltip: l.ncmDownload,
                             onPressed: () {
+                              if (!_feed.current || _feed.denied) return;
                               for (final message in _selected.values) {
                                 NChatDownloads.instance
                                     .task(widget.room.id, message)
@@ -392,42 +390,21 @@ class _SpaceMediaState extends State<SpaceMedia> {
                       ],
                     ],
                   )
-                : Row(
-                    key: const ValueKey('search'),
-                    children: [
-                      Expanded(
-                        child: AppSearchField(
-                          controller: _search,
-                          compact: true,
-                          hint: _links ? l.ncmSearchLinks : l.ncmSearch,
-                          margin: const EdgeInsetsDirectional.fromSTEB(
-                            AppSpacing.sm,
-                            AppSpacing.xs,
-                            0,
-                            AppSpacing.xs,
-                          ),
-                          onChanged: (value) => setState(() {
-                            _keyword = value.trim().toLowerCase();
-                            _automaticPages = 0;
-                            _top();
-                          }),
-                        ),
-                      ),
-                      if (!widget.expanded)
-                        AppIconButton(
-                          icon: AppIcons.fitToScreen,
-                          tooltip: l.ncmTitle,
-                          onPressed: _expand,
-                        ),
-                      NChatOverflowMenuButton(
-                        icon: AppIcons.filterHorizontal,
-                        tooltip: l.ncmFilter,
-                        entriesBuilder: _options,
-                      ),
-                    ],
+                : NovaMediaSearch(
+                    controller: _search,
+                    links: _links,
+                    sort: _sort,
+                    options: _options,
+                    onSort: _chooseSort,
+                    onChanged: (value) => setState(() {
+                      _keyword = value.trim().toLowerCase();
+                      _automaticPages = 0;
+                      _top();
+                    }),
                   ),
           ),
-          if (_through != null || _fileKind != null || _feed.offline)
+          if (!selecting &&
+              (_through != null || _fileKind != null || _feed.offline))
             Wrap(
               spacing: AppSpacing.sm,
               children: [
@@ -473,47 +450,6 @@ class _SpaceMediaState extends State<SpaceMedia> {
           }
         },
       );
-
-  Widget _grid(List<SpaceAttachment> items) {
-    final groups = <DateTime?, List<SpaceAttachment>>{};
-    for (final item in items) {
-      (groups[periodOf(item.message, _period)] ??= []).add(item);
-    }
-    final locale = _loc.localeName;
-    final format = switch (_period) {
-      MediaPeriod.day => DateFormat.yMMMMd(locale),
-      MediaPeriod.month => DateFormat.yMMMM(locale),
-      MediaPeriod.year => DateFormat.y(locale),
-    };
-    final selected = _selected.keys.toSet();
-    final count = _columns(MediaQuery.sizeOf(context).width);
-    return SliverMainAxisGroup(
-      slivers: [
-        for (final group in groups.entries) ...[
-          if (group.key != null)
-            SliverToBoxAdapter(
-              child: NChatSectionLabel(
-                format.format(group.key!),
-                count: group.value.length,
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              ),
-            ),
-          NChatSharedMediaGrid(
-            roomId: widget.room.id,
-            items: group.value,
-            columns: count,
-            onSelect: _toggle,
-            selected: selected,
-            tag: _tag,
-            onPointerDown: _down,
-            onPointerMove: _move,
-            onPointerEnd: _end,
-            onOpen: (item) => _open(items, item),
-          ),
-        ],
-      ],
-    );
-  }
 
   Widget _row(SpaceAttachment item) {
     final m = item.message;
@@ -584,7 +520,11 @@ class _SpaceMediaState extends State<SpaceMedia> {
           _scheduled = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _scheduled = false;
-            if (!mounted || feed != _feed || !feed.current) return;
+            if (!mounted ||
+                feed != _feed ||
+                !feed.current ||
+                !TickerMode.valuesOf(context).enabled)
+              return;
             _automaticPages = empty ? _automaticPages + 1 : 0;
             feed.next();
           });
@@ -597,27 +537,31 @@ class _SpaceMediaState extends State<SpaceMedia> {
               children: [
                 if (feed.loading)
                   const AppLoading()
-                else if (feed.failed) ...[
-                  Text(
-                    l.ncmLoadFailed,
-                    style: context.appColors.typography.caption,
-                  ),
-                  AppButton.text(
-                    label: l.retry,
-                    onPressed: () {
-                      setState(_reset);
-                    },
-                  ),
-                ] else ...[
+                else if (!feed.current || feed.denied)
+                  NovaFeedback(
+                    message: l.roomUnavailable,
+                    icon: AppIcons.shield01,
+                  )
+                else if (feed.failed)
+                  NovaFeedback(
+                    message: l.ncmLoadFailed,
+                    error: true,
+                    actionLabel: l.retry,
+                    onAction: () => setState(_reset),
+                  )
+                else ...[
                   if (empty)
-                    Text(
-                      feed.more
+                    NovaFeedback(
+                      icon: _keyword.isNotEmpty
+                          ? NovaIcons.search
+                          : mediaCategoryIcon(_tab),
+                      message: feed.more
                           ? l.ncmRecent
-                          : _keyword.isNotEmpty || _fileKind != null
+                          : _keyword.isNotEmpty ||
+                                _fileKind != null ||
+                                _through != null
                           ? l.ncShareEmpty
                           : l.ncNoMedia,
-                      textAlign: TextAlign.center,
-                      style: context.appColors.typography.body,
                     ),
                   if (feed.more)
                     AppButton.text(
@@ -646,15 +590,29 @@ class _SpaceMediaState extends State<SpaceMedia> {
               .toList(growable: false);
     Widget sliver = SliverMainAxisGroup(
       slivers: [
-        if (widget.expanded)
+        if (widget.expanded || _selected.isNotEmpty)
           PinnedHeaderSliver(child: _toolbar())
         else
           SliverToBoxAdapter(child: _toolbar()),
         if (items.isNotEmpty)
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSpacing.gutter(MediaQuery.sizeOf(context).width),
+            ),
             sliver: _tab.grid
-                ? _grid(items)
+                ? NovaMediaGrid(
+                    roomId: widget.room.id,
+                    items: items,
+                    period: _period,
+                    columns: _columns,
+                    onSelect: _toggle,
+                    selected: _selected.keys.toSet(),
+                    tag: _tag,
+                    onPointerDown: _down,
+                    onPointerMove: _move,
+                    onPointerEnd: _end,
+                    onOpen: (item) => _open(items, item),
+                  )
                 : SliverList.builder(
                     itemCount: items.length,
                     itemBuilder: (_, index) => _row(items[index]),
@@ -687,10 +645,13 @@ class _SpaceMediaState extends State<SpaceMedia> {
     if (_pointers.length != 2) return;
     final next = (_pointers.values.first - _pointers.values.last).distance;
     if (next < 1 || (next - _scale).abs() < AppSpacing.touchTarget) return;
-    final count = _columns(MediaQuery.sizeOf(context).width);
+    final width = _gridWidth;
+    final count = NovaMediaGrid.columnsFor(width, _columns);
     final delta = next > _scale ? -1 : 1;
     _scale = next;
-    if (count + delta >= 2 && count + delta <= 8)
-      setState(() => _columnDelta += delta);
+    if (count + delta >= 2 &&
+        count + delta <= NovaMediaGrid.maxColumns(width)) {
+      setState(() => _columns = count + delta);
+    }
   }
 }

@@ -13,6 +13,7 @@ import 'package:kumaanime/features/nchat/forward/forward.dart';
 import 'package:kumaanime/features/nchat/forward/forward_models.dart'
     show canForwardMessage;
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
@@ -55,30 +56,56 @@ Future<bool> saveNChatMedia(String roomId, ChatMessage message) async {
   }
 }
 
-Future<void> saveMediaBatch(
+Future<bool> saveMediaBatch(
   BuildContext context,
   String roomId,
   Iterable<ChatMessage> messages,
 ) async {
   final l = AppLocalizations.of(context);
   final uid = downloadOwner(roomId);
+  if (!canSaveNChatMedia || uid == null || messages.isEmpty) return false;
+  final media = DeviceMediaService.instance;
+  final allowed = await media.ensurePermission(force: true);
+  if (!context.mounted || uid != downloadOwner(roomId)) return false;
+  if (!allowed) {
+    final settings = await AppDialog.confirm(
+      context,
+      title: l.statePermissionTitle,
+      body: context.spaceText(
+        'Allow photo access to save these items to your gallery.',
+        'Izinkan akses foto untuk menyimpan media ini ke galeri.',
+      ),
+      confirmLabel: l.stateOpenSettings,
+    );
+    if (settings && context.mounted && uid == downloadOwner(roomId)) {
+      try {
+        await media.openSettings();
+      } on PlatformException {
+        AppNotification.error(l.ncActionFailed);
+      } on MissingPluginException {
+        AppNotification.error(l.ncActionFailed);
+      }
+    }
+    return false;
+  }
   var saved = 0;
   final close = AppNotification.loading(l.ncGallerySave);
   try {
     for (final message in messages) {
-      if (!context.mounted || downloadOwner(roomId) != uid) return;
+      if (!context.mounted || downloadOwner(roomId) != uid) return false;
       if (!await saveNChatMedia(roomId, message)) break;
       saved++;
     }
   } finally {
     close();
   }
-  if (!context.mounted || uid != downloadOwner(roomId)) return;
+  if (!context.mounted || uid != downloadOwner(roomId)) return false;
   if (saved != messages.length) {
     AppNotification.error(l.ncmSaveFailed(saved, messages.length));
-  } else {
-    AppNotification.success(l.ncmSaved(saved));
+    return false;
   }
+  AppNotification.success(l.ncmSaved(saved));
+  return true;
 }
 
 String mediaStamp(BuildContext context, ChatMessage message, String sender) {

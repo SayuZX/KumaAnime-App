@@ -12,59 +12,320 @@ import 'package:kumaanime/features/nchat/moderation/space_actions.dart';
 import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
-class NChatMemberTile extends StatelessWidget {
-  const NChatMemberTile({
+class NovaMemberSearch extends StatelessWidget {
+  const NovaMemberSearch({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    required this.roles,
+    required this.role,
+    required this.onRole,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged, onRole;
+  final Map<String, String> roles;
+  final String role;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final filtered = role != 'all';
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.gutter(MediaQuery.sizeOf(context).width),
+        vertical: AppSpacing.sm,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: AppSearchField(
+                  controller: controller,
+                  compact: true,
+                  hint: loc.ncSearchMembers,
+                  scrollPadding: EdgeInsets.only(
+                    top: AppSpacing.touchTarget + AppSpacing.lg,
+                    bottom:
+                        AppSpacing.touchTarget +
+                        MediaQuery.textScalerOf(context).scale(48),
+                  ),
+                  debounce: AppAnimations.normal,
+                  margin: EdgeInsets.zero,
+                  onChanged: onChanged,
+                ),
+              ),
+              if (roles.length > 1) ...[
+                const SizedBox(width: AppSpacing.xs),
+                AppIconButton(
+                  icon: AppIcons.filterHorizontal,
+                  tooltip: '${loc.ncRoles} · ${roles[role]}',
+                  isSelected: filtered,
+                  tonal: filtered,
+                  onPressed: () async {
+                    final selected = await AppBottomSheet.choose<String>(
+                      context,
+                      title: loc.ncRoles,
+                      choices: roles,
+                      selected: role,
+                    );
+                    if (context.mounted &&
+                        selected != null &&
+                        selected != role) {
+                      onRole(selected);
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+          if (filtered)
+            InputChip(
+              label: Text(roles[role]!, overflow: TextOverflow.ellipsis),
+              onDeleted: () => onRole('all'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class NovaMemberTile extends StatefulWidget {
+  const NovaMemberTile({
     super.key,
     required this.member,
     required this.onTap,
     this.details,
     this.trailing,
     this.onLongPress,
-    this.badge,
+    this.online,
+    this.role = '',
+    this.roleColor,
+    this.roleDetails = '',
   });
-  final Widget? badge;
   final Map<String, String> member;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final String? details;
   final Widget? trailing;
+  final bool? online;
+  final String role, roleDetails;
+  final Color? roleColor;
+
+  @override
+  State<NovaMemberTile> createState() => _NovaMemberTileState();
+}
+
+class _NovaMemberTileState extends State<NovaMemberTile>
+    with AutomaticKeepAliveClientMixin {
+  bool _expanded = false;
+
+  @override
+  bool get wantKeepAlive => _expanded;
+
+  @override
+  void didUpdateWidget(NovaMemberTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_expanded &&
+        (oldWidget.member['uid'] != widget.member['uid'] ||
+            widget.roleDetails.isEmpty)) {
+      _expanded = false;
+      updateKeepAlive();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final colors = context.appColors;
+    final loc = AppLocalizations.of(context);
+    final member = widget.member;
     final id = member['uid']!;
-    final name = member['nickname'] ?? id;
-    return NovaNameplate(
-      uid: id,
-      child: FluentTile(
-        leading: NChatSettingsPhoto(
-          url: member['avatar'] ?? '',
-          name: name,
-          userId: id,
-          size: 36,
-        ),
-        title: name,
-        titleBuilder: (title) => Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
+    final nickname = member['nickname']?.trim() ?? '';
+    final name = nickname.isEmpty ? id : nickname;
+    final handle = member['username']?.trim() ?? '';
+    final clan = member['clanTag']?.trim() ?? '';
+    final presence = switch (widget.online) {
+      true => loc.msgOnline,
+      false => loc.nchatAccountStatusOffline,
+      null => '',
+    };
+    final canExpand = widget.roleDetails.isNotEmpty;
+    final role = widget.role;
+    final identity = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppSpacing.xs,
+      children: [
+        Row(
           children: [
-            title,
-            if (member['verified'] == 'true')
-              const NChatVerifiedBadge(size: 14),
-            if (member['clanTag']?.isNotEmpty == true)
-              NChatClanTag(tag: member['clanTag']!),
-            if (badge != null) badge!,
+            Flexible(
+              child: Text(
+                name,
+                style: colors.typography.bodyStrong,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (member['verified'] == 'true') ...[
+              const SizedBox(width: AppSpacing.xs),
+              const NChatVerifiedBadge(size: AppIconSize.xs),
+            ],
           ],
         ),
-        description: details,
-        trailing: trailing,
-        onTap: onTap,
-        onLongPress: onLongPress,
+        if (handle.isNotEmpty || clan.isNotEmpty || presence.isNotEmpty)
+          Wrap(
+            spacing: AppSpacing.itemTight,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (handle.isNotEmpty || presence.isNotEmpty)
+                Text(
+                  handle.isEmpty ? presence : '@$handle',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: colors.typography.bodySub,
+                ),
+              if (clan.isNotEmpty) NChatClanTag(tag: clan),
+            ],
+          ),
+        if (widget.details case final details? when details.isNotEmpty)
+          Text(details, style: colors.typography.bodySub),
+      ],
+    );
+    Widget roleBadge() => Semantics(
+      expanded: canExpand ? _expanded : null,
+      child: AppPressable(
+        transparentSurface: true,
+        onTap: !canExpand
+            ? null
+            : () {
+                setState(() => _expanded = !_expanded);
+                updateKeepAlive();
+              },
+        constraints: canExpand
+            ? const BoxConstraints(
+                minWidth: AppSpacing.touchTarget,
+                minHeight: AppSpacing.touchTarget,
+              )
+            : null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: AppSpacing.itemTight / 2,
+              backgroundColor: widget.roleColor ?? colors.accent,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(
+              child: Text(
+                role,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: colors.typography.caption.copyWith(color: colors.text),
+              ),
+            ),
+            if (canExpand)
+              AppIcon(
+                _expanded ? AppIcons.arrowUp01 : AppIcons.arrowDown01,
+                color: colors.textSub,
+                size: AppIconSize.xs,
+              ),
+          ],
+        ),
+      ),
+    );
+    return NovaNameplate(
+      uid: id,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              widget.trailing == null ? AppSpacing.md : 0,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Semantics(
+                  label: handle.isEmpty || presence.isEmpty ? null : presence,
+                  excludeSemantics: true,
+                  child: FluentAvatar(
+                    avatar: member['avatar'] ?? '',
+                    name: name,
+                    userId: id,
+                    online: widget.online == true,
+                    inChat: true,
+                    decorationId: member['decoration'] ?? '',
+                    frameId: member['frame'] ?? '',
+                    size: 40,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final em = MediaQuery.textScalerOf(context).scale(12);
+                      final stacked =
+                          constraints.maxWidth < em * 17 ||
+                          role.characters.length > 12;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (role.isEmpty || stacked) ...[
+                            identity,
+                            if (role.isNotEmpty) roleBadge(),
+                          ] else
+                            Row(
+                              children: [
+                                Expanded(child: identity),
+                                const SizedBox(width: AppSpacing.sm),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: constraints.maxWidth * .39,
+                                  ),
+                                  child: roleBadge(),
+                                ),
+                              ],
+                            ),
+                          if (canExpand)
+                            AppAnimatedSize(
+                              duration: NChatTokens.normal,
+                              alignment: AlignmentDirectional.topStart,
+                              child: _expanded
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: AppSpacing.xs,
+                                      ),
+                                      child: Text(
+                                        widget.roleDetails,
+                                        style: colors.typography.bodySub,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (widget.trailing != null) widget.trailing!,
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -292,6 +553,7 @@ class _SpaceMembersState extends State<SpaceMembers> {
     final query = _query;
     final end = query.isEmpty ? _limit.clamp(0, _ids.length) : _ids.length;
     final loading = _failed.isEmpty && _me != null && _loaded.length < end;
+    final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
     final visible = _ids
         .take(end)
         .where((id) {
@@ -304,7 +566,7 @@ class _SpaceMembersState extends State<SpaceMembers> {
         })
         .toList(growable: false);
     return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: gutter),
       sliver: SliverList.builder(
         itemCount: visible.length + 1,
         itemBuilder: (context, index) {
@@ -315,20 +577,20 @@ class _SpaceMembersState extends State<SpaceMembers> {
                 child: Center(child: AppLoading()),
               );
             if (_failed.isNotEmpty)
-              return AppButton.text(
-                label: loc.retry,
-                onPressed: () => setState(_reset),
+              return NovaFeedback(
+                message: loc.ncChatSyncFailed,
+                actionLabel: loc.retry,
+                onAction: () => setState(_reset),
+                error: true,
+                compact: true,
               );
             if (visible.isEmpty)
-              return Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  query.isNotEmpty || _ids.isEmpty
-                      ? loc.ncNoMembersFound
-                      : loc.stateOfflineGenericSub,
-                  textAlign: TextAlign.center,
-                  style: NChatText.helper,
-                ),
+              return NovaFeedback(
+                icon: AppIcons.userMultiple,
+                message: query.isNotEmpty || _ids.isEmpty
+                    ? loc.ncNoMembersFound
+                    : loc.stateOfflineGenericSub,
+                compact: true,
               );
             if (end < _ids.length) {
               if (!_nextScheduled) {
@@ -361,25 +623,23 @@ class _SpaceMembersState extends State<SpaceMembers> {
           final until = room.restrictedUntil[uid];
           final manage = _me != null && canModerateMember(room, _me, uid);
           void menu() => spaceMemberMenu(context, room, member);
-          final details = [
-            if (room.mutedMembers.contains(uid))
-              loc.nciRestricted
-            else if (until != null && until.isAfter(DateTime.now()))
-              loc.nciUntil(
-                DateFormat.yMMMd(loc.localeName)
-                    .add_jm()
-                    .format(until.toLocal()),
-              ),
-            if (_expires.containsKey(uid))
-              loc.msgOnline
-            else if (member.containsKey('online'))
-              loc.nchatAccountStatusOffline,
-            if ((custom != null || tag.isNotEmpty) && role != 'member')
-              spaceRoleLabel(loc, role),
-            if (custom != null && tag.isNotEmpty) tag,
-            if (member['username']?.isNotEmpty == true)
-              '@${member['username']}',
-          ].join(' · ');
+          final details = room.mutedMembers.contains(uid)
+              ? loc.nciRestricted
+              : until != null && until.isAfter(DateTime.now())
+              ? loc.nciUntil(
+                  DateFormat.yMMMd(loc.localeName)
+                      .add_jm()
+                      .format(until.toLocal()),
+                )
+              : null;
+          final roleDetails = label.isEmpty
+              ? ''
+              : [
+                  if (custom != null || tag.isNotEmpty)
+                    spaceRoleLabel(loc, role),
+                  if (custom != null && tag.isNotEmpty) tag,
+                  if (label.characters.length > 12) label,
+                ].join(' · ');
           const radius = Radius.circular(AppRadius.md);
           return Material(
             key: ValueKey(uid),
@@ -389,9 +649,22 @@ class _SpaceMembersState extends State<SpaceMembers> {
               top: index == 0 ? radius : Radius.zero,
               bottom: index == visible.length - 1 ? radius : Radius.zero,
             ),
-            child: NChatMemberTile(
+            child: NovaMemberTile(
               member: member,
               details: details,
+              online: _expires.containsKey(uid)
+                  ? true
+                  : member.containsKey('online')
+                  ? false
+                  : null,
+              role: label,
+              roleDetails: roleDetails,
+              roleColor: label.isEmpty
+                  ? null
+                  : spaceColor(
+                      custom?['color'] as String? ?? '',
+                      nchatRoleColor(role),
+                    ),
               trailing: manage
                   ? AppIconButton(
                       icon: AppIcons.moreHorizontal,
@@ -399,15 +672,6 @@ class _SpaceMembersState extends State<SpaceMembers> {
                       onPressed: menu,
                     )
                   : null,
-              badge: label.isEmpty
-                  ? null
-                  : NChatRoleChip(
-                      label: label,
-                      color: spaceColor(
-                        custom?['color'] as String? ?? '',
-                        nchatRoleColor(role),
-                      ),
-                    ),
               onTap: () => AndroidUserProfileSheet.show(
                 context,
                 peerUid: uid,

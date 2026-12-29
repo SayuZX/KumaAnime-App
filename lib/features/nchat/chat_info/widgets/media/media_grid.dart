@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -8,112 +10,177 @@ import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
     show mediaExtension;
+import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_compress/video_compress.dart';
 
-class NChatSharedMediaGrid extends StatelessWidget {
-  const NChatSharedMediaGrid({
+class NovaMediaGrid extends StatelessWidget {
+  const NovaMediaGrid({
     super.key,
     required this.roomId,
     required this.items,
-    required this.columns,
+    this.columns,
+    this.period = MediaPeriod.month,
     required this.onOpen,
     required this.onSelect,
     required this.selected,
     required this.tag,
-    required this.onPointerDown,
-    required this.onPointerMove,
-    required this.onPointerEnd,
+    this.onPointerDown,
+    this.onPointerMove,
+    this.onPointerEnd,
   });
-  final ValueChanged<PointerDownEvent> onPointerDown;
-  final ValueChanged<PointerMoveEvent> onPointerMove;
-  final ValueChanged<PointerEvent> onPointerEnd;
+  final ValueChanged<PointerDownEvent>? onPointerDown;
+  final ValueChanged<PointerMoveEvent>? onPointerMove;
+  final ValueChanged<PointerEvent>? onPointerEnd;
   final String roomId;
   final List<SpaceAttachment> items;
-  final int columns;
+  final int? columns;
+  final MediaPeriod period;
   final ValueChanged<SpaceAttachment> onOpen, onSelect;
   final Set<String> selected;
   final Object Function(ChatMessage) tag;
 
+  static int maxColumns(double width) =>
+      ((width + AppSpacing.xs) / (AppSpacing.touchTarget + AppSpacing.xs))
+          .floor()
+          .clamp(2, 8);
+
+  static int columnsFor(double width, int? preferred) =>
+      (preferred ?? (width / 112).round().clamp(3, 8)).clamp(
+        2,
+        maxColumns(width),
+      );
+
   @override
-  Widget build(BuildContext context) => SliverGrid.builder(
-    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: columns,
-      mainAxisSpacing: AppSpacing.xs,
-      crossAxisSpacing: AppSpacing.xs,
-    ),
-    itemCount: items.length,
-    itemBuilder: (context, i) {
-      final item = items[i];
-      final message = item.message;
-      final checked = selected.contains(message.id);
-      final l = AppLocalizations.of(context);
-      final colors = context.appColors;
-      final reduced =
-          AppAnimations.disabled(context) || NChatTokens.reduceMotion;
-      final video = message.type == MessageType.video;
-      final gif =
-          message.type == MessageType.gif || mediaExtension(message) == 'gif';
-      final label = video
-          ? l.ncmVideos
-          : gif
-          ? l.ncmGifs
-          : l.ncmPhotos;
-      final duration = nchatDurationOf(message);
-      final showDuration =
-          video &&
-          duration > 0 &&
-          columns <= 4 &&
-          MediaQuery.textScalerOf(context).scale(12) < 16;
-      return TweenAnimationBuilder<double>(
-        key: ValueKey(message.id),
-        tween: Tween(begin: reduced ? 1 : 0, end: 1),
-        duration: reduced
-            ? Duration.zero
-            : NChatTokens.fast + Duration(milliseconds: (i % columns) * 18),
-        builder: (_, value, child) => Opacity(opacity: value, child: child),
-        child: Semantics(
+  Widget build(BuildContext context) {
+    final locale = AppLocalizations.of(context).localeName;
+    final colors = context.appColors;
+    final dates = switch (period) {
+      MediaPeriod.day => DateFormat.yMMMMd(locale),
+      MediaPeriod.month => DateFormat.yMMMM(locale),
+      MediaPeriod.year => DateFormat.y(locale),
+    };
+    final numbers = NumberFormat.decimalPattern(locale);
+    final groups = <DateTime?, List<SpaceAttachment>>{};
+    for (final item in items) {
+      (groups[periodOf(item.message, period)] ??= []).add(item);
+    }
+    return SliverMainAxisGroup(
+      slivers: [
+        for (final group in groups.entries) ...[
+          if (group.key case final date?)
+            SliverToBoxAdapter(
+              child: Semantics(
+                header: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    top: AppSpacing.md,
+                    bottom: AppSpacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          dates.format(date),
+                          style: colors.typography.bodyStrong,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        numbers.format(group.value.length),
+                        style: colors.typography.caption,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          _group(context, group.value),
+        ],
+      ],
+    );
+  }
+
+  Widget _group(BuildContext context, List<SpaceAttachment> group) {
+    final l = AppLocalizations.of(context);
+    final colors = context.appColors;
+    final reduced = NChatTokens.reduceMotion || AppAnimations.disabled(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    return SliverGrid.builder(
+      gridDelegate: _AdaptiveGrid(columns),
+      itemCount: group.length,
+      itemBuilder: (context, i) {
+        final item = group[i];
+        final message = item.message;
+        final checked = selected.contains(message.id);
+        final video = message.type == MessageType.video;
+        final gif =
+            !video &&
+            (message.type == MessageType.gif ||
+                mediaExtension(message) == 'gif');
+        final label = video
+            ? l.ncmVideos
+            : gif
+            ? l.ncmGifs
+            : l.ncmPhotos;
+        final duration = video ? nchatDurationOf(message) : 0;
+        final elapsed = duration > 0 ? nchatElapsedLabel(duration * 1000) : '';
+        final thumbnail = NChatMediaThumbnail(room: roomId, message: message);
+        final showDuration = elapsed.isNotEmpty && scaler.scale(12) < 16;
+        return Semantics(
+          key: ValueKey(message.id),
           button: true,
           selected: checked,
-          label: '$label ${message.text}',
+          label: [
+            label,
+            if (elapsed.isNotEmpty) elapsed,
+            if (message.text.isNotEmpty) message.text,
+          ].join(' · '),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.sm),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Hero(
-                  tag: tag(message),
-                  child: NChatMediaThumbnail(room: roomId, message: message),
-                ),
+                if (reduced)
+                  thumbnail
+                else
+                  Hero(tag: tag(message), child: thumbnail),
                 if (video || gif)
                   PositionedDirectional(
                     start: AppSpacing.xs,
                     bottom: AppSpacing.xs,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .72),
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.xs),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AppIcon(
-                              video ? AppIcons.play : AppIcons.gif01,
-                              size: AppIconSize.sm,
-                              color: AppTokens.overlayIcon,
-                            ),
-                            if (showDuration)
-                              Text(
-                                nchatElapsedLabel(duration * 1000),
-                                style: colors.typography.caption.copyWith(
+                    end: AppSpacing.xs,
+                    child: Align(
+                      alignment: AlignmentDirectional.bottomStart,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .72),
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xs),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppIcon(
+                                  video ? AppIcons.play : AppIcons.gif01,
+                                  size: AppIconSize.sm,
                                   color: AppTokens.overlayIcon,
                                 ),
-                              ),
-                          ],
+                                if (showDuration)
+                                  Text(
+                                    elapsed,
+                                    style: colors.typography.caption.copyWith(
+                                      color: AppTokens.overlayIcon,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -159,10 +226,30 @@ class NChatSharedMediaGrid extends StatelessWidget {
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+}
+
+class _AdaptiveGrid extends SliverGridDelegate {
+  const _AdaptiveGrid(this.preferred);
+  final int? preferred;
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) =>
+      SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: NovaMediaGrid.columnsFor(
+          constraints.crossAxisExtent,
+          preferred,
         ),
-      );
-    },
-  );
+        mainAxisSpacing: AppSpacing.xs,
+        crossAxisSpacing: AppSpacing.xs,
+      ).getLayout(constraints);
+
+  @override
+  bool shouldRelayout(_AdaptiveGrid oldDelegate) =>
+      preferred != oldDelegate.preferred;
 }
 
 class NChatMediaThumbnail extends StatefulWidget {
@@ -181,7 +268,12 @@ class NChatMediaThumbnail extends StatefulWidget {
 class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
   late NChatDownload _thumb, _full;
   bool _generating = false;
+  bool _brokenThumbnail = false;
+  bool _active = false;
   bool get _video => widget.message.type == MessageType.video;
+  bool get _gif =>
+      widget.message.type == MessageType.gif ||
+      mediaExtension(widget.message) == 'gif';
 
   @override
   void initState() {
@@ -194,7 +286,13 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.room != widget.room ||
         oldWidget.message.id != widget.message.id ||
-        oldWidget.message.mediaUrl != widget.message.mediaUrl) {
+        oldWidget.message.mediaUrl != widget.message.mediaUrl ||
+        oldWidget.message.type != widget.message.type ||
+        oldWidget.message.extras['thumbnailUrl'] !=
+            widget.message.extras['thumbnailUrl'] ||
+        oldWidget.message.deleted != widget.message.deleted ||
+        oldWidget.message.expiresAt != widget.message.expiresAt ||
+        oldWidget.message.hiddenFor != widget.message.hiddenFor) {
       _full.removeListener(_fullChanged);
       _bind();
     }
@@ -204,24 +302,52 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
     final manager = NChatDownloads.instance;
     _thumb = manager.task(widget.room, widget.message, thumbnail: true);
     _full = manager.task(widget.room, widget.message);
+    _brokenThumbnail = false;
     if (_video) _full.addListener(_fullChanged);
-    _load(_thumb, _full);
+    if (_active) _load(_thumb, _full);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled;
+    if (_active == active) return;
+    _active = active;
+    if (active) _load(_thumb, _full);
   }
 
   Future<void> _load(NChatDownload thumb, NChatDownload full) async {
-    if (await thumb.start(automatic: true) != null ||
-        !mounted ||
-        _thumb != thumb)
+    if (!_brokenThumbnail &&
+        (thumb.file != null || await thumb.start(automatic: true) != null))
       return;
-    // A grid must never fetch a complete video to draw a thumbnail.
-    if (!_video) {
-      if (widget.message.type == MessageType.gif &&
-          !NChatSettings.instance.flag('autoGif', room: widget.room))
-        return;
-      await full.start(automatic: true);
+    if (!mounted || !_active || _thumb != thumb) return;
+    if (_video) {
+      _fullChanged();
       return;
     }
-    _fullChanged();
+    if (_gif && !NChatSettings.instance.flag('autoGif', room: widget.room))
+      return;
+    final file = full.file ?? await full.start(automatic: true);
+    // A local image without a CDN derivative becomes a reusable, policy-sized
+    // thumbnail. Never start a full video to generate its cover.
+    if (file != null &&
+        mounted &&
+        _active &&
+        thumb == _thumb &&
+        !_gif &&
+        !_brokenThumbnail &&
+        (Platform.isAndroid || Platform.isIOS)) {
+      await thumb.start(automatic: true);
+    }
+  }
+
+  void _decodeFailed(NChatDownload task) {
+    if (task != _thumb || _brokenThumbnail) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _thumb != task || _brokenThumbnail) return;
+      setState(() => _brokenThumbnail = true);
+      if (_active) _load(task, _full);
+    });
   }
 
   @override
@@ -232,7 +358,8 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
 
   Future<void> _fullChanged() async {
     final original = _full.file;
-    if (_generating ||
+    if (!_active ||
+        _generating ||
         original == null ||
         _thumb.file != null ||
         _thumb.running ||
@@ -258,35 +385,66 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final gif = !_video && _gif;
+    final local = AppLocalizations.of(context);
+    final animate =
+        !gif ||
+        !NChatTokens.reduceMotion &&
+            !MediaQuery.disableAnimationsOf(context) &&
+            NChatSettings.instance.flag('autoGif', room: widget.room);
     final fallback = Center(
       child: AppIcon(
-        _video ? AppIcons.playCircle02 : AppIcons.image01,
+        _video
+            ? AppIcons.video01
+            : gif
+            ? AppIcons.gif01
+            : AppIcons.image01,
+        size: AppIconSize.xl,
+        color: colors.muted,
+      ),
+    );
+    final unavailable = Center(
+      child: AppIcon(
+        _video ? AppIcons.videoOff : AppIcons.imageNotFound01,
+        semanticLabel: context.spaceText(
+          'Preview unavailable',
+          'Pratinjau tidak tersedia',
+        ),
         size: AppIconSize.xl,
         color: colors.textSub,
       ),
     );
     return ColoredBox(
-      color: colors.layerAlt,
+      color: colors.layer,
       child: ListenableBuilder(
         listenable: Listenable.merge([_thumb, _full]),
         builder: (_, _) {
-          final file = _thumb.file ?? (_video ? null : _full.file);
-          if (file == null) return fallback;
-          final gif =
-              widget.message.type == MessageType.gif ||
-              mediaExtension(widget.message) == 'gif';
-          final animate =
-              !gif ||
-              !NChatTokens.reduceMotion &&
-                  !MediaQuery.disableAnimationsOf(context) &&
-                  NChatSettings.instance.flag('autoGif', room: widget.room);
+          if (!_active) return fallback;
+          if (widget.message.deleted ||
+              widget.message.isHiddenFor(_thumb.uid)) {
+            return Semantics(label: local.ncmMissing, child: unavailable);
+          }
+          final preview = !_brokenThumbnail && _thumb.file != null;
+          final task = preview ? _thumb : _full;
+          final file = _video && !preview ? null : task.file;
+          if (file == null) {
+            if (_thumb.running || !_video && _full.running) {
+              return const Center(child: AppLoading(size: AppIconSize.md));
+            }
+            return _brokenThumbnail || _thumb.failed || _full.failed
+                ? unavailable
+                : fallback;
+          }
           return TickerMode(
             enabled: animate,
             child: Image.file(
               file,
               fit: BoxFit.cover,
               cacheWidth: NChatDownloads.instance.thumbnailWidth(widget.room),
-              errorBuilder: (_, _, _) => fallback,
+              errorBuilder: (_, _, _) {
+                _decodeFailed(task);
+                return unavailable;
+              },
             ),
           );
         },

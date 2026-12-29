@@ -12,6 +12,7 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/controllers/peer_profile.dart';
 import 'package:kumaanime/features/nchat/calls/pages/call_actions.dart';
+import 'package:kumaanime/features/nchat/groups/space_media.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
@@ -270,6 +271,10 @@ class _ContactInfoState extends State<_ContactInfo>
           title: loc.nciContact,
           compactTitle: alias.isNotEmpty ? alias : name,
           primaryTab: loc.ncProfile,
+          media: SpaceMedia(
+            room: _room,
+            onJump: (id) => Navigator.pop<String>(context, id),
+          ),
           actions: [
             AppIconButton(
               icon: AppIcons.moreHorizontal,

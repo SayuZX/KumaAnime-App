@@ -338,7 +338,7 @@ class _ActivityState extends State<_Activity> {
                                   else
                                     detail,
                               ].join(' · ');
-                              return NChatMemberTile(
+                              return NovaMemberTile(
                                 member: card,
                                 details: '$description\n$stamp',
                                 onTap: profile,
@@ -354,7 +354,7 @@ class _ActivityState extends State<_Activity> {
                               padding: const EdgeInsets.only(bottom: 12),
                               child: NChatSettingsGroup(
                                 children: [
-                                  NChatMemberTile(
+                                  NovaMemberTile(
                                     member: card,
                                     details: [
                                       if (card['nickname'] != null) id,

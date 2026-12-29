@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -7,19 +6,19 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/group_details.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
 import 'package:kumaanime/features/nchat/communities/space_board.dart';
 import 'package:kumaanime/features/nchat/groups/posting_settings.dart';
+import 'package:kumaanime/features/nchat/groups/space_media.dart';
 import 'package:kumaanime/features/nchat/invitations/space_invites.dart';
 import 'package:kumaanime/features/nchat/members/add_members.dart';
 import 'package:kumaanime/features/nchat/members/space_members.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart';
 import 'package:kumaanime/features/nchat/moderation/space_activity.dart';
+import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
-import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanDetailPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidCommunitySettingsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
-import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AndroidGroupInfoPage extends StatelessWidget {
@@ -59,7 +58,8 @@ class _GroupInfoState extends State<_GroupInfo> {
   final _chat = ChatService.instance;
   final _search = TextEditingController();
   late final _online = ValueNotifier<int?>(widget.initialOnline);
-  bool _searching = false;
+  late final _detailsRoom = ValueNotifier<Conversation>(_room);
+  ModalRoute<dynamic>? _detailsRoute;
   String _role = 'all';
   String _query = '';
   Conversation get _room => widget.room;
@@ -69,19 +69,76 @@ class _GroupInfoState extends State<_GroupInfo> {
       _regular && _room.isAdmin(_me) && !_room.isRestricted(_me);
 
   @override
+  void didUpdateWidget(_GroupInfo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_detailsRoute != null && oldWidget.room != _room) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _detailsRoom.value = _room;
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     _online.dispose();
+    final route = _detailsRoute;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+    }
+    _detailsRoom.dispose();
     super.dispose();
   }
 
-  void _toggleSearch() {
-    setState(() {
-      _searching = !_searching;
-      _query = '';
-      _role = 'all';
-      _search.clear();
-    });
+  Future<void> _details() async {
+    _detailsRoom.value = _room;
+    final selected = await AppBottomSheet.show<String>(
+      context,
+      title: AppLocalizations.of(context).navMore,
+      child: ValueListenableBuilder<Conversation>(
+        valueListenable: _detailsRoom,
+        builder: (sheet, room, _) {
+          if (!mounted) return const SizedBox.shrink();
+          _detailsRoute = ModalRoute.of(sheet);
+          final loc = AppLocalizations.of(sheet);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (room.isClanChat)
+                FluentNavTile(
+                  icon: AppIcons.userGroup,
+                  title: loc.ncClan,
+                  description: room.name,
+                  onTap: () => Navigator.pop(sheet, 'clan'),
+                ),
+              if (_editable)
+                FluentNavTile(
+                  icon: AppIcons.settings01,
+                  title: loc.ncKindSettingsTitle(sheet.kindLabel(room)),
+                  onTap: () => Navigator.pop(sheet, 'settings'),
+                ),
+              GroupDetails(
+                room: room,
+                board: ({bool pinned = false}) async =>
+                    Navigator.pop(sheet, pinned ? 'pinned' : 'board'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    _detailsRoute = null;
+    if (!mounted || !_room.participants.contains(_me)) return;
+    switch (selected) {
+      case 'clan' when _room.isClanChat:
+        await AndroidClanDetailPage.open(context, _room.clanId);
+      case 'settings' when _editable:
+        await _settings();
+      case 'board' || 'pinned':
+        await _board(pinned: selected == 'pinned');
+    }
   }
 
   Future<void> _board({bool pinned = false}) async {
@@ -120,60 +177,43 @@ class _GroupInfoState extends State<_GroupInfo> {
       },
     };
     final role = roles.containsKey(_role) ? _role : 'all';
+    final unseen =
+        !_room.isDiscussion &&
+        !_chat.muted.contains(_room.id) &&
+        BoardReads.unseen(_me, _room.id, _room.lastBoardAt);
     return NChatInfoScaffold(
       title: title,
       compactTitle: _room.name,
       room: _room,
       primaryTab: loc.ncMembers,
+      media: SpaceMedia(
+        room: _room,
+        onJump: (id) => Navigator.pop<String>(context, id),
+      ),
       actions: [
-        if (_searching || _editable)
-          AppIconButton(
-            icon: _searching ? NovaIcons.close : AppIcons.settings01,
-            color: context.appColors.accent,
-            tooltip: _searching ? loc.ncCancel : loc.ncSettings,
-            onPressed: _searching ? _toggleSearch : _settings,
+        if (member && (!_room.isDiscussion || hasSpaceDetails(_room)))
+          Badge(
+            isLabelVisible: unseen,
+            backgroundColor: context.appColors.accent,
+            alignment: AlignmentDirectional.topEnd,
+            offset: const Offset(-AppSpacing.sm, AppSpacing.sm),
+            child: AppIconButton(
+              icon: AppIcons.moreHorizontal,
+              tooltip: unseen ? '${loc.navMore} · ${loc.nciNew}' : loc.navMore,
+              onPressed: _details,
+            ),
           ),
       ],
-      search: _searching
-          ? AppSearchField(
-              controller: _search,
-              compact: true,
-              hint: loc.ncSearchMembers,
-              autofocus: true,
-              debounce: AppAnimations.normal,
-              margin: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.sm,
-              ),
-              onChanged: (value) => setState(() => _query = value),
-            )
-          : null,
-      header: NChatInfoHeader(
+      header: NovaGroupHeader(
         room: _room,
-        identity: _identity(loc),
+        online: _online,
         onMessage: widget.onMessage,
-        actions: [
-          if (!_room.isDiscussion &&
-              (_room.kind == 'group' || _room.kind == 'community') &&
-              _room.canPost(_me))
-            NChatQuickAction(
-              icon: AppIcons.call,
-              label: loc.ncCall,
-              onTap: () => CallRooms.open(context, conversationId: _room.id),
-            ),
-          if (_room.isClanChat)
-            NChatQuickAction(
-              icon: AppIcons.userGroup,
-              label: loc.ncClan,
-              onTap: () => AndroidClanDetailPage.open(context, _room.clanId),
-            ),
-          NChatQuickAction(
-            icon: AppIcons.userMultiple,
-            label: loc.ncSearchMembers,
-            onTap: _toggleSearch,
-          ),
-        ],
-        after: member ? GroupDetails(room: _room, board: _board) : null,
+        onCall:
+            !_room.isDiscussion &&
+                (_room.kind == 'group' || _room.kind == 'community') &&
+                _room.canPost(_me)
+            ? () => CallRooms.open(context, conversationId: _room.id)
+            : null,
       ),
       additionalSettings: !member || !_regular
           ? null
@@ -204,89 +244,21 @@ class _GroupInfoState extends State<_GroupInfo> {
               ],
             ),
       slivers: [
-        if (roles.length > 1)
-          SliverToBoxAdapter(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.sm,
-              ),
-              child: Row(
-                spacing: AppSpacing.sm,
-                children: [
-                  for (final entry in roles.entries)
-                    FluentChip(
-                      label: entry.value,
-                      selected: role == entry.key,
-                      onTap: () => setState(() => _role = entry.key),
-                    ),
-                ],
-              ),
-            ),
+        SliverToBoxAdapter(
+          child: NovaMemberSearch(
+            controller: _search,
+            roles: roles,
+            role: role,
+            onRole: (value) => setState(() => _role = value),
+            onChanged: (value) => setState(() => _query = value),
           ),
+        ),
         SpaceMembers(
           key: ValueKey(_room.id),
           room: _room,
           query: _query,
           role: role,
           online: _online,
-        ),
-      ],
-    );
-  }
-
-  Widget _identity(AppLocalizations loc) {
-    final count = _room.participants.length;
-    final subscribers = _room.subscriberCount < count
-        ? count
-        : _room.subscriberCount;
-    final line = [
-      if (_regular) context.visibilityLabel(_room.visibility),
-      _room.kind == 'channel'
-          ? loc.ncSubscribers(
-              NumberFormat.compact(locale: loc.localeName).format(subscribers),
-            )
-          : loc.ncMemberCount(
-              NumberFormat.decimalPattern(loc.localeName).format(count),
-            ),
-    ].join(' · ');
-    return Column(
-      children: [
-        SpaceIdentity(
-          heroTag: 'nchat-room:${_room.id}',
-          name: _room.name,
-          avatar: _room.avatar,
-          banner: _room.banner,
-          theme: _room.theme,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(
-              child: Text(
-                _room.name,
-                textAlign: TextAlign.center,
-                style: context.appColors.typography.title,
-              ),
-            ),
-            if (_room.verified) ...[
-              const SizedBox(width: AppSpacing.xs),
-              const NChatVerifiedBadge(size: AppSpacing.lg),
-            ],
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        ValueListenableBuilder<int?>(
-          valueListenable: _online,
-          builder: (_, online, _) => Text(
-            online != null && _room.kind != 'channel' && _role == 'all'
-                ? '$line · ${loc.ncOnlineCount('$online')}'
-                : line,
-            textAlign: TextAlign.center,
-            style: NChatText.helper,
-          ),
         ),
       ],
     );

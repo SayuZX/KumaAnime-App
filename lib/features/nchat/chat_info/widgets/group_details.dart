@@ -1,15 +1,139 @@
-import 'package:intl/intl.dart' show DateFormat;
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
+import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
+import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'info_section.dart';
+import 'info_scaffold.dart';
+
+bool hasSpaceDetails(Conversation room) =>
+    room.description.isNotEmpty ||
+    room.interests.isNotEmpty ||
+    room.ownerId.isNotEmpty ||
+    room.createdAt != null ||
+    room.verification ||
+    room.rules.isNotEmpty ||
+    room.welcome.isNotEmpty;
+
+class NovaGroupHeader extends StatelessWidget {
+  const NovaGroupHeader({
+    super.key,
+    required this.room,
+    required this.online,
+    this.onCall,
+    this.onMessage,
+  });
+
+  final Conversation room;
+  final ValueNotifier<int?> online;
+  final VoidCallback? onCall, onMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final colors = context.appColors;
+    final count = room.participants.length;
+    final subscribers = room.subscriberCount < count
+        ? count
+        : room.subscriberCount;
+    final formatter = NumberFormat.decimalPattern(loc.localeName);
+    final line = [
+      if (!room.isClanChat && !room.isDiscussion)
+        context.visibilityLabel(room.visibility),
+      room.kind == 'channel'
+          ? loc.ncSubscribers(
+              NumberFormat.compact(locale: loc.localeName).format(subscribers),
+            )
+          : loc.ncMemberCount(formatter.format(count)),
+    ].join(' · ');
+    return NChatInfoHeader(
+      room: room,
+      onMessage: onMessage,
+      actions: [
+        if (onCall != null)
+          NChatQuickAction(
+            icon: AppIcons.call,
+            label: loc.ncCall,
+            onTap: onCall!,
+          ),
+      ],
+      identity: Column(
+        children: [
+          SpaceIdentity(
+            heroTag: NChatTokens.reduceMotion ? null : 'nchat-room:${room.id}',
+            name: room.name,
+            avatar: room.avatar,
+            banner: room.banner,
+            theme: room.theme,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  room.name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: colors.typography.title,
+                ),
+              ),
+              if (room.verified) ...[
+                const SizedBox(width: AppSpacing.xs),
+                const NChatVerifiedBadge(size: AppSpacing.lg),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          ValueListenableBuilder<int?>(
+            valueListenable: online,
+            builder: (_, value, _) => Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              children: [
+                Text(
+                  line,
+                  textAlign: TextAlign.center,
+                  style: colors.typography.bodySub,
+                ),
+                if (value != null &&
+                    value > 0 &&
+                    value <= count &&
+                    room.kind != 'channel')
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircleAvatar(
+                        radius: AppSpacing.itemTight / 2,
+                        backgroundColor: colors.success,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Flexible(
+                        child: Text(
+                          loc.ncOnlineCount(formatter.format(value)),
+                          style: colors.typography.bodySub,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class GroupDetails extends StatefulWidget {
   const GroupDetails({super.key, required this.room, required this.board});
@@ -46,7 +170,9 @@ class _GroupDetailsState extends State<GroupDetails> {
       _owner = null;
       return;
     }
-    if (!_room.isDiscussion && _room.lastBoardAt != null) {
+    if (_room.isDiscussion || _room.lastBoardAt == null) {
+      _pins = null;
+    } else {
       _pins ??= NovaStore.instance
           .collection('chats')
           .doc(_room.id)
@@ -84,13 +210,7 @@ class _GroupDetailsState extends State<GroupDetails> {
       if (room.interests.isNotEmpty)
         room.interests.map((tag) => '#$tag').join('  '),
     ].join('\n');
-    final hasDetails =
-        text.isNotEmpty ||
-        owner.isNotEmpty ||
-        room.createdAt != null ||
-        room.verification ||
-        room.rules.isNotEmpty ||
-        room.welcome.isNotEmpty;
+    final hasDetails = hasSpaceDetails(room);
     final unseen =
         !_chat.muted.contains(room.id) &&
         BoardReads.unseen(_chat.uid ?? '', room.id, room.lastBoardAt);
