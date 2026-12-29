@@ -3,19 +3,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/core/auth/repositories/auth_repository_impl.dart';
+import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
@@ -25,6 +30,15 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/features/chat/conversation.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/settings/storage/storage_page.dart';
+import 'package:kumaanime/features/nchat/profile/repository.dart'
+    show ProfileRepository;
+import 'package:kumaanime/features/requests/requests.dart'
+    show AndroidRequestsPage;
+import 'package:kumaanime/ui/android/pages/account/androidAccountPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
@@ -107,7 +121,8 @@ void main() {
       Future<void> request(String key, String value) async {
         bridge.writeln(jsonEncode({key: value}));
         expect(
-          await replies.moveNext().timeout(const Duration(seconds: 20)),
+          // Each command checks the current Android user before invoking ADB.
+          await replies.moveNext().timeout(const Duration(seconds: 35)),
           isTrue,
         );
         expect(replies.current, 'ok', reason: key);
@@ -250,6 +265,179 @@ void main() {
       Future<void> shot(String label) async {
         await tester.pump(const Duration(milliseconds: 400));
         await request('shot', label);
+      }
+
+      if (const bool.fromEnvironment('NOVA_VISUAL_JOURNEY')) {
+        await request('action', 'catalog');
+        final owner = credential.user!.uid;
+        final account = AuthProvider(
+          AuthRepositoryImpl(
+            UserRepository(),
+            verifySecondFactor: (_) =>
+                fail('Unexpected second factor for temporary identity'),
+          ),
+        );
+        await account.initialize();
+        addTearDown(account.dispose);
+        final labels = lookupAppLocalizations(const Locale('en'));
+        final box = Hive.box(HiveBox.kumaanime.boxName);
+        final chat = ChatService.instance;
+        final room = (await chat.getConversation(
+          'group-$owner-1',
+          throwOnError: true,
+        ))!;
+        final peer = room.participants.singleWhere((id) => id != owner);
+        final cache = await NChatDownloads.instance.cacheFor(owner);
+        await cache.prepare();
+        addTearDown(() async {
+          if (await cache.directory.exists())
+            await cache.directory.delete(recursive: true);
+        });
+        for (final (i, banner) in ['galaxy', 'fantasy'].indexed) {
+          final message = ChatMessage(
+            id: 'media$i',
+            senderId: peer,
+            type: MessageType.image,
+            mediaUrl: 'https://media.invalid/title-$i.jpg',
+          );
+          final task = NChatDownloads.instance.task(
+            room.id,
+            message,
+            thumbnail: true,
+          );
+          await task.cached;
+          final bytes = await rootBundle.load(
+            'assets/decorations/banners/$banner.webp',
+          );
+          await cache.register(task.record, null);
+          await cache
+              .file(task.record)
+              .writeAsBytes(bytes.buffer.asUint8List());
+          expect(await task.cached, isNotNull);
+        }
+        await box.put('chat_conversations:$owner', [
+          {'id': room.id, 'name': room.name},
+        ]);
+        final repo = ProfileRepository(owner);
+        const thought = 'What are we watching together this weekend?';
+        final post = await repo.call('savePost', {
+          'body': thought,
+          'privacy': 'public',
+          'pinned': true,
+          'shared': null,
+          'media': null,
+        });
+        await repo.call('saveWish', {
+          'shared': {
+            'type': 'anime',
+            'source': 'anilist',
+            'ref': '11',
+            'title': 'The Paper Sky',
+            'poster': '',
+            'url': '',
+          },
+          'collection': 'Weekend',
+          'favorite': true,
+          'privacy': 'private',
+          'progress': 3,
+          'total': 12,
+        });
+        Future<void> show(Widget page) async {
+          await tester.pumpWidget(
+            MultiProvider(
+              providers: [
+                ChangeNotifierProvider.value(value: theme),
+                ChangeNotifierProvider.value(value: feed),
+                ChangeNotifierProvider.value(value: music),
+                ChangeNotifierProvider.value(value: account),
+              ],
+              child: MaterialApp(
+                key: ValueKey(page.runtimeType),
+                debugShowCheckedModeBanner: false,
+                theme: theme.materialTheme,
+                locale: const Locale('en'),
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  ...GlobalMaterialLocalizations.delegates,
+                ],
+                builder: (_, child) =>
+                    AppNotificationHost(child: NovaEventScope(child: child!)),
+                home: page,
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 450));
+        }
+
+        Future<void> see(String text) =>
+            until('content', () => find.text(text).evaluate().isNotEmpty);
+        await show(NChatStoragePage(room: room.id));
+        await see(labels.nstoreLocal);
+        await shot('01-storage');
+        await show(AndroidGroupInfoPage(conversation: room, initialOnline: 1));
+        await see(labels.ncMembers);
+        await shot('03-members');
+        await tester.tap(find.text(labels.ncMedia));
+        await see(labels.ncmAll);
+        await shot('02-media');
+        await show(const AndroidNChatAccountPage());
+        await see(labels.ncStanding);
+        await shot('05-account');
+        await show(AndroidUserProfilePage(peerUid: peer, peerInfo: const {}));
+        await see(labels.spOverview);
+        await shot('06-visitor');
+        await show(const AndroidRequestsPage());
+        await see('Midnight Station');
+        expect(find.text(labels.reqAdmin), findsNothing);
+        await shot('08-requests');
+        await show(const AndroidAccountPage());
+        await see(labels.profileBoard);
+        await see('The Paper Sky');
+        await shot('10-owner');
+        await tester.tap(find.text(labels.profileBoard));
+        await see(thought);
+        await shot('09-board');
+        final revised = await repo.call('savePost', {
+          ...post,
+          'body': 'Saturday at seven.',
+          'privacy': 'public',
+          'pinned': false,
+          'shared': null,
+          'media': null,
+        });
+        await see('Saturday at seven.');
+        await repo.call('deletePost', revised);
+        await see(labels.spEmptyBoard);
+        await tester.tap(find.text(labels.profileWishlist));
+        await see('The Paper Sky');
+        await shot('10-wishlist');
+        await show(const AndroidShell());
+        await tester.tap(find.byTooltip(labels.cbDiscover));
+        await see(labels.nvSeries);
+        expect(find.text(labels.nvAdmin), findsNothing);
+        await shot('04-explore');
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 500));
+        final musicTab = find.descendant(
+          of: find.byType(AndroidNavBar),
+          matching: find.byWidgetPredicate(
+            (w) => w is Tooltip && w.message == labels.navMusic,
+          ),
+        );
+        await until(
+          'music tab',
+          () => musicTab.hitTestable().evaluate().isNotEmpty,
+        );
+        await tester.tap(musicTab);
+        await until(
+          'music search',
+          () => find.byType(TextField).evaluate().isNotEmpty,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        await shot('07-music');
+        await tester.pumpWidget(const SizedBox.shrink());
+        return;
       }
 
       final loc = lookupAppLocalizations(const Locale('id'));
@@ -458,14 +646,16 @@ void main() {
         'empty group media',
         () => find.text(english.ncNoMedia).evaluate().isNotEmpty,
       );
-      await tester.scrollUntilVisible(
-        find.text(english.ncSearchMembers),
-        -180,
-        scrollable: groupScroll,
-        maxScrolls: 8,
+      expect(find.text(english.ncSearchMembers), findsNothing);
+      await tester.tap(find.text(english.ncMembers));
+      await until(
+        'member controls',
+        () => find.text(english.ncSearchMembers).evaluate().isNotEmpty,
       );
+      final memberSearch = find.byType(TextField);
+      await tester.ensureVisible(memberSearch);
       await tester.pump(const Duration(milliseconds: 450));
-      await tester.tap(find.text(english.ncSearchMembers));
+      await tester.tap(memberSearch);
       await until(
         'member search',
         () =>
@@ -480,13 +670,41 @@ void main() {
             'Mika',
       );
       expect(find.text(english.ncNoMedia), findsNothing);
-      await shot('group-search');
-      await tester.tap(find.byTooltip(english.ncCancel));
       await until(
-        'closed member search',
+        'empty member results',
+        () => find
+            .text(english.ncNoMembersFound)
+            .hitTestable()
+            .evaluate()
+            .isNotEmpty,
+      );
+      await shot('group-search');
+      await tester.tap(find.text(english.ncMedia));
+      await until(
+        'member keyboard dismissed',
         () =>
-            find.byType(TextField).evaluate().isEmpty &&
+            find.text(english.ncNoMedia).evaluate().isNotEmpty &&
             tester.view.viewInsets.bottom == 0,
+      );
+      await tester.tap(find.text(english.ncMembers));
+      await until(
+        'retained member search',
+        () =>
+            find.byType(TextField).evaluate().isNotEmpty &&
+            tester.widget<TextField>(find.byType(TextField)).controller?.text ==
+                'Mika',
+      );
+      final fieldContext = tester.element(find.byType(TextField));
+      await tester.tap(
+        find.byTooltip(
+          MaterialLocalizations.of(fieldContext).clearButtonTooltip,
+        ),
+      );
+      await until(
+        'cleared member search',
+        () =>
+            tester.widget<TextField>(find.byType(TextField)).controller?.text ==
+            '',
       );
       expect(find.text(group), findsWidgets);
       compact.value = false;

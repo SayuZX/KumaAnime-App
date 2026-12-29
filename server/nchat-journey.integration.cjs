@@ -3,7 +3,8 @@
 // Local Auth emulator, real SQLite store, gateway, sockets and device IME.
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
-const {execFileSync} = require('node:child_process');
+const {execFile, execFileSync} = require('node:child_process');
+const {promisify} = require('node:util');
 const {mkdtempSync, mkdirSync, writeFileSync, rmSync} = require('node:fs');
 const {createServer} = require('node:net');
 const {tmpdir} = require('node:os');
@@ -15,17 +16,22 @@ assert.match(phase, /^(before|after)$/);
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-nova-nchat');
 assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
 const dir = mkdtempSync(join(tmpdir(), 'nova-journey-'));
-const evidence = resolve(__dirname, '../output/nova-rework', phase);
+const evidence = resolve(__dirname, '../output/nova-review', `paired-${phase}`);
 mkdirSync(evidence, {recursive: true});
 process.env.NOVA_DATABASE = join(dir, 'journey.sqlite');
 const {gateway} = require('./nchat.cjs');
 const {db, auth} = require('../functions/lib/src/core/firebase.js');
 const {Timestamp} = require('./nova-access-common.cjs');
 const {server, stopLive} = gateway({mode: 'active'});
-const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], {timeout: 15000, maxBuffer: 8 * 1024 * 1024});
-const user = adb('shell', 'am', 'get-current-user').toString().trim();
+const options = {timeout: 15000, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer'};
+const device = ['-s', serial];
+const shell = (...args) => execFileSync('adb', [...device, 'shell', ...args], options).toString().trim();
+const user = shell('am', 'get-current-user');
 assert.match(user, /^[1-9]\d+$/);
-assert.ok(adb('shell', 'pm', 'list', 'users').toString().includes(`UserInfo{${user}:nova-local-qa:`));
+assert.ok(shell('pm', 'list', 'users').includes(`UserInfo{${user}:nova-local-qa:`));
+// ADB diagnostics must not block the gateway's delivery and typing sockets.
+const run = promisify(execFile);
+const adb = async (...args) => (await run('adb', [...device, ...args], options)).stdout;
 const loopback = '127.0.0.1';
 const host = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
 const accounts = new Set();
@@ -43,7 +49,10 @@ async function seed(uid) {
   accounts.add(peer);
   for (const [who, name] of [[uid, 'Alya'], [peer, 'Nara Prameswari']]) {
     await db.doc(`users/${who}`).set({uid: who, nickname: name, displayName: name, username: name.split(' ')[0].toLowerCase(),
-      role: 'member', anonymous: false, chatPolicyVersion: 2, createdAt: Timestamp.now()});
+      role: 'member', anonymous: false, chatPolicyVersion: 2, createdAt: Timestamp.fromMillis(Date.UTC(2026, 8, 8)),
+      ...(who === uid ? {xp: 157, level: 1, orbs: 98534, bio: 'Weekend watch parties and late-night playlists.',
+        avatarDecorationId: 'wraith', customStatus: 'Looking for a new series', verified: true,
+        badges: ['EARLY_SUPPORTER', 'BETA_TESTER', 'TRANSLATOR'], serverTag: 'otaku'} : {})});
   }
   const id = [uid, peer].sort().join('_');
   const ref = db.doc(`chats/${id}`);
@@ -73,7 +82,25 @@ async function seed(uid) {
     return body.result;
   }
   return async action => {
-    if (action === 'verify') {
+    if (action === 'catalog') {
+      // Use a different group from the empty-media and revocation journey.
+      const room = `group-${uid}-1`;
+      await db.doc(`chats/${room}`).update({clanId: 'club', description: 'Movie nights and recommendations.'});
+      for (const [i, type] of ['image', 'image', 'video'].entries()) {
+        await db.doc(`chats/${room}/messages/media${i}`).set({type, senderId: peer, createdAt: at(i),
+          mediaUrl: `https://media.invalid/title-${i}.${type === 'image' ? 'jpg' : 'mp4'}`});
+      }
+      const {feedKeys} = require('../functions/lib/src/requests/policy.js');
+      for (const [i, [category, type, title, status]] of [
+        ['anime', 'tv', 'The Paper Sky', 'pending'], ['series', 'series', 'Midnight Station', 'underReview'],
+        ['music', 'music', 'Night Ride', 'processing'], ['film', 'movie', 'Southbound', 'completed'],
+        ['manga', 'manga', 'The Last Letter', 'rejected'],
+      ].entries()) {
+        await db.doc(`content_requests/request${i}`).set({title, category, type, status, year: 2025,
+          requesterId: peer, requesterName: 'Nara', createdAt: at(5-i), updatedAt: at(6-i), votes: 24-i,
+          commentCount: i, priority: 'normal', progress: i === 2 ? 40 : 0, feedKeys: feedKeys(category, status, peer)});
+      }
+    } else if (action === 'verify') {
       const view = await peerCall('data', {path: `chats/${id}/messages`, order: [['createdAt', 'desc']], limit: 30});
       const replies = view.docs.filter(row => row.data.senderId === uid && row.data.text === 'Setuju, sampai nanti.');
       assert.equal(replies.length, 1);
@@ -106,22 +133,27 @@ const bridge = createServer(async socket => {
   try {
     for await (const line of createInterface({input: socket})) {
       const request = JSON.parse(line);
-      assert.equal(adb('shell', 'am', 'get-current-user').toString().trim(), user);
+      assert.equal((await adb('shell', 'am', 'get-current-user')).toString().trim(), user);
       if (request.uid) peer = await seed(request.uid);
       else if (request.shot) {
         assert.match(request.shot, /^[a-z0-9-]+$/);
-        const png = adb('exec-out', 'screencap', '-p');
+        const sample = ['inbox', 'keyboard', 'returned'].includes(request.shot);
+        const [png, memory] = await Promise.all([
+          adb('exec-out', 'screencap', '-p'),
+          sample ? adb('shell', 'ps', '-A', '-o', 'USER,PID,RSS,NAME') : null,
+        ]);
         assert.equal(png.subarray(1, 4).toString(), 'PNG');
-        writeFileSync(join(evidence, `chat-${request.shot}.png`), png);
-        if (['inbox', 'keyboard', 'returned'].includes(request.shot)) {
-          const metrics = adb('shell', 'dumpsys', 'meminfo', 'app.kumaanime').toString()
-            .split('\n').filter(line => /TOTAL PSS:|TOTAL RSS:|Views:|Activities:/.test(line));
-          writeFileSync(join(evidence, `memory-${request.shot}.log`), metrics.join('\n') + '\n');
+        writeFileSync(join(evidence, `${request.shot}.png`), png);
+        if (memory) {
+          const process = memory.toString().split('\n').map(line => line.trim().split(/\s+/))
+            .find(([owner, , , name]) => owner.startsWith(`u${user}_`) && name === 'app.kumaanime');
+          assert.ok(process && Number(process[2]) > 0, 'Missing resident size for the QA process');
+          writeFileSync(join(evidence, `memory-${request.shot}.log`), `TOTAL RSS: ${process[2]} KiB\n`);
         }
       } else if (request.input) {
         assert.ok(['Setuju, sampai nanti.', 'Draf lokal', 'Mika', 'Sinema'].includes(request.input));
-        adb('shell', 'input', 'text', request.input.replaceAll(' ', '%s'));
-      } else if (request.action === 'back') adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+        await adb('shell', 'input', 'text', request.input.replaceAll(' ', '%s'));
+      } else if (request.action === 'back') await adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
       else await peer(request.action);
       socket.write('ok\n');
     }
