@@ -332,8 +332,9 @@ tasks.register("kumaObfuscateAssets") {
     def toolFile = file("$kumaRoot/tool/obfuscate_assets.dart")
     inputs.dir(file("$kumaRoot/lib/assets/images"))
     inputs.dir(file("$kumaRoot/lib/assets/icons"))
-    inputs.file(file("$kumaRoot/assets/img/owner.jpg")).optional()
-    inputs.file(file("$kumaRoot/assets/config/keys.json")).optional()
+    inputs.files(fileTree("$kumaRoot/assets") {
+        include 'img/owner.jpg', 'config/keys.json'
+    })
     inputs.file(toolFile)
     outputs.file(genFile)
     doLast {
