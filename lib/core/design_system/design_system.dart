@@ -10,7 +10,13 @@ export '../ui/ui.dart'
         AppRadius,
         AppSpacing,
         AppTypography,
-        AppTokens;
+        AppTokens,
+        NovaActionGroup,
+        NovaScaffold,
+        NovaSection,
+        NovaTabBar,
+        NovaFeedback,
+        NovaMotion;
 export 'cards/nova_media_card.dart';
 export 'cards/nova_profile_card.dart';
 export 'cards/nova_chat_card.dart';

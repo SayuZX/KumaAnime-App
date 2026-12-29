@@ -32,7 +32,7 @@ class AppIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
-    final glyph = iconSize.clamp(0.0, AppIconSize.lg);
+    final glyph = iconSize.clamp(0.0, AppIconSize.action);
     final fg =
         color ??
         (filled

@@ -38,6 +38,18 @@ class AppColors extends ThemeExtension<AppColors> {
   Color get layer => scheme.surfaceContainer;
   Color get layerAlt => scheme.surfaceContainerLow;
   Color get sheet => scheme.surfaceContainerHigh;
+  Color get interactive => scheme.surfaceContainerHighest;
+  Color get selected => scheme.primaryContainer;
+  Color get secondary => scheme.secondary;
+  Color get divider => hairline;
+  Color get disabled => text.withValues(alpha: .42);
+  late final Color muted = _readable(
+    Color.lerp(textSub, layer, .18)!,
+    interactive,
+    layer,
+    isDark,
+    selected: selected,
+  );
   Color get text => scheme.onSurface;
   Color get textSub => scheme.onSurfaceVariant;
   Color get accent => scheme.primary;
@@ -53,7 +65,7 @@ class AppColors extends ThemeExtension<AppColors> {
   Color get warningSoft => tint(warning);
   Color get successSoft => tint(success);
 
-  Color get hairline => text.withValues(alpha: isDark ? .10 : .08);
+  Color get hairline => text.withValues(alpha: isDark ? .09 : .08);
 
   Color tint(Color color) => _container(color, layer, isDark);
 
@@ -71,16 +83,21 @@ class AppColors extends ThemeExtension<AppColors> {
     Color candidate,
     Color surface,
     Color layer,
-    bool dark,
-  ) {
+    bool dark, {
+    Color? selected,
+  }) {
     final target = dark ? Colors.white : Colors.black;
     final base = surface.computeLuminance() + .05;
+    final tint = selected?.computeLuminance();
     bool passes(Color color) {
       final luminance = color.computeLuminance() + .05;
       if (dark ? luminance < 4.55 * base : base < 4.55 * luminance)
         return false;
-      final selected = _container(color, layer, dark).computeLuminance() + .05;
-      return dark ? luminance >= 4.55 * selected : selected >= 4.55 * luminance;
+      final background =
+          (tint ?? _container(color, layer, dark).computeLuminance()) + .05;
+      return dark
+          ? luminance >= 4.55 * background
+          : background >= 4.55 * luminance;
     }
 
     final opaque = candidate.withAlpha(255);
@@ -99,7 +116,7 @@ class AppColors extends ThemeExtension<AppColors> {
   }
 
   static Color _container(Color color, Color layer, bool dark) =>
-      Color.alphaBlend(color.withValues(alpha: dark ? .10 : .065), layer);
+      Color.alphaBlend(color.withValues(alpha: dark ? .14 : .10), layer);
 
   factory AppColors.create({
     required Brightness brightness,
@@ -122,7 +139,14 @@ class AppColors extends ThemeExtension<AppColors> {
       layer,
       dark,
     );
-    final muted = _readable(palette.secondary, palette.highest, layer, dark);
+    final selected = _container(primary, layer, dark);
+    final muted = _readable(
+      palette.secondary,
+      palette.highest,
+      layer,
+      dark,
+      selected: selected,
+    );
     final error = dark ? const Color(0xffffaca9) : const Color(0xffa42d39);
     final scheme =
         (dynamicScheme ??
@@ -134,7 +158,9 @@ class AppColors extends ThemeExtension<AppColors> {
               brightness: brightness,
               primary: primary,
               onPrimary: foreground(primary),
-              primaryContainer: _container(primary, layer, dark),
+              secondary: muted,
+              onSecondary: foreground(muted),
+              primaryContainer: selected,
               onPrimaryContainer: text,
               surface: palette.background,
               surfaceDim: dark ? palette.background : palette.highest,

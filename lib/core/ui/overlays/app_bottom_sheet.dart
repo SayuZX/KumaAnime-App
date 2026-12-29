@@ -30,6 +30,7 @@ class AppBottomSheet {
   static Future<T?> show<T>(
     BuildContext context, {
     String? title,
+    String? description,
     Widget? titleTrailing,
     required Widget child,
     bool scrollable = true,
@@ -63,55 +64,59 @@ class AppBottomSheet {
         final inset = padding.add(
           EdgeInsets.only(bottom: bottom + AppSpacing.sm),
         );
-        final body = Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: AppSpacing.md),
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: fg.withValues(alpha: 0.28),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            if (title != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: colors.typography.title,
+        final header = <Widget>[
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: colors.typography.title,
+                          ),
                         ),
-                      ),
+                        if (description != null && keyboard == 0) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(description, style: colors.typography.bodySub),
+                        ],
+                      ],
                     ),
-                    if (titleTrailing != null) titleTrailing,
-                  ],
+                  ),
+                  if (titleTrailing != null) titleTrailing,
+                ],
+              ),
+            )
+          else
+            const SizedBox(height: AppSpacing.md),
+        ];
+        final content = Padding(padding: inset, child: child);
+        final body = scrollable
+            ? SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [...header, content],
                 ),
               )
-            else
-              const SizedBox(height: AppSpacing.md),
-            Flexible(
-              child: scrollable
-                  ? SingleChildScrollView(
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: inset,
-                      child: child,
-                    )
-                  : Padding(padding: inset, child: child),
-            ),
-          ],
-        );
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...header,
+                  Flexible(child: content),
+                ],
+              );
         final sheetContent = AnimatedPadding(
           duration: reduced ? Duration.zero : AppAnimations.fast,
           curve: AppAnimations.curve,
@@ -122,11 +127,32 @@ class AppBottomSheet {
             ),
             child: Material(
               color: colors.sheet,
+              elevation: 4,
+              surfaceTintColor: Colors.transparent,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadius.xl),
+                top: Radius.circular(AppRadius.sheet),
               ),
               clipBehavior: Clip.antiAlias,
-              child: body,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isDismissible)
+                    SizedBox(
+                      height: AppSpacing.xxxl,
+                      child: Center(
+                        child: Container(
+                          width: 36,
+                          height: AppSpacing.xs,
+                          decoration: BoxDecoration(
+                            color: fg.withValues(alpha: .32),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Flexible(child: body),
+                ],
+              ),
             ),
           ),
         );
@@ -169,19 +195,19 @@ class AppSheetOption extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.sm),
         child: Material(
-          color: selected ? colors.accentSoft : colors.layer,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(
-              color: selected ? colors.accentBorder : colors.stroke,
-            ),
-          ),
+          color: selected ? colors.selected : colors.layer,
+          shape: RoundedRectangleBorder(borderRadius: radius),
           child: InkWell(
             onTap: onTap,
             borderRadius: radius,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 56),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              constraints: const BoxConstraints(
+                minHeight: AppSpacing.touchTarget,
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
               child: Row(
                 children: [
                   if (icon != null) ...[

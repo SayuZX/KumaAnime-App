@@ -28,7 +28,7 @@ class AppAnimatedCard extends StatelessWidget {
     this.selectedColor,
     this.pressedColor,
     this.disabledColor,
-    this.border = true,
+    this.border = false,
     this.borderColor,
     this.selectedBorderColor,
     this.selected = false,

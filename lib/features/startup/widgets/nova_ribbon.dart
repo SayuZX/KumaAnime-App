@@ -99,7 +99,7 @@ final class NovaRibbon {
     ..shader = ui.Gradient.linear(
       _center - const Offset(120 / _base, 120 / _base),
       _center + const Offset(-12 / _base, 120 / _base),
-      const [Color(0xff7587ec), NovaPalette.lightAccent, Color(0xff4149a9)],
+      const [Color(0xff7587ec), NovaPalette.ribbon, Color(0xff4149a9)],
       const [0, .55, 1],
     );
   final _tailPaint = Paint()
@@ -172,7 +172,7 @@ final class NovaRibbon {
     }
     if (settle > 0) {
       // Blend the rim in from the native artwork, which has no outline.
-      final contrast = field.g < .5 ? _white : NovaPalette.lightAccent;
+      final contrast = field.g < .5 ? _white : NovaPalette.ribbon;
       _rim
         ..strokeWidth = 2.5 / scale
         ..color = Color.lerp(

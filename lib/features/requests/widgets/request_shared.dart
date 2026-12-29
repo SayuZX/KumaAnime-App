@@ -74,7 +74,7 @@ String requestFailure(AppLocalizations loc, Object error) {
   return loc.reqSubmitFailed;
 }
 
-class RequestCategories extends StatefulWidget {
+class RequestCategories extends StatelessWidget {
   const RequestCategories({
     super.key,
     required this.value,
@@ -86,89 +86,16 @@ class RequestCategories extends StatefulWidget {
   final bool includeAll;
 
   @override
-  State<RequestCategories> createState() => _RequestCategoriesState();
-}
-
-class _RequestCategoriesState extends State<RequestCategories> {
-  ScrollController? _scroll;
-  double? _target;
-
-  @override
-  void dispose() {
-    _scroll?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final values = widget.includeAll
-        ? const <RequestCategory?>[null, ...RequestCategory.values]
-        : RequestCategory.values;
-    String label(RequestCategory? category) =>
-        category == null ? loc.reqAll : requestCategoryLabel(category, loc);
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final minWidth = values.fold<double>(
-      88.0 * scale,
-      (width, category) => math.max(
-        width,
-        FluentSegmented.segmentWidth(context, label(category), icon: false),
-      ),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final icons =
-            box.maxWidth >=
-            (minWidth + AppIconSize.sm + AppSpacing.xs) * values.length;
-        final width = math.max(box.maxWidth, minWidth * values.length);
-        final center =
-            (values.indexOf(widget.value) + .5) * width / values.length;
-        final target = (center - box.maxWidth / 2).clamp(
-          0.0,
-          width - box.maxWidth,
-        );
-        final scroll = _scroll ??= ScrollController(
-          initialScrollOffset: target,
-          keepScrollOffset: false,
-        );
-        if (_target != target && scroll.hasClients) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !scroll.hasClients || _target != target) return;
-            if (AppAnimations.disabled(context)) {
-              scroll.jumpTo(target);
-            } else {
-              unawaited(
-                scroll.animateTo(
-                  target,
-                  duration: AppAnimations.fast,
-                  curve: AppAnimations.enter,
-                ),
-              );
-            }
-          });
-        }
-        _target = target;
-        return SingleChildScrollView(
-          controller: scroll,
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: width,
-            child: FluentSegmented<RequestCategory?>(
-              margin: EdgeInsets.zero,
-              values: values,
-              selected: widget.value,
-              labelOf: label,
-              iconOf: icons
-                  ? (category) => category == null
-                        ? AppIcons.grid
-                        : requestCategoryIcon(category)
-                  : null,
-              onChanged: widget.onChanged,
-              pill: true,
-            ),
-          ),
-        );
-      },
+    return NovaTabBar<RequestCategory?>(
+      values: includeAll
+          ? const <RequestCategory?>[null, ...RequestCategory.values]
+          : RequestCategory.values,
+      selected: value,
+      labelOf: (category) =>
+          category == null ? loc.reqAll : requestCategoryLabel(category, loc),
+      onChanged: onChanged,
     );
   }
 }
@@ -197,12 +124,12 @@ class RequestPoster extends StatelessWidget {
       width: width,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: colors.accentSoft,
+        color: colors.layerAlt,
         borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
       child: AppIcon(
         requestCategoryIcon(request.category),
-        color: colors.accent,
+        color: colors.textSub,
         size: 24,
       ),
     );

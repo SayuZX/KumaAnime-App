@@ -78,9 +78,15 @@ void main() {
             colors.layerAlt,
             colors.sheet,
             colors.accentSoft,
+            colors.interactive,
           ]) {
             expect(surface.a, 1);
-            for (final ink in [colors.text, colors.textSub, colors.accent]) {
+            for (final ink in [
+              colors.text,
+              colors.textSub,
+              colors.muted,
+              colors.accent,
+            ]) {
               expect(
                 _contrast(surface, ink),
                 greaterThanOrEqualTo(4.5),

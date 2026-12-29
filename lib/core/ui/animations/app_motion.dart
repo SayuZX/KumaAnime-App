@@ -74,6 +74,15 @@ class AppSwap extends StatelessWidget {
       duration: AppAnimations.normal,
       reverseDuration: AppAnimations.fast,
       switchInCurve: AppAnimations.curve,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: animation.drive(
+            Tween(begin: const Offset(0, .025), end: Offset.zero),
+          ),
+          child: child,
+        ),
+      ),
       layoutBuilder: (current, previous) => Stack(
         alignment: Alignment.center,
         children: [

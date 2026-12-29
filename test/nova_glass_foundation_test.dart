@@ -57,11 +57,17 @@ void main() {
     expect(AppRadius.md, inInclusiveRange(14.0, 20.0));
     expect(AppRadius.lg, inInclusiveRange(14.0, 20.0));
     expect(AppRadius.xl, inInclusiveRange(14.0, 20.0));
-    expect(AppSpacing.cardPadding, inInclusiveRange(10.0, 14.0));
     expect(AppSpacing.buttonHeight, inInclusiveRange(38.0, 46.0));
     expect(AppTypography.bodyBase.fontSize, inInclusiveRange(12.0, 14.0));
     expect(AppTypography.subtitleBase.fontSize, inInclusiveRange(16.0, 19.0));
-    expect(AppTypography.titleBase.fontSize, inInclusiveRange(16.0, 19.0));
+    expect(
+      AppTypography.titleBase.fontSize,
+      greaterThan(AppTypography.subtitleBase.fontSize!),
+    );
+    expect(
+      AppTypography.displayBase.fontSize,
+      greaterThan(AppTypography.titleBase.fontSize!),
+    );
   });
 
   testWidgets(

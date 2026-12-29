@@ -14,9 +14,11 @@ class AppSearchField extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final bool autofocus;
   final bool compact;
+  final Color? fillColor;
   final Duration debounce;
   final FocusNode? focusNode;
   final EdgeInsetsGeometry margin;
+  final EdgeInsets scrollPadding;
 
   const AppSearchField({
     super.key,
@@ -26,9 +28,11 @@ class AppSearchField extends StatefulWidget {
     this.onSubmitted,
     this.autofocus = false,
     this.compact = false,
+    this.fillColor,
     this.debounce = const Duration(milliseconds: 300),
     this.focusNode,
-    this.margin = const EdgeInsets.symmetric(horizontal: 20),
+    this.margin = const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+    this.scrollPadding = const EdgeInsets.all(AppSpacing.sectionGap),
   });
 
   @override
@@ -70,15 +74,19 @@ class _AppSearchFieldState extends State<AppSearchField> {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final compact = widget.compact;
-    final style = compact
-        ? colors.typography.body.copyWith(fontSize: 15, height: 1.25)
-        : colors.typography.body;
-    const slot = BoxConstraints.tightFor(width: 44, height: 44);
+    final style = colors.typography.body.copyWith(fontSize: compact ? 14 : 15);
+    const slot = BoxConstraints.tightFor(
+      width: AppSpacing.touchTarget,
+      height: AppSpacing.touchTarget,
+    );
+    final radius = BorderRadius.circular(AppRadius.md);
     return Padding(
       padding: widget.margin,
       child: Material(
-        color: compact && colors.isDark ? colors.sheet : colors.layerAlt,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        color:
+            widget.fillColor ??
+            (colors.isDark ? colors.sheet : colors.layerAlt),
+        borderRadius: radius,
         child: TextField(
           controller: _controller,
           focusNode: widget.focusNode,
@@ -91,19 +99,25 @@ class _AppSearchFieldState extends State<AppSearchField> {
                   widget.onSubmitted!(query);
                 },
           textInputAction: TextInputAction.search,
+          scrollPadding: widget.scrollPadding,
           textAlignVertical: TextAlignVertical.center,
           style: style,
           decoration: InputDecoration(
-            isDense: compact ? true : null,
-            prefixIconConstraints: compact ? slot : null,
-            suffixIconConstraints: compact ? slot : null,
+            isDense: true,
+            prefixIconConstraints: slot,
+            suffixIconConstraints: const BoxConstraints(
+              maxWidth: AppSpacing.touchTarget,
+            ),
             filled: false,
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: radius,
+              borderSide: BorderSide(color: colors.accent),
+            ),
             hintText: widget.hint,
             hintMaxLines: 1,
-            hintStyle: style.copyWith(color: colors.textSub),
+            hintStyle: style.copyWith(color: colors.muted),
             prefixIcon: AppIcon(
               AppIcons.search01,
               size: compact ? 18 : AppIconSize.md,
@@ -127,9 +141,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
                 color: colors.textSub,
               ),
               builder: (context, value, clear) => value.text.isEmpty
-                  ? SizedBox.square(
-                      dimension: compact ? 44 : AppSpacing.touchTarget,
-                    )
+                  ? const SizedBox(width: AppSpacing.md)
                   : clear!,
             ),
           ),

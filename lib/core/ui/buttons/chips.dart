@@ -29,57 +29,67 @@ class FluentChip extends StatelessWidget {
     final accent = selectedColor ?? palette.accent;
     final active = enabled && selected;
     final fg = !enabled
-        ? palette.textSub.withValues(alpha: 0.5)
-        : active
-        ? (selectedColor == null
-              ? palette.onAccent
-              : AppColors.foreground(accent))
-        : palette.text;
+        ? palette.disabled
+        : !active
+        ? palette.textSub
+        : selectedColor == null
+        ? palette.accent
+        : AppColors.foreground(accent);
     final tappable = onTap != null || onLongPress != null;
     return Semantics(
       button: tappable,
       selected: tappable ? selected : null,
       enabled: tappable ? enabled : null,
       child: Material(
-        color: active ? accent : palette.layer,
-        clipBehavior: Clip.antiAlias,
-        animationDuration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : AppAnimations.fast,
-        shape: StadiumBorder(
-          side: BorderSide(color: active ? accent : palette.stroke),
-        ),
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: enabled ? onTap : null,
           onLongPress: enabled ? onLongPress : null,
           customBorder: const StadiumBorder(),
-          child: Container(
+          child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: tappable ? AppSpacing.touchTarget : 36,
+              minHeight: tappable ? AppSpacing.touchTarget : 32,
+              minWidth: tappable ? AppSpacing.touchTarget : 0,
             ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.xs,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  AppIcon(icon!, size: AppIconSize.sm, color: fg),
-                  const SizedBox(width: AppSpacing.sm),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: palette.typography.caption.copyWith(
-                      color: fg,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                    ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Ink(
+                decoration: ShapeDecoration(
+                  color: active
+                      ? (selectedColor == null ? palette.selected : accent)
+                      : palette.layer,
+                  shape: StadiumBorder(
+                    side: active ? BorderSide(color: accent) : BorderSide.none,
                   ),
                 ),
-              ],
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icon != null) ...[
+                      AppIcon(icon!, size: AppIconSize.sm, color: fg),
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: palette.typography.caption.copyWith(
+                          color: fg,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -106,8 +116,8 @@ class FluentBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color ?? palette.accent,
-        borderRadius: BorderRadius.circular(10),
+        color: color ?? palette.selected,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
       child: Text(
         label,
@@ -116,9 +126,8 @@ class FluentBadge extends StatelessWidget {
         style: palette.typography.caption.copyWith(
           color:
               textColor ??
-              (color == null ? palette.onAccent : AppColors.foreground(color!)),
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+              (color == null ? palette.accent : AppColors.foreground(color!)),
+          fontWeight: FontWeight.w600,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),

@@ -215,40 +215,22 @@ class _AndroidStateViewState extends State<AndroidStateView> {
       final card = LayoutBuilder(
         builder: (context, constraints) {
           final gutter = AppSpacing.gutter(constraints.maxWidth);
-          final colors = context.appColors;
-          return AppSurface(
-            margin: EdgeInsets.symmetric(horizontal: gutter, vertical: 4),
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 12),
-            child: Row(
-              children: [
-                AppIcon(_icon, color: colors.accent, size: AppIconSize.lg),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.title != null || body == null || body.isEmpty)
-                        Text(_title(loc), style: palette.typography.bodyStrong),
-                      if (body != null && body.isNotEmpty)
-                        Text(body, style: palette.typography.bodySub),
-                    ],
-                  ),
-                ),
-                if (action != null)
-                  if (_busy)
-                    const SizedBox.square(
-                      dimension: 48,
-                      child: Center(child: AppLoading(size: 20)),
-                    )
-                  else
-                    AppIconButton(
-                      icon: AppIcons.refresh,
-                      tooltip: action,
-                      onPressed: _run,
-                      tonal: true,
-                    ),
-              ],
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: NovaFeedback(
+              title: widget.title != null || body == null || body.isEmpty
+                  ? _title(loc)
+                  : null,
+              message: body ?? '',
+              icon: _icon,
+              actionLabel: action,
+              actionIcon: AppIcons.refresh,
+              onAction: action == null ? null : _run,
+              compact: true,
+              busy: _busy,
+              error:
+                  widget.kind == AndroidStateKind.offline ||
+                  widget.kind == AndroidStateKind.error,
             ),
           );
         },

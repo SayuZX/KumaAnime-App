@@ -25,7 +25,9 @@ class FluentAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(56);
+  // Scaffold uses this as an upper bound. A single-line toolbar stays 56 dp;
+  // long localized titles can reflow rather than losing the page identity.
+  Size get preferredSize => const Size.fromHeight(144);
 
   @override
   Widget build(BuildContext context) {
@@ -33,8 +35,8 @@ class FluentAppBar extends StatelessWidget implements PreferredSizeWidget {
     final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
     final row = SafeArea(
       bottom: false,
-      child: SizedBox(
-        height: preferredSize.height,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
         child: Row(
           children: [
             const SizedBox(width: AppSpacing.sm),
@@ -49,15 +51,26 @@ class FluentAppBar extends StatelessWidget implements PreferredSizeWidget {
               child: Semantics(
                 header: true,
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: palette.typography.subtitle,
+                      flex: 2,
+                      child: Tooltip(
+                        message: title,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              hasSubtitle ||
+                                  MediaQuery.textScalerOf(context).scale(16) >
+                                      20
+                              ? palette.typography.subtitle
+                              : palette.typography.title,
+                        ),
                       ),
                     ),
                     if (hasSubtitle)

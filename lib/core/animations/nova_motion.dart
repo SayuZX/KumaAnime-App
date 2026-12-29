@@ -1,13 +1,41 @@
 import 'dart:math' as math;
 
-import 'package:kumaanime/core/ui/animations/app_animations.dart';
+import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class NovaMotion {
-  /// Position and scale only: the spring crosses its target before settling.
+  static const press = Duration(milliseconds: 110);
+  static const micro = Duration(milliseconds: 160);
+  static const content = Duration(milliseconds: 220);
+  static const navigation = Duration(milliseconds: 280);
+  static const complex = Duration(milliseconds: 360);
   static const Curve spring = _NovaSpring();
-  static Duration get settle =>
-      Duration(milliseconds: (360 * AppAnimations.intensity).round());
+  static const Curve standard = Curves.easeOutCubic;
+  static const Curve enter = Curves.easeOutQuart;
+
+  static double get intensity {
+    final prefs = currentUserSettings;
+    if (prefs?.reduceMotion == true ||
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .accessibilityFeatures
+            .disableAnimations) {
+      return 0;
+    }
+    final ceiling = isLowBattery && (prefs?.autoReduceOnLowBattery ?? true)
+        ? .25
+        : 1.0;
+    return (prefs?.animationIntensity ?? 1.0).clamp(0.0, ceiling);
+  }
+
+  static Duration duration(BuildContext context, Duration normal) =>
+      MediaQuery.disableAnimationsOf(context) ||
+          !TickerMode.valuesOf(context).enabled
+      ? Duration.zero
+      : normal * intensity;
+
+  static Duration get settle => complex * intensity;
 }
 
 /// Unit step response of a damped spring, sampled in time rather than frames.

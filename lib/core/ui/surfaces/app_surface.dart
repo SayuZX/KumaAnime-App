@@ -20,7 +20,7 @@ class AppSurface extends StatelessWidget {
     this.padding,
     this.margin,
     this.color,
-    this.border = true,
+    this.border = false,
     this.clip = Clip.antiAlias,
   });
 
@@ -34,7 +34,9 @@ class AppSurface extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.surface(color: color, elevated: shadowLevel > 0),
         borderRadius: BorderRadius.circular(radius),
-        border: border ? Border.all(color: palette.stroke) : null,
+        border: border || MediaQuery.highContrastOf(context)
+            ? Border.all(color: palette.stroke)
+            : null,
         boxShadow: shadowLevel > 0 ? AppTokens.shadow(shadowLevel) : null,
       ),
       child: Material(type: MaterialType.transparency, child: child),

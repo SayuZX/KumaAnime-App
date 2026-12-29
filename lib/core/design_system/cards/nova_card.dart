@@ -53,7 +53,7 @@ class NovaCard extends StatelessWidget {
     this.margin,
     this.radius,
     this.color,
-    this.border = true,
+    this.border = false,
     this.shadowLevel = 0,
     this.seasonal = true,
   });
@@ -95,12 +95,15 @@ class NovaCard extends StatelessWidget {
           NovaCardVariant.chat => AppSpacing.cardInsetsCompact,
           _ => AppSpacing.cardInsets,
         };
-    final ornamentSpace = inset.resolve(Directionality.of(context)).top;
+    final decorate =
+        eligible &&
+        seasonal &&
+        inset.resolve(Directionality.of(context)).top >= AppSpacing.md;
     return AppAnimatedCard(
       color: color,
-      padding: eligible && ornamentSpace >= AppSpacing.md ? null : inset,
+      padding: decorate ? null : inset,
       margin: margin,
-      border: border,
+      border: border || MediaQuery.highContrastOf(context),
       radius: radius ?? (compact ? AppRadius.md : style.radius),
       shadowLevel: shadowLevel,
       borderColor: event == null
@@ -109,20 +112,22 @@ class NovaCard extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       enableScale: !AppAnimations.disabled(context),
-      child: !eligible || ornamentSpace < AppSpacing.md
+      child: !decorate
           ? child
           : Stack(
               fit: StackFit.passthrough,
               children: [
-                Padding(padding: inset, child: child),
+                Padding(
+                  padding: inset.add(
+                    const EdgeInsetsDirectional.only(end: AppSpacing.lg),
+                  ),
+                  child: child,
+                ),
                 if (event != null)
                   PositionedDirectional(
-                    top: 0,
+                    top: AppSpacing.sm,
                     end: style.corner,
-                    child: SizedBox.square(
-                      dimension: ornamentSpace.clamp(0.0, 20.0),
-                      child: NovaEventOrnament(event: event),
-                    ),
+                    child: NovaEventOrnament(event: event),
                   ),
               ],
             ),

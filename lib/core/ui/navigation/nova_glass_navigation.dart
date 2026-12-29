@@ -41,11 +41,16 @@ class NovaGlassNavigationBar extends StatelessWidget {
   Widget build(BuildContext context) => SafeArea(
     top: false,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, AppSpacing.navBottomGap),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        0,
+        AppSpacing.lg,
+        AppSpacing.navBottomGap,
+      ),
       child: Center(
         heightFactor: 1,
         child: SizedBox(
-          width: (items.length * 68.0 + 8).clamp(168.0, 380.0),
+          width: (items.length * 68.0 + AppSpacing.sm).clamp(168.0, 380.0),
           height: height,
           child: _Dock(items: items, index: index, onSelect: onSelect),
         ),
@@ -71,9 +76,10 @@ class NovaGlassRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-    right: false,
+    left: Directionality.of(context) == TextDirection.ltr,
+    right: Directionality.of(context) == TextDirection.rtl,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 0, 8),
       child: Center(
         widthFactor: 1,
         child: SizedBox(
@@ -116,13 +122,13 @@ class _Dock extends StatelessWidget {
     final radius = BorderRadius.circular(AppRadius.pill);
     return NovaGlassSurface(
       borderRadius: radius,
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(AppSpacing.xs),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final labels =
               !vertical &&
-              constraints.maxWidth / items.length >= 58 &&
-              MediaQuery.textScalerOf(context).scale(11) <= 14;
+              constraints.maxWidth / items.length >= 56 &&
+              MediaQuery.textScalerOf(context).scale(11) <= 13;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -136,13 +142,13 @@ class _Dock extends StatelessWidget {
                 child: FractionallySizedBox(
                   widthFactor: vertical ? 1 : 1 / items.length,
                   heightFactor: vertical ? 1 / items.length : 1,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.accentSoft,
-                        borderRadius: radius,
-                      ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.selected,
+                      borderRadius: radius,
+                      border: MediaQuery.highContrastOf(context)
+                          ? Border.all(color: colors.accent)
+                          : null,
                     ),
                   ),
                 ),
@@ -237,7 +243,7 @@ class _NavCell extends StatelessWidget {
                           height: 1.1,
                           fontSize: 11,
                           fontWeight: active
-                              ? FontWeight.w700
+                              ? FontWeight.w600
                               : FontWeight.w500,
                         ),
                       ),

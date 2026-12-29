@@ -23,7 +23,7 @@ class AppCard extends StatelessWidget {
     this.padding,
     this.margin,
     this.color,
-    this.border = true,
+    this.border = false,
   });
 
   @override

@@ -1,4 +1,5 @@
 export 'package:kumaanime/core/animations/nova_motion.dart';
+
 export 'animations/animations.dart';
 export 'animations/app_animations.dart';
 export 'buttons/app_button.dart';
@@ -11,10 +12,12 @@ export 'surfaces/app_surface.dart';
 export 'cards/catalog_grid.dart';
 export '../theme/nova_palette.dart';
 export 'feedback/app_helper_text.dart';
+export 'feedback/nova_feedback.dart';
 export 'feedback/app_loading.dart';
 export 'feedback/shimmer.dart';
 export 'surfaces/nova_glass.dart';
 export 'navigation/nova_glass_navigation.dart';
+export 'navigation/nova_tab_bar.dart';
 export 'icons/app_icon.dart';
 export 'icons/app_icons.dart';
 export '../icons/nova_icon.dart';
@@ -31,6 +34,7 @@ export 'overlays/app_bottom_sheet.dart';
 export 'overlays/app_dialog.dart';
 export 'overlays/context_menu.dart';
 export 'responsive/nova_responsive.dart';
+export 'responsive/nova_layout.dart';
 export 'spacing/nova_spacing.dart';
 export 'theme/accent_themes.dart';
 export 'theme/app_colors.dart';

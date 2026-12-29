@@ -37,7 +37,8 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: colors.background,
       canvasColor: colors.background,
       cardColor: colors.layer,
-      dividerColor: colors.stroke,
+      dividerColor: colors.divider,
+      disabledColor: colors.disabled,
       focusColor: colors.accent.withValues(alpha: .16),
       hoverColor: colors.text.withValues(alpha: .06),
       highlightColor: colors.text.withValues(alpha: .08),
@@ -60,7 +61,7 @@ abstract final class AppTheme {
         elevation: 0,
       ),
       dividerTheme: DividerThemeData(
-        color: colors.stroke,
+        color: colors.divider,
         thickness: 1,
         space: 1,
       ),
@@ -78,7 +79,6 @@ abstract final class AppTheme {
         barrierColor: colors.scrim,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.xl),
-          side: BorderSide(color: colors.stroke),
         ),
         titleTextStyle: type.titleLarge,
         contentTextStyle: type.bodyMedium,
@@ -90,7 +90,7 @@ abstract final class AppTheme {
         modalBarrierColor: colors.scrim,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppRadius.xl),
+            top: Radius.circular(AppRadius.sheet),
           ),
         ),
       ),
@@ -100,7 +100,6 @@ abstract final class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: BorderSide(color: colors.stroke),
         ),
         textStyle: type.bodyLarge,
       ),
@@ -141,6 +140,7 @@ abstract final class AppTheme {
         style: TextButton.styleFrom(
           minimumSize: controlSize,
           textStyle: type.labelLarge,
+          foregroundColor: colors.accent,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(

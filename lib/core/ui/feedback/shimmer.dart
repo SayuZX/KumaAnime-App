@@ -73,6 +73,12 @@ class _SlidingGradientTransform extends GradientTransform {
       Matrix4.translationValues(bounds.width * (progress * 2 - 1) * 1.5, 0, 0);
 }
 
+Color? _placeholder(AppColors colors, double alpha) => Color.lerp(
+  colors.isDark ? colors.layer : colors.interactive,
+  colors.isDark ? colors.interactive : colors.stroke,
+  alpha,
+);
+
 class ShimmerBox extends StatelessWidget {
   final double? width;
   final double? height;
@@ -96,11 +102,7 @@ class ShimmerBox extends StatelessWidget {
       height: height,
       margin: margin,
       decoration: BoxDecoration(
-        color: Color.lerp(
-          context.appColors.layer,
-          context.appColors.scheme.surfaceContainerHighest,
-          alpha,
-        ),
+        color: _placeholder(context.appColors, alpha),
         borderRadius: BorderRadius.circular(radius),
       ),
     );
@@ -119,11 +121,7 @@ class ShimmerCircle extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Color.lerp(
-          context.appColors.layer,
-          context.appColors.scheme.surfaceContainerHighest,
-          alpha,
-        ),
+        color: _placeholder(context.appColors, alpha),
         shape: BoxShape.circle,
       ),
     );

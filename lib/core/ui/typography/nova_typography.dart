@@ -1,10 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 
-/// Compact, legible Nova typography scale:
-/// - Body text: 12–14 sp (`bodyBase = 14`, `bodySubBase = 13`, `captionBase = 12`)
-/// - Section titles: 16–19 sp (`subtitleBase = 16.5`, `titleBase = 18.5`)
-/// - Display headers: compact 24 sp
 abstract final class AppTypography {
   static const families = [
     'NotoSans',
@@ -16,19 +12,19 @@ abstract final class AppTypography {
   ];
 
   static const TextStyle displayBase = TextStyle(
-    fontSize: 24,
+    fontSize: 28,
     letterSpacing: -0.6,
     fontWeight: FontWeight.w700,
     height: 1.15,
   );
   static const TextStyle titleBase = TextStyle(
-    fontSize: 18.5,
+    fontSize: 20,
     letterSpacing: -0.35,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     height: 1.2,
   );
   static const TextStyle subtitleBase = TextStyle(
-    fontSize: 16.5,
+    fontSize: 16,
     letterSpacing: -0.2,
     fontWeight: FontWeight.w600,
     height: 1.25,
@@ -55,8 +51,8 @@ abstract final class AppTypography {
   );
   static const TextStyle overlineBase = TextStyle(
     fontSize: 11,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 0.9,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.5,
   );
 
   static TextStyle get display => appTheme.typography.display;

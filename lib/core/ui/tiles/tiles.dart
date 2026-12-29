@@ -92,7 +92,7 @@ class FluentTileGroup extends StatelessWidget {
   const FluentTileGroup({
     super.key,
     required this.children,
-    this.dividerIndent = 48,
+    this.dividerIndent = AppSpacing.lg + AppIconSize.md + AppSpacing.md,
     this.margin = const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
   });
 
@@ -108,7 +108,7 @@ class FluentTileGroup extends StatelessWidget {
             thickness: 1,
             indent: dividerIndent,
             endIndent: AppSpacing.lg,
-            color: context.appColors.stroke,
+            color: context.appColors.divider,
           ),
         );
       }
@@ -127,6 +127,7 @@ class FluentTile extends StatelessWidget {
   final String title;
   final Widget Function(Widget title)? titleBuilder;
   final String? description;
+  final Widget? supporting;
   final Widget? trailing;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -140,6 +141,7 @@ class FluentTile extends StatelessWidget {
     required this.title,
     this.titleBuilder,
     this.description,
+    this.supporting,
     this.trailing,
     this.onTap,
     this.onLongPress,
@@ -150,12 +152,16 @@ class FluentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
-    final label = Text(title, style: palette.typography.bodyStrong);
+    final label = Text(title, style: palette.typography.body);
     final lead =
         leading ??
         (icon == null
             ? null
-            : AppIcon(icon!, color: iconColor ?? palette.accent));
+            : AppIcon(
+                icon!,
+                size: AppIconSize.md,
+                color: iconColor ?? palette.textSub,
+              ));
     return Opacity(
       opacity: enabled ? 1 : 0.45,
       child: Material(
@@ -164,8 +170,13 @@ class FluentTile extends StatelessWidget {
           onTap: enabled ? onTap : null,
           onLongPress: enabled ? onLongPress : null,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 50),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            constraints: const BoxConstraints(
+              minHeight: AppSpacing.touchTarget,
+            ),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.sm,
+            ),
             child: Row(
               children: [
                 if (lead != null) ...[
@@ -178,6 +189,7 @@ class FluentTile extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       titleBuilder?.call(label) ?? label,
+                      ?supporting,
                       if (description != null && description!.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: AppSpacing.xs),
@@ -414,178 +426,6 @@ class FluentSliderTile extends StatelessWidget {
   }
 }
 
-class FluentSegmented<T> extends StatelessWidget {
-  final List<T> values;
-  final T selected;
-  final String Function(T) labelOf;
-  final Object? Function(T)? iconOf;
-  final ValueChanged<T> onChanged;
-  final EdgeInsetsGeometry margin;
-  final bool pill;
-
-  const FluentSegmented({
-    super.key,
-    required this.values,
-    required this.selected,
-    required this.labelOf,
-    required this.onChanged,
-    this.iconOf,
-    this.margin = const EdgeInsets.symmetric(horizontal: 20),
-    this.pill = false,
-  });
-
-  static double segmentWidth(
-    BuildContext context,
-    String label, {
-    required bool icon,
-  }) {
-    final measure = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: DefaultTextStyle.of(context).style
-            .merge(context.appColors.typography.bodySub)
-            .copyWith(fontWeight: FontWeight.w700),
-      ),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final width =
-        measure.width.ceilToDouble() +
-        2 * AppSpacing.sm +
-        (icon ? AppIconSize.sm + AppSpacing.xs : 0);
-    measure.dispose();
-    return width;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.appColors;
-    final index = values.indexOf(selected).clamp(0, values.length - 1);
-    final outer = BorderRadius.circular(pill ? 999 : AppRadius.lg);
-    final inner = BorderRadius.circular(pill ? 999 : AppRadius.md);
-    return Padding(
-      padding: margin,
-      child: Material(
-        color: palette.layer,
-        shape: RoundedRectangleBorder(
-          borderRadius: outer,
-          side: BorderSide(color: palette.stroke),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth / values.length;
-            final scaler = MediaQuery.textScalerOf(context);
-            final compact =
-                !constraints.hasBoundedHeight &&
-                values.any((value) {
-                  final label = labelOf(value);
-                  final icon = iconOf != null;
-                  final padding =
-                      2 * AppSpacing.sm +
-                      (icon ? AppIconSize.sm + AppSpacing.xs : 0);
-                  if (label.length * scaler.scale(13) + padding < width)
-                    return false;
-                  return segmentWidth(context, label, icon: icon) > width;
-                });
-            if (compact) {
-              return Column(
-                children: [
-                  for (final value in values)
-                    Material(
-                      color: value == selected ? palette.accent : palette.layer,
-                      borderRadius: inner,
-                      child: _segment(value, inner, palette),
-                    ),
-                ],
-              );
-            }
-            return Stack(
-              children: [
-                AnimatedPositionedDirectional(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : AppAnimations.normal,
-                  curve: AppAnimations.curve,
-                  start: width * index,
-                  top: 0,
-                  bottom: 0,
-                  width: width,
-                  child: Container(
-                    margin: const EdgeInsets.all(AppSpacing.xs),
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      borderRadius: inner,
-                    ),
-                  ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: Row(
-                    children: [
-                      for (final value in values)
-                        Expanded(
-                          child: _segment(value, inner, palette, wrap: false),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _segment(
-    T value,
-    BorderRadius radius,
-    AppColors palette, {
-    bool wrap = true,
-  }) {
-    final active = value == selected;
-    final icon = iconOf?.call(value);
-    final color = active ? palette.onAccent : palette.textSub;
-    final label = labelOf(value);
-    return Semantics(
-      selected: active,
-      button: true,
-      child: InkWell(
-        onTap: () => onChanged(value),
-        borderRadius: radius,
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: kMinInteractiveDimension,
-          ),
-          padding: const EdgeInsets.all(AppSpacing.sm),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                AppIcon(icon, size: AppIconSize.sm, color: color),
-                const SizedBox(width: AppSpacing.xs),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: wrap ? null : 1,
-                  overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: palette.typography.bodySub.copyWith(
-                    color: color,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class FluentProgressBar extends StatelessWidget {
   final double value;
   final double height;
@@ -601,13 +441,21 @@ class FluentProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(height),
-      child: LinearProgressIndicator(
-        value: value.clamp(0.0, 1.0),
+    final fraction = value.clamp(0.0, 1.0);
+    return TweenAnimationBuilder<double>(
+      duration: AppAnimations.disabled(context)
+          ? Duration.zero
+          : AppAnimations.normal,
+      curve: AppAnimations.curve,
+      tween: Tween(begin: fraction, end: fraction),
+      builder: (context, progress, _) => LinearProgressIndicator(
+        value: progress,
         minHeight: height,
-        backgroundColor: palette.textSub.withValues(alpha: 0.2),
-        valueColor: AlwaysStoppedAnimation(color ?? palette.accent),
+        borderRadius: BorderRadius.circular(height),
+        backgroundColor: palette.interactive,
+        color: color ?? palette.accent,
+        trackGap: 0,
+        stopIndicatorRadius: 0,
       ),
     );
   }

@@ -29,8 +29,8 @@ class NovaGlassSurface extends StatelessWidget {
     final panel = DecoratedBox(
       decoration: BoxDecoration(
         color: sigma == 0
-            ? colors.layer
-            : colors.layer.withValues(alpha: AppTokens.navFillAlpha),
+            ? colors.sheet
+            : colors.sheet.withValues(alpha: AppTokens.navFillAlpha),
         borderRadius: borderRadius,
         border: Border.all(color: colors.hairline, width: .75),
       ),

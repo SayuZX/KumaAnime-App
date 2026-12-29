@@ -93,7 +93,7 @@ class AppButton extends StatelessWidget {
     final interactive = onPressed != null && !loading;
     final (background, foreground) = switch (variant) {
       AppButtonVariant.primary => (colors.accent, colors.onAccent),
-      AppButtonVariant.secondary => (colors.layerAlt, colors.text),
+      AppButtonVariant.secondary => (colors.interactive, colors.text),
       AppButtonVariant.subtle => (Colors.transparent, colors.accent),
       AppButtonVariant.subtleDanger => (Colors.transparent, colors.danger),
       AppButtonVariant.text => (Colors.transparent, colors.text),
@@ -113,11 +113,8 @@ class AppButton extends StatelessWidget {
         pressedScale: .978,
         transparentSurface: background.a == 0,
         color: background,
-        borderColor: variant == AppButtonVariant.secondary
-            ? colors.strokeStrong
-            : null,
         focusedBorderColor: colors.accent,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         highlightColor: ink.withValues(alpha: .08),
         splashColor: ink.withValues(alpha: .12),
         constraints: BoxConstraints(

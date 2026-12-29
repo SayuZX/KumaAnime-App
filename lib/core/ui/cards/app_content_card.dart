@@ -18,6 +18,7 @@ class AppContentCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final bool reserveMetadata;
+  final bool seasonal;
 
   const AppContentCard({
     super.key,
@@ -31,6 +32,7 @@ class AppContentCard extends StatelessWidget {
     this.metaIcon,
     this.progress,
     this.reserveMetadata = true,
+    this.seasonal = true,
   });
 
   @override
@@ -70,7 +72,8 @@ class AppContentCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       ExcludeSemantics(child: artwork),
-                      if (box.maxWidth >= 100 &&
+                      if (seasonal &&
+                          box.maxWidth >= 100 &&
                           posterHeight >= 100 &&
                           (rating == null ||
                               box.maxWidth >=

@@ -10,7 +10,8 @@ export 'package:kumaanime/core/ui/typography/nova_typography.dart';
 /// A build method should prefer context.appColors to subscribe to theme changes.
 abstract final class AppTokens {
   static bool get isDark => appTheme.isDark;
-  static List<String> get emojiFallback => EmojiFontService.instance.fallback ?? const [];
+  static List<String> get emojiFallback =>
+      EmojiFontService.instance.fallback ?? const [];
 
   static Color get accent => appTheme.accent;
   static Color get onAccent => appTheme.onAccent;
@@ -51,9 +52,9 @@ abstract final class AppTokens {
       glassTranslucency > 0.05;
 
   static double get navBlurSigma =>
-      glassBlurEnabled ? 10 * glassTranslucency : 0;
+      glassBlurEnabled ? 8 * glassTranslucency : 0;
   static double get navFillAlpha =>
-      glassBlurEnabled ? 1 - .10 * glassTranslucency : 1;
+      glassBlurEnabled ? 1 - .08 * glassTranslucency : 1;
 
   static List<BoxShadow> shadow(int level) {
     if (level <= 0) return const [];
