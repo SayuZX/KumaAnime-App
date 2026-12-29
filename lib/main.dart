@@ -28,6 +28,7 @@ import 'package:kumaanime/features/content/browse/browse.dart'
     show NovaContentDetailPage;
 import 'package:kumaanime/features/nchat/calls/widgets/call_session_host.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/media/media_session.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart';
 import 'package:kumaanime/features/nchat/quests/quests.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
@@ -174,6 +175,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
     RequestNotifier.instance.stop();
     CallService.instance.stop();
     NChatService.instance.reset();
+    MediaSession.instance.detach();
     NChatSettings.instance.detach();
     unawaited(_restartAccountServices(revision));
   }
@@ -184,6 +186,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
       if (!mounted || revision != _revision) return;
       await _restoreNChat();
       if (!mounted || revision != _revision) return;
+      MediaSession.instance.start(KumaAnime.navigatorKey,_revealed.future);
       AndroidShell.shellKey.currentState?.refreshNChatNav();
       _notifications.start();
       await CallService.instance.start();
@@ -201,6 +204,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
   @override
   void dispose() {
     _revision++;
+    MediaSession.instance.detach();
     _authProvider?.removeListener(_sessionChanged);
     _authProvider?.dispose();
     RequestNotifier.instance.stop();
@@ -426,6 +430,7 @@ Future<void> _initBackgroundServices(
     await _restoreNChat();
     NChatUsage.instance.start();
     NChatDownloads.instance.start();
+    MediaSession.instance.start(KumaAnime.navigatorKey,revealed);
     ContentTracking.instance.start();
     ContentDownloads.instance.start();
     AndroidShell.shellKey.currentState?.refreshNChatNav();

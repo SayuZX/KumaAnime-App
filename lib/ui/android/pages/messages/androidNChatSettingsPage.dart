@@ -301,7 +301,11 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
                                 'clan',
                                 'emoji',
                               ]),
-                              group(l.ahStorageData, ['storage', 'data']),
+                              group(l.ahStorageData, [
+                                'storage',
+                                'data',
+                                'backup',
+                              ]),
                               group(l.novaSettingsDevice, [
                                 'icon',
                                 'advanced',

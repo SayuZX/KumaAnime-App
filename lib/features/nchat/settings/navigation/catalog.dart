@@ -193,6 +193,14 @@ HubCatalog buildHubCatalog(
     add('center', AppIcons.inbox, l.ahCenter);
     add('folders', AppIcons.folder01, l.ncFolders);
     add('archive', AppIcons.archive, l.ncArchived);
+    if (mobile) {
+      add('backup', AppIcons.cloudSavingDone01, l.nbTitle, l.nstoreBackupHint, [
+        l.nbRestore,
+        l.nbAutomatic,
+        l.nbEncryption,
+        l.nbManage,
+      ]);
+    }
     add('clan', AppIcons.userGroup, l.ncClan);
     add('support', AppIcons.customerSupport, l.ncSupport, l.ahChatSupport);
   } else {
@@ -320,6 +328,8 @@ HubCatalog buildHubCatalog(
     'autoCleanup': l.nstoreAutoCleanup,
     'retentionDays': l.nstoreRetention,
     'clearCache': l.nstoreClearAll,
+    'storageOriginals': l.nstoreOriginals,
+    'storageMissing': l.nstoreMissing,
     'storageRooms': l.nstoreRooms,
     'storageLargest': l.nstoreLargest,
     'storageRecent': l.nstoreRecent,
@@ -333,12 +343,16 @@ HubCatalog buildHubCatalog(
     'reduceCallData': l.nstoreReduceCalls,
     'disableBackgroundDownloads': l.nstoreStopDownloads,
     'backgroundSync': l.nstoreBackgroundSync,
+    'automaticDownloads': l.nstoreAuto,
+    'uploadQuality': l.nstoreUploadQuality,
     'autoWifi': l.nstoreWifi,
     'autoMobile': l.nstoreMobile,
     'autoRoaming': l.nstoreRoaming,
     'maxDownloadMB': l.nstoreFileLimit,
-    'compressImages': l.nstoreCompress,
+    'compressImages': l.nstoreImageQuality,
     'videoUploadQuality': l.nstoreVideoQuality,
+    'stripMetadata': l.nstoreMetadata,
+    if (mobile) 'saveToGallery': l.nstoreGallery,
     'thumbnailQuality': l.nstoreThumbQuality,
     'disableDecorations': l.nstoreDisableDecorations,
     'resetStats': l.nstoreReset,

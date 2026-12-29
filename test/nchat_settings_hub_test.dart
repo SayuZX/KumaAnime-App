@@ -8,12 +8,12 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  HubCatalog catalog(String language, {bool member = true}) => buildHubCatalog(
+  HubCatalog catalog(String language, {bool member = true, bool mobile = true}) => buildHubCatalog(
     lookupAppLocalizations(Locale(language)),
     member: member,
     subscription: false,
-    mobile: true,
-    android: true,
+    mobile: mobile,
+    android: mobile,
     emailVerified: true,
     developer: false,
     language: language,
@@ -102,6 +102,24 @@ void main() {
     );
     expect(id.search('kunci aplikasi').single.id, 'security/appLock');
     expect(id.search('   '), isEmpty);
+  });
+
+  test('backup and storage search respect account and platform support', () {
+    final uri = Uri.parse('https://n.chat/settings/backup');
+    final en = catalog('en');
+    expect(en.resolve(uri)?.title, 'Chat backup');
+    expect(en.search('Google Drive').single.id, 'backup');
+    expect(catalog('en', member: false).resolve(uri), isNull);
+    expect(catalog('en', mobile: false).resolve(uri), isNull);
+    expect(en.search('media upload quality').single.id, 'data/uploadQuality');
+    expect(en.search('automatic downloads').single.id, 'data/automaticDownloads');
+    expect(en.search('photo upload quality').single.id, 'data/compressImages');
+    expect(en.search('remove photo metadata').single.id, 'data/stripMetadata');
+    expect(en.search('to gallery').single.id, 'data/saveToGallery');
+    final id = catalog('id');
+    expect(id.search('cadangan chat').first.id, 'backup');
+    expect(id.search('media lokal').first.id, 'storage/storageOriginals');
+    expect(id.search('tidak ada di perangkat').first.id, 'storage/storageMissing');
   });
 
   test('links use the current access-filtered catalog and reject noncanonical authorities and paths', () {

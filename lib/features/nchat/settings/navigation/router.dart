@@ -9,6 +9,7 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
+import 'package:kumaanime/features/nchat/backup/backup.dart';
 import 'package:kumaanime/features/nchat/notifications/notification_center.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
 import 'package:kumaanime/features/settings/sections/language.dart';
@@ -113,6 +114,7 @@ Future<void> openHubEntry(
     'voice' => const NChatVoiceVideoPage(),
     'storage' => const NChatStoragePage(),
     'data' => const NChatDataPage(),
+    'backup' => const ChatBackupPage(),
     'premium' => const AndroidSubscriptionPage(),
     'accessibility' => const AndroidNChatAccessibilityPage(),
     'language' => const LanguageSettings(embedded: false),
