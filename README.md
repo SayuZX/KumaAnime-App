@@ -96,6 +96,10 @@ Several dependencies are fetched from Git repositories rather than only from pub
 
 ### Configure integrations
 
+Open **Settings → Update Center** or **About Nova → Update Center**. Stable is the default channel. Update All covers the application and already installed packs, not unused features. The first visit to Nova World offers the required data and an optional HD texture pack. After installation you can play offline, manage storage or restore the previous pack without deleting saves.
+
+For a local Android release, Gradle reserves a UTC sequence automatically. To share a release across platforms, reserve once with `node tool/updates/version.cjs` and export the returned `displayVersion` as `NOVA_DISPLAY_VERSION` for that build. Use `tool/updates/build-ios.sh` with the approved export options and `NOVA_DISTRIBUTION=appstore` or `testflight`. Use the protected **Build and Release** workflow for application binaries and **Nova World Resources** for data-only updates. Keep the Ed25519 private signing key outside the checkout. Never publish a client containing server credentials or unapproved artwork; see [NOTICE](NOTICE).
+
 Review `.env_example` and the platform configuration before running account or source integrations. The template includes SIMKL configuration and a source base URL. The release workflow creates an `.env` file from configured secrets; this is not a guarantee that every integration loads that file automatically.
 
 The application also includes Firebase and Auth0 integration code. Supply the configuration required by the enabled services for your environment. Never commit production secrets, signing keys, or personal session data.
