@@ -132,11 +132,20 @@ Future<Map<String, dynamic>> novaMemberCall(
     return novaMemberResponse(response);
   } on TimeoutException {
     throw const NovaMemberException('deadline-exceeded', 'backend_unavailable');
-  } on FirebaseAuthException {
+  } on FirebaseAuthException catch (error) {
+    if (error.code == 'network-request-failed') throw _memberUnavailable;
+    if (error.code == 'too-many-requests') {
+      throw const NovaMemberException(
+        'resource-exhausted',
+        'too_many_requests',
+      );
+    }
     throw _memberChanged;
+  } on PlatformException {
+    throw _memberUnavailable;
   } on http.ClientException {
     throw _memberUnavailable;
-  } on SocketException {
+  } on IOException {
     throw _memberUnavailable;
   } finally {
     client.close();
@@ -154,9 +163,12 @@ Map<String, dynamic> novaMemberResponse(http.Response response) {
   }
   if (body is Map<String, dynamic>) {
     final result = body['result'];
-    if (response.statusCode == 200 && result is Map<String, dynamic>)
-      return result;
     final error = body['error'];
+    if (response.statusCode == 200 &&
+        result is Map<String, dynamic> &&
+        error == null) {
+      return result;
+    }
     if (error is Map<String, dynamic> &&
         error['code'] is String &&
         _code.hasMatch(error['code'] as String)) {
@@ -171,6 +183,12 @@ Map<String, dynamic> novaMemberResponse(http.Response response) {
     }
   }
   if (response.statusCode == 401) throw _memberChanged;
+  if (response.statusCode == 403) {
+    throw const NovaMemberException('permission-denied', 'not_allowed');
+  }
+  if (response.statusCode == 404) {
+    throw const NovaMemberException('not-found', 'unknown_endpoint');
+  }
   if (response.statusCode == 429) {
     throw const NovaMemberException('resource-exhausted', 'too_many_requests');
   }

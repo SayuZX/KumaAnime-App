@@ -6,13 +6,15 @@ import 'package:kumaanime/core/data/bookmarks.dart';
 import 'package:kumaanime/core/data/downloadHistory.dart';
 import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/nchat/profile/profile.dart'
+    show ProfileRepository, ProfileWishlist;
 import 'package:kumaanime/ui/models/widgets/cards/historyPoster.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/kit/androidCards.dart';
 import 'package:kumaanime/ui/android/pages/library/androidDownloadsPage.dart';
 import 'package:kumaanime/ui/android/pages/library/libraryData.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/models/widgets/cards/resumeBanner.dart';
@@ -32,16 +34,37 @@ class _AndroidLibraryPageState extends State<AndroidLibraryPage>
   @override
   bool get wantKeepAlive => true;
 
+  final _social = SocialService.instance;
+  late String? _owner = _social.memberUid;
+
+  @override
+  void initState() {
+    super.initState();
+    _social.profileNotifier.addListener(_accountChanged);
+  }
+
+  void _accountChanged() {
+    final owner = _social.memberUid;
+    if (_owner != owner) setState(() => _owner = owner);
+  }
+
+  @override
+  void dispose() {
+    _social.profileNotifier.removeListener(_accountChanged);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final palette = context.appColors;
     super.build(context);
+    final owner = _owner;
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
     return SafeArea(
       bottom: false,
       child: DefaultTabController(
-        length: 4,
+        length: owner == null ? 4 : 5,
         animationDuration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : AppAnimations.normal,
@@ -114,16 +137,46 @@ class _AndroidLibraryPageState extends State<AndroidLibraryPage>
                 Tab(text: loc.libWatchlist),
                 Tab(text: loc.libHistory),
                 Tab(text: loc.dlTitle),
+                if (owner != null) Tab(text: loc.profileWishlist),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            const Expanded(
+            Expanded(
               child: TabBarView(
                 children: [
-                  _PosterTab(watchlist: false),
-                  _PosterTab(watchlist: true),
-                  HistoryPage.android(),
-                  _DownloadsTab(),
+                  const _PosterTab(watchlist: false),
+                  const _PosterTab(watchlist: true),
+                  const HistoryPage.android(),
+                  const _DownloadsTab(),
+                  if (owner != null)
+                    CustomScrollView(
+                      key: PageStorageKey(('wishlist', owner)),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            gutter,
+                            0,
+                            gutter,
+                            MediaQuery.paddingOf(context).bottom +
+                                AppSpacing.xl,
+                          ),
+                          sliver: ValueListenableBuilder(
+                            valueListenable: _social.profileNotifier,
+                            builder: (context, _, _) {
+                              if (_social.memberUid != owner)
+                                return const SliverToBoxAdapter();
+                              return ProfileWishlist(
+                                repo: ProfileRepository(owner),
+                                revision:
+                                    _social.accountDocument['socialRevision'],
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -201,8 +254,7 @@ class _PosterTabState extends State<_PosterTab>
     super.build(context);
     final loc = AppLocalizations.of(context);
     final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
-    final bottom =
-        MediaQuery.paddingOf(context).bottom + AndroidNavBar.height + 100;
+    final bottom = MediaQuery.paddingOf(context).bottom + AppSpacing.xl;
     final count = widget.watchlist ? _watchlist?.length : _history?.length;
     final loading = !_error && count == null;
     final empty = count == null || count == 0;
@@ -327,8 +379,7 @@ class _DownloadsTabState extends State<_DownloadsTab> {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final bottom =
-        MediaQuery.paddingOf(context).bottom + AndroidNavBar.height + 100;
+    final bottom = MediaQuery.paddingOf(context).bottom + AppSpacing.xl;
     final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
     final items = _completed ??= completedLibraryDownloads();
     return Center(

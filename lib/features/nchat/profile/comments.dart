@@ -75,7 +75,10 @@ Future<void> showProfileComments(
     context,
     title: AppLocalizations.of(context).wssComments,
     scrollable: false,
-    child: _Comments(repo: repo, post: id),
+    child: ProfileSession(
+      repo: repo,
+      child: _Comments(repo: repo, post: id),
+    ),
   );
 }
 
@@ -91,13 +94,13 @@ class _CommentsState extends State<_Comments> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
-  ProfileData? _reply;
+  String? _replyId;
   bool _busy = false;
   bool _follow = false;
   bool _expanded = false;
   late final _revision = SocialService.instance
       .watchProfileDocument(widget.repo.uid)
-      .map((doc) => doc?['socialRevision'])
+      .map((doc) => doc == null ? null : (revision: doc['socialRevision']))
       .distinct();
 
   @override
@@ -108,35 +111,36 @@ class _CommentsState extends State<_Comments> {
     super.dispose();
   }
 
-  Future<void> _send(VoidCallback refresh) async {
-    if (_busy || _text.text.trim().isEmpty) return;
+  Future<void> _send() async {
+    final body = _text.text.trim();
+    if (_busy || body.isEmpty) return;
+    if (body.length > 1000 && body.runes.length > 1000) {
+      AppNotification.warning(AppLocalizations.of(context).epTextTooLong);
+      return;
+    }
     setState(() => _busy = true);
     final ok = await widget.repo.save(context, 'comment', {
       'id': widget.post,
-      'body': _text.text.trim(),
-      if (_reply != null) 'parent': _reply!['id'],
+      'body': body,
+      if (_replyId != null) 'parent': _replyId,
     });
     if (!mounted) return;
     if (ok) {
       _text.clear();
-      _reply = null;
+      _replyId = null;
       _follow = true;
       _expanded = true;
-      refresh();
     }
     setState(() => _busy = false);
   }
 
-  Future<void> _delete(String id, VoidCallback refresh) async {
+  Future<void> _delete(String id) async {
     if (!await confirmProfileDelete(context) || !mounted) return;
     final ok = await widget.repo.save(context, 'deleteComment', {
       'id': widget.post,
       'commentId': id,
     });
-    if (mounted && ok) {
-      if (_reply?['id'] == id) setState(() => _reply = null);
-      refresh();
-    }
+    if (mounted && ok && _replyId == id) setState(() => _replyId = null);
   }
 
   @override
@@ -144,18 +148,27 @@ class _CommentsState extends State<_Comments> {
     stream: _revision,
     builder: (context, snapshot) {
       final loc = AppLocalizations.of(context);
-      if (!widget.repo.current || snapshot.hasError)
-        return Text(loc.spUnavailable);
+      if (!widget.repo.current) return Text(loc.ahSignInAgain);
+      if (snapshot.hasError) {
+        return NovaFeedback(
+          message: profileReadFailure(context, snapshot.error),
+          error: true,
+        );
+      }
       if (snapshot.connectionState == ConnectionState.waiting)
         return const Center(child: AppLoading());
+      if (!snapshot.hasData) return NovaFeedback(message: loc.spUnavailable);
       return ProfileFeed(
         repo: widget.repo,
         revision: snapshot.data,
         action: 'comments',
+        restricted: (feedback) => feedback,
         query: {'id': widget.post},
         fetchAll: _expanded,
         builder: (context, items, footer, refresh) {
           final byId = {for (final item in items) item['id']: item};
+          final reply = byId[_replyId];
+          if (reply == null && footer == null) _replyId = null;
           if (_follow && footer == null) {
             _follow = false;
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -203,7 +216,9 @@ class _CommentsState extends State<_Comments> {
                             children: [
                               TextButton(
                                 onPressed: () {
-                                  setState(() => _reply = item);
+                                  setState(
+                                    () => _replyId = item['id'] as String,
+                                  );
                                   _focus.requestFocus();
                                 },
                                 child: Text(loc.msgReply),
@@ -220,7 +235,7 @@ class _CommentsState extends State<_Comments> {
                                   icon: AppIcons.delete02,
                                   tooltip: loc.msgDelete,
                                   onPressed: () =>
-                                      _delete(item['id'] as String, refresh),
+                                      _delete(item['id'] as String),
                                 ),
                             ],
                           ),
@@ -230,7 +245,7 @@ class _CommentsState extends State<_Comments> {
                   },
                 ),
               ),
-              if (_reply case final reply?)
+              if (reply != null)
                 Row(
                   children: [
                     Expanded(
@@ -243,14 +258,14 @@ class _CommentsState extends State<_Comments> {
                     AppIconButton(
                       icon: AppIcons.cancel01,
                       tooltip: loc.msgCancel,
-                      onPressed: () => setState(() => _reply = null),
+                      onPressed: () => setState(() => _replyId = null),
                     ),
                   ],
                 ),
               TextField(
                 controller: _text,
                 focusNode: _focus,
-                enabled: !_busy,
+                enabled: !_busy && (_replyId == null || reply != null),
                 maxLength: 1000,
                 minLines: 1,
                 maxLines: 3,
@@ -259,7 +274,7 @@ class _CommentsState extends State<_Comments> {
                   suffixIcon: AppIconButton(
                     icon: AppIcons.sent,
                     tooltip: loc.ncSend,
-                    onPressed: _busy ? null : () => _send(refresh),
+                    onPressed: _busy ? null : _send,
                   ),
                 ),
               ),

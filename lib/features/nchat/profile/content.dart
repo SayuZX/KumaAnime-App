@@ -4,6 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/features/content/browse/browse.dart';
+import 'package:kumaanime/features/content/tracking/tracking.dart';
+import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
@@ -61,43 +63,55 @@ ProfileSelection _item({
     'ref': ref,
     'title': title,
     'source': source,
-    'poster': poster.startsWith('https://') ? poster : '',
+    'poster': poster.startsWith('https://') && poster.length <= 2048
+        ? poster
+        : '',
     'url': url,
   },
   progress: progress,
   total: total,
 );
 
-Future<ProfileSelection?> chooseContent(BuildContext context) async {
+Future<ProfileSelection?> chooseContent(
+  BuildContext context, {
+  bool forPost = false,
+}) async {
+  final owner = SocialService.instance.memberUid;
+  if (owner == null) return null;
+  final repo = ProfileRepository(owner);
   final loc = AppLocalizations.of(context);
   final type = await AppBottomSheet.choose(
     context,
     title: loc.spNewWish,
     selected: '',
     choices: {
+      if (forPost) 'tracked': loc.trackingLibrary,
       'library': loc.spLibrary,
       'catalog': loc.spCatalog,
       'music': loc.navMusic,
     },
   );
-  if (!context.mounted || type == null) return null;
+  if (!context.mounted || !repo.current || type == null) return null;
   if (type == 'catalog') {
     final item = await AndroidCatalogSharePage.open(
       context,
       discussion: true,
       title: loc.spCatalog,
     );
-    if (item == null) return null;
+    if (item == null || !repo.current) return null;
     WatchHistoryEntry? watched;
-    if (item.isAnime) {
+    if (item.isAnime && !forPost) {
       try {
         watched = await WatchHistory.instance.find(
           WatchHistory.catalogKey(item.animeId),
         );
-      } on Exception {
-        if (context.mounted) AppNotification.warning(loc.ncActionFailed);
+      } on Exception catch (error) {
+        if (context.mounted && repo.current) {
+          AppNotification.warning(profileReadFailure(context, error));
+        }
       }
     }
+    if (!repo.current) return null;
     return _item(
       type: item.isAnime
           ? 'anime'
@@ -114,13 +128,17 @@ Future<ProfileSelection?> chooseContent(BuildContext context) async {
   }
   return NChatRoutes.push<ProfileSelection>(
     context,
-    _LibraryPicker(music: type == 'music'),
+    ProfileSession(
+      repo: repo,
+      child: _LibraryPicker(source: type, owner: owner),
+    ),
   );
 }
 
 class _LibraryPicker extends StatefulWidget {
-  const _LibraryPicker({required this.music});
-  final bool music;
+  const _LibraryPicker({required this.source, required this.owner});
+  final String source, owner;
+  bool get music => source == 'music';
   @override
   State<_LibraryPicker> createState() => _LibraryPickerState();
 }
@@ -130,6 +148,26 @@ class _LibraryPickerState extends State<_LibraryPicker> {
   late Future<List<ProfileSelection>> _results = _load();
 
   Future<List<ProfileSelection>> _load() async {
+    if (widget.source == 'tracked') {
+      final tracking = ContentTracking.instance;
+      if (tracking.owner != widget.owner ||
+          !tracking.ready ||
+          tracking.diskError) {
+        throw const FormatException('library_unavailable');
+      }
+      return [
+        for (final item in tracking.library)
+          if (!tracking.hidden(item.id) &&
+              (tracking.listed(item.id) || tracking.favorite(item.id)))
+            _item(
+              type: 'nova',
+              ref: item.id,
+              title: item.title,
+              source: item.kind.name,
+              poster: item.poster,
+            ),
+      ];
+    }
     if (!widget.music) {
       final list = await loadWatchlist(storedUserData?.name);
       return [
@@ -191,7 +229,13 @@ class _LibraryPickerState extends State<_LibraryPicker> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     return Scaffold(
-      appBar: FluentAppBar(title: widget.music ? loc.navMusic : loc.spLibrary),
+      appBar: FluentAppBar(
+        title: switch (widget.source) {
+          'music' => loc.navMusic,
+          'tracked' => loc.trackingLibrary,
+          _ => loc.spLibrary,
+        },
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -216,9 +260,13 @@ class _LibraryPickerState extends State<_LibraryPicker> {
                     return const Center(child: AppLoading());
                   if (snapshot.hasError)
                     return Center(
-                      child: AppButton.subtle(
-                        label: loc.retry,
-                        onPressed: () => _search(_query),
+                      child: NovaFeedback(
+                        message: widget.music
+                            ? loc.musicListError
+                            : profileReadFailure(context, snapshot.error),
+                        error: true,
+                        actionLabel: loc.retry,
+                        onAction: () => _search(_query),
                       ),
                     );
                   final items = snapshot.requireData;
@@ -336,6 +384,7 @@ class ContentTile extends StatelessWidget {
               height: AppSpacing.touchTarget,
               radius: AppRadius.sm,
             ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
       title: Text(
         shared['title'] as String,
         maxLines: 2,

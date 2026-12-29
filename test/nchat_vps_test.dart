@@ -40,11 +40,13 @@ void main() {
   });
 
   test('lost acknowledgements and server rejection never look like a send', () {
-    for (final status in [200, 502, 429, 401]) {
+    for (final status in [200, 502, 429, 401, 403, 404]) {
       final code = switch (status) {
         200 => 'internal',
         429 => 'resource-exhausted',
         401 => 'unauthenticated',
+        403 => 'permission-denied',
+        404 => 'not-found',
         _ => 'unavailable',
       };
       expect(
@@ -63,6 +65,21 @@ void main() {
         isA<NovaMemberException>()
             .having((e) => e.message, 'reason', 'duplicate_request')
             .having((e) => e.details, 'existing request', {'id': 'prior'}),
+      ),
+    );
+    expect(
+      () => novaMemberResponse(
+        http.Response(
+          '{"result":{"items":[]},"error":{"code":"permission-denied","message":"not_allowed"}}',
+          200,
+        ),
+      ),
+      throwsA(
+        isA<NovaMemberException>().having(
+          (e) => e.code,
+          'code',
+          'permission-denied',
+        ),
       ),
     );
     expect(
