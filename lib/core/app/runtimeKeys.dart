@@ -13,7 +13,6 @@ class RuntimeKeys {
 
   static Map<String, String> _values = const {};
   static Future<void>? _loading;
-  static bool _assetMissing = false;
 
   static Future<void> load() => _loading ??= _load();
 
@@ -59,7 +58,6 @@ class RuntimeKeys {
         return;
       }
     } catch (err) {
-      _assetMissing = true;
       Logs.app.log(
         'Optional runtime configuration unavailable: ${err.runtimeType}',
       );
@@ -71,8 +69,6 @@ class RuntimeKeys {
     return (_values[name] ?? '').trim();
   }
 
-  static String get telegramBotToken =>
-      _of('TELEGRAM_BOT_TOKEN', KumaAnimeEnvironment.telegramBotToken);
   static String get tenorApiKey =>
       _of('TENOR_API_KEY', KumaAnimeEnvironment.tenorApiKey);
   static String get giphyApiKey =>
@@ -91,17 +87,10 @@ class RuntimeKeys {
     'UPLOADCARE_PUBLIC_KEY',
     const String.fromEnvironment('UPLOADCARE_PUBLIC_KEY'),
   );
-  static String get driveUploadUrl =>
-      _of('DRIVE_UPLOAD_URL', const String.fromEnvironment('DRIVE_UPLOAD_URL'));
-  static String get driveUploadToken => _of(
-    'DRIVE_UPLOAD_TOKEN',
-    const String.fromEnvironment('DRIVE_UPLOAD_TOKEN'),
-  );
   static String get turnUrls =>
       _of('TURN_URLS', const String.fromEnvironment('TURN_URLS'));
   static String get turnUsername =>
       _of('TURN_USERNAME', const String.fromEnvironment('TURN_USERNAME'));
   static String get turnCredential =>
       _of('TURN_CREDENTIAL', const String.fromEnvironment('TURN_CREDENTIAL'));
-  static bool get hasSecretsBundled => !_assetMissing;
 }

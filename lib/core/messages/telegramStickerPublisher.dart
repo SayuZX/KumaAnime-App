@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/app/runtimeKeys.dart';
+import 'package:kumaanime/core/app/nova_gateway.dart';
 
 enum StickerFormat { staticPng, animatedTgs, videoWebm }
 
@@ -50,9 +50,7 @@ class TelegramStickerPublisher {
   TelegramStickerPublisher._();
   static final TelegramStickerPublisher instance = TelegramStickerPublisher._();
 
-  String get _token => RuntimeKeys.telegramBotToken;
-  bool get enabled => _token.isNotEmpty;
-  String _api(String method) => 'https://api.telegram.org/bot$_token/$method';
+  bool get enabled => NovaGateway.available;
 
   String _normalizePackName(String desired) {
     var v = desired.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]+'), '_');
@@ -103,7 +101,7 @@ class TelegramStickerPublisher {
     required List<InputStickerFile> stickers,
     StickerFormat packFormat = StickerFormat.staticPng,
   }) async {
-    if (!enabled) return PublisherResult.fail('no-token — set TELEGRAM_BOT_TOKEN via --dart-define');
+    if (!enabled) return PublisherResult.fail('backend_unavailable');
     if (userId == 0) return PublisherResult.fail('userId required (chat with bot first)');
     if (stickers.isEmpty) return PublisherResult.fail('need at least 1 sticker');
     if (stickers.length > 120) return PublisherResult.fail('max 120 stickers');
@@ -120,7 +118,8 @@ class TelegramStickerPublisher {
       final first = stickers.first;
       const firstAttach = 'sticker0';
 
-      var req = http.MultipartRequest('POST', Uri.parse(_api('createNewStickerSet')));
+      final req = http.MultipartRequest('POST', NovaGateway.endpoint('stickers/create'));
+      await NovaGateway.authorize(req);
       req.fields['user_id'] = userId.toString();
       req.fields['name'] = normName;
       req.fields['title'] = title.isEmpty ? normName : title;
@@ -182,7 +181,8 @@ class TelegramStickerPublisher {
     required StickerFormat format,
   }) async {
     try {
-      var req = http.MultipartRequest('POST', Uri.parse(_api('addStickerToSet')));
+      final req = http.MultipartRequest('POST', NovaGateway.endpoint('stickers/add'));
+      await NovaGateway.authorize(req);
       req.fields['user_id'] = userId.toString();
       req.fields['name'] = packName;
       req.fields['sticker'] = jsonEncode(_inputStickerJson(attachName, sticker.emoji, sticker.keywords, format));
@@ -214,26 +214,4 @@ class TelegramStickerPublisher {
     return StickerFormat.staticPng;
   }
 
-  Future<List<int>> getRecentUserIds() async {
-    if (!enabled) return [];
-    try {
-      final res = await http
-          .get(Uri.parse(_api('getUpdates')).replace(queryParameters: {'limit': '50'}))
-          .timeout(const Duration(seconds: 15));
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      if (body['ok'] != true) return [];
-      final ids = <int>{};
-      for (final upd in (body['result'] as List? ?? [])) {
-        if (upd is! Map) continue;
-        final msg = upd['message'] as Map?;
-        final edited = upd['edited_message'] as Map?;
-        final msgFrom = msg?['from'] ?? edited?['from'];
-        if (msgFrom is Map && msgFrom['id'] is int) ids.add(msgFrom['id'] as int);
-      }
-      return ids.toList();
-    } catch (e) {
-      Logs.messages.log('[STICKER-PUBLISH] getUpdates failed: $e');
-      return [];
-    }
-  }
 }

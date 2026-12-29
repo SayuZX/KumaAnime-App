@@ -9,8 +9,6 @@ class KumaAnimeEnvironment {
     defaultValue: "https://otakudesu.show",
   );
   static const String tenorApiKey = String.fromEnvironment("TENOR_API_KEY");
-  static const String telegramBotToken =
-      String.fromEnvironment("TELEGRAM_BOT_TOKEN");
   static const String lk21BaseUrl = String.fromEnvironment(
     "LK21_BASE_URL",
     defaultValue: "https://lk21.de",

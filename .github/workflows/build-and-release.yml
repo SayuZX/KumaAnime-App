@@ -60,6 +60,8 @@ jobs:
           flutter config --enable-windows-desktop
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          dart tool/obfuscate_assets.dart
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           flutter build windows --release --no-pub "--dart-define=NOVA_DISPLAY_VERSION=$env:NOVA_DISPLAY_VERSION" "--dart-define=NOVA_RELEASE_CHANNEL=$env:NOVA_RELEASE_CHANNEL" "--dart-define=NOVA_UPDATE_PUBLIC_KEY=$env:NOVA_UPDATE_PUBLIC_KEY" "--dart-define=NOVA_API_BASE_URL=$env:NOVA_API_BASE_URL"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory release
@@ -119,14 +121,13 @@ jobs:
       - name: Compile the bundled World executable and resolve locked dependencies
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-          NOVA_KEYS_JSON: ${{ secrets.NOVA_KEYS_JSON }}
         run: |
           if [[ ! -f android/app/google-services.json ]]; then printf '%s' "${GOOGLE_SERVICES_JSON:?}" > android/app/google-services.json; fi
-          if [[ -n $NOVA_KEYS_JSON ]]; then mkdir -p assets/config; printf '%s' "$NOVA_KEYS_JSON" > assets/config/keys.json; fi
-          unset GOOGLE_SERVICES_JSON NOVA_KEYS_JSON
+          unset GOOGLE_SERVICES_JSON
           npm --prefix game_engine ci
           npm --prefix game_engine run build
           flutter pub get --enforce-lockfile
+          dart tool/obfuscate_assets.dart
           mkdir -p build release
           node -e 'console.log(require("./tool/updates/publish.cjs").changelog(process.env.NOVA_RELEASE_CHANNEL,"app"))' > build/release-notes.txt
       - name: Configure official Android signer (no debug fallback)

@@ -1,9 +1,8 @@
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:kumaanime/core/app/appsScriptClient.dart';
+import 'package:kumaanime/core/app/nova_gateway.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart' show NovaMemberException, novaMemberCall;
 
 class MonetizationException implements Exception {
@@ -21,10 +20,7 @@ class MonetizationBackend {
 
   static final MonetizationBackend instance = MonetizationBackend._();
 
-  String get _endpoint => RuntimeKeys.driveUploadUrl;
-
-  bool get available =>
-      _endpoint.isNotEmpty && RuntimeKeys.driveUploadToken.isNotEmpty;
+  bool get available => NovaGateway.available;
 
   String? get uid => FirebaseAuth.instance.currentUser?.uid;
 
@@ -97,12 +93,10 @@ class MonetizationBackend {
       );
     }
 
-    final response = await AppsScriptClient.postJson(_endpoint, {
+    final response = await NovaGateway.post('legacy', {
       'action': action,
-      'token': RuntimeKeys.driveUploadToken,
-      if (idToken != null) 'idToken': idToken,
       'data': data,
-    });
+    }, idToken: idToken);
     final raw = response.body.trim();
     Object? decoded;
     if (raw.isNotEmpty) {

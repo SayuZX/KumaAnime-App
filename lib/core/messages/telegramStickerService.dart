@@ -3,10 +3,9 @@ import 'dart:convert';
 
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:hive/hive.dart';
-import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/app/runtimeKeys.dart';
+import 'package:kumaanime/core/app/nova_gateway.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/messages/stickerCacheService.dart';
 import 'package:kumaanime/core/monetization/subscriptionModels.dart';
@@ -101,7 +100,6 @@ class TelegramStickerService {
   List<TelegramStickerPack> _packs = [];
   String? _loadedKey;
   Future<void>? _loading;
-  bool _missingTokenLogged = false;
   String? _restoredUid;
 
   String get _cacheKey {
@@ -144,7 +142,7 @@ class TelegramStickerService {
     return left < 0 ? 0 : left;
   }
 
-  String get _token => RuntimeKeys.telegramBotToken;
+  bool get enabled => NovaGateway.available;
 
   NovaStore get _db => NovaStore.instance;
 
@@ -159,16 +157,6 @@ class TelegramStickerService {
     return _db.collection('users').doc(uid).collection('stickerPacks');
   }
 
-  bool get enabled {
-    if (_token.isNotEmpty) return true;
-    if (!_missingTokenLogged) {
-      _missingTokenLogged = true;
-      Logs.messages.log(
-        "telegram stickers disabled: TELEGRAM_BOT_TOKEN not set",
-      );
-    }
-    return false;
-  }
 
   Future<Box> _box() async {
     final name = HiveBox.kumaanime.boxName;
@@ -295,12 +283,7 @@ class TelegramStickerService {
     if (!replacing && !canImportMore) return 'free-limit';
 
     try {
-      final res = await http
-          .get(
-            Uri.parse('https://api.telegram.org/bot$_token/getStickerSet')
-                .replace(queryParameters: {'name': name}),
-          )
-          .timeout(const Duration(seconds: 15));
+      final res = await NovaGateway.post('stickers/set', {'name': name}).timeout(const Duration(seconds: 15));
       final body = jsonDecode(res.body);
       if (res.statusCode != 200) {
         final description = body is Map
@@ -395,15 +378,12 @@ class TelegramStickerService {
     if (cached != null && !cached.expired) return cached.url;
 
     try {
-      final res = await http.get(
-        Uri.parse('https://api.telegram.org/bot$_token/getFile')
-            .replace(queryParameters: {'file_id': fileId}),
-      );
+      final res = await NovaGateway.post('stickers/link', {'file_id': fileId});
       final body = jsonDecode(res.body);
       if (body is! Map || body['ok'] != true) return null;
-      final path = (body['result']?['file_path'] ?? '').toString();
-      if (path.isEmpty) return null;
-      final url = 'https://api.telegram.org/file/bot$_token/$path';
+      final path = body['path'];
+      if (path is! String || !RegExp(r'^stickers/file/[a-zA-Z0-9_-]+\.(webp|webm|tgs|jpg|png)$').hasMatch(path)) return null;
+      final url = NovaGateway.base.resolve(path).toString();
       _links[fileId] = _CachedLink(url, DateTime.now().add(_linkTtl));
       return url;
     } catch (err) {
