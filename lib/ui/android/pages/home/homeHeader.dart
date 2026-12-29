@@ -34,15 +34,21 @@ class _Greeting extends StatelessWidget {
                       SizedBox.square(
                         dimension: 48,
                         child: Center(
-                          child: FluentAvatar(
-                            avatar: profile.avatar.isNotEmpty
-                                ? profile.avatar
-                                : social.avatar,
-                            name: title,
-                            size: 36,
-                            userId: social.uid,
-                            decorationId: profile.avatarDecorationId,
-                            frameId: profile.avatarFrameId,
+                          child: HeroMode(
+                            enabled: !AppAnimations.disabled(context),
+                            child: Hero(
+                              tag: 'nova-home-profile',
+                              child: FluentAvatar(
+                                avatar: profile.avatar.isNotEmpty
+                                    ? profile.avatar
+                                    : social.avatar,
+                                name: title,
+                                size: 36,
+                                userId: social.uid,
+                                decorationId: profile.avatarDecorationId,
+                                frameId: profile.avatarFrameId,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -244,99 +250,8 @@ class _HomeSearch extends StatelessWidget {
   final bool legacy;
 
   Future<void> _explore(BuildContext context) async {
-    final loc = AppLocalizations.of(context);
-    final profile = SocialService.instance.profileNotifier.value;
-    const roles = {'founder', 'owner', 'administrator', 'developer', 'admin'};
-    final privileged =
-        roles.contains(profile.role.trim().toLowerCase()) ||
-        profile.permissions.any((p) => roles.contains(p.trim().toLowerCase()));
-    void open(Widget page) => AndroidRoutes.push(context, page);
-    final routes = <(Object, String, VoidCallback)>[
-      (
-        AppIcons.search01,
-        loc.nvSearch,
-        () => open(const NovaContentPage(autofocus: true)),
-      ),
-      (
-        AppIcons.film01,
-        loc.cbMovies,
-        () => open(const NovaContentPage(kind: 'movie')),
-      ),
-      (
-        AppIcons.tv01,
-        loc.nvSeries,
-        () => open(const NovaContentPage(kind: 'series')),
-      ),
-      (
-        AppIcons.calendar03,
-        loc.nvAiring,
-        () => open(const NovaContentPage(kind: 'anime', sort: 'schedule')),
-      ),
-      (
-        AppIcons.bookmark01,
-        loc.nvComics,
-        () => open(const NovaContentPage(kind: 'manga')),
-      ),
-      (
-        AppIcons.layers01,
-        loc.nvWebcomics,
-        () => open(const NovaContentPage(kind: 'comic')),
-      ),
-      if (SocialService.instance.memberUid case final uid? when privileged)
-        (
-          AppIcons.dashboardSquare01,
-          loc.nvAdmin,
-          () async {
-            try {
-              final rights = await ContentRepository.instance.command(
-                'admin.access',
-                {'account': uid},
-              );
-              if (!context.mounted || SocialService.instance.memberUid != uid)
-                return;
-              if (rights['canManage'] == true) {
-                open(const NovaContentAdminPage());
-              } else {
-                AppNotification.error(loc.reqDenied);
-              }
-            } on ContentFailure catch (error) {
-              if (context.mounted)
-                AppNotification.error(
-                  error.code == 'permission-denied'
-                      ? loc.reqDenied
-                      : loc.caFailed,
-                );
-            }
-          },
-        ),
-    ];
-    final destination = await AppBottomSheet.show<VoidCallback>(
-      context,
-      title: loc.cbDiscover,
-      child: Builder(
-        builder: (sheet) => AppCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (icon, label, action) in routes)
-                ListTile(
-                  leading: AppIcon(icon, color: sheet.appColors.accent),
-                  title: Text(label, style: sheet.appColors.typography.body),
-                  trailing: AppIcon(
-                    Directionality.of(sheet) == TextDirection.rtl
-                        ? NovaIcons.chevronLeft
-                        : NovaIcons.chevronRight,
-                    color: sheet.appColors.textSub,
-                    size: AppIconSize.sm,
-                  ),
-                  onTap: () => Navigator.pop(sheet, action),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (context.mounted) destination?.call();
+    final page = await NovaExploreSheet.show(context);
+    if (context.mounted && page != null) AndroidRoutes.push(context, page);
   }
 
   @override
@@ -348,8 +263,8 @@ class _HomeSearch extends StatelessWidget {
         tag: 'nova-search',
         transitionOnUserGestures: true,
         child: AppPressable(
-          color: context.appColors.layerAlt,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          color: context.appColors.layer,
+          borderRadius: BorderRadius.circular(AppRadius.md),
           constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
           onTap: () => AndroidRoutes.push(
             context,

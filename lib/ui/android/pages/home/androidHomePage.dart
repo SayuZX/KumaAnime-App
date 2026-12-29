@@ -1,17 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/features/world/nova_world_page.dart';
 import 'package:kumaanime/core/anime/providers/englishSource.dart';
-import 'package:kumaanime/features/content/browse/browse.dart'
-    show NovaContentPage;
-import 'package:kumaanime/features/content/content.dart'
-    show ContentRepository, ContentFailure;
+import 'package:kumaanime/ui/android/pages/home/explore_sheet.dart';
 import 'package:kumaanime/core/anime/providers/lk21Types.dart';
 import 'package:kumaanime/ui/android/logic/filmRepository.dart';
 import 'package:kumaanime/ui/android/pages/film/androidFilmPage.dart';
 import 'package:kumaanime/ui/android/pages/film/androidFilmDetailPage.dart';
 import 'package:kumaanime/ui/android/pages/film/androidFilmCard.dart';
-import 'package:kumaanime/features/content/admin/admin.dart'
-    show NovaContentAdminPage;
 import 'package:kumaanime/core/anime/providers/otakudesu.dart';
 import 'package:kumaanime/core/anime/providers/subIndoTypes.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
@@ -109,14 +104,6 @@ class _AndroidHomePageState extends State<AndroidHomePage> {
     ]);
   }
 
-  // AndroidShell extends its body beneath the dock, so MediaQuery already
-  // includes its measured height. Only the floating player is outside it.
-  double _bottomInset(BuildContext context, bool hasMusic) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    if (!hasMusic) return bottom + AppSpacing.lg;
-    return bottom + NovaResponsive.floatingPlayerClearance(context);
-  }
-
   void _updates() =>
       (widget.onUpdatesPressed ??
       () => AndroidShell.of(context)?.select(AndroidTab.updates))();
@@ -146,14 +133,7 @@ class _AndroidHomePageState extends State<AndroidHomePage> {
               final wide =
                   width >= 640 &&
                   MediaQuery.textScalerOf(context).scale(16) <= 24;
-              final hasMusic = context.select<MusicController, bool>(
-                (music) => music.current != null,
-              );
-              final bottom = legacy
-                  ? width >= 700
-                        ? MediaQuery.paddingOf(context).bottom + 32
-                        : NovaResponsive.shellBottomClearance(context)
-                  : _bottomInset(context, hasMusic);
+              final bottom = NovaResponsive.shellBottomClearance(context);
               final header = _Greeting(
                 onSettings: _settings,
                 onUpdates: _updates,
