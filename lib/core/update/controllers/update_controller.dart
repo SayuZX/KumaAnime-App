@@ -1,0 +1,504 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/app/version.dart';
+import 'package:kumaanime/game/nova_world_resource.dart' show worldPackPaths;
+import 'package:path_provider/path_provider.dart';
+
+import '../download/download_manager.dart';
+import '../models/manifest.dart';
+import '../models/update_state.dart';
+import '../models/version.dart';
+import '../repositories/update_history_repository.dart';
+import '../services/module_update_service.dart';
+import '../services/update_manifest_service.dart';
+import '../storage/resource_assets.dart';
+import '../storage/resource_manager.dart';
+import '../storage/update_store.dart';
+import '../verification/update_verifier.dart';
+import 'update_queue.dart';
+
+class UpdateController extends ChangeNotifier {
+  UpdateController({
+    DownloadManager? downloads,
+    VersionManager? version,
+    UpdateManifestService? service,
+  }) : _downloads = downloads ?? DownloadManager(),
+       _version = version,
+       _service = service;
+  static final instance = UpdateController();
+  final DownloadManager _downloads;
+  final _scheduler = UpdateScheduler();
+  VersionManager? _version;
+  UpdateManifestService? _service;
+  UpdateManifest? _manifest;
+  ModuleRelease? _app;
+  UpdateQueue? _queue;
+  UpdateHistoryRepository? _history;
+  ResourceManager? _resources;
+  late AppUpdateService _apps;
+  late ModuleUpdateService _packs;
+  late UpdateNotificationService _notifications;
+  StreamSubscription<void>? _changes;
+  StreamSubscription<User?>? _account;
+  Future<void>? _opening, _checking;
+  bool _ready = false, _disposed = false, _notify = false;
+  List<ModuleState>? _snapshot;
+  final _errors = <String, String>{};
+  UpdatePreferences _preferences = const UpdatePreferences();
+  UpdatePreferences get preferences => _preferences;
+  String get currentVersion =>
+      (_version ?? AppVersion.current)?.displayVersion ?? '—';
+  String get buildNumber => (_version ?? AppVersion.current)?.build ?? '—';
+  ResourceManager get resources => _resources!;
+  ResourceManager? get installedResources => _ready ? _resources : null;
+  List<UpdateRecord> get history => _history?.records ?? const [];
+  UpdateRecord? get whatsNew => _history?.unread;
+  DateTime? lastChecked;
+  bool get checking => _checking != null;
+  bool get checkDue =>
+      _ready && !checking && _scheduler.due(preferences, lastChecked);
+  String? error;
+  int? availableStorage;
+  int storageBytes = 0;
+  bool internalAllowed = false;
+  bool get mandatory =>
+      _app?.mandatoryFor(currentVersion) == true && _apps.newer(_app!);
+  bool get shouldNotify => _notify && !mandatory && _preferences.notifications;
+  bool get worldReady =>
+      _ready &&
+      worldPackPaths.keys
+          .where((id) => id != 'world.hd')
+          .every((id) => resources.installedVersion(id) != null);
+  ModuleState get core => modules.first;
+  int get pendingBytes => modules
+      .where(
+        (m) =>
+            m.installedVersion != null &&
+            (m.status == UpdateStatus.available ||
+                m.status == UpdateStatus.failed),
+      )
+      .fold(0, (sum, m) => sum + m.downloadSize);
+
+  List<ModuleState> get modules => _snapshot ??= List.unmodifiable([
+    _state('core', _app),
+    if (_ready)
+      for (final id in {...?_manifest?.resources.keys, ...resources.installed})
+        _state(id, _manifest?.resources[id]),
+  ]);
+
+  ModuleState _state(String id, ModuleRelease? latest) {
+    final app = id == 'core';
+    final stored = app ? null : resources.release(id);
+    final installed = app ? currentVersion : stored?.version;
+    final entry = latest ?? stored;
+    final queue = _queue;
+    final job = queue?.jobs[id];
+    final fault = _errors[id] ?? job?.error;
+    var status = UpdateStatus.current;
+    if (latest != null) {
+      if (app && _apps.newer(latest)) {
+        status =
+            latest.distribution == 'apk' &&
+                queue?.apkDigest == latest.files.single.sha256
+            ? UpdateStatus.restartRequired
+            : UpdateStatus.available;
+      } else if (!app && !resources.compatible(latest)) {
+        status = UpdateStatus.incompatible;
+      } else if (!app && installed != latest.version) {
+        status = UpdateStatus.available;
+      }
+    }
+    if (job != null) {
+      status = job.status;
+    } else if (fault != null) {
+      status = fault == 'incompatible'
+          ? UpdateStatus.incompatible
+          : UpdateStatus.failed;
+    } else if (status == UpdateStatus.current &&
+        queue?.completed.contains(id) == true) {
+      status = UpdateStatus.success;
+    }
+    return ModuleState(
+      id: id,
+      installedVersion: installed,
+      latestVersion: entry?.version,
+      minAppVersion: entry?.minAppVersion,
+      maxAppVersion: entry?.maxAppVersion,
+      notes: entry?.notes ?? '',
+      required: entry?.required ?? false,
+      releaseDate: entry?.releaseDate,
+      mandatoryReason: entry?.mandatoryReason,
+      installedSize: stored?.size ?? 0,
+      downloadSize: latest == null
+          ? 0
+          : app
+          ? latest.size
+          : _packs.delta(latest),
+      bytesPerSecond: job?.rate ?? 0,
+      remaining: job?.eta,
+      progress: job?.progress ?? 0,
+      status: status,
+      error: fault,
+      canRollback: !app && resources.canRollback(id),
+      checksums: entry?.checksums ?? const {},
+      dependencies: entry?.dependencies ?? const {},
+    );
+  }
+
+  void _changed() {
+    _snapshot = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _guard(Future<void> Function() action, {String? id}) async {
+    try {
+      await action();
+    } on Object catch (failure, stack) {
+      error = updateError(failure);
+      if (id != null) _errors[id] = error!;
+      if (failure is Error)
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: failure,
+            stack: stack,
+            library: 'Nova updates',
+          ),
+        );
+      _changed();
+    }
+  }
+
+  Future<void> initialize() {
+    if (_ready) return Future.value();
+    return _opening ??= _guard(_open).whenComplete(() => _opening = null);
+  }
+
+  Future<void> _open() async {
+    if (_version == null && AppVersion.current == null) await AppVersion.init();
+    _version ??= AppVersion.current!;
+    VersionComparator.order(currentVersion);
+    _service ??= UpdateManifestService(
+      UpdateStore(
+        Directory(
+          '${(await getApplicationSupportDirectory()).path}/nova-updates',
+        ),
+        UpdateVerifier(origin: UpdateManifestService.origin),
+      ),
+    );
+    final service = _service!;
+    final store = service.store;
+    await store.open();
+    await service.open();
+    final settings = await store.load('preferences');
+    _preferences = settings.isEmpty
+        ? UpdatePreferences(
+            channel: currentUserSettings?.receivePreReleases == true
+                ? 'beta'
+                : 'stable',
+          )
+        : UpdatePreferences.fromJson(settings);
+    internalAllowed = await service.internalAllowed;
+    if (!updateChannels.contains(_preferences.channel) ||
+        (!internalAllowed && _preferences.channel == 'internal')) {
+      _preferences = _preferences.copyWith(channel: 'stable');
+    }
+    await _downloads.initialize();
+    await _configure();
+    _notifications = UpdateNotificationService(store);
+    await _notifications.open();
+    _apps = AppUpdateService(
+      _downloads,
+      store,
+      _version!,
+      await _downloads.platformInfo(),
+    );
+    _resources = ResourceManager(store, currentVersion);
+    await resources.open(internalAllowed: internalAllowed);
+    _packs = ModuleUpdateService(resources);
+    await _cached();
+    _history = UpdateHistoryRepository(store);
+    await _history!.open(
+      currentVersion,
+      _app?.version == currentVersion ? _app!.notes : '',
+    );
+    _queue = UpdateQueue(_downloads, service, resources, _history!, _changed);
+    await _queue!.restore(
+      _manifest,
+      _app != null && _apps.newer(_app!) ? _app : null,
+      preferences,
+    );
+    await _queue!.prune();
+    _ready = true;
+    if (identical(this, instance)) ResourceScope.current.value = resources;
+    resources.addListener(_activated);
+    _changes = _downloads.changes.listen((_) => unawaited(_guard(_resume)));
+    if (FirebaseBootstrap.initialized) {
+      _account = FirebaseAuth.instance.idTokenChanges().listen(
+        (_) => unawaited(_guard(_refreshAuthorization)),
+      );
+    }
+    _changed();
+  }
+
+  Future<void> _cached() async {
+    _manifest = null;
+    try {
+      _manifest = await _service!.cached(preferences.channel);
+    } on UpdateFailure catch (failure) {
+      error = failure.code;
+    }
+    _app = _apps.select(_manifest);
+    final checks = await _service!.store.load('checks');
+    lastChecked = _manifest == null
+        ? null
+        : DateTime.tryParse(checks[preferences.channel] ?? '');
+  }
+
+  Future<void> _refreshAuthorization() async {
+    internalAllowed = await _service!.internalAllowed;
+    resources.allowInternal(internalAllowed);
+    if (!internalAllowed && preferences.channel == 'internal') {
+      await savePreferences(preferences.copyWith(channel: 'stable'));
+    }
+    _changed();
+  }
+
+  Future<void> _resume() async {
+    await _queue!.reconsider(preferences);
+  }
+
+  void _activated() {
+    _changed();
+    unawaited(refreshStorage());
+  }
+
+  Future<void> _configure() => _downloads.configure(
+    wifiOnly: preferences.wifiOnly || !preferences.mobileData,
+    chargingOnly: preferences.chargingOnly,
+    background: preferences.background,
+    notifications: preferences.notifications,
+  );
+
+  Future<void> check({bool automatic = false}) async {
+    await initialize();
+    if (!_ready) return;
+    if (_checking != null) return _checking!;
+    if (automatic && !_scheduler.due(preferences, lastChecked)) {
+      _notify = false;
+      return;
+    }
+    final pending = _checking = _guard(() => _check(automatic));
+    _changed();
+    try {
+      await pending;
+    } finally {
+      _checking = null;
+      _changed();
+    }
+  }
+
+  Future<void> _check(bool automatic) async {
+    error = null;
+    _errors.clear();
+    _notify = false;
+    final service = _service!;
+    final channel = preferences.channel;
+    final manifest = await service.fetch(channel);
+    if (preferences.channel != channel || _disposed) return;
+    final app = _apps.select(manifest);
+    if (_manifest?.digest != manifest.digest)
+      await _queue!.reconcile(manifest, app);
+    _manifest = manifest;
+    _app = app;
+    final now = DateTime.now().toUtc();
+    final checks = await service.store.load('checks');
+    await service.store.save('checks', {
+      ...checks,
+      channel: now.toIso8601String(),
+    });
+    lastChecked = now;
+    if (_queue!.apkDigest != null &&
+        (_app?.distribution != 'apk' ||
+            _queue!.apkDigest != _app!.files.single.sha256)) {
+      await _queue!.discardApk();
+    }
+    _changed();
+    if (automatic &&
+        _app != null &&
+        _apps.newer(_app!) &&
+        !mandatory &&
+        preferences.notifications &&
+        _notifications.eligible(_app!.version)) {
+      _notify = true;
+      await _notifications.snooze(
+        _app!.version,
+        delay: UpdateScheduler.interval,
+      );
+    }
+    for (final id in _scheduler.automatic(preferences, modules)) {
+      await update(id);
+    }
+  }
+
+  Future<void> _action(String id, Future<void> Function() action) =>
+      _guard(() async {
+        await initialize();
+        if (!_ready) return;
+        error = null;
+        _errors.remove(id);
+        await action();
+        _changed();
+      }, id: id);
+
+  Future<void> update(String id) => _action(id, () async {
+    final manifest = _manifest;
+    if (manifest == null) throw const UpdateFailure('manifest');
+    if (_queue!.jobs.containsKey(id)) return _queue!.resume(id);
+    if (id != 'core')
+      return _queue!.enqueue(manifest, _packs.plan(manifest, [id]), id);
+    final app = _app;
+    if (app == null || !_apps.newer(app))
+      throw const UpdateFailure('incompatible');
+    _notify = false;
+    await _service!.headers(manifest.channel);
+    if (app.distribution != 'apk' ||
+        _queue!.apkDigest == app.files.single.sha256) {
+      try {
+        await _apps.launch(app);
+      } on UpdateFailure catch (failure) {
+        if (failure.code == 'verification') await _queue!.discardApk();
+        rethrow;
+      }
+    } else {
+      await _queue!.enqueue(manifest, [app], id);
+    }
+  });
+
+  Future<void> updateAll() async {
+    for (final item in modules) {
+      if (item.installedVersion != null &&
+          (item.status == UpdateStatus.available ||
+              item.status == UpdateStatus.failed ||
+              item.status == UpdateStatus.restartRequired))
+        await update(item.id);
+    }
+  }
+
+  Future<void> installWorld() => _action('world', () async {
+    final manifest = _manifest;
+    if (manifest == null) throw const UpdateFailure('manifest');
+    final ids = worldPackPaths.keys.where(
+      (id) =>
+          id != 'world.hd' ||
+          (preferences.quality == 'high' && manifest.resources.containsKey(id)),
+    );
+    final plan = _packs.plan(manifest, ids);
+    for (final module in plan) {
+      _errors.remove(module.id);
+    }
+    await _queue!.enqueue(manifest, plan, 'world');
+  });
+
+  Future<void> pause(String id) => _action(id, () => _queue!.pause(id));
+  Future<void> resume(String id) => _action(id, () => _queue!.resume(id));
+  Future<void> cancel(String id) => _action(id, () => _queue!.cancel(id));
+  Future<void> rollback(String id) => _action(
+    id,
+    () => _queue!.serial(() async {
+      if (_queue!.jobs.isNotEmpty) throw const UpdateFailure('incompatible');
+      await ResourceRollbackService(resources).restore(id);
+      _queue!.completed.remove(id);
+      await _history!.add(
+        id,
+        resources.installedVersion(id)!,
+        resources.release(id)!.notes,
+        status: UpdateStatus.current,
+      );
+    }),
+  );
+  Future<void> remove(String id) => _action(id, () async {
+    if (_queue!.jobs.isNotEmpty) throw const UpdateFailure('incompatible');
+    await _queue!.serial(() => resources.remove(id));
+    await _queue!.prune(clear: true);
+    await refreshStorage();
+  });
+
+  Future<void> refreshStorage() => _guard(() async {
+    if (!_ready) return;
+    availableStorage = await _downloads.availableStorage();
+    storageBytes = await _service!.store.usage();
+    _changed();
+  });
+
+  Future<void> clearCache() => _guard(() async {
+    if (!_ready || _queue!.jobs.isNotEmpty)
+      throw const UpdateFailure('incompatible');
+    await _queue!.prune(clear: true, discardPackage: true);
+    await refreshStorage();
+  });
+
+  Future<void> savePreferences(UpdatePreferences value) => _guard(() async {
+    await initialize();
+    if (!_ready) return;
+    final changedChannel = preferences.channel != value.channel;
+    if (mandatory &&
+        changedChannel &&
+        !(preferences.channel == 'internal' && !internalAllowed)) {
+      throw const UpdateFailure('incompatible');
+    }
+    if (!updateChannels.contains(value.channel) ||
+        (value.channel == 'internal' && !await _service!.internalAllowed)) {
+      throw const UpdateFailure('unauthorized');
+    }
+    if (changedChannel) {
+      for (final id in _queue!.jobs.keys.toList()) {
+        await _queue!.cancel(id);
+      }
+      await _queue!.discardApk();
+      _manifest = null;
+      _app = null;
+      _queue!.completed.clear();
+      _notify = false;
+    }
+    _preferences = value;
+    await _service!.store.save('preferences', value.toJson());
+    await _configure();
+    await _queue!.reconsider(value);
+    if (changedChannel) {
+      await _cached();
+      _changed();
+      await _checking;
+      await check();
+    }
+    _changed();
+  });
+
+  Future<void> remindLater() => _guard(() async {
+    _notify = false;
+    if (_app != null) await _notifications.snooze(_app!.version);
+    _changed();
+  });
+
+  Future<void> markWhatsNewRead() => _guard(() async {
+    _history!.unread = null;
+    await _history!.save();
+    _changed();
+  });
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _changes?.cancel();
+    _account?.cancel();
+    _queue?.stop();
+    if (identical(this, instance)) ResourceScope.current.value = null;
+    _resources?.dispose();
+    _service?.close();
+    super.dispose();
+  }
+}
