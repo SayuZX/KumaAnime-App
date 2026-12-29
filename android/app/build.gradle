@@ -1,20 +1,71 @@
-import java.text.SimpleDateFormat
+import groovy.json.JsonSlurper
+import java.nio.file.Files
 
 plugins {
     id "com.android.application"
     id "kotlin-android"
     id "dev.flutter.flutter-gradle-plugin"
-    id "com.google.gms.google-services"
+    id "com.google.gms.google-services" apply false
 }
 
-def stempelVersi = new SimpleDateFormat("yyyyMMddHHmm").format(new Date())
+def packedAbi = project.ext.has('kumaPackEnv') ? project.ext.kumaPackEnv.KUMA_PACKED_ABI : System.getenv('KUMA_PACKED_ABI')
+def benchmarkVersion = providers.environmentVariable('KUMA_BENCH_VERSION').orNull
+def benchmarkName
+if (benchmarkVersion) {
+    def series = providers.exec {
+        workingDir rootProject.rootDir.parentFile
+        commandLine 'node', '-p', "require('./tool/updates/version.cjs').releaseSeries()"
+    }.standardOutput.asText.get().trim()
+    benchmarkName = "${series}.0.bench.${benchmarkVersion}"
+}
+def targetAbi = packedAbi ?: providers.environmentVariable('KUMA_TARGET_ABI').orNull ?:
+        ['android-arm64':'arm64-v8a', 'android-arm':'armeabi-v7a', 'android-x64':'x86_64'][project.findProperty('target-platform')]
+def abiCodes = ['armeabi-v7a': 1, 'arm64-v8a': 2, 'x86_64': 4]
+def novaImpeller = providers.environmentVariable('KUMA_IMPELLER').getOrElse('false')
+if (!(novaImpeller in ['true', 'false'])) throw new GradleException('KUMA_IMPELLER must be true or false')
+def novaMode = providers.gradleProperty('novaGodot').getOrElse('false')
+if (!(novaMode in ['true', 'false'])) throw new GradleException('novaGodot must be true or false')
+def novaGodot = novaMode == 'true'
+def novaEngine = novaGodot ? 'godot' : 'threejs'
+def godotFirebase = file('src/godot/google-services.json')
+if (!novaGodot || godotFirebase.isFile()) {
+    apply plugin: 'com.google.gms.google-services'
+    if (novaGodot) {
+        tasks.withType(com.google.gms.googleservices.GoogleServicesTask).configureEach {
+            googleServicesJsonFiles.set([godotFirebase])
+        }
+    }
+}
+def novaAssets = layout.buildDirectory.dir('generated/novaWorld/assets')
 
-def versiDasar = "4.10.0-beta1"
+def dartOptions = (project.findProperty('dart-defines') ?: '').tokenize(',').collectEntries {
+    def option = new String(it.decodeBase64(), 'UTF-8').split('=', 2)
+    [(option[0]): option.length == 2 ? option[1] : '']
+}
+['NOVA_DISPLAY_VERSION', 'NOVA_RELEASE_CHANNEL', 'NOVA_DISTRIBUTION'].each { key ->
+    def value = providers.environmentVariable(key).orNull
+    if (value && dartOptions[key] && value != dartOptions[key]) {
+        throw new GradleException("Conflicting environment and Dart values for ${key}")
+    }
+    if (value) dartOptions[key] = value
+}
+def distribution = providers.gradleProperty('NovaDistribution').orNull ?: dartOptions.NOVA_DISTRIBUTION ?: 'apk'
+if (!(distribution in ['apk', 'play']) || (dartOptions.NOVA_DISTRIBUTION && distribution != dartOptions.NOVA_DISTRIBUTION)) {
+    throw new GradleException('NovaDistribution must be apk or play and agree with NOVA_DISTRIBUTION')
+}
+dartOptions.NOVA_DISTRIBUTION = distribution
+project.ext.set('dart-defines', dartOptions.collect { key, value ->
+    "${key}=${value}".getBytes('UTF-8').encodeBase64().toString()
+}.join(','))
 
-def kodeVersi = (System.currentTimeMillis() / 60000L).toInteger()
+// A lazy ExecOutput is shared by every ABI. Sync and clean need no reservation.
+def releaseVersion = providers.exec {
+    workingDir rootProject.rootDir.parentFile
+    commandLine 'node', 'tool/updates/version.cjs'
+    if (dartOptions.NOVA_DISPLAY_VERSION) environment 'NOVA_DISPLAY_VERSION', dartOptions.NOVA_DISPLAY_VERSION
+}.standardOutput.asText.map { new JsonSlurper().parseText(it) }
 
 def keystoreProperties = new Properties()
-
 def keystorePropertiesFile = rootProject.file('key.properties')
 if(keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
@@ -22,7 +73,7 @@ if(keystorePropertiesFile.exists()) {
 
 android {
     namespace "app.kumaanime"
-    compileSdkVersion 36
+    compileSdkVersion 37
     ndkVersion flutter.ndkVersion
 
     compileOptions {
@@ -36,34 +87,49 @@ android {
 
     sourceSets {
         main.java.srcDirs += 'src/main/kotlin'
+        // The only files in src/main/assets are inert third-party APKs.
+        // Flutter and the optional Godot export register separate generated sources.
+        main.assets.setSrcDirs([])
+        if (novaGodot) {
+            main.java.srcDir 'src/godot/kotlin'
+            main.assets.srcDir novaAssets.get().asFile
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     defaultConfig {
-        applicationId "app.kumaanime"
+        applicationId = novaGodot ? 'app.kumaanime.godot' : 'app.kumaanime'
+        manifestPlaceholders.novaLabel = novaGodot ? 'Nova Godot' : 'Nova'
+        manifestPlaceholders.novaImpeller = novaImpeller
+        buildConfigField 'boolean', 'NOVA_GODOT', novaGodot.toString()
+        buildConfigField 'boolean', 'NOVA_PLAY', (distribution == 'play').toString()
         minSdkVersion 24
-        targetSdkVersion 34
-        versionCode kodeVersi
-        versionName "${versiDasar}.${stempelVersi}"
+        targetSdk = distribution == 'play' ? 36 : 34
+        versionCode = benchmarkVersion ? benchmarkVersion.toInteger() : flutter.versionCode
+        versionName = benchmarkName ?: flutter.versionName
+
 
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
             }
         }
+
+        resConfigs "en", "id"
     }
 
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
-            version "3.22.1"
+            version providers.gradleProperty('novaCmakeVersion').getOrElse('3.22.1')
         }
     }
 
     signingConfigs {
-        debug {
-            // Debug signing config
-        }
-
+        debug {}
         if (keystorePropertiesFile.exists()) {
             release {
                 keyAlias = keystoreProperties["keyAlias"] as String
@@ -76,22 +142,63 @@ android {
 
     buildTypes {
         release {
-            signingConfig keystorePropertiesFile.exists() ? signingConfigs.getByName("release") : signingConfigs.getByName("debug")
+            if (keystorePropertiesFile.exists()) signingConfig signingConfigs.getByName("release")
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile(
-                    'proguard-android-optimize.txt'),
+            debuggable false
+            jniDebuggable false
+            // Play and Flutter require stripped ELF symbol tables in bundle metadata,
+            // not inside the installed .so files.
+            ndk.debugSymbolLevel = gradle.startParameter.taskNames.any {
+                it.tokenize(':').last() == 'bundleRelease'
+            } ? 'SYMBOL_TABLE' : 'NONE'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
                     'proguard-rules.pro'
+            if (novaGodot) proguardFile 'src/godot/proguard-rules.pro'
         }
-
         debug {
+            debuggable true
         }
     }
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // Extract on installation; the downloaded APK carries compressed ELF files.
+            useLegacyPackaging = true
         }
+        resources {
+            excludes += [
+                "**/.kuma/**",
+                "**/assets/config/**",
+                "**/*.kuma",
+                "**/keys.json",
+                "**/owner.jpg",
+                "**/installer_artwork.png",
+                "**/*.proto",
+                "**/*.symbols",
+                "**/*.map",
+                "**/.DS_Store"
+            ]
+        }
+    }
+
+    androidResources {
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.apk:!*.tmp:!*.bak'
+        if (novaGodot) noCompress += ['pck']
+    }
+}
+
+// Local-engine Maven repositories contain exactly one ABI. Filter plugin JNI libraries too.
+androidComponents.finalizeDsl { extension ->
+    if (targetAbi && !project.findProperty('split-per-abi')?.toBoolean()) {
+        extension.defaultConfig.ndk.abiFilters.clear()
+        extension.defaultConfig.ndk.abiFilters.add(targetAbi)
+    }
+}
+
+if (!keystorePropertiesFile.exists() || (novaGodot && !godotFirebase.isFile())) {
+    androidComponents.beforeVariants(androidComponents.selector().withBuildType('release')) { variant ->
+        variant.enable = false
     }
 }
 
@@ -106,5 +213,167 @@ flutter {
 }
 
 dependencies {
-    implementation 'androidx.multidex:multidex:2.0.1'
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-session:1.8.0'
+    implementation platform('com.google.firebase:firebase-bom:34.15.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-firestore'
 }
+
+// Flutter's standard app-debug.apk is a working path. Keep each engine's
+// installable outputs separately, including split-per-ABI builds.
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.manifests.addStaticManifestFile("src/${distribution}/AndroidManifest.xml")
+    if (!benchmarkVersion) {
+        // Run after Flutter's per-ABI callback: +1000/+2000/+4000 would skip future releases.
+        variant.outputs.each { output ->
+            def abi = output.filters.find { it.filterType.name() == 'ABI' }?.identifier ?: targetAbi
+            if (abi && !abiCodes.containsKey(abi)) throw new GradleException("Unsupported Android ABI: ${abi}")
+            def digit = abi ? abiCodes[abi] : 0
+            output.versionCode.set(releaseVersion.map { it.androidCode + digit })
+            output.versionName.set(releaseVersion.map { it.displayVersion })
+        }
+    }
+    def suffix = variant.name.capitalize()
+    if (!tasks.names.contains("copyFlutterApks${suffix}")) return
+    def copyApks = tasks.named("copyFlutterApks${suffix}")
+    def keepApks = tasks.register("keepNova${suffix}", Copy) {
+        dependsOn(copyApks)
+        from(copyApks.flatMap { it.outputApks })
+        into(rootProject.layout.buildDirectory.dir("nova-android/${novaEngine}"))
+        rename { name -> name.replaceFirst('^app-', "nova-${novaEngine}-") }
+    }
+    tasks.matching { it.name == "assemble${suffix}" }.configureEach { dependsOn(keepApks) }
+}
+
+tasks.matching { it.name.startsWith('copyFlutterAssets') }.configureEach { task ->
+    inputs.property('novaEngine', novaEngine)
+    if (task.name.endsWith('Release') && !packedAbi) {
+        doLast {
+            def root = task.destinationDir.get().dir('flutter_assets')
+            task.fileSystemOperations.delete { spec ->
+                spec.delete(root.asFileTree.matching {
+                    include 'assets/config/**', '**/*.kuma', '**/.DS_Store', '**/*.tmp', '**/*.bak',
+                            '**/*.map', '**/*.symbols', '**/*.apk', 'assets/decorations/animated/**',
+                            'assets/decorations/bunny.png', 'assets/launcher_icons/*.png',
+                            'assets/img/profile_decorations/*.png',
+                            'lib/assets/sealed/kuma_res_01.bin'
+                })
+            }
+        }
+    }
+    if (novaGodot) {
+        // Flutter 3.50 stages assets *after* mergeAssets. Only prune the staged
+        // output, never the shared bundle used by iOS and Three.js builds.
+        doLast {
+            task.fileSystemOperations.delete { spec ->
+                spec.delete(task.destinationDir.dir('flutter_assets/assets/nova_world'))
+            }
+        }
+    }
+}
+
+if (novaGodot) {
+    dependencies {
+        implementation 'org.godotengine:godot:4.8.0.stable'
+        implementation 'androidx.fragment:fragment:1.8.6'
+    }
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        variant.sources.manifests.addStaticManifestFile('src/godot/AndroidManifest.xml')
+    }
+    def game = file('../../nova_world')
+    def godot = providers.environmentVariable('GODOT_BIN').getOrElse('godot')
+    def pack = novaAssets.get().file('nova_world.pck').asFile
+    def exportNovaWorld = tasks.register('exportNovaWorld', Exec) {
+        group = 'nova'
+        inputs.files(fileTree(game) { exclude '.godot/**', 'tests/**' })
+        inputs.property('godotBin', godot)
+        outputs.file(pack)
+        commandLine godot, '--headless', '--path', game.absolutePath,
+                '--export-pack', 'Android', pack.absolutePath
+        doFirst {
+            pack.parentFile.mkdirs()
+            Files.deleteIfExists(pack.toPath())
+        }
+        doLast {
+            if (pack.length() == 0) throw new GradleException('Godot did not export Nova World')
+        }
+    }
+    tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
+        dependsOn(exportNovaWorld)
+    }
+}
+
+// ── Auto-compile hidden assets before every flutter build ──
+def kumaRoot = file("../../").canonicalPath
+def kumaDartBin() {
+    def isWindows = System.getProperty("os.name").toLowerCase().contains("windows")
+    def exe = isWindows ? "dart.bat" : "dart"
+    def candidates = []
+    def localProps = new Properties()
+    def localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.exists()) {
+        localPropsFile.withInputStream { localProps.load(it) }
+        def sdk = localProps.getProperty("flutter.sdk")
+        if (sdk) candidates << new File(sdk, "bin/$exe")
+    }
+    def envRoot = System.getenv("FLUTTER_ROOT")
+    if (envRoot) candidates << new File(envRoot, "bin/$exe")
+    def found = candidates.find { it.exists() }
+    if (found) return found.absolutePath
+    def pathExe = System.getenv("PATH")?.split(File.pathSeparator)?.collect { new File(it, exe) }?.find { it.exists() }
+    return pathExe ? pathExe.absolutePath : exe
+}
+tasks.register("kumaObfuscateAssets") {
+    group = "kuma"
+    description = "Compile lib/assets/images+icons -> lib/core/app/kumaHiddenAssets.dart (Dart const encrypted)"
+    def dartBin = kumaDartBin()
+    def genFile = file("$kumaRoot/lib/core/app/kumaHiddenAssets.dart")
+    def toolFile = file("$kumaRoot/tool/obfuscate_assets.dart")
+    inputs.dir(file("$kumaRoot/lib/assets/images"))
+    inputs.dir(file("$kumaRoot/lib/assets/icons"))
+    inputs.file(file("$kumaRoot/assets/img/owner.jpg")).optional()
+    inputs.file(file("$kumaRoot/assets/config/keys.json")).optional()
+    inputs.file(toolFile)
+    outputs.file(genFile)
+    doLast {
+        def proc = new ProcessBuilder(dartBin, "run", "tool/obfuscate_assets.dart")
+            .directory(new File(kumaRoot))
+            .redirectErrorStream(true)
+            .start()
+        def out = proc.inputStream.text
+        proc.waitFor()
+        println(out)
+        if (proc.exitValue() != 0) {
+            throw new GradleException("kumaObfuscateAssets failed with exit ${proc.exitValue()}: $out")
+        }
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn("kumaObfuscateAssets")
+}
+
+tasks.matching { it.name.startsWith("compileFlutterBuild") || it.name.startsWith("packJniLibsflutterBuild") }.configureEach {
+    dependsOn("kumaObfuscateAssets")
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.contains("Assets") }.configureEach {
+    dependsOn("kumaObfuscateAssets")
+    doLast {
+        def assetsDir = file("${buildDir}/intermediates/flutter/release/flutter_assets")
+        if (assetsDir.exists() && !packedAbi) {
+            delete fileTree(
+                dir: assetsDir,
+                includes: ["**/keys.json", "**/*.kuma", "**/owner.jpg", "**/.kuma/**", "**/assets/config/**", "**/assets/img/**"],
+                excludes: ["**/assets/img/profile_decorations/**"]
+            )
+        }
+        def dbg = file("${buildDir}/intermediates/flutter/debug/flutter_assets")
+        if (dbg.exists() && project.hasProperty("hideInDebug")) {
+            delete fileTree(dir: dbg, includes: ["**/keys.json", "**/assets/config/**"])
+        }
+    }
+}
+
+if (packedAbi) apply from: 'kuma-packed.gradle'

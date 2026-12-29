@@ -1,0 +1,82 @@
+// Applied only for the single-ABI, hardened local-engine APK build.
+import org.gradle.api.file.FileSystemOperations
+import javax.inject.Inject
+
+abstract class KumaPackRelease extends Exec {
+    @InputDirectory abstract DirectoryProperty getMergedAssets()
+    @InputFile abstract RegularFileProperty getFlutterDepfile()
+    @OutputDirectory abstract DirectoryProperty getPackagedAssets()
+    @OutputDirectory abstract DirectoryProperty getPayloadJni()
+    @Inject abstract FileSystemOperations getFileOps()
+}
+
+def packEnv = project.ext.has('kumaPackEnv') ? project.ext.kumaPackEnv : [:]
+def abi = packEnv.KUMA_PACKED_ABI ?: System.getenv('KUMA_PACKED_ABI')
+def platform = ['arm64-v8a': 'android-arm64', 'x86_64': 'android-x64', 'armeabi-v7a': 'android-arm'][abi]
+def engine = packEnv.KUMA_ENGINE_OUT ?: System.getenv('KUMA_ENGINE_OUT')
+def signer = packEnv.KUMA_SIGNER ?: System.getenv('KUMA_SIGNER')
+if (!platform || !engine || !signer || !findProperty('local-engine-repo') ||
+        findProperty('local-engine-build-mode') != 'release' || findProperty('target-platform') != platform ||
+        !findProperty('local-engine-out') || file(findProperty('local-engine-out')).canonicalFile != file(engine).canonicalFile ||
+        !findProperty('local-engine-host-out') ||
+        file(signer).canonicalFile != new File(file(findProperty('local-engine-host-out')), 'asset_signer').canonicalFile) {
+    throw new GradleException('Packed assets require one matching local Android release engine and host signer')
+}
+
+def props = new Properties()
+rootProject.file('local.properties').withInputStream { props.load(it) }
+def sdk = file(findProperty('flutter.sdk') ?: props.getProperty('flutter.sdk'))
+if (file(engine).canonicalFile.parentFile != new File(sdk, 'engine/src/out').canonicalFile ||
+        file(signer).canonicalFile.parentFile.parentFile != file(engine).canonicalFile.parentFile) {
+    throw new GradleException('Packed engine and flutter.sdk must use the same checkout')
+}
+def dart = new File(sdk, 'bin/cache/dart-sdk/bin/dart')
+def packer = file('../../custom-engine/scripts/pack_release.py')
+def ndk = androidComponents.sdkComponents.ndkDirectory
+def androidSdk = androidComponents.sdkComponents.sdkDirectory
+def godot = providers.gradleProperty('novaGodot').getOrElse('false').toBoolean()
+
+// Applied Groovy scripts do not inherit the app plugin's compile classpath.
+def agp = plugins.getPlugin('com.android.application').class.classLoader
+def assetsArtifact = agp.loadClass('com.android.build.api.artifact.SingleArtifact$ASSETS').INSTANCE
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+    def suffix = variant.name.capitalize()
+    def flutterAssets = tasks.named("copyFlutterAssets${suffix}")
+    def pack = tasks.register("packKuma${suffix}", KumaPackRelease) { task ->
+        // Consume the current flutter assemble output list, not every file left in its directory.
+        flutterDepfile.set(flutterAssets.flatMap { it.intermediateDir.file('flutter_build.d') })
+        // Never snapshot the external private key as a Gradle input, or reuse a prior signature.
+        doNotTrackState('An offline signing key is required on every packed build')
+        task.environment(packEnv)
+        doFirst {
+            task.fileOps.delete { spec -> spec.delete(task.packagedAssets, task.payloadJni) }
+            task.commandLine 'python3', '-B', packer, 'pack', '--dart', dart, '--ndk', ndk.get().asFile,
+                    '--assets', task.mergedAssets.get().asFile, '--depfile', task.flutterDepfile.get().asFile,
+                    '--assets-out', task.packagedAssets.get().asFile, '--jni-out', task.payloadJni.get().asFile
+            if (godot) task.args '--godot'
+        }
+    }
+    // This transform follows Flutter 3.50's CopyFlutterAssetsTask. Only our own outputs are pruned.
+    variant.artifacts.use(pack).wiredWithDirectories(
+            { it.mergedAssets }, { it.packagedAssets }).toTransform(assetsArtifact)
+    variant.sources.jniLibs.addGeneratedSourceDirectory(pack, { it.payloadJni })
+
+    def copyApks = tasks.named("copyFlutterApks${suffix}")
+    def apks = copyApks.flatMap { it.outputApks }
+    def payload = pack.flatMap { it.payloadJni.file("${abi}/libpayload.so") }
+    def toolsVersion = android.buildToolsVersion
+    def verify = tasks.register("verifyKuma${suffix}", Exec) { task ->
+        dependsOn(copyApks)
+        inputs.files(apks, payload)
+        task.environment(packEnv.findAll { key, value -> key != 'KUMA_PRIVATE_KEY' })
+        doFirst {
+            def files = apks.get()
+            if (files.size() != 1) throw new GradleException('Expected a single packed Nova APK')
+            task.commandLine 'python3', '-B', packer, 'verify', '--apk', files.first().asFile,
+                    '--ndk', ndk.get().asFile, '--expected-lib', payload.get().asFile,
+                    '--build-tools', androidSdk.get().dir("build-tools/${toolsVersion}").asFile
+            if (godot) task.args '--godot'
+        }
+    }
+    tasks.matching { it.name == "assemble${suffix}" }.configureEach { dependsOn(verify) }
+}
