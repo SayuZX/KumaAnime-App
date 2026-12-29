@@ -9,10 +9,7 @@ import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 class AndroidStandingRestrictionPage extends StatelessWidget {
   final NChatStanding standing;
 
-  const AndroidStandingRestrictionPage({
-    super.key,
-    required this.standing,
-  });
+  const AndroidStandingRestrictionPage({super.key, required this.standing});
 
   @override
   Widget build(BuildContext context) {
@@ -27,86 +24,88 @@ class AndroidStandingRestrictionPage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
             child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xl,
-              vertical: AppSpacing.xxxl,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl,
+                vertical: AppSpacing.xxxl,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: AppIcon(
+                      AppIcons.alertCircle,
+                      size: AppIconSize.xl,
+                      color: tint,
+                    ),
                   ),
-                  child: AppIcon(
-                    AppIcons.alertCircle,
-                    size: AppIconSize.xl,
-                    color: tint,
+                  const SizedBox(height: AppSpacing.xxl),
+                  Text(
+                    loc.standingRestricted,
+                    textAlign: TextAlign.center,
+                    style: palette.typography.title,
                   ),
-                ),
-                const SizedBox(height: AppSpacing.xxl),
-                Text(
-                  loc.standingRestricted,
-                  textAlign: TextAlign.center,
-                  style: palette.typography.title,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  loc.standingRestrictedDesc(_standingLabel(loc)),
-                  textAlign: TextAlign.center,
-                  style: palette.typography.bodySub.copyWith(height: 1.55),
-                ),
-                const SizedBox(height: AppSpacing.xl),
-                AppSurface(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          AppIcon(
-                            AppIcons.informationCircle,
-                            size: AppIconSize.inline,
-                            color: tint,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              _standingLabel(loc),
-                              style: palette.typography.bodyStrong.copyWith(
-                                color: tint,
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    loc.standingRestrictedDesc(_standingLabel(loc)),
+                    textAlign: TextAlign.center,
+                    style: palette.typography.bodySub.copyWith(height: 1.55),
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  AppSurface(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            AppIcon(
+                              AppIcons.informationCircle,
+                              size: AppIconSize.inline,
+                              color: tint,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                _standingLabel(loc),
+                                style: palette.typography.bodyStrong.copyWith(
+                                  color: tint,
+                                ),
                               ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          _standingDescription(loc),
+                          style: palette.typography.bodySub.copyWith(
+                            height: 1.6,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        _standingDescription(loc),
-                        style: palette.typography.bodySub.copyWith(height: 1.6),
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.xxl),
-                AppButton.primary(
-                  label: loc.standingViewDetails,
-                  icon: AppIcons.award01,
-                  onPressed: () => _openAccountStanding(context),
-                  expand: true,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                AppButton.secondary(
-                  label: loc.ncCancel,
-                  onPressed: () => Navigator.of(context).pop(),
-                  expand: true,
-                ),
-              ],
-            ),
+                  const SizedBox(height: AppSpacing.xxl),
+                  AppButton.primary(
+                    label: loc.standingViewDetails,
+                    icon: AppIcons.award01,
+                    onPressed: () => _openAccountStanding(context),
+                    expand: true,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton.secondary(
+                    label: loc.ncCancel,
+                    onPressed: () => Navigator.of(context).pop(),
+                    expand: true,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -147,7 +146,7 @@ class AndroidStandingRestrictionPage extends StatelessWidget {
   Future<void> _openAccountStanding(BuildContext context) async {
     await AndroidRoutes.push(
       context,
-      const AndroidNChatAccountPage(),
+      const AndroidNChatAccountPage(standing: true),
     );
   }
 }

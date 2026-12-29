@@ -24,58 +24,73 @@ class NChatStandingService {
       SocialService.instance.isOnline &&
       uid != null;
 
-  Future<NChatStanding> fetch() async {
-    if (!available) return NChatStanding.allGood;
-    try {
-      final snap = await _db.collection('users').doc(uid).get();
-      final data = snap.data();
-      if (data == null) return NChatStanding.allGood;
-      return nchatStandingFrom(data[_standingField]?.toString());
-    } catch (err) {
-      Logs.messages.log('[NCHAT] standing fetch failed: $err');
-      return NChatStanding.allGood;
+  NovaDocument get _account {
+    final owner = uid;
+    if (!available || owner == null || owner != _db.currentUid) {
+      throw StateError('Account standing unavailable');
     }
+    return _db.collection('users').doc(owner);
   }
 
-  Stream<NChatStanding> watch() {
-    if (!available) return Stream.value(NChatStanding.allGood);
-    try {
-      return _db
-          .collection('users')
-          .doc(uid)
-          .snapshots()
-          .map((snap) =>
-              nchatStandingFrom(snap.data()?[_standingField]?.toString()))
-          .transform(
-        StreamTransformer<NChatStanding, NChatStanding>.fromHandlers(
-          handleError:
-              (Object err, StackTrace stack, EventSink<NChatStanding> sink) {
-            Logs.messages.log('[NCHAT] standing watch failed: $err');
-            sink.add(NChatStanding.allGood);
-          },
-        ),
-      );
-    } catch (err) {
-      Logs.messages.log('[NCHAT] standing watch failed: $err');
-      return Stream.value(NChatStanding.allGood);
+  NChatStanding _readStanding(NovaSnapshot snapshot) {
+    final data = snapshot.data();
+    if (snapshot.id != uid ||
+        snapshot.id != _db.currentUid ||
+        data == null ||
+        data.isEmpty) {
+      throw StateError('Account standing unavailable');
     }
+    // The server lifts a restriction by deleting the field, not the profile.
+    final value = data.containsKey(_standingField)
+        ? nchatStandingFrom(data[_standingField]?.toString())
+        : NChatStanding.allGood;
+    if (snapshot.fromCache && value == NChatStanding.allGood) {
+      throw StateError('Account standing not verified');
+    }
+    return value;
+  }
+
+  Future<NChatStanding> fetch() async => _readStanding(await _account.get());
+
+  Stream<NChatStanding> watch() async* {
+    var received = false;
+    yield* _account
+        .snapshots()
+        .skipWhile((snapshot) => snapshot.fromCache)
+        .map((snapshot) {
+          received = true;
+          // Once live, a cached emission signals a dropped connection.
+          if (snapshot.fromCache) throw StateError('Account standing offline');
+          return _readStanding(snapshot);
+        })
+        .timeout(
+          const Duration(seconds: 12),
+          onTimeout: (sink) {
+            // A live, unchanged profile doesn't send periodic updates.
+            if (received) return;
+            sink.addError(TimeoutException('Account standing unavailable'));
+            sink.close();
+          },
+        );
   }
 
   Future<List<NChatQuest>> fetchQuests() async {
     if (!available) return const [];
     try {
       final snap = await _db.collection(_questsCollection).limit(100).get();
-      final quests = snap.docs
-          .map((doc) => NChatQuest.fromMap(doc.data(), doc.id))
-          .toList()
-        ..sort((a, b) {
-          final aEnds = a.endsAt;
-          final bEnds = b.endsAt;
-          if (aEnds == null && bEnds == null) return a.title.compareTo(b.title);
-          if (aEnds == null) return 1;
-          if (bEnds == null) return -1;
-          return aEnds.compareTo(bEnds);
-        });
+      final quests =
+          snap.docs
+              .map((doc) => NChatQuest.fromMap(doc.data(), doc.id))
+              .toList()
+            ..sort((a, b) {
+              final aEnds = a.endsAt;
+              final bEnds = b.endsAt;
+              if (aEnds == null && bEnds == null)
+                return a.title.compareTo(b.title);
+              if (aEnds == null) return 1;
+              if (bEnds == null) return -1;
+              return aEnds.compareTo(bEnds);
+            });
       return quests;
     } catch (err) {
       Logs.messages.log('[NCHAT] quests fetch failed: $err');

@@ -452,84 +452,101 @@ class NChatStandingTrack extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.appColors;
     const steps = NChatStanding.values;
-    final active = steps.indexOf(standing);
     final tint = colorOf(standing);
-    final idle = palette.textSub.withValues(alpha: 0.35);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < steps.length; i++)
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    final caption = palette.typography.caption;
+    final em = MediaQuery.textScalerOf(context).scale(caption.fontSize!);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final vertical = constraints.maxWidth < steps.length * em * 6;
+        Widget marker(int index) {
+          final selected = index == standing.index;
+          Widget line(bool show) => Expanded(
+            child: ColoredBox(
+              color: show ? palette.stroke : Colors.transparent,
+              child: SizedBox(
+                width: vertical ? 2 : null,
+                height: vertical ? null : 2,
+              ),
+            ),
+          );
+          return SizedBox(
+            width: vertical ? AppSpacing.xxxl : null,
+            height: vertical
+                ? (em * caption.height! + AppSpacing.sm).clamp(
+                    28.0,
+                    double.infinity,
+                  )
+                : AppSpacing.xxxl,
+            child: Flex(
+              direction: vertical ? Axis.vertical : Axis.horizontal,
               children: [
-                SizedBox(
-                  height: 24,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 2,
-                          color: i == 0 ? Colors.transparent : palette.stroke,
-                        ),
-                      ),
-                      if (i == active)
-                        Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: tint,
-                          ),
-                          alignment: Alignment.center,
-                          child: AppIcon(
-                            AppIcons.tick02,
-                            size: AppIconSize.xs,
-                            color: palette.background,
-                          ),
+                line(index != 0),
+                Container(
+                  width: selected ? AppIconSize.md : AppSpacing.sm,
+                  height: selected ? AppIconSize.md : AppSpacing.sm,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? tint : palette.strokeStrong,
+                  ),
+                  child: selected
+                      ? AppIcon(
+                          standing == NChatStanding.allGood
+                              ? AppIcons.tick02
+                              : AppIcons.alertCircle,
+                          size: AppIconSize.xs,
+                          color: AppColors.foreground(tint),
                         )
-                      else
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: idle,
-                          ),
-                        ),
-                      Expanded(
-                        child: Container(
-                          height: 2,
-                          color: i == steps.length - 1
-                              ? Colors.transparent
-                              : palette.stroke,
-                        ),
-                      ),
-                    ],
-                  ),
+                      : null,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Text(
-                    i < labels.length ? labels[i] : '',
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: palette.typography.caption.copyWith(
-                      fontSize: 10.5,
-                      height: 1.2,
-                      color: i == active ? tint : palette.textSub,
-                      fontWeight: i == active
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
+                line(index != steps.length - 1),
               ],
             ),
-          ),
-      ],
+          );
+        }
+
+        Widget step(int index) {
+          final selected = index == standing.index;
+          final label = Text(
+            index < labels.length ? labels[index] : '',
+            textAlign: vertical ? TextAlign.start : TextAlign.center,
+            style: selected
+                ? caption.copyWith(
+                    color: palette.text,
+                    fontWeight: FontWeight.w700,
+                  )
+                : caption,
+          );
+          return Semantics(
+            selected: selected,
+            child: vertical
+                ? Row(
+                    children: [
+                      marker(index),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(child: label),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      marker(index),
+                      const SizedBox(height: AppSpacing.xs),
+                      label,
+                    ],
+                  ),
+          );
+        }
+
+        return Flex(
+          direction: vertical ? Axis.vertical : Axis.horizontal,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < steps.length; i++)
+              if (vertical) step(i) else Expanded(child: step(i)),
+          ],
+        );
+      },
     );
   }
 }

@@ -304,18 +304,14 @@ String nchatFileSizeLabel(int bytes) {
 
 NChatStanding nchatStandingFrom(String? raw) {
   final normalized = (raw ?? '').trim().toLowerCase().replaceAll('-', '_');
-  switch (normalized) {
-    case 'limited':
-      return NChatStanding.limited;
-    case 'very_limited':
-      return NChatStanding.veryLimited;
-    case 'at_risk':
-      return NChatStanding.atRisk;
-    case 'suspended':
-      return NChatStanding.suspended;
-    default:
-      return NChatStanding.allGood;
-  }
+  return switch (normalized) {
+    'active' || 'all_good' || 'allgood' => NChatStanding.allGood,
+    'limited' => NChatStanding.limited,
+    'very_limited' || 'verylimited' => NChatStanding.veryLimited,
+    'at_risk' || 'atrisk' => NChatStanding.atRisk,
+    'suspended' => NChatStanding.suspended,
+    _ => throw const FormatException('Unknown account standing'),
+  };
 }
 
 NChatKind nchatKindFrom(String? raw) {
