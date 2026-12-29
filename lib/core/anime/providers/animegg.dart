@@ -1,9 +1,10 @@
 import 'dart:convert';
 
-import 'package:kumaanime/core/anime/providers/animeProvider.dart';
-import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:html/parser.dart';
-import 'package:http/http.dart';
+import 'package:kumaanime/core/anime/providers/animeProvider.dart';
+import 'package:kumaanime/core/anime/providers/dohHttpClient.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
+import 'package:kumaanime/core/anime/providers/types.dart';
 
 class Animegg implements AnimeProvider {
   @override
@@ -13,10 +14,18 @@ class Animegg implements AnimeProvider {
 
   @override
   Future<List<Map<String, String?>>> search(String query) async {
-    final url = "$baseUrl/search/auto/?q=$query";
-    final res = await get(Uri.parse(url));
+    final url = "$baseUrl/search/auto/?q=${Uri.encodeQueryComponent(query)}";
+    final res = await StreamResilience.get(
+      url,
+      headers: {'Referer': '$baseUrl/'},
+      timeout: const Duration(seconds: 22),
+      preferDoh: true,
+    );
+    if (res.statusCode != 200) return [];
 
-    final List<Map<String, dynamic>> items = List.castFrom(jsonDecode(res.body));
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return [];
+    final List<Map<String, dynamic>> items = List.castFrom(decoded);
 
     final searchResults = <Map<String, String?>>[];
 
@@ -36,7 +45,13 @@ class Animegg implements AnimeProvider {
   Future<List<Map<String, dynamic>>> getAnimeEpisodeLink(String aliasId, {bool dub = false}) async {
     final url = aliasId;
 
-    final res = await get(Uri.parse(url));
+    final res = await StreamResilience.get(
+      url,
+      headers: {'Referer': '$baseUrl/'},
+      timeout: const Duration(seconds: 22),
+      preferDoh: true,
+    );
+    if (res.statusCode != 200) return [];
 
     final html = parse(res.body);
 
@@ -75,65 +90,95 @@ class Animegg implements AnimeProvider {
   @override
   Future<void> getStreams(String episodeId, Function(List<VideoStream>, bool) update,
       {bool dub = false, String? metadata}) async {
-    final watchPage = await get(Uri.parse(episodeId));
+    final watchPage = await StreamResilience.get(
+      episodeId,
+      headers: {'Referer': '$baseUrl/'},
+      timeout: const Duration(seconds: 22),
+      preferDoh: true,
+    );
+    if (watchPage.statusCode != 200) {
+      update([], true);
+      throw Exception("AnimEgg returned HTTP ${watchPage.statusCode}");
+    }
 
     final html = parse(watchPage.body);
-
     final videos = html.getElementById("videos");
+    if (videos == null) {
+      update([], true);
+      throw Exception("Couldnt find streams!");
+    }
 
-    if (videos == null) throw Exception("Couldnt find streams!");
-
-    // the elem is a <li>
+    final seenUrls = <String>{};
     for (final elem in videos.children) {
-      final listItems = elem.children;
-
-      // the item is <a>
-      for (final item in listItems) {
+      for (final item in elem.children) {
         final isSub = item.attributes['data-version'] == "subbed";
-
-        if (dub != !isSub) {
-          continue;
-        }
+        if (dub != !isSub) continue;
 
         final id = item.attributes['data-id'];
-        if (id == null) continue; // not found
+        if (id == null || id.isEmpty) continue;
         final streamPageUrl = "$baseUrl/embed/$id";
 
-        final streamRes = await get(Uri.parse(streamPageUrl));
-        final streamHtml = parse(streamRes.body);
-        final scripts = streamHtml.querySelectorAll('script');
+        try {
+          final streamRes = await StreamResilience.get(
+            streamPageUrl,
+            headers: {'Referer': episodeId},
+            timeout: const Duration(seconds: 22),
+            preferDoh: true,
+          );
+          if (streamRes.statusCode != 200) continue;
+          final streamHtml = parse(streamRes.body);
 
-        bool gotScript = false;
+          for (final script in streamHtml.querySelectorAll('script')) {
+            final body = script.innerHtml;
+            final match = RegExp(r"var\s+videoSources\s*=\s*(\[[\s\S]*?\]);", multiLine: true).firstMatch(body);
+            if (match == null) continue;
 
-        for (final script in scripts) {
-          if (gotScript) break;
-          final body = script.innerHtml;
-          final match = RegExp(r"var\s+videoSources\s*=\s*(\[[\s\S]*?\]);", multiLine: true).firstMatch(body);
-          if (match == null) {
-            continue;
-          } else {
-            gotScript = true;
-          }
-          final raw = match.group(1)!;
+            final raw = match.group(1)!;
+            final cleaned = raw
+                .replaceAllMapped(RegExp(r'([{,\s])(\w+)\s*:'), (m) => '${m[1]}"${m[2]}":')
+                .replaceAll("'", '"');
+            final decoded = jsonDecode(cleaned);
+            if (decoded is! List) break;
 
-          final cleaned = raw.replaceAllMapped(RegExp(r'(\w+):'), (m) => '"${m[1]}":').replaceAll("'", '"');
-
-          final List<Map<String, dynamic>> sourceList = List.castFrom(jsonDecode(cleaned));
-
-          sourceList.forEach((e) {
-            update([
-              VideoStream(quality: e['label'], url: baseUrl + e['file'], server: "AnimEgg", backup: e['isBk'] ?? false,
-              customHeaders: {
-                'referer': streamPageUrl,
+            final emitted = <VideoStream>[];
+            for (final e in decoded.whereType<Map>()) {
+              final rawFile = e['file']?.toString().trim() ?? '';
+              if (rawFile.isEmpty) continue;
+              var resolvedUrl = rawFile.startsWith('http')
+                  ? rawFile
+                  : (rawFile.startsWith('//') ? 'https:$rawFile' : '$baseUrl$rawFile');
+              final streamHeaders = {
+                'User-Agent': StreamResilience.defaultUserAgent,
+                'Referer': streamPageUrl,
+              };
+              if (resolvedUrl.contains('animegg.org/play/')) {
+                try {
+                  final direct = await DohHttpClient.resolveRedirect(
+                    Uri.parse(resolvedUrl),
+                    streamHeaders,
+                  ).timeout(const Duration(seconds: 20));
+                  if (direct != null && direct.startsWith('http')) {
+                    resolvedUrl = direct;
+                  }
+                } catch (_) {}
               }
-              )
-            ], false);
-          });
-        }
+              if (!seenUrls.add(resolvedUrl)) continue;
+              emitted.add(VideoStream(
+                quality: e['label']?.toString() ?? 'HD',
+                url: resolvedUrl,
+                server: "AnimEgg",
+                backup: e['isBk'] == true,
+                customHeaders: streamHeaders,
+              ));
+            }
+            if (emitted.isNotEmpty) update(emitted, false);
+            break;
+          }
+        } catch (_) {}
       }
     }
 
-    update([], true); // too lazy to track the index n stuff, just send finished!
+    update([], true);
   }
 
   @override

@@ -133,7 +133,6 @@ class VideoDownloader extends BaseDownloader {
 
         int speedBytes = 0;
         DateTime speedStart = DateTime.now();
-        int lastProgress = 0;
 
         final completer = Completer<void>();
         StreamSubscription<List<int>>? subscription;
@@ -164,7 +163,6 @@ class VideoDownloader extends BaseDownloader {
 
               speedBytes = 0;
               speedStart = now;
-              lastProgress = progress;
             }
 
             if (status == DownloadStatus.paused) {

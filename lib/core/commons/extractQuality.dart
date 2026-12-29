@@ -1,18 +1,35 @@
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'dart:async';
 
-import 'package:http/http.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
 
 class ParsedHlsMaster {
   final List<QualityStream> qualityStreams;
   final List<AudioStream> audioStreams;
 
-  const ParsedHlsMaster({required this.audioStreams, required this.qualityStreams});
+  const ParsedHlsMaster(
+      {required this.audioStreams, required this.qualityStreams});
 
   factory ParsedHlsMaster.defaultStream(String streamUrl) {
     return ParsedHlsMaster(audioStreams: [], qualityStreams: [
       QualityStream(quality: "default", url: streamUrl, resolution: "??"),
     ]);
+  }
+
+  /// True when audio lives in its own rendition instead of being muxed into the
+  /// video variants. Such variants are video-only, so the audio rendition has to
+  /// be attached to the player explicitly or playback is silent.
+  bool get hasSeparateAudio => audioStreams.isNotEmpty;
+
+  /// The rendition belonging to [groupId], falling back to the first available
+  /// one so a variant referencing an undeclared group still gets audio.
+  AudioStream? audioForGroup(String? groupId) {
+    if (audioStreams.isEmpty) return null;
+    if (groupId == null || groupId.isEmpty) return audioStreams.first;
+    return audioStreams.firstWhere(
+      (a) => a.groupId == groupId,
+      orElse: () => audioStreams.first,
+    );
   }
 }
 
@@ -23,11 +40,20 @@ class AudioStreamBuilder {
   String? channels;
   String? groupId;
 
+  /// Only the URI is truly required: every other attribute is optional per
+  /// RFC 8216, and dropping a rendition because it lacks LANGUAGE or CHANNELS
+  /// is what leaves those streams silent.
   AudioStream build() {
-    if (language == null || url == null || name == null || channels == null || groupId == null) {
-      throw Exception("One of the required arguments for the AudioStream was received as null");
+    if (url == null || url!.isEmpty) {
+      throw Exception("The audio rendition has no URI");
     }
-    return AudioStream(groupId: groupId!, name: name!, url: url!, language: language!, channels: channels!);
+    return AudioStream(
+      groupId: groupId ?? '',
+      name: name ?? 'Audio',
+      url: url!,
+      language: language ?? 'und',
+      channels: channels ?? '2',
+    );
   }
 
   void addGroupId(String groupId) => this.groupId = groupId;
@@ -48,17 +74,25 @@ class AudioStream {
   final String channels;
   final String groupId;
 
+  /// Opaque, source-scoped identity supplied by the active playback backend.
+  final String? backendId;
+
   const AudioStream({
     required this.groupId,
     required this.name,
     required this.url,
     required this.language,
     required this.channels,
+    this.backendId,
   });
 
   factory AudioStream.placeholder() {
     return AudioStream(
-        groupId: "who cares", name: "mic testing!", url: "placeholder", language: "english", channels: "stereo");
+        groupId: "who cares",
+        name: "mic testing!",
+        url: "placeholder",
+        language: "english",
+        channels: "stereo");
   }
 
   @override
@@ -118,142 +152,221 @@ class QualityStreamBuilder {
   QualityStream build() {
     if (quality == null || url == null || resolution == null) {
       print("res: $resolution, url: $url, quality: $quality");
-      throw Exception("One of the required arguments for the QualityStream was received as null");
+      throw Exception(
+          "One of the required arguments for the QualityStream was received as null");
     }
     return QualityStream(
-        quality: quality!, url: url!, resolution: resolution!, audioGroup: audioGroup, bandwidth: bandwidth);
+        quality: quality!,
+        url: url!,
+        resolution: resolution!,
+        audioGroup: audioGroup,
+        bandwidth: bandwidth);
   }
 }
 
-Future<bool> isM3u8Playlist(String url, {Map<String, String>? customHeader = null}) async {
-  if (url.toLowerCase().split('?').firstOrNull?.endsWith(".m3u8") ?? false) return true;
+Future<bool> isM3u8Playlist(String url,
+    {Map<String, String>? customHeader = null}) async {
+  if (url.contains("googlevideo.com") || url.contains("blogger.com"))
+    return false;
+  if (url.toLowerCase().split('?').firstOrNull?.endsWith(".m3u8") ?? false)
+    return true;
 
-  // This is very weak, to video files. If they dont support the range header!
   try {
-    final res = await get(Uri.parse(url), headers: {
+    final Map<String, String> headers = {
+      'User-Agent': StreamResilience.defaultUserAgent,
       ...?customHeader,
-      "Range": "bytes=0-8192" // read 8kb
-    });
+      "Range": "bytes=0-8192"
+    };
 
-    if (res.statusCode <= 200 || res.statusCode >= 300) {
-      print(res.statusCode);
+    final res = await StreamResilience.get(
+      url,
+      headers: headers,
+      timeout: const Duration(seconds: 8),
+      maxAttempts: 2,
+      preferDoh: false,
+    );
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
       return false;
     }
 
-    // StreamSubscription<Response>? sub;
-    // String body = "";
-    // int readLength = 0;
-    //   sub = get(Uri.parse(url), headers: customHeader).asStream().listen((res) {
-    //    readLength += res.bodyBytes.lengthInBytes;
-    //    body += res.body;
-
-    //    // read like 10kb
-    //    if(readLength >= 10000) {
-    //     sub?.cancel();
-    //    }
-    // });
-
     final lines = res.body.trim().split("\n").where((e) => e.isNotEmpty);
-    return lines.first.trim() == "#EXTM3U";
+    return lines.isNotEmpty && lines.first.trim() == "#EXTM3U";
   } catch (e) {
     return false;
   }
 }
 
-Future<ParsedHlsMaster> parseMasterPlaylist(String streamUrl, {Map<String, String>? customHeader = null}) async {
-  List<AudioStream> audioStreams = [];
-  List<QualityStream> qualityStreams = [];
-
+Future<ParsedHlsMaster> parseMasterPlaylist(String streamUrl,
+    {Map<String, String>? customHeader = null}) async {
   if (!await isM3u8Playlist(streamUrl, customHeader: customHeader)) {
     throw Exception("Not a valid m3u8 playlist");
   }
 
-  final content = (await get(Uri.parse(streamUrl), headers: customHeader)).body;
-  List<String> lines = content.trim().split("\n").where((e) => e.isNotEmpty).toList();
-  // lines = lines.where((it) => !it.startsWith("EXT-X-MEDIA")).toList().first.split("\n");
+  final res = await StreamResilience.get(
+    streamUrl,
+    headers: customHeader,
+    timeout: const Duration(seconds: 10),
+    maxAttempts: 2,
+    preferDoh: false,
+  );
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw Exception("Playlist returned HTTP ${res.statusCode}");
+  }
+  return parseHlsMasterContent(res.body, streamUrl);
+}
 
-  // final regex = RegExp(r'RESOLUTION=(\d+x\d+)');
+/// Splits an HLS attribute list on commas that sit outside of quoted values, so
+/// attributes such as `URI="a.m3u8?x=1,y=2"` survive intact.
+List<String> _splitAttributes(String attributeList) {
+  final parts = <String>[];
+  final buffer = StringBuffer();
+  bool quoted = false;
 
-  for (int i = 0; i < lines.length; i++) {
-    final line = lines[i].trim();
-    if (line.startsWith("#")) {
-      // we dont need these info yet
-      // if (line.startsWith('#EXTM3U') || line.startsWith('#EXT-X-I-FRAME') || line.startsWith("#EXT-X-MEDIA") || line.startsWith("#EXT-X-VERSION"))
-      if (line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO")) {
-        final asb = AudioStreamBuilder();
-        final items = line.split(",").sublist(1); // this will remove the "#EXT-X-MEDIA:TYPE=AUDIO" part
-        for (final it in items) {
-          final kvPair = it.split("=");
-          if (kvPair.length < 2) {
-            print("Possible malformed playlist. Skipping the element '$kvPair'.");
-            continue;
-          }
+  for (final rune in attributeList.runes) {
+    final char = String.fromCharCode(rune);
+    if (char == '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (char == ',' && !quoted) {
+      parts.add(buffer.toString().trim());
+      buffer.clear();
+      continue;
+    }
+    buffer.write(char);
+  }
+  if (buffer.isNotEmpty) parts.add(buffer.toString().trim());
 
-          // in hopes that the playlist will contain everything we neeed!
-          switch (kvPair[0]) {
-            case "GROUP-ID":
-              asb.addGroupId(kvPair[1].replaceAll('"', ''));
-            case "LANGUAGE":
-              asb.addLanguage(kvPair[1].replaceAll('"', ''));
-            case "CHANNELS":
-              asb.addChannels(kvPair[1].replaceAll('"', ''));
-            case "NAME":
-              asb.addName(kvPair[1].replaceAll('"', ''));
-            case "URI":
-              {
-                final linkPart = kvPair[1].replaceAll('"', '');
-                asb.addUrl(linkPart.startsWith('http') ? linkPart : "${_makeBaseLink(streamUrl)}/$linkPart");
-              }
-          }
-        }
+  return parts.where((e) => e.isNotEmpty).toList();
+}
 
-        audioStreams.add(asb.build());
-      }
+/// Splits a single `KEY=VALUE` attribute at the *first* `=` only, keeping query
+/// strings and signed-URL tokens in the value where they belong.
+MapEntry<String, String>? _splitAttribute(String attribute) {
+  final idx = attribute.indexOf('=');
+  if (idx <= 0) return null;
+  return MapEntry(
+    attribute.substring(0, idx).trim(),
+    attribute.substring(idx + 1).trim(),
+  );
+}
 
-      // ignore all other stuff
-      if (!line.startsWith("#EXT-X-STREAM-INF")) continue;
+/// Parses the body of an HLS master playlist.
+///
+/// Kept separate from the network fetch so playlist shapes can be tested
+/// directly. [streamUrl] is only used to resolve relative URIs.
+ParsedHlsMaster parseHlsMasterContent(String content, String streamUrl) {
+  final List<AudioStream> audioStreams = [];
+  final List<QualityStream> qualityStreams = [];
 
-      final qsb = QualityStreamBuilder();
-      final items = line.split(":")[1].split(",");
-      for (final it in items) {
-        final kvPair = it.split("=");
-        switch (kvPair[0]) {
-          case "BANDWIDTH":
-            qsb.addBandwidth(int.parse(kvPair[1]));
-          case "RESOLUTION":
-            qsb.addResolution(kvPair[1]);
-          case "AUDIO":
-            qsb.addAudioGroup(kvPair[1]);
-        }
-      }
-
-      final urlLine = lines[i + 1];
-      final linkPart = urlLine.trim().replaceAll('"', '');
-      if (linkPart.length > 1)
-        qsb.addUrl(linkPart.startsWith('http') ? linkPart : "${_makeBaseLink(streamUrl)}/$linkPart");
-
-      final quality = qsb.resolution != null ? qsb.resolution!.split('x')[1] + "p" : "default";
-      qsb.addQuality(quality);
-
-      qualityStreams.add(qsb.build());
-      // final match = regex.allMatches(line).first;
-      // resolutions.add(match.group(0)?.replaceAll("RESOLUTION=", '') ?? 'null');
-
-      i++; // skip the next iteration since it should be the link to video.
+  String resolve(String link) {
+    final trimmed = link.trim().replaceAll('"', '');
+    if (trimmed.startsWith('http')) return trimmed;
+    try {
+      return Uri.parse(streamUrl).resolve(trimmed).toString();
+    } catch (_) {
+      return "${_makeBaseLink(streamUrl)}/$trimmed";
     }
   }
-  // print(audioStreams);
-  // print(qualityStreams);
+
+  final lines = content
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n')
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
+
+  for (int i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    if (!line.startsWith("#")) continue;
+
+    if (line.startsWith("#EXT-X-MEDIA:") && line.contains("TYPE=AUDIO")) {
+      final asb = AudioStreamBuilder();
+      for (final attribute
+          in _splitAttributes(line.substring(line.indexOf(':') + 1))) {
+        final kv = _splitAttribute(attribute);
+        if (kv == null) continue;
+        switch (kv.key) {
+          case "GROUP-ID":
+            asb.addGroupId(kv.value);
+          case "LANGUAGE":
+            asb.addLanguage(kv.value);
+          case "CHANNELS":
+            asb.addChannels(kv.value);
+          case "NAME":
+            asb.addName(kv.value);
+          case "URI":
+            asb.addUrl(resolve(kv.value));
+        }
+      }
+
+      // A rendition without a URI is muxed into the variants already.
+      if (asb.url != null && asb.url!.isNotEmpty) {
+        try {
+          audioStreams.add(asb.build());
+        } catch (e) {
+          print("Skipping unusable audio rendition: $e");
+        }
+      }
+      continue;
+    }
+
+    if (!line.startsWith("#EXT-X-STREAM-INF")) continue;
+
+    final qsb = QualityStreamBuilder();
+    for (final attribute
+        in _splitAttributes(line.substring(line.indexOf(':') + 1))) {
+      final kv = _splitAttribute(attribute);
+      if (kv == null) continue;
+      switch (kv.key) {
+        case "BANDWIDTH":
+          final bw = int.tryParse(kv.value);
+          if (bw != null) qsb.addBandwidth(bw);
+        case "RESOLUTION":
+          qsb.addResolution(kv.value);
+        case "AUDIO":
+          qsb.addAudioGroup(kv.value);
+      }
+    }
+
+    // The URI is on the next non-comment line; guard against a truncated tail.
+    int uriIndex = i + 1;
+    while (uriIndex < lines.length && lines[uriIndex].startsWith('#')) {
+      uriIndex++;
+    }
+    if (uriIndex >= lines.length) break;
+
+    qsb.addUrl(resolve(lines[uriIndex]));
+
+    final quality = qsb.resolution != null && qsb.resolution!.contains('x')
+        ? "${qsb.resolution!.split('x')[1]}p"
+        : "default";
+    qsb.addQuality(quality);
+
+    try {
+      qualityStreams.add(qsb.build());
+    } catch (e) {
+      print("Skipping unusable variant: $e");
+    }
+
+    i = uriIndex;
+  }
 
   // It should be a static stream
   if (qualityStreams.isEmpty) {
     print("The stream is of static quality.");
-    return ParsedHlsMaster.defaultStream(streamUrl);
+    return ParsedHlsMaster(
+      audioStreams: audioStreams,
+      qualityStreams: [
+        QualityStream(quality: "default", url: streamUrl, resolution: "??")
+      ],
+    );
   }
 
-  final grouped = ParsedHlsMaster(audioStreams: audioStreams, qualityStreams: qualityStreams);
-
-  return grouped;
+  return ParsedHlsMaster(
+      audioStreams: audioStreams, qualityStreams: qualityStreams);
 }
 
 String _makeBaseLink(String uri) {

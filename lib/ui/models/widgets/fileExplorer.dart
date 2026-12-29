@@ -1,16 +1,16 @@
 import 'dart:io';
 
 import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/downloadHistory.dart';
 import 'package:kumaanime/ui/models/playerControllers/betterPlayer.dart';
 import 'package:kumaanime/ui/models/playerControllers/fvp.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/pages/watch.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class FileExplorer extends StatefulWidget {
@@ -123,7 +123,7 @@ class _FileExplorerState extends State<FileExplorer> {
   Widget _currentPathAndFile() {
     return Container(
       decoration:
-          BoxDecoration(color: appTheme.backgroundSubColor.withAlpha(100), borderRadius: BorderRadius.circular(10)),
+          BoxDecoration(color: AppTokens.layer, borderRadius: BorderRadius.circular(10)),
       padding: EdgeInsets.symmetric(vertical: 12, horizontal: 13),
       margin: EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       child: Row(
@@ -152,7 +152,7 @@ class _FileExplorerState extends State<FileExplorer> {
             SizedBox(
               height: 20,
               width: 20,
-              child: KumaAnimeLoading(color: appTheme.textSubColor, size: 40),
+              child: AppLoading(color: AppTokens.textSub, size: 40),
             )
           else
             Text(
@@ -192,7 +192,7 @@ class _FileExplorerState extends State<FileExplorer> {
                 final offset = details.globalPosition;
                 showMenu(
                     context: context,
-                    color: appTheme.backgroundSubColor,
+                    color: AppTokens.layer,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     positionBuilder: (context, constraints) {
                       return RelativeRect.fromLTRB(
@@ -209,7 +209,7 @@ class _FileExplorerState extends State<FileExplorer> {
                           },
                           child: Text(
                             "Delete",
-                            style: TextStyle(color: appTheme.textMainColor),
+                            style: TextStyle(color: AppTokens.text),
                           )),
                     ]);
               },
@@ -234,7 +234,7 @@ class _FileExplorerState extends State<FileExplorer> {
         if (ext != null && _supportedFiles.contains(ext)) {
           _playVideo(entity.path);
         } else {
-          floatingSnackBar("Unsupported file type!");
+          AppNotification.warning("Unsupported file type!");
         }
       },
       child: Row(
@@ -258,7 +258,7 @@ class _FileExplorerState extends State<FileExplorer> {
                 if (ep != null)
                   Text(
                     "${_toMegs(File(entity.path).lengthSync())} MB",
-                    style: TextStyle(color: appTheme.textSubColor, fontSize: 13),
+                    style: TextStyle(color: AppTokens.textSub, fontSize: 13),
                   ),
               ],
             ),
@@ -310,8 +310,8 @@ class _FileExplorerState extends State<FileExplorer> {
                     Navigator.pop(context);
                   },
                   style: TextButton.styleFrom(
-                    backgroundColor: appTheme.accentColor,
-                    foregroundColor: appTheme.onAccent,
+                    backgroundColor: AppTokens.accent,
+                    foregroundColor: AppTokens.onAccent,
                   ),
                   child: Text("Yes"),
                 ),

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
 import 'package:kumaanime/core/commons/enums.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:http/http.dart';
@@ -7,14 +8,30 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 Future<String> fetch(String uri) async {
-  final res = await get(Uri.parse(uri));
+  final res = await StreamResilience.get(
+    uri,
+    timeout: const Duration(seconds: 15),
+    maxAttempts: 2,
+    preferDoh: true,
+  );
   return res.body;
 }
 
 Future<String?> getMediaMimeType(String uri, Map<String, String>? headers) async {
-  final heads = await head(Uri.parse(uri), headers: headers);
-  final type = heads.headers['content-type'];
-  return type;
+  try {
+    final mergedHeaders = <String, String>{
+      'User-Agent': StreamResilience.defaultUserAgent,
+      ...?headers,
+    };
+    final heads = await head(Uri.parse(uri), headers: mergedHeaders)
+        .timeout(const Duration(seconds: 6));
+    if (heads.statusCode >= 200 && heads.statusCode < 300) {
+      return heads.headers['content-type'];
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
 }
 
 String getCurrentSeason() {

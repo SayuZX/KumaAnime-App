@@ -1,15 +1,23 @@
 import 'package:kumaanime/core/anime/providers/animeLangSource.dart';
+import 'package:kumaanime/core/anime/providers/animeProvider.dart';
+import 'package:kumaanime/core/anime/providers/sourceMatch.dart';
 import 'package:kumaanime/core/anime/providers/subIndoTypes.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
+import 'package:kumaanime/core/anime/registry/registry.dart';
 import 'package:kumaanime/core/commons/enums.dart';
+import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/core/database/anilist/anilist.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/ui/models/sources.dart';
 
 /// English anime source backed by AniList for browsing and the inbuilt
 /// SourceManager providers for stream resolution.
-class EnglishSource implements AnimeLangSource {
+class EnglishSource implements AnimeLangSource, AnimeProvider {
   final Anilist _anilist = Anilist();
+
+  EnglishSource() {
+    SourceManager.instance.registerRuntimeProvider(playerSourceId, this);
+  }
 
   static const List<String> _genres = [
     'Action',
@@ -43,7 +51,8 @@ class EnglishSource implements AnimeLangSource {
   }
 
   String _pickTitle(Map<String, dynamic> title) {
-    return (title['english'] ?? title['romaji'] ?? title['native'] ?? '').toString();
+    return (title['english'] ?? title['romaji'] ?? title['native'] ?? '')
+        .toString();
   }
 
   SubIndoAnime _mapMedia(Map<String, dynamic> media) {
@@ -85,7 +94,8 @@ class EnglishSource implements AnimeLangSource {
     final List<dynamic> media = page0['media'] ?? [];
     final bool hasNextPage = page0['pageInfo']?['hasNextPage'] == true;
 
-    final items = media.map((e) => _mapMedia(Map<String, dynamic>.from(e))).toList();
+    final items =
+        media.map((e) => _mapMedia(Map<String, dynamic>.from(e))).toList();
     return SubIndoPagedResult(items: items, hasNextPage: hasNextPage);
   }
 
@@ -129,6 +139,18 @@ class EnglishSource implements AnimeLangSource {
   }
 
   @override
+  Future<List<Map<String, String?>>> search(String query) async {
+    final results = await searchAnime(query);
+    return results
+        .map((item) => <String, String?>{
+              'name': item.title,
+              'imageUrl': item.poster,
+              'alias': item.animeId,
+            })
+        .toList(growable: false);
+  }
+
+  @override
   Future<List<SubIndoGenre>> getGenres() async {
     return _genres.map((e) => SubIndoGenre(title: e, genreId: e)).toList();
   }
@@ -138,17 +160,9 @@ class EnglishSource implements AnimeLangSource {
     final id = int.parse(animeId);
     final AnilistInfo info = await _anilist.getAnimeInfo(id);
 
-    final String primaryTitle = (info.title['english'] ?? info.title['romaji'] ?? info.title['native'] ?? '').toString();
+    final primaryTitle = _pickTitle(info.title);
 
-    final int episodeCount = info.episodes ?? 12;
-    final List<EpisodeDetails> episodeList = List.generate(episodeCount, (index) {
-      final epNum = index + 1;
-      return EpisodeDetails(
-        episodeLink: '$animeId::$epNum::$primaryTitle',
-        episodeNumber: epNum,
-        episodeTitle: 'Episode $epNum',
-      );
-    });
+    final episodeList = _episodeLinks(animeId, primaryTitle, info.episodes ?? 12);
 
     final genres = info.genres
         .map((e) => e.toString())
@@ -172,41 +186,107 @@ class EnglishSource implements AnimeLangSource {
     );
   }
 
+  List<EpisodeDetails> _episodeLinks(String animeId, String title, int count) =>
+      List.generate(count, (index) {
+        final number = index + 1;
+        return EpisodeDetails(
+          episodeLink: '$animeId::$number::$title',
+          episodeNumber: number,
+          episodeTitle: 'Episode $number',
+          sourceId: playerSourceId,
+          animeId: animeId,
+          episodeId: '$animeId::$number',
+        );
+      });
+
+  SubIndoAnimeDetail savedDetail(String animeId, WatchHistoryEntry entry) =>
+      SubIndoAnimeDetail(
+        title: entry.title,
+        poster: entry.coverImage,
+        score: entry.rating?.toString(),
+        episodes: entry.totalEpisodes?.toString(),
+        synopsis: '',
+        episodeList: _episodeLinks(animeId, entry.title, entry.totalEpisodes ?? entry.episode!),
+      );
+
   @override
-  Future<void> getStreams(String episodeId, Function(List<VideoStream>, bool) update,
+  Future<List<Map<String, dynamic>>> getAnimeEpisodeLink(
+    String aliasId, {
+    bool dub = false,
+  }) async {
+    final detail = await getDetail(aliasId);
+    return detail.episodeList
+        .map((episode) => episode.toMap())
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> getStreams(
+      String episodeId, Function(List<VideoStream>, bool) update,
       {bool dub = false, String? metadata}) async {
     final parts = episodeId.split('::');
+    final String animeId = parts.isNotEmpty ? parts.first : '';
     final int epNum = parts.length > 1 ? (int.tryParse(parts[1]) ?? 1) : 1;
     final String title = parts.length > 2 ? parts[2] : '';
 
-    final manager = SourceManager.instance;
-    final Set<String> seenUrls = {};
+    final registry = SourceManager.instance.registry;
+    final Set<String> seenStreams = {};
     final List<VideoStream> aggregated = [];
 
-    for (final source in manager.inbuiltSources) {
-      if (source.identifier.contains('otakudesu')) continue;
-      try {
-        final streams = await _resolveProviderStreams(source.identifier, title, epNum, dub)
-            .timeout(const Duration(seconds: 12));
-        if (streams.isEmpty) continue;
+    final candidates = registry.query(
+      kind: ProviderKind.anime,
+      language: ProviderLanguage.en,
+      fallbackOnly: true,
+      healthyOnly: true,
+    );
 
-        var added = false;
+    await registry.limiter.mapBounded(candidates, (source) async {
+      try {
+        final streams = await _resolveProviderStreams(
+          source.inbuiltIdentifier,
+          title,
+          epNum,
+          dub,
+        ).timeout(const Duration(seconds: 15));
+        if (streams.isEmpty) return;
+
+        final previousCount = aggregated.length;
         for (final stream in streams) {
-          if (seenUrls.add(stream.url)) {
-            aggregated.add(stream);
-            added = true;
+          final canonical = VideoStream(
+            quality: stream.quality,
+            url: stream.url,
+            server: stream.server,
+            backup: stream.backup,
+            subtitle: stream.subtitle,
+            subtitleFormat: stream.subtitleFormat,
+            customHeaders: stream.customHeaders,
+            sourceId: playerSourceId,
+            animeId: animeId,
+            episodeId: '$animeId::$epNum',
+            episodeNumber: epNum,
+            serverId: AnimeStreamContext.composeKey([
+              stream.sourceId,
+              stream.resolvedServerId,
+            ]),
+          );
+          if (seenStreams.add(canonical.dedupKey)) {
+            aggregated.add(canonical);
           }
         }
-        if (added) update(List<VideoStream>.from(aggregated), false);
-      } catch (_) {
-        continue;
-      }
-    }
+        if (aggregated.length != previousCount) {
+          update(
+            MetadataNormalizer.normalizeAndDeduplicateStreams(aggregated),
+            false,
+          );
+        }
+      } catch (_) {}
+    });
 
     update([], true);
   }
 
-  Future<List<VideoStream>> _resolveProviderStreams(String sourceId, String title, int epNum, bool dub) async {
+  Future<List<VideoStream>> _resolveProviderStreams(
+      String sourceId, String title, int epNum, bool dub) async {
     final manager = SourceManager.instance;
     manager.useInbuiltProviders = true;
 
@@ -215,28 +295,47 @@ class EnglishSource implements AnimeLangSource {
     final results = await manager.searchInSource(sourceId, title);
     if (results.isEmpty) return [];
 
-    final exact = results.where((e) => (e['name'] ?? '').toLowerCase() == title.toLowerCase()).toList();
-    final match = exact.isNotEmpty ? exact.first : results.first;
-    final alias = match['alias'];
-    if (alias == null) return [];
+    final match = SourceSearchMatcher.confidentMatch(results, [title]);
+    final alias = match?.result['alias']?.trim();
+    if (alias == null || alias.isEmpty) return [];
 
     final episodes = await manager.getAnimeEpisodes(sourceId, alias, dub: dub);
-    if (episodes.isEmpty) return [];
-
-    final ep = episodes.firstWhere(
-      (e) => e.episodeNumber == epNum,
-      orElse: () => (epNum - 1) < episodes.length ? episodes[epNum - 1] : episodes.first,
-    );
+    final ep = episodes.where((episode) => episode.episodeNumber == epNum).singleOrNull;
+    if (ep == null) return [];
+    final context = ep.streamContext;
+    if (context == null) return [];
 
     final collected = <VideoStream>[];
-    await manager.getStreams(sourceId, ep.episodeLink, dub: dub, metadata: ep.metadata, (list, finished) {
-      collected.addAll(list);
-    });
+    final seen = <String>{};
+    await manager.getStreams(
+      sourceId,
+      ep.episodeLink,
+      (list, finished) {
+        collected.addAll(list.where((stream) => seen.add(stream.dedupKey)));
+      },
+      dub: dub,
+      metadata: ep.metadata,
+      context: context,
+    );
     return collected;
   }
 
   @override
-  String get playerSourceId => 'gojo_inbuilt';
+  String get playerSourceId => sourceId;
+  static const sourceId = 'gojo_inbuilt';
+
+  @override
+  String get providerName => 'English Aggregator';
+
+  @override
+  Future<void> getDownloadSources(
+    String episodeUrl,
+    Function(List<VideoStream>, bool) update, {
+    bool dub = false,
+    String? metadata,
+  }) {
+    throw UnimplementedError();
+  }
 
   @override
   String get watchedNamespace => 'en';

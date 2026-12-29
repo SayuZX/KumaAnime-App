@@ -1,13 +1,16 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/anime/downloader/downloadManager.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/kit/androidCards.dart' show pickTitle;
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/infoProvider.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/models/widgets/ContextMenu.dart';
-import 'package:kumaanime/ui/models/widgets/bottomBar.dart';
+import 'package:kumaanime/ui/models/widgets/infoPageWidgets/commonInfo.dart';
+import 'package:kumaanime/ui/models/widgets/infoPageWidgets/detailHero.dart';
 import 'package:kumaanime/ui/models/widgets/infoPageWidgets/infoSection.dart';
 import 'package:kumaanime/ui/models/widgets/infoPageWidgets/watchSection.dart';
-import 'package:kumaanime/ui/models/widgets/navRail.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/ui/models/widgets/skeletons/skeletons.dart';
 import 'package:provider/provider.dart';
 
 class InfoDesktop extends StatefulWidget {
@@ -18,113 +21,76 @@ class InfoDesktop extends StatefulWidget {
 }
 
 class _InfoDesktopState extends State<InfoDesktop> {
-  final splitWidth = 1500; // The width to generate the boxes on side
-
-  final pageScrollController = ScrollController();
-
-  final viewController = KumaAnimeBottomBarController(length: 3, nonViewIndices: [0], animDuration: 00);
+  static const splitWidth = 1080;
+  bool _episodes = false;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final provider = context.watch<InfoProvider>();
     final size = MediaQuery.sizeOf(context);
+    final loc = AppLocalizations.of(context);
+    if (provider.infoLoadError || !provider.dataLoaded) {
+      return Scaffold(
+        backgroundColor: palette.background,
+        appBar: AppBar(backgroundColor: palette.background, foregroundColor: palette.text),
+        body: provider.infoLoadError
+            ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(loc.imError, style: palette.typography.subtitle),
+                const SizedBox(height: 16),
+                AppButton.primary(label: loc.imGoBack, onPressed: () => Navigator.of(context).maybePop()),
+              ]))
+            : const InfoPageDesktopSkeleton(),
+      );
+    }
+    final title = pickTitle(provider.data.title);
+    final gutter = AppSpacing.gutter(size.width);
+    Future<void> saveBanner() async {
+      final data = provider.data;
+      final image = (data.banner?.isNotEmpty ?? false) ? data.banner! : data.cover;
+      try {
+        await DownloadManager().addDownloadTask(image, '$title-Banner');
+        AppNotification.success(loc.imBannerSaved);
+      } catch (_) {
+        AppNotification.error(loc.imBannerSaveError);
+      }
+    }
     return Scaffold(
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          KumaAnimeNavRail(
-            controller: viewController,
-            shouldExpand: true,
-            initialIndex: 1,
-            destinations: [
-              KumaAnimeNavDestination(
-                  icon: Icons.west_rounded,
-                  label: "Back",
-                  onClick: () {
-                    Navigator.of(context).pop();
-                  }),
-              KumaAnimeNavDestination(
-                icon: Icons.info_outline_rounded,
-                label: "Info",
-              ),
-              KumaAnimeNavDestination(
-                icon: Icons.play_arrow_rounded,
-                label: "Play",
-              ),
-            ],
-          ),
-          !provider.dataLoaded
-              ? Expanded(
-                  child: Center(
-                      child: Container(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      LinearProgressIndicator(),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text("Loading..."),
-                      )
-                    ],
-                  ),
-                  width: 300,
-                )))
-              : Expanded(
-                  child: SingleChildScrollView(
-                    controller: pageScrollController,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ContextMenu(
-                          menuItems: [
-                            ContextMenuItem(icon: Icons.download, label: "Download", onClick: () async {
-                              final img = provider.data.banner ?? provider.data.cover;
-                              final title = provider.data.title;
-                              try {
-                              await DownloadManager().addDownloadTask(img, "${title['english'] ?? title['romaji'] ?? "unknown"}-Banner");
-                              floatingSnackBar("Image has been saved!");
-                              } catch(err) {
-                                floatingSnackBar("Couldnt download image");
-                              }
-                            },)
-                          ],
-                          child: Container(
-                            height: 270,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            margin: EdgeInsets.all(15).copyWith(top: 15 + MediaQuery.paddingOf(context).top),
-                            child: Opacity(
-                              opacity: 0.9,
-                              child: CachedNetworkImage(
-                                imageUrl: provider.data.banner ?? provider.data.cover,
-                                fit: BoxFit.cover,
-                                width: double.infinity,
-                              ),
-                            ),
-                          ),
-                        ),
-                        BottomBarView(
-                          controller: viewController,
-                          children: [
-                            InfoSection(
-                              size: size,
-                              provider: provider,
-                              splitWidth: splitWidth,
-                            ),
-                            WatchSection(
-                              provider: provider,
-                              size: size,
-                              splitWidth: splitWidth,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+      backgroundColor: palette.background,
+      body: DetailView(
+        title: title,
+        onSaveBanner: saveBanner,
+        hero: ContextMenu(
+          menuItems: [FluentMenuEntry(icon: Icons.download, label: loc.usDownload, onTap: saveBanner)],
+          child: CommonInfo(provider: provider, splitWidth: splitWidth),
+        ),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 24),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: FluentSegmented<bool>(
+                    margin: EdgeInsets.zero,
+                    values: const [false, true],
+                    selected: _episodes,
+                    labelOf: (play) => play ? loc.adEpisodesTab : loc.adAboutTab,
+                    onChanged: (play) => setState(() => _episodes = play),
                   ),
                 ),
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: gutter),
+              child: _episodes
+                  ? WatchSection(provider: provider, size: size, splitWidth: splitWidth)
+                  : InfoSection(provider: provider, size: size, splitWidth: splitWidth),
+            ),
+          ),
         ],
       ),
     );

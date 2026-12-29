@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/audio/fx/audioFxService.dart';
 import 'package:kumaanime/core/audio/models/audio_device.dart';
 import 'package:kumaanime/core/audio/repositories/audio_repository.dart';
 import 'package:kumaanime/core/audio/repositories/windows_audio_repository.dart';
@@ -35,6 +36,12 @@ class AudioProvider extends ChangeNotifier {
   }
 
   void attachPlayer(FvpWrapper player) {
+    // A new player means a new anime: drop any rendition/decoder state the
+    // previous title left behind before applying this session's settings.
+    if (!identical(_activePlayer, player)) {
+      player.resetAudioState();
+      player.resetDecoders();
+    }
     _activePlayer = player;
     _applyAudioToPlayer();
   }
@@ -89,6 +96,7 @@ class AudioProvider extends ChangeNotifier {
       }
     }
     _applyAudioToPlayer();
+    AudioFxService.instance.onOutputDeviceChanged(_selectedDevice?.id ?? 'default');
   }
 
   void selectDevice(AudioDevice device) async {
@@ -103,6 +111,7 @@ class AudioProvider extends ChangeNotifier {
     currentUserSettings = await Settings().getSettings();
 
     _applyAudioToPlayer();
+    AudioFxService.instance.onOutputDeviceChanged(device.id);
     notifyListeners();
   }
 

@@ -1,15 +1,18 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/core/commons/extractQuality.dart';
-import 'package:kumaanime/core/commons/utils.dart';
 import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/database/aniskip/aniskip.dart';
 import 'package:kumaanime/core/database/database.dart';
 import 'package:kumaanime/core/database/types.dart';
 import 'package:kumaanime/ui/models/sources.dart';
 import 'package:kumaanime/ui/models/widgets/subtitles/subtitleSettings.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Handle the state of player. manages datas like quality, servers etc..
 class PlayerDataProvider extends ChangeNotifier {
@@ -18,11 +21,15 @@ class PlayerDataProvider extends ChangeNotifier {
   String showTitle; // Title of the anime
   String? coverImageUrl;
   int showId; // Id of the anime
+  final String contentId;
+  final int? totalEpisodes;
+  final double? rating;
   String selectedSource;
   int startIndex; // Index of episode to start from
   List<AlternateDatabaseId> altDatabases;
   double? lastWatchDuration;
   bool preferDubs;
+  ContentKind contentKind;
 
   PlayerDataProvider({
     required List<VideoStream> initialStreams,
@@ -34,66 +41,160 @@ class PlayerDataProvider extends ChangeNotifier {
     required this.startIndex,
     required this.altDatabases,
     required this.lastWatchDuration,
-    this.coverImageUrl, // just for presence updation
+    String? contentId,
+    this.totalEpisodes,
+    this.rating,
+    this.coverImageUrl,
     this.preferDubs = false,
-  }) : _state = PlayerDataProviderState(
-          streams: initialStreams,
-          currentStream: initialStream,
-          controlsLocked: false,
-          qualities: [],
-          currentQuality: QualityStream.paceholder(),
-          audioTracks: [],
-          currentAudioTrack: AudioStream.placeholder(),
-          currentEpIndex: startIndex,
-          preloadStarted: false,
-          preloadedSources: [],
-          currentTimeStamp: '00:00',
-          maxTimeStamp: '00:00',
-          preferredServer: selectedSource,
-          sliderValue: 0,
-        );
+    this.contentKind = ContentKind.unknown,
+  }) : contentId = contentId?.trim().isNotEmpty == true
+           ? contentId!.trim()
+           : showId.toString(),
+       _state = PlayerDataProviderState(
+         streams: initialStreams,
+         currentStream: initialStream,
+         controlsLocked: false,
+         qualities: [],
+         currentQuality: QualityStream.paceholder(),
+         audioTracks: [],
+         currentAudioTrack: AudioStream.placeholder(),
+         currentEpIndex: startIndex,
+         preloadStarted: false,
+         preloadedSources: [],
+         currentTimeStamp: '00:00',
+         maxTimeStamp: '00:00',
+         preferredServer: selectedSource,
+         sliderValue: 0,
+       );
+  String contentAccessDocId(int episodeIndex) {
+    if (contentKind == ContentKind.anime &&
+        RegExp(r'^\d+$').hasMatch(contentId)) {
+      return '${contentId}_$episodeIndex';
+    }
+    final digest = sha256
+        .convert(utf8.encode('${contentKind.name}:${contentId.trim()}'))
+        .toString();
+    return '${contentKind.name}_${digest}_$episodeIndex';
+  }
 
   PlayerDataProviderState get state => _state;
 
   SubtitleSettings? _subtitleSettings;
-  SubtitleSettings get subtitleSettings => _subtitleSettings ?? SubtitleSettings();
+  SubtitleSettings get subtitleSettings =>
+      _subtitleSettings ?? SubtitleSettings();
 
-  /// Call this to refresh/init subs settings
-  void initSubsettings() => UserPreferences.getUserPreferences().then((val) {
-        _subtitleSettings = val.subtitleSettings ?? SubtitleSettings();
-        _state = _state.copyWith(subsInited: true);
-        notifyListeners();
-      });
+  bool _disposed = false;
+  int _sourceGeneration = 0;
+  int _settingsGeneration = 0;
+  Future<List<VideoStream>>? _preload;
+  String? preferredQuality;
 
-  /// Get and store the qualities and audio available for the current stream
-  Future<void> extractCurrentStreamQualities() async {
-    final url = _state.currentStream.url;
-    final headers = _state.currentStream.customHeaders;
-    String? mime;
-    if (!url.contains(RegExp(r'\.(mkv|mp4|mov|webm|dash|m3u|m3u8)', caseSensitive: false))) {
-      //get mime if none is mentioned
-      mime = await getMediaMimeType(url, headers);
-      print(mime);
-    }
-    try {
-      final master = await parseMasterPlaylist(url, customHeader: headers);
-      _state = _state.copyWith(qualities: master.qualityStreams, audioTracks: master.audioStreams);
-    } catch(e) {
-      // just a backup, the code shouldnt reach here, but my luck... brooo....
-      _state = _state.copyWith(
-        qualities: [QualityStream(url: url, resolution: 'default', quality: _state.currentStream.quality)],
-      );
-    }
-    notifyListeners();
-    print("Available Qualities: ${state.qualities}");
+  @override
+  void dispose() {
+    _disposed = true;
+    _sourceGeneration++;
+    _settingsGeneration++;
+    _preload = null;
+    super.dispose();
   }
 
-  /// Selects the preferred quality stream from available qualities, if it exists. Just a small helper
+  Future<void> initSubsettings() async {
+    final generation = ++_settingsGeneration;
+    final preferences = await UserPreferences.getUserPreferences();
+    if (generation != _settingsGeneration) return;
+    _subtitleSettings = preferences.subtitleSettings ?? SubtitleSettings();
+    _state = _state.copyWith(subsInited: true);
+    notifyListeners();
+  }
+
+  /// Renditions of the last parsed master playlist, used to resolve which audio
+  /// rendition belongs to a selected variant.
+  ParsedHlsMaster? _parsedMaster;
+
+  /// The audio rendition a given variant needs, or null when the variant already
+  /// carries its own audio (muxed) and nothing has to be attached.
+  AudioStream? externalAudioFor(QualityStream? quality) {
+    final master = _parsedMaster;
+    if (master == null || !master.hasSeparateAudio) return null;
+    final candidates = master.audioStreams
+        .where(
+          (track) =>
+              quality?.audioGroup == null ||
+              track.groupId == quality!.audioGroup,
+        )
+        .toList();
+    if (candidates.isEmpty) return null;
+    final current = _state.currentAudioTrack;
+    final matches = candidates
+        .where(
+          (track) =>
+              track.url == current.url && track.groupId == current.groupId,
+        )
+        .toList();
+    return matches.length == 1 ? matches.single : candidates.first;
+  }
+
+  void selectSource(int index, List<VideoStream> streams, VideoStream stream) {
+    final changedEpisode = index != _state.currentEpIndex;
+    _sourceGeneration++;
+    _parsedMaster = null;
+    if (changedEpisode) _preload = null;
+    _state = _state.copyWith(
+      currentEpIndex: index,
+      streams: streams,
+      currentStream: stream,
+      qualities: const [],
+      currentQuality: QualityStream.paceholder(),
+      audioTracks: const [],
+      currentAudioTrack: AudioStream.placeholder(),
+      clearSkipTimes: true,
+      preloadStarted: changedEpisode ? false : null,
+      preloadedSources: changedEpisode ? const [] : null,
+      currentTimeStamp: '00:00',
+      maxTimeStamp: '00:00',
+      sliderValue: 0,
+    );
+    notifyListeners();
+  }
+
+  Future<void> extractCurrentStreamQualities() async {
+    final generation = _sourceGeneration;
+    final stream = _state.currentStream;
+    ParsedHlsMaster? master;
+    try {
+      master = await parseMasterPlaylist(
+        stream.url,
+        customHeader: stream.customHeaders,
+      ).timeout(const Duration(seconds: 15));
+    } catch (error) {
+      Logs.player.log(
+        '[PLAYER] Using the original stream: ${error.runtimeType}',
+      );
+    }
+    if (generation != _sourceGeneration) return;
+    _parsedMaster = master;
+    final variants = master?.qualityStreams;
+    _state = _state.copyWith(
+      qualities: variants != null && variants.isNotEmpty
+          ? variants
+          : [
+              QualityStream(
+                url: stream.url,
+                resolution: 'default',
+                quality: stream.quality,
+              ),
+            ],
+    );
+    notifyListeners();
+  }
+
   QualityStream getPreferredQualityStreamFromQualities() {
-    return _state.qualities
-            .where((it) => it.quality == (currentUserSettings?.preferredQuality ?? '720p'))
-            .firstOrNull ??
-        _state.qualities[0];
+    final preferred =
+        preferredQuality ?? currentUserSettings?.preferredQuality ?? '720p';
+    return _state.qualities.firstWhere(
+      (variant) => variant.quality == preferred,
+      orElse: () => _state.qualities.first,
+    );
   }
 
   /// Update the state of current quality
@@ -102,33 +203,12 @@ class PlayerDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Update the current audio track!
-  void updateCurrentAudioTrack(AudioStream track) {
-    _state = _state.copyWith(currentAudioTrack: track);
-    notifyListeners();
-  }
-
-  /// Update the state of streams
-  void updateStreams(List<VideoStream> streams) {
-    _state = _state.copyWith(streams: streams);
-    notifyListeners();
-  }
-
-  /// Update the state of current stream
-  void updateCurrentStream(VideoStream stream) {
-    _state = _state.copyWith(currentStream: stream);
-    notifyListeners();
-  }
-
-  /// Update the state of preloaded sources
-  void updatePreloadSources(List<VideoStream> sources) {
-    _state = _state.copyWith(preloadedSources: sources);
-    notifyListeners();
-  }
-
-  /// Update the state of currentEpIndex
-  void updateCurrentEpIndex(int newIndex) {
-    _state = _state.copyWith(currentEpIndex: newIndex, preloadStarted: false, preloadedSources: []);
+  /// Only publish tracks and selection observed on the current backend.
+  void updateAudioTracks(List<AudioStream> tracks, AudioStream? selected) {
+    _state = _state.copyWith(
+      audioTracks: tracks,
+      currentAudioTrack: selected ?? AudioStream.placeholder(),
+    );
     notifyListeners();
   }
 
@@ -140,10 +220,7 @@ class PlayerDataProvider extends ChangeNotifier {
 
   /// Update the state of time stamps
   void updateTimeStamps(String current, String max) {
-    _state = _state.copyWith(
-      currentTimeStamp: current,
-      maxTimeStamp: max,
-    );
+    _state = _state.copyWith(currentTimeStamp: current, maxTimeStamp: max);
     notifyListeners();
   }
 
@@ -153,55 +230,88 @@ class PlayerDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Load the sources for streaming of next episode
-  void preloadNextEpisode() async {
-    // Just return if its the last episode!
-    if (_state.currentEpIndex + 1 >= epLinks.length) {
-      _state = _state.copyWith(
-        preloadStarted: true, // setting to true to avoid unwanted repeated calls
-      );
-      return;
-    }
-
-    _state = _state.copyWith(preloadStarted: true, preloadedSources: []);
-
-    final index = _state.currentEpIndex + 1 == epLinks.length ? null : _state.currentEpIndex + 1;
-    if (index == null) {
-      print("On the final episode. No preloads available");
-      return;
-    }
-    List<VideoStream> srcs = [];
-    //its actually the getStreams function!
-    await SourceManager.instance.getStreams(selectedSource, epLinks[index].episodeLink,
-        dub: preferDubs, metadata: epLinks[index].metadata, (list, finished) {
-      srcs = srcs + list;
-      if (finished) {
-        _state = _state.copyWith(preloadedSources: srcs);
-        print("[PlAYER] PRELOAD FINISHED FOUND ${srcs.length} SERVERS");
+  Future<List<VideoStream>> resolveStreams(int index, {bool refresh = false}) {
+    if (!refresh && index == _state.currentEpIndex + 1) {
+      if (_state.preloadedSources.isNotEmpty) {
+        return Future.value(_state.preloadedSources);
       }
-    });
+      final pending = _preload;
+      if (pending != null) return pending;
+    }
+    return _fetchStreams(index);
   }
 
-  /// Get skip times for current episode
-  Future<void> getSkipTimesForCurrentEpisode({double videoDuration = 0}) async {
-    final malId = altDatabases.where((element) => element.database == Databases.mal).firstOrNull?.id;
-    if (malId == null) {
-      Logs.player.log("No MAL id found for skip times");
-      return;
+  Future<List<VideoStream>> _fetchStreams(int index) async {
+    final episode = epLinks[index];
+    final result = <String, VideoStream>{};
+    var accepting = true;
+    try {
+      await SourceManager.instance
+          .getStreams(
+            selectedSource,
+            episode.episodeLink,
+            (streams, finished) {
+              if (_disposed || !accepting) return;
+              for (final stream in streams) {
+                if (stream.url.trim().isNotEmpty)
+                  result[stream.dedupKey] = stream;
+              }
+            },
+            dub: preferDubs,
+            metadata: episode.metadata,
+            context: episode.streamContext,
+          )
+          .timeout(const Duration(seconds: 30));
+    } catch (error) {
+      Logs.player.log(
+        '[PLAYER] Episode stream discovery failed: ${error.runtimeType}',
+      );
+    } finally {
+      accepting = false;
     }
-    final episodeNumber = epLinks[_state.currentEpIndex].episodeNumber;
-    final skipTimes = await AniSkip().getSkipTimes(malId, episodeNumber, episodeLength: videoDuration / 1000);
-    // print(skipTimes);
-    if (skipTimes == null) {
-      Logs.player.log("No skip times found");
-      return;
-    }
+    return result.values.toList(growable: false);
+  }
 
-    _state = _state.copyWith(opSkip: skipTimes.op, edSkip: skipTimes.ed);
+  Future<void> preloadNextEpisode() async {
+    if (_state.preloadStarted) return;
+    final index = _state.currentEpIndex + 1;
+    _state = _state.copyWith(preloadStarted: true, preloadedSources: const []);
+    if (index >= epLinks.length) return;
+    final pending = _fetchStreams(index);
+    _preload = pending;
+    final streams = await pending;
+    if (!identical(_preload, pending)) return;
+    _preload = null;
+    _state = _state.copyWith(preloadedSources: streams);
+    notifyListeners();
+  }
+
+  Future<void> getSkipTimesForCurrentEpisode({double videoDuration = 0}) async {
+    if (contentKind == ContentKind.movie) return;
+    final generation = _sourceGeneration;
+    final malId = altDatabases
+        .where((element) => element.database == Databases.mal)
+        .firstOrNull
+        ?.id;
+    final episode = epLinks.elementAtOrNull(_state.currentEpIndex);
+    if (malId == null || episode == null) return;
+    try {
+      final times = await AniSkip().getSkipTimes(
+        malId,
+        episode.episodeNumber,
+        episodeLength: videoDuration / 1000,
+      );
+      if (times == null || generation != _sourceGeneration) return;
+      _state = _state.copyWith(opSkip: times.op, edSkip: times.ed);
+      notifyListeners();
+    } catch (error) {
+      Logs.player.log('[PLAYER] Skip times unavailable: ${error.runtimeType}');
+    }
   }
 
   /// Update subtitle settings
   void updateSubtitleSettings(SubtitleSettings settings) {
+    _settingsGeneration++;
     _subtitleSettings = settings;
     notifyListeners();
   }
@@ -305,6 +415,7 @@ class PlayerDataProviderState {
     AudioStream? currentAudioTrack,
     SkipInterval? opSkip,
     SkipInterval? edSkip,
+    bool clearSkipTimes = false,
   }) {
     return PlayerDataProviderState(
       streams: streams ?? this.streams,
@@ -322,8 +433,8 @@ class PlayerDataProviderState {
       subsInited: subsInited ?? this.subsInited,
       audioTracks: audioTracks ?? this.audioTracks,
       currentAudioTrack: currentAudioTrack ?? this.currentAudioTrack,
-      opSkip: opSkip ?? this.opSkip,
-      edSkip: edSkip ?? this.edSkip,
+      opSkip: clearSkipTimes ? null : opSkip ?? this.opSkip,
+      edSkip: clearSkipTimes ? null : edSkip ?? this.edSkip,
     );
   }
 }
@@ -343,19 +454,11 @@ class ViewMode {
 }
 
 final List<ViewMode> viewModes = [
-  ViewMode(
-    icon: Icons.fit_screen_rounded,
-    desc: "fit",
-    value: BoxFit.contain,
-  ),
+  ViewMode(icon: Icons.fit_screen_rounded, desc: "fit", value: BoxFit.contain),
   ViewMode(
     icon: Icons.zoom_out_map_rounded,
     desc: "filled",
     value: BoxFit.fill,
   ),
-  ViewMode(
-    icon: Icons.crop_outlined,
-    desc: "cropped",
-    value: BoxFit.cover,
-  ),
+  ViewMode(icon: Icons.crop_outlined, desc: "cropped", value: BoxFit.cover),
 ];

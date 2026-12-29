@@ -1,11 +1,12 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/database/anilist/queries.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/ui/models/widgets/backButton.dart';
 import 'package:kumaanime/ui/models/widgets/cards.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/ui/models/widgets/skeletons/skeletons.dart';
 import 'package:kumaanime/ui/pages/settingPages/common.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
@@ -110,7 +111,7 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
     final isDesktop = Platform.isWindows || Platform.isLinux;
 
     return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
+      backgroundColor: context.appColors.background,
       body: SafeArea(
         child: Padding(
           padding: pagePadding(context),
@@ -137,11 +138,7 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
           Expanded(
             child: Text(
               loc.genreAnimeListTitle(widget.genre),
-              style: TextStyle(
-                color: appTheme.textMainColor,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
+              style: AppTypography.title,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -153,8 +150,8 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
 
   Widget _buildSortMenu(AppLocalizations loc) {
     return PopupMenuButton<AnilistSortType>(
-      icon: Icon(Icons.sort_rounded, color: appTheme.textMainColor),
-      color: appTheme.modalSheetBackgroundColor,
+      icon: Icon(Icons.sort_rounded, color: AppTokens.text),
+      color: AppTokens.sheet,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
@@ -171,8 +168,8 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
             loc.sortTrending,
             style: TextStyle(
               color: _selectedSort == AnilistSortType.trendingDesc
-                  ? appTheme.accentColor
-                  : appTheme.textMainColor,
+                  ? AppTokens.accent
+                  : AppTokens.text,
             ),
           ),
         ),
@@ -182,8 +179,8 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
             loc.sortPopularity,
             style: TextStyle(
               color: _selectedSort == AnilistSortType.popularityDesc
-                  ? appTheme.accentColor
-                  : appTheme.textMainColor,
+                  ? AppTokens.accent
+                  : AppTokens.text,
             ),
           ),
         ),
@@ -193,8 +190,8 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
             loc.sortScore,
             style: TextStyle(
               color: _selectedSort == AnilistSortType.scoreDesc
-                  ? appTheme.accentColor
-                  : appTheme.textMainColor,
+                  ? AppTokens.accent
+                  : AppTokens.text,
             ),
           ),
         ),
@@ -204,8 +201,8 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
             loc.sortNewest,
             style: TextStyle(
               color: _selectedSort == AnilistSortType.startDateDesc
-                  ? appTheme.accentColor
-                  : appTheme.textMainColor,
+                  ? AppTokens.accent
+                  : AppTokens.text,
             ),
           ),
         ),
@@ -215,7 +212,7 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
 
   Widget _buildBody(AppLocalizations loc, bool isDesktop) {
     if (_isLoading) {
-      return _buildSkeletonGrid(isDesktop);
+      return const AnimeGridSkeleton(padding: EdgeInsets.only(top: 12));
     }
 
     if (_hasError) {
@@ -226,24 +223,15 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
       return _buildEmptyState(loc);
     }
 
-    return SingleChildScrollView(
+    return CustomScrollView(
       controller: _scrollController,
       physics: const BouncingScrollPhysics(),
-      child: Column(
-        children: [
-          GridView.builder(
-            physics: const NeverScrollableScrollPhysics(),
-            shrinkWrap: true,
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: isDesktop ? 180 : 140,
-              mainAxisExtent: isDesktop ? 260 : 220,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 12,
-            ),
-            padding: EdgeInsets.only(
-              top: 12,
-              bottom: MediaQuery.of(context).padding.bottom + 20,
-            ),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.only(
+              top: 12, bottom: MediaQuery.paddingOf(context).bottom + 20),
+          sliver: SliverGrid.builder(
+            gridDelegate: CatalogGrid(context, metadata: false),
             itemCount: _animeList.length,
             itemBuilder: (context, index) {
               final item = _animeList[index];
@@ -265,67 +253,14 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
               );
             },
           ),
-          if (_isLazyLoading)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: KumaAnimeLoading(color: appTheme.accentColor, size: 36),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSkeletonGrid(bool isDesktop) {
-    return GridView.builder(
-      physics: const NeverScrollableScrollPhysics(),
-      shrinkWrap: true,
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: isDesktop ? 180 : 140,
-        mainAxisExtent: isDesktop ? 260 : 220,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 12,
-      ),
-      padding: const EdgeInsets.only(top: 12),
-      itemCount: 12,
-      itemBuilder: (context, index) => _buildSkeletonCard(isDesktop),
-    );
-  }
-
-  Widget _buildSkeletonCard(bool isDesktop) {
-    return Container(
-      decoration: BoxDecoration(
-        color: appTheme.backgroundSubColor.withOpacity(0.3),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.grey.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            height: 12,
-            width: 80,
-            margin: const EdgeInsets.only(left: 8),
-            color: Colors.grey.withOpacity(0.12),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            height: 10,
-            width: 50,
-            margin: const EdgeInsets.only(left: 8, bottom: 8),
-            color: Colors.grey.withOpacity(0.08),
-          ),
-        ],
-      ),
+        ),
+        if (_isLazyLoading)
+          const SliverToBoxAdapter(
+              child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: AppLoading(size: 36)),
+          )),
+      ],
     );
   }
 
@@ -336,14 +271,14 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
         children: [
           Icon(
             Icons.movie_filter_rounded,
-            color: appTheme.textSubColor.withOpacity(0.5),
+            color: AppTokens.textSub.withValues(alpha: 0.5),
             size: 64,
           ),
           const SizedBox(height: 16),
           Text(
             loc.genreAnimeNoResults,
             style: TextStyle(
-              color: appTheme.textSubColor,
+              color: AppTokens.textSub,
               fontSize: 16,
             ),
           ),
@@ -361,7 +296,7 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
           children: [
             Icon(
               Icons.error_outline_rounded,
-              color: appTheme.accentColor,
+              color: AppTokens.accent,
               size: 64,
             ),
             const SizedBox(height: 16),
@@ -369,7 +304,7 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
               loc.genresErrorLoading,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: appTheme.textSubColor,
+                color: AppTokens.textSub,
                 fontSize: 16,
               ),
             ),
@@ -377,8 +312,8 @@ class _GenreAnimeListPageState extends State<GenreAnimeListPage> {
             ElevatedButton(
               onPressed: () => _fetchAnime(),
               style: ElevatedButton.styleFrom(
-                backgroundColor: appTheme.accentColor,
-                foregroundColor: appTheme.onAccent,
+                backgroundColor: AppTokens.accent,
+                foregroundColor: AppTokens.onAccent,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),

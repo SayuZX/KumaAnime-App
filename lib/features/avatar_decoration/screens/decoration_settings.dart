@@ -1,0 +1,200 @@
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../cosmetics/controllers/decoration_controller.dart';
+import '../models/decoration_model.dart';
+import '../widgets/decoration_preview.dart';
+
+class DecorationSettings extends StatelessWidget {
+  const DecorationSettings({
+    super.key,
+    this.imageUrl,
+    this.name,
+    this.previewId,
+  });
+
+  final String? imageUrl;
+  final String? name;
+  final String? previewId;
+
+  Future<void> _update(DecorationPreferences next, bool id) async {
+    if (currentUserSettings?.hapticFeedback != false) {
+      HapticFeedback.selectionClick();
+    }
+    try {
+      await DecorationController.instance.updatePreferences(next);
+    } on Exception {
+      AppNotification.error(
+        id ? 'Pengaturan gagal disimpan.' : 'Could not save your settings.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = Localizations.localeOf(context).languageCode == 'id';
+    final colors = context.appColors;
+    final controller = DecorationController.instance;
+    return Scaffold(
+      backgroundColor: colors.background,
+      appBar: FluentAppBar(
+        title: id ? 'Pengaturan dekorasi' : 'Decoration settings',
+      ),
+      body: SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final prefs = controller.preferences;
+                final chosen = previewId ?? controller.selectedId;
+                final example = chosen != 'none'
+                    ? chosen
+                    : controller.items.firstOrNull?.id ?? 'none';
+                final preview = ColoredBox(
+                  color: colors.background,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.md,
+                    ),
+                    child: Column(
+                      children: [
+                        DecorationPreview(
+                          imageUrl: imageUrl,
+                          name: name,
+                          decorationId: example,
+                          preview: false,
+                          maxWidth: 228,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          id ? 'Pratinjau dekorasi' : 'Decoration preview',
+                          style: colors.typography.bodySub,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                final pinPreview =
+                    MediaQuery.sizeOf(context).height >= 640 &&
+                    MediaQuery.textScalerOf(context).scale(14) < 22;
+                return CustomScrollView(
+                  slivers: [
+                    if (pinPreview)
+                      PinnedHeaderSliver(child: preview)
+                    else
+                      SliverToBoxAdapter(child: preview),
+                    SliverToBoxAdapter(
+                      child: FluentTileGroup(
+                        children: [
+                          FluentSwitchTile(
+                            icon: AppIcons.sparkles,
+                            title: id
+                                ? 'Aktifkan dekorasi avatar dan profil'
+                                : 'Enable avatar and profile decorations',
+                            description: id
+                                ? 'Hanya memengaruhi tampilan di perangkat ini.'
+                                : 'Only affects what you see on this device.',
+                            value: prefs.enabled,
+                            onChanged: (v) =>
+                                _update(prefs.copyWith(enabled: v), id),
+                          ),
+                          FluentSwitchTile(
+                            icon: NovaIcons.chat,
+                            title: id
+                                ? 'Tampilkan dekorasi di chat'
+                                : 'Show decorations in chat',
+                            value: prefs.showInChat,
+                            onChanged: prefs.enabled
+                                ? (v) =>
+                                      _update(prefs.copyWith(showInChat: v), id)
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: FluentSectionHeader(
+                        title: id ? 'Putar animasi' : 'Animation playback',
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: FluentTileGroup(
+                        dividerIndent: AppSpacing.lg,
+                        children: [
+                          for (final mode in DecorationMotion.values)
+                            AppRadioTile(
+                              selected: mode == prefs.motion,
+                              label: switch (mode) {
+                                DecorationMotion.always =>
+                                  id ? 'Selalu putar' : 'Always animate',
+                                DecorationMotion.interaction =>
+                                  id
+                                      ? 'Saat berinteraksi'
+                                      : 'Animate on interaction',
+                                DecorationMotion.profileOnly =>
+                                  id
+                                      ? 'Hanya di profil'
+                                      : 'Animate on profile only',
+                              },
+                              onTap: () {
+                                if (mode != prefs.motion) {
+                                  _update(prefs.copyWith(motion: mode), id);
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: FluentSectionHeader(
+                        title: id ? 'Gerakan dan daya' : 'Motion and power',
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: FluentTileGroup(
+                        children: [
+                          FluentSwitchTile(
+                            icon: NovaIcons.pause,
+                            title: id ? 'Kurangi gerakan' : 'Reduce motion',
+                            description: id
+                                ? 'Tampilkan dekorasi tanpa animasi, termasuk di pratinjau.'
+                                : 'Show still decorations, including in previews.',
+                            value: prefs.reduceMotion,
+                            onChanged: (v) =>
+                                _update(prefs.copyWith(reduceMotion: v), id),
+                          ),
+                          FluentSwitchTile(
+                            icon: AppIcons.zap,
+                            title: id
+                                ? 'Mode hemat baterai'
+                                : 'Battery saver mode',
+                            description: id
+                                ? 'Jeda animasi dekorasi untuk menghemat daya.'
+                                : 'Pause decoration animations to save power.',
+                            value: prefs.batterySaver,
+                            onChanged: (v) =>
+                                _update(prefs.copyWith(batterySaver: v), id),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SliverToBoxAdapter(
+                      child: SizedBox(height: AppSpacing.xxxl),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,384 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart'
+    show InternalUserInfo;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_core_platform_interface/test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/group_details.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
+import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import 'nova_capture.dart';
+
+class _CachePaths extends PathProviderPlatform {
+  _CachePaths(this.path);
+  final String path;
+  @override
+  Future<String?> getTemporaryPath() async => path;
+}
+
+class _CacheOwner extends MockFirebaseApp {
+  @override
+  Future<List<CoreInitializeResponse>> initializeCore() async {
+    final apps = await super.initializeCore();
+    final user = InternalUserInfo(
+      uid: 'reader',
+      isAnonymous: false,
+      isEmailVerified: true,
+    );
+    apps.single.pluginConstants['plugins.flutter.io/firebase_auth'] = {
+      'APP_CURRENT_USER': [user.encode(), <Object?>[]],
+    };
+    return apps;
+  }
+}
+
+const _room = 'club';
+final _photos = [
+  for (final (i, type) in [
+    MessageType.image,
+    MessageType.video,
+    MessageType.gif,
+  ].indexed)
+    ChatMessage(
+      id: 'image-$i',
+      senderId: 'reader',
+      type: type,
+      createdAt: DateTime(2026, i == 2 ? 8 : 9, 10),
+      mediaUrl: 'https://cdn.example.org/$i',
+      extras: const {'duration': 45},
+    ),
+];
+
+Future<ImageProvider> _cache(
+  ChatMessage message,
+  String source, {
+  bool thumbnail = true,
+}) async {
+  final manager = NChatDownloads.instance;
+  final cache = await manager.cacheFor('reader');
+  final task = manager.task(_room, message, thumbnail: thumbnail);
+  await task.cached;
+  await cache.register(task.record, null);
+  final file = cache.file(task.record);
+  await File('lib/assets/images/$source').copy(file.path);
+  expect((await task.cached)?.path, file.path);
+  return ResizeImage.resizeIfNeeded(
+    manager.thumbnailWidth(_room),
+    null,
+    FileImage(file),
+  );
+}
+
+Widget _app(Widget page, {bool reduced = true}) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  locale: const Locale('en'),
+  theme: AppTheme.build(appTheme),
+  supportedLocales: AppLocalizations.supportedLocales,
+  localizationsDelegates: const [
+    AppLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
+  ],
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(
+      padding: const EdgeInsets.only(top: 24, bottom: 24),
+      disableAnimations: reduced,
+    ),
+    child: child!,
+  ),
+  home: page,
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final paths = PathProviderPlatform.instance;
+  final theme = appTheme;
+  final settings = currentUserSettings;
+  final initialized = FirebaseBootstrap.initialized;
+  late Directory root;
+  late List<ImageProvider> previews;
+  setUpAll(() async {
+    await loadNovaFonts();
+    TestFirebaseCoreHostApi.setUp(_CacheOwner());
+    await Firebase.initializeApp();
+    FirebaseBootstrap.initialized = true;
+    currentUserSettings = SettingsModal(darkMode: true);
+    appTheme = AppColors.dark;
+    root = await Directory.systemTemp.createTemp('nova-media-');
+    PathProviderPlatform.instance = _CachePaths(root.path);
+    Hive.init(root.path);
+    final manager = NChatDownloads.instance;
+    final cache = await manager.cacheFor('reader');
+    await cache.prepare();
+    previews = [
+      await _cache(_photos.first, 'mitsuha.jpg'),
+      await _cache(_photos[1], 'profile_banner.jpg'),
+      await _cache(_photos.last, 'chisato.jpeg'),
+    ];
+  });
+  tearDownAll(() async {
+    FirebaseBootstrap.initialized = initialized;
+    TestFirebaseCoreHostApi.setUp(null);
+    currentUserSettings = settings;
+    appTheme = theme;
+    PathProviderPlatform.instance = paths;
+    await Hive.close();
+    await root.delete(recursive: true);
+  });
+
+  testWidgets(
+    'cached media, calendar sections and video actions match their source message',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
+      final loc = lookupAppLocalizations(const Locale('en'));
+      final room = Conversation(
+        id: _room,
+        kind: 'group',
+        clanId: 'hti',
+        name: 'Hujatan Teknologi',
+        avatar:
+            'data:image/webp;base64,${base64Encode(File('lib/assets/images/owner.webp').readAsBytesSync())}',
+        participants: const [
+          'reader',
+          'dara',
+          'pavel',
+          'aulia',
+          'reyy',
+          'ari',
+          'rust',
+          'nara',
+          'sari',
+        ],
+      );
+      final online = ValueNotifier<int?>(1);
+      final controller = TextEditingController();
+      addTearDown(online.dispose);
+      addTearDown(controller.dispose);
+      final actions = <String>[];
+      final items = sharedAttachments(
+        _photos.take(2),
+        SpaceMediaTab.visuals,
+        'reader',
+        null,
+      ).toList();
+      await tester.pumpWidget(
+        _app(
+          NChatInfoScaffold(
+            room: room,
+            title: loc.ncClanInfo,
+            compactTitle: room.name,
+            primaryTab: loc.ncMembers,
+            header: NovaGroupHeader(
+              room: room,
+              online: online,
+              onCall: () => actions.add('call'),
+            ),
+            actions: [
+              AppIconButton(
+                icon: AppIcons.moreHorizontal,
+                tooltip: loc.navMore,
+                onPressed: () => actions.add('more'),
+              ),
+            ],
+            slivers: [SliverToBoxAdapter(child: Text(loc.ncMemberCount('9')))],
+            media: SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: NovaMediaCategories(
+                    selected: SpaceMediaTab.visuals,
+                    onChanged: (tab) => actions.add(tab.name),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: NovaMediaSearch(
+                    controller: controller,
+                    links: false,
+                    sort: MediaSort.newest,
+                    options: () => [
+                      FluentMenuEntry(
+                        icon: AppIcons.grid,
+                        label: loc.ncmColumns,
+                        onTap: () => actions.add('columns'),
+                      ),
+                    ],
+                    onSort: () => actions.add('sort'),
+                    onChanged: actions.add,
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                  ),
+                  sliver: NovaMediaGrid(
+                    roomId: _room,
+                    items: items,
+                    onSelect: (item) =>
+                        actions.add('select:${item.message.id}'),
+                    onOpen: (item) => actions.add('open:${item.message.id}'),
+                    selected: const {},
+                    tag: (message) => message.id,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final context = tester.element(find.byType(NovaGroupHeader));
+      final avatar = tester.widget<Image>(find.byType(Image).first).image;
+      await tester.runAsync(() async {
+        for (final provider in [avatar, ...previews]) {
+          await precacheImage(provider, context);
+        }
+      });
+      await tester.tap(find.text(loc.ncMedia));
+      await tester.pumpAndSettle();
+      expect(find.text('September 2026'), findsOneWidget);
+      expect(find.text('0:45'), findsOneWidget);
+      final tiles = find.byType(NChatMediaThumbnail);
+      expect(
+        find.descendant(of: tiles, matching: find.byType(Image)),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NovaMediaGrid),
+          matching: find.byType(Hero),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.getSize(tiles.first).width,
+        closeTo((393 - 32 - 8) / 3, .1),
+      );
+      await captureNova(tester, '02-clan-media-393');
+      final controls = find.descendant(
+        of: find.byType(NovaMediaGrid),
+        matching: find.byType(InkWell),
+      );
+      await tester.tap(controls.last);
+      await tester.longPress(controls.first);
+      expect(actions, ['open:image-1', 'select:image-0']);
+      expect(NChatDownloads.instance.task(_room, _photos[1]).file, isNull);
+      expect(NChatDownloads.instance.task(_room, _photos[1]).running, isFalse);
+      for (final width in [320.0, 360.0, 412.0, 430.0, 768.0]) {
+        tester.view.physicalSize = Size(width, 852);
+        await tester.pumpAndSettle();
+        final tile = tester.getSize(tiles.first);
+        expect(tile.width, tile.height);
+        expect(tile.width, inInclusiveRange(88.0, 132.0));
+        expect(tester.getRect(tiles.last).right, lessThan(width));
+        expect(tester.takeException(), isNull);
+        await captureNova(tester, '02-clan-media-${width.toInt()}');
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'decode failure uses a local original, never a video transfer; dense grids keep a 48dp hit area',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 760);
+      addTearDown(tester.view.reset);
+      final full = await tester.runAsync(
+        () => _cache(_photos.first, 'owner.webp', thumbnail: false),
+      );
+      expect(full, isNotNull);
+      await tester.pumpWidget(_app(const Scaffold(body: SizedBox())));
+      final context = tester.element(find.byType(Scaffold));
+      await tester.runAsync(() async {
+        await precacheImage(full!, context);
+        await precacheImage(previews.last, context);
+      });
+      final failures = <Completer<ImageInfo>>[];
+      for (final provider in previews.take(2)) {
+        final key = await provider.obtainKey(ImageConfiguration.empty);
+        imageCache.evict(key);
+        final frame = Completer<ImageInfo>();
+        failures.add(frame);
+        imageCache.putIfAbsent(
+          key,
+          () => OneFrameImageStreamCompleter(frame.future),
+        );
+        addTearDown(() => imageCache.evict(key));
+      }
+      final opened = <String>[];
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                NovaMediaGrid(
+                  roomId: _room,
+                  columns: 8,
+                  items: sharedAttachments(
+                    _photos,
+                    SpaceMediaTab.visuals,
+                    'reader',
+                    null,
+                  ).toList(),
+                  onSelect: (item) => opened.add('select:${item.message.id}'),
+                  onOpen: (item) => opened.add(item.message.id),
+                  selected: const {},
+                  tag: (message) => message.id,
+                ),
+              ],
+            ),
+          ),
+          reduced: false,
+        ),
+      );
+      for (final frame in failures) {
+        frame.completeError(const FormatException('corrupt preview'));
+      }
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('September 2026'), findsOneWidget);
+      expect(find.text('August 2026'), findsOneWidget);
+      final first = find.byKey(const ValueKey('image-0'));
+      final second = find.byKey(const ValueKey('image-1'));
+      expect(tester.getSize(first).shortestSide, greaterThanOrEqualTo(48));
+      expect(
+        find.descendant(of: first, matching: find.byType(Hero)),
+        findsOneWidget,
+      );
+      final recovered = tester.widget<Image>(
+        find.descendant(of: first, matching: find.byType(Image)),
+      );
+      expect(recovered.image, full);
+      expect(
+        find.descendant(
+          of: second,
+          matching: find.byWidgetPredicate(
+            (w) => w is AppIcon && w.icon == AppIcons.videoOff,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('corrupt preview'), findsNothing);
+      await tester.tap(second);
+      expect(opened, ['image-1']);
+      expect(NChatDownloads.instance.task(_room, _photos[1]).running, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

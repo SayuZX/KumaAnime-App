@@ -1,11 +1,12 @@
 name: kumaanime
-description: "A app made to stream and download anime!"
+description: "Discover, stream, and download anime with Nova."
 publish_to: "none" #Dont remove this!
 
-version: 4.11.0+20260720
+version: 5.0.0
 
 environment:
-  sdk: ">=3.2.0 <4.0.0"
+  sdk: ">=3.14.0 <4.0.0"
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
@@ -13,99 +14,127 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: any
+  material_ui: ^1.13.0
+  cupertino_ui: ^1.1.8
 
   # Network, parsing, cryptographic deps
-  http: ^1.2.0
+  http: ^1.5.0
+  http_parser: ^4.1.2
+  cronet_http: ^1.9.0
   graphql: ^5.1.3
-  
+
   html: ^0.15.6
-  xml: ^6.5.0
+  xml: ^7.0.1
+  archive: ^4.0.7
   encrypt: ^5.0.3
   js_unpack: ^1.0.4
   url_launcher: ^6.3.1
-  flutter_web_auth_2: ^4.0.1
+  flutter_web_auth_2: ^6.1.0
   crypto: ^3.0.6
+  cryptography: ^2.9.0
+  pinenacl: ^0.7.0
+  mime: ^2.1.0
+  image: ^4.13.1
+  google_sign_in: ^7.2.0
+  google_sign_in_platform_interface: ^3.1.0
 
   # Core utils
   path_provider: ^2.0.11
-  awesome_notifications: ^0.10.1
-  package_info_plus: ^9.0.0
-  permission_handler: ^12.0.1
-  device_info_plus: ^12.3.0
+  awesome_notifications: ^1.0.0
+  package_info_plus: ^10.2.2
+  permission_handler: ^13.1.1
+  device_info_plus: ^13.3.0
   provider: ^6.1.2
-  file_picker: ^10.2.0
-  dynamic_color: ^1.7.0
+  file_picker: ^13.6.1
+  dynamic_color: ^2.1.0
   app_links: ^7.0.0
+  battery_plus: ^7.1.2
 
   # Local storage
   hive: ^2.2.3
   hive_flutter: ^1.1.0
-  flutter_secure_storage: ^10.0.0
+  flutter_secure_storage: ^11.2.0
+  local_auth: ^3.0.0
   flutter_svg: ^2.1.0
 
   # Media and player related
-  open_file: ^3.5.10
+  open_file: ^4.0.0
   wakelock_plus: ^1.2.10
 
-  # Dont mind... for local dev testing of better_player
-  # better_player:
-  #   path: ../../betterplayer
-
   better_player:
-    git:
-      url: https://github.com/frostnova721/betterplayer.git
-  # video_player_win: ^3.1.1
-  fvp: 
-    # path: "../../fvp"
+    path: betterplayer
+
+  fvp:
     git:
       url: "https://github.com/frostnova721/fvp.git"
 
-  # UI
   pull_to_refresh: ^2.0.0
   flutter_markdown_plus: ^1.0.7
-  desktop_webview_window: ^0.2.3
-  cached_network_image: ^3.3.1
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_flutter_wkwebview: ^3.27.2
+  sqflite: ^2.4.6
+  cached_network_image: ^4.1.1
+  flutter_cache_manager: ^3.6.0
+  visibility_detector: ^0.4.0+2
   window_manager:
     git:
       url: https://github.com/YuiHrsw/window_manager.git
       path: packages/window_manager
       ref: windows_fullscreen_fix
 
-  # Misc
-  flutter_native_splash: ^2.4.7
   screen_brightness: ^2.1.8
   commentum_client:
-    # path: ../../commentum_client
     git:
       url: https://github.com/frostnova721/commentum_client
-  firebase_core: ^4.11.0
-  cloud_firestore: ^6.6.0
-  firebase_auth: ^6.5.4
-  share_plus: ^12.0.2
-  firebase_storage: ^13.4.3
+  firebase_core: ^5.2.0
+  cloud_firestore: ^7.2.0
+  firebase_auth: ^7.1.0
+  share_plus: ^13.3.1
+  firebase_storage: ^14.1.0
   image_picker: ^1.2.3
   flutter_image_compress: ^2.4.0
-  auth0_flutter: ^2.4.0
-  flutter_gen: ^5.14.1
-  hugeicons: ^0.0.7
+  hugeicons: ^4.4.0
 
   collection: any
-  ffi: any
-  video_player: any
+  video_player: ^2.14.1
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  video_compress: ^3.1.4
+  record: ^7.1.1
+  audioplayers: ^6.8.1
+  emoji_picker_flutter: ^4.5.4
+  lottie: ^3.3.1
+  firebase_remote_config: ^7.1.0
+  cloud_functions: ^7.1.0
+  qr_flutter: ^4.1.0
+  firebase_app_check: ^0.5.2
+  flutter_webrtc: ^1.6.2+hotfix.1
+  firebase_messaging: ^17.1.0
+  photo_manager: ^3.12.0
+  geolocator: ^14.0.2
 dev_dependencies:
+  flutter_gen: ^5.14.1
+  flutter_native_splash: ^2.4.7
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   flutter_launcher_icons: ^0.14.4
-  inno_bundle: ^0.11.2
+  inno_bundle: ^0.12.0
 
+  firebase_auth_platform_interface: ^9.2.0
+  firebase_core_platform_interface: ^8.2.0
+  path_provider_platform_interface: any
 inno_bundle:
   id: "59cae0c0-fb9d-11ef-b95e-5f3937b12ea5"
   publisher: "Raihan Nugroho"
-  name: "Kuma Anime"
-  description: "Kuma Anime desktop installer"
-  url: "https://github.com/frostnova721/KumaAnime-App"
-  support_url: "https://github.com/frostnova721/KumaAnime-App/issues"
-  updates_url: "https://github.com/frostnova721/KumaAnime-App/releases"
+  name: "Nova"
+  description: "Nova desktop installer"
+  url: "https://github.com/SayuZX/KumaAnime-App"
+  support_url: "https://github.com/SayuZX/KumaAnime-App/issues"
+  updates_url: "https://github.com/SayuZX/KumaAnime-App/releases"
   license_file: "PRIVACY_POLICY.rtf"
   languages:
     - english
@@ -114,12 +143,14 @@ flutter_native_splash:
   android: true
   ios: true
   web: false
-  color: "#181818"
-  color_dark: "#181818"
+  color: "#F5F5F7"
+  color_dark: "#151518"
   image: "lib/assets/icons/logo_foreground_splash.png"
   image_dark: "lib/assets/icons/logo_foreground_splash.png"
 
   android_12:
+    color: "#F5F5F7"
+    color_dark: "#151518"
     image: "lib/assets/icons/logo_foreground_splash.png"
 
 flutter_launcher_icons:
@@ -128,32 +159,26 @@ flutter_launcher_icons:
   image_path: "./lib/assets/icons/logo.png"
   adaptive_icon_background: "./lib/assets/icons/logo_background.png"
   adaptive_icon_foreground: "./lib/assets/icons/logo_foreground.png"
+  adaptive_icon_foreground_inset: 16
   adaptive_icon_monochrome: "./lib/assets/icons/logo_monochrome.png"
 
   flutter_lints: ^2.0.0
 
 flutter:
-  # The following line ensures that the Material Icons font is
-  # included with your application, so that you can use the icons in
-  # the material Icons class.
   uses-material-design: true
   generate: true
 
-  # To add assets to your application, add an assets section, like this:
   assets:
-    - assets/img/owner.jpg
-    - lib/assets/images/search.png
-    - lib/assets/images/broken_heart.png
-    - lib/assets/images/check.png
-    - lib/assets/images/ghost.png
-    - lib/assets/icons/logo_foreground.png
-    - lib/assets/icons/logo_monochrome.png
-    - lib/assets/images/chisato.jpeg
-    - lib/assets/images/mitsuha.jpg
-    - lib/assets/images/profile_banner.jpg
-    - lib/assets/images/chisato_AI.jpg
-    - lib/assets/images/fluent_max.svg
+    - assets/nova_world/
+    - assets/img/profile_decorations/kuma_wraith_frame_v1.webp
+    - assets/decorations/manifest.json
+    - assets/decorations/banners/
+    - assets/decorations/static/
+    - assets/decorations/thumbnails/
+    - assets/launcher_icons/webp/
+    - lib/core/ui/icons/svg/
     - lib/assets/images/fluent_min.svg
+    - lib/assets/images/fluent_max.svg
     - lib/assets/images/fluent_close.svg
 
   fonts:

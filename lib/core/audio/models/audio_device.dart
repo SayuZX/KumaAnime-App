@@ -1,5 +1,4 @@
-import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
+import 'package:kumaanime/core/ui/icons/app_icons.dart';
 
 enum AudioDeviceType {
   defaultDevice,
@@ -33,22 +32,22 @@ class AudioDevice {
     this.isDefault = false,
   });
 
-  IconData get icon {
+  List<List<dynamic>> get icon {
     switch (type) {
       case AudioDeviceType.defaultDevice:
-        return HugeIcons.strokeRoundedSpeaker;
+        return AppIcons.speaker;
       case AudioDeviceType.headset:
-        return HugeIcons.strokeRoundedHeadphones;
+        return AppIcons.headphones;
       case AudioDeviceType.bluetooth:
-        return HugeIcons.strokeRoundedBluetooth;
+        return AppIcons.bluetooth;
       case AudioDeviceType.hdmi:
-        return HugeIcons.strokeRoundedTv01;
+        return AppIcons.tv01;
       case AudioDeviceType.usb:
       case AudioDeviceType.virtual:
-        return HugeIcons.strokeRoundedSettings02;
+        return AppIcons.settings02;
       case AudioDeviceType.speaker:
       case AudioDeviceType.unknown:
-        return HugeIcons.strokeRoundedSpeaker;
+        return AppIcons.speaker;
     }
   }
 

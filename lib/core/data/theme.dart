@@ -1,26 +1,13 @@
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
-import 'package:hive/hive.dart';
+import 'package:kumaanime/core/ui/theme/theme_presets.dart';
+import 'package:kumaanime/core/data/hive.dart';
 
-final String _boxName = HiveBox.kumaanime.boxName;
-
-Future<int> getTheme() async {
-  var box = await Hive.openBox(_boxName);
-  if (!box.isOpen) {
-    box = await Hive.openBox(_boxName);
+Future<ThemePreset> getTheme() async {
+  final box = await appBox();
+  final id = box.get(HiveKey.theme.name);
+  final preset = id is int ? ThemePreset.fromId(id) : ThemePreset.nova;
+  if (id != null && id != preset.id) {
+    await box.put(HiveKey.theme.name, preset.id);
   }
-  dynamic selectedThemeId = box.get('theme', defaultValue: 01) ?? 01;
-  if (selectedThemeId == null || !(selectedThemeId is int)) selectedThemeId = 01;
-  await box.close();
-  return selectedThemeId;
-}
-
-//saves the theme
-Future<void> setTheme(int themeId) async {
-  var box = await Hive.openBox(_boxName);
-  if (!box.isOpen) {
-    box = await Hive.openBox(_boxName);
-  }
-  await box.put('theme', themeId);
-  await box.close();
-  return;
+  return preset;
 }

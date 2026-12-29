@@ -1,0 +1,271 @@
+'use strict';
+
+const {FieldValue, Timestamp, fail, allow, valid, list, map, text, integer, member, empty, bool, only, exact, pick, https,
+  serverTime, uidKey, roleOf, segment} = require('./nova-access-common.cjs');
+
+const publicFields = [
+  'uid', 'username', 'nickname', 'displayName', 'anonymous', 'role', 'roles', 'edition', 'verified', 'badge', 'badges',
+  'avatar', 'avatarUrl', 'photoURL', 'avatarFrameId', 'avatarDecorationId', 'banner', 'bannerUrl', 'bio', 'aboutMe',
+  'country', 'countryCode', 'pronouns', 'themeId', 'serverTag', 'legacyUsername', 'nameplate', 'nameplateId',
+  'nameplateValidUntil', 'usernameEffectId', 'fontStyle', 'displayNameStyle', 'accentColor', 'effect', 'frame',
+  'clanId', 'clanTag', 'clanRole', 'level', 'xp', 'createdAt', 'episodesWatched', 'mutualServers', 'subscriberRole',
+  'subscriptionBadgeIds', 'showStatus', 'showSocialLinks', 'socialRevision',
+];
+const effectFields = ['seconds', 'intensity', 'parallax', 'reducedMotion', 'keepFrame'];
+const styleFields = ['color', 'effectType', 'font'];
+const connectionFields = ['type', 'label', 'url', 'verified'];
+const publicConnectionFields = [...connectionFields, 'platform', 'handle'];
+const preferences = ['presence', 'showLastSeen', 'sendReadReceipts', 'showOnline', 'messagePreview'];
+
+function publicProfile(data) {
+  const result = pick(data, publicFields);
+  if (data.subscriptionLifetime === true || (data.subscriptionActiveUntil instanceof Timestamp && data.subscriptionActiveUntil.toMillis() > Date.now())) {
+    result.subscriptionActive = true;
+  }
+  if (map(data.profileEffect)) result.profileEffect = pick(data.profileEffect, effectFields);
+  if (map(data.usernameEffect)) result.usernameEffect = pick(data.usernameEffect, styleFields);
+  if (typeof data.status === 'string' && /^(?:un)?verified$/i.test(data.status)) result.status = data.status;
+  if (data.showStatus !== false && typeof data.customStatus === 'string') result.customStatus = data.customStatus;
+  if (data.showSocialLinks !== false) {
+    if (Array.isArray(data.socialLinks)) result.socialLinks = data.socialLinks.filter(link => https(link, 256)).slice(0, 3);
+    if (Array.isArray(data.connections)) result.connections = data.connections.filter(map).map(c => pick(c, publicConnectionFields));
+  }
+  const prefs = data.nchatPrefs;
+  if (prefs?.showOnline !== false && prefs?.presence !== 'offline') {
+    result.online = data.online === true;
+    if (prefs?.presence) result.nchatPrefs = {presence: prefs.presence};
+    if (prefs?.showLastSeen !== false && data.lastSeen) result.lastSeen = data.lastSeen;
+    else if (result.online && data.lastSeen instanceof Timestamp) {
+      const expires = data.lastSeen.toMillis() + 100000;
+      if (expires > Date.now()) result.onlineUntil = Timestamp.fromMillis(expires);
+      else result.online = false;
+    }
+  }
+  return result;
+}
+
+// Match the normalized registration and impersonation rules used by UsernamePolicy.
+const roots = ('kumanime kumaanime kuma nchat official officialnchat officialkumanime admin administrator moderator mod staff ' +
+  'support helpdesk team system root owner founder developer dev verified security billing payment noreply nobody null undefined me you everyone here bot').split(' ');
+const prefixes = 'kumanime kumaanime nchat official admin moderator support staff'.split(' ');
+const blocked = ('anjing bangsat bajingan kontol memek ngentot pepek jancok jancuk asu babi tolol goblok pantek pukimak ' +
+  'fuck shit bitch cunt dick pussy nigger nigga faggot rape nazi hitler pedo pedophile porn sex xxx whore slut retard').split(' ');
+const substitutions = {0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 6: 'g', 7: 't', 8: 'b', 9: 'g'};
+function newHandle(value) {
+  if (typeof value !== 'string' || !/^[a-z0-9._]{3,20}$/.test(value)) return false;
+  const flat = value.replace(/[013-9]/g, key => substitutions[key]).replace(/[^a-z]/g, '');
+  return !roots.some(root => root === flat || (root.length >= 5 && flat.includes(root) && flat.length <= root.length + 4)) &&
+    !prefixes.some(prefix => flat.startsWith(prefix) && flat.length <= prefix.length + 6) && !blocked.some(word => flat.includes(word));
+}
+const handleOf = profile => typeof profile?.username === 'string' ? profile.username.toLowerCase() : '';
+
+async function reserve(ctx, write) {
+  const {uid, tx} = ctx;
+  const {op, before, data, keys: [, handle]} = write;
+  const current = handleOf(await ctx.profile());
+  const profile = ctx.writes.get(`users/${uid}`);
+  const next = profile?.data?.username ?? current;
+  if (op === 'delete') {
+    allow(before?.uid === uid && next !== handle);
+    return;
+  }
+  allow(op === 'set' && !before && newHandle(handle) && exact(data, ['uid', 'username', 'createdAt']) &&
+    data.uid === uid && data.username === handle);
+  ctx.charge('usernameClaims', 5, 3600000);
+  if ((await tx.usersByHandle(handle)).some(d => d.id !== uid)) fail('already-exists', 'username_taken');
+  // Registration reserves a name before linking Firebase credentials. Restrict each
+  // user to one inactive reservation, plus their live (possibly legacy) handle.
+  if (next !== handle) {
+    const mine = await tx.get(ctx.db.collection('usernames').where('uid', '==', uid).limit(2));
+    allow(!ctx.pendingHandle && mine.docs.every(doc => doc.id === current || ctx.writes.get(doc.ref.path)?.op === 'delete'));
+    ctx.pendingHandle = handle;
+  }
+  data.createdAt = serverTime(data.createdAt);
+}
+
+async function loginEmail(ctx, value) {
+  valid(text(value, 128));
+  const handle = value.trim().toLowerCase().replace(/[\s\u200b-\u200f\u2060\ufeff\u00ad\u180e]/gu, '');
+  valid(segment(handle) && /^[a-z0-9._-]{1,64}$/.test(handle));
+  ctx.charge('usernameLogin', 5);
+  ctx.charge('usernameLoginHourly', 20, 3600000);
+  let profile;
+  if (ctx.provider !== 'anonymous') {
+    profile = await ctx.profile();
+    allow(ctx.registered && handleOf(profile) === handle);
+  } else {
+    const claim = await ctx.data(`usernames/${handle}`);
+    if (uidKey(claim?.uid)) {
+      const indexed = await ctx.data(`users/${claim.uid}`);
+      if (handleOf(indexed) === handle) profile = indexed;
+    }
+    if (!profile) {
+      const matches = await ctx.tx.usersByHandle(handle);
+      if (matches.length === 1) profile = matches[0].data();
+    }
+  }
+  await ctx.applyRates();
+  const email = profile?.email;
+  return {email: profile?.anonymous !== true && typeof email === 'string' && email.trim() ? email.trim() : null};
+}
+
+function links(value) {
+  if (!list(value, 3)) return false;
+  const seen = new Set();
+  for (const link of value) {
+    if (!https(link, 256) || link.length > 256 || /[\x7f\u2066-\u2069]/u.test(link) ||
+        !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:[/?#]|$)/i.test(link)) return false;
+    const normalized = new URL(link).href;
+    if (seen.has(normalized)) return false;
+    seen.add(normalized);
+  }
+  return true;
+}
+const pic = value => text(value, 2048);
+const legacyFields = {
+  avatar: pic, avatarUrl: pic, photoURL: pic, bannerUrl: pic, bio: v => text(v, 500), countryCode: v => text(v, 8),
+  displayName: v => text(v, 24), nickname: v => text(v, 24), pronouns: v => text(v, 20), themeId: Number.isSafeInteger,
+};
+const editable = {
+  ...legacyFields, socialLinks: links, customStatus: v => text(v, 120), showStatus: bool, showSocialLinks: bool,
+  online: bool, legacyUsername: bool, shareActivity: bool,
+  profileEffect: v => exact(v, effectFields) && integer(v.seconds, 1, 3) && Number.isFinite(v.intensity) &&
+    v.intensity >= 0 && v.intensity <= 1 && bool(v.parallax) && bool(v.reducedMotion) && bool(v.keepFrame),
+  usernameEffect: v => exact(v, styleFields) && (v.color === null || integer(v.color, 0, 0xffffffff)) && text(v.effectType, 64) && text(v.font, 64),
+  nchatPrefs: v => only(v, preferences) && Object.entries(v).every(([key, value]) => key === 'presence' ?
+    ['online', 'away', 'busy', 'offline'].includes(value) : bool(value)),
+  connections: (v, old) => list(v, 20) && v.every(c => exact(c, connectionFields) && text(c.type, 48) && text(c.label, 128) &&
+    (c.url === '' || https(c.url, 2048)) && (c.verified === false || (c.verified === true && Array.isArray(old?.connections) &&
+      old.connections.some(previous => previous?.verified === true && c.type === (previous.type ?? previous.platform) &&
+        c.label === (previous.label ?? previous.handle) && c.url === (previous.url ?? ''))))),
+  chatPolicyVersion: v => v === 2,
+  avatarDecorationId: (v, old) => !old?.avatarDecorationId && ['', 'none'].includes(v),
+  avatarFrameId: (v, old) => ['', 'default', 'gold'].includes(v) || v === old?.avatarFrameId ||
+    (['neon', 'sakura', 'ember'].includes(v) && member(old?.ownedCosmetics, v)),
+  serverTag: (v, old) => ['', 'ruby', 'otaku'].includes(v) || v === old?.serverTag ||
+    (['sensei', 'legend'].includes(v) && member(old?.ownedCosmetics, v)),
+  usernameEffectId: (v, old) => ['', 'none'].includes(v) || v === old?.usernameEffectId,
+};
+const guestFields = ['uid', 'anonymous', 'role', 'edition', 'badge', 'badges', 'permissions', 'email', 'status', 'createdAt'];
+const upgradeFields = ['anonymous', 'role', 'edition', 'badges', 'email', 'provider'];
+const dateFields = ['updatedAt', 'lastActive', 'lastSeen', 'chatPolicyAcceptedAt', 'usernameChangedAt'];
+const profileFields = [...Object.keys(editable), 'username', ...dateFields];
+
+async function profileWrite(ctx, write) {
+  const {uid} = ctx;
+  const {data, before, op, merge, keys} = write;
+  allow(keys[1] === uid && op !== 'delete');
+  const creating = !before;
+  const upgrading = before && data.anonymous === false;
+  if (creating) {
+    allow(op === 'set' && data.uid === uid && data.anonymous === true && data.role === 'guest' && data.edition === 'Guest' &&
+      data.status === 'Unverified' && data.email === '' && data.username === '' && data.badge === '' &&
+      empty(data.badges) && empty(data.permissions));
+    data.createdAt = serverTime(data.createdAt);
+    const legacy = await ctx.data(`social_users/${uid}`);
+    if (legacy) {
+      for (const [key, check] of Object.entries(legacyFields)) if (check(legacy[key])) data[key] = legacy[key];
+    }
+  } else {
+    allow(op === 'update' || merge);
+    if (upgrading) {
+      allow(ctx.registered && before.anonymous !== false && ['', 'guest', 'member'].includes(roleOf(before)) &&
+        ['', 'Guest', 'Member'].includes(before.edition ?? '') && (before.status ?? 'Unverified') === 'Unverified' &&
+        before.verified !== true && empty(before.permissions ?? []) && empty(before.badges ?? []) &&
+        data.role === 'member' && data.edition === 'Member' && list(data.badges, 1) && data.badges[0] === 'MEMBER' &&
+        typeof ctx.claims.email === 'string' && data.email === ctx.claims.email && data.provider === ctx.provider);
+    }
+  }
+  let retainedConnections;
+  if (Object.hasOwn(data, 'removeProfileConnections')) {
+    allow(!creating && !upgrading && ctx.registered && !Object.hasOwn(data, 'connections'));
+    const removals = data.removeProfileConnections;
+    valid(list(removals, 20) && removals.length && removals.every(row => exact(row, connectionFields) &&
+      text(row.type, 48) && text(row.label, 128) && text(row.url, 2048) && bool(row.verified)));
+    retainedConnections = [...(before.connections ?? [])];
+    for (const row of removals) {
+      const index = retainedConnections.findIndex(old => map(old) && (old.type ?? old.platform ?? '') === row.type &&
+        (old.label ?? old.handle ?? '') === row.label && (old.url ?? '') === row.url && (old.verified === true) === row.verified);
+      if (index === -1) fail('aborted', 'connection_changed');
+      retainedConnections.splice(index, 1);
+    }
+    delete data.removeProfileConnections;
+  }
+  if (Object.hasOwn(data, 'profileSelections')) {
+    allow(!creating && !upgrading && ctx.registered);
+    await require('./social-profile.cjs').applySelections(ctx, data.profileSelections);
+    delete data.profileSelections;
+  }
+  allow(only(data, creating ? [...guestFields, ...profileFields] : upgrading ? [...upgradeFields, ...profileFields] : profileFields));
+  for (const [key, value] of Object.entries(data)) {
+    if (Object.hasOwn(editable, key)) valid(editable[key](value, before));
+    if (dateFields.includes(key)) data[key] = serverTime(value);
+  }
+  valid(('chatPolicyVersion' in data) === ('chatPolicyAcceptedAt' in data));
+  if (retainedConnections) data.connections = retainedConnections;
+  if (data.shareActivity === false && before?.liveActivity) data.liveActivity = {};
+  const after = {...before, ...data};
+  valid((after.showStatus !== false || !after.customStatus) && (after.showSocialLinks !== false || empty(after.socialLinks ?? [])));
+  const previous = handleOf(before);
+  const next = data.username;
+  if (next !== undefined && next !== (before?.username ?? '')) {
+    allow(ctx.registered && newHandle(next));
+    const path = `usernames/${next}`;
+    const pending = ctx.writes.get(path);
+    const owner = pending ? pending.data?.uid : (await ctx.data(path))?.uid;
+    allow(owner === uid);
+    if (previous && previous !== next) {
+      if (!upgrading && newHandle(previous) && segment(previous)) {
+        const oldIndex = `usernames/${previous}`;
+        if ((await ctx.data(oldIndex))?.uid === uid) allow(ctx.writes.get(oldIndex)?.op === 'delete');
+      }
+      const changed = before.usernameChangedAt;
+      allow(data.usernameChangedAt && (changed == null || (typeof changed.toMillis === 'function' &&
+        Date.now() > changed.toMillis() + 14 * 86400000)));
+    }
+  } else allow(!data.usernameChangedAt);
+  if (Object.keys(data).some(k => k !== 'online' && k !== 'lastSeen' && k !== 'lastActive')) {
+    data.updatedAt = FieldValue.serverTimestamp();
+  }
+}
+
+function userChild(ctx, write) {
+  const {keys: [, owner, collection, id], op, before, data} = write;
+  allow(owner === ctx.uid);
+  switch (collection) {
+    case 'private':
+      allow(id === 'profile' && op !== 'delete' && only(data, ['socialLinks', 'customStatus']));
+      valid((!('socialLinks' in data) || links(data.socialLinks)) && (!('customStatus' in data) || text(data.customStatus, 120)));
+      break;
+    case 'mutedChats':
+      allow(op === 'delete' || (op === 'set' && exact(data, ['muted']) && data.muted === true));
+      break;
+    case 'notifications':
+    case 'request_updates':
+      allow(op === 'update' && before && exact(data, ['read']) && data.read === true);
+      break;
+    case 'devices':
+      allow(uidKey(id) && op !== 'update');
+      if (op === 'delete') return;
+      valid(exact(data, ['fcmToken', 'platform', 'locale', 'notificationsAllowed', 'updatedAt']) && text(data.fcmToken, 4096) &&
+        data.fcmToken.length > 0 && !/\s/.test(data.fcmToken) && text(data.platform, 32) && text(data.locale, 64) && bool(data.notificationsAllowed));
+      data.updatedAt = serverTime(data.updatedAt, true);
+      ctx.charge('deviceRegistrations', 30);
+      if (ctx.registered) ctx.notifications.push(write.path);
+      break;
+    case 'stickerPacks':
+      allow(op !== 'update');
+      if (op === 'delete') return;
+      valid(exact(data, ['name', 'title', 'stickers', 'source', 'updatedAt']) && data.source === 'telegram' && data.name === id &&
+        text(data.title, 256) && list(data.stickers, 256) && data.stickers.every(s =>
+          exact(s, ['file_id', 'file_unique_id', 'thumbnail_file_id', 'emoji', 'is_animated', 'is_video']) &&
+          text(s.file_id, 1024) && text(s.file_unique_id, 256) && text(s.thumbnail_file_id, 1024) && text(s.emoji, 128) &&
+          bool(s.is_animated) && bool(s.is_video)));
+      data.updatedAt = serverTime(data.updatedAt);
+      ctx.charge('stickerUploads', 40);
+      break;
+    default: allow(false);
+  }
+}
+
+module.exports = {publicProfile, reserve, loginEmail, profileWrite, userChild};

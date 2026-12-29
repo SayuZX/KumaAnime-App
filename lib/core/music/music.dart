@@ -1,0 +1,10 @@
+export 'catalog.dart';
+export 'models/music_models.dart';
+export 'musicController.dart';
+export 'playback.dart';
+export 'providers/lyrics_service.dart';
+export 'providers/youtube_data_api.dart';
+export 'repositories/music_repository.dart';
+export 'services/artwork_palette_service.dart';
+export 'services/media_audio_coordinator.dart';
+export 'services/recommendation_engine.dart';

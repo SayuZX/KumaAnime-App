@@ -1,45 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+/// Sits behind the transport and scrubber. The center third leaves vertical
+/// drags to the enclosing minimize gesture, even when side controls are on.
 class GestureOverlay extends StatefulWidget {
-  final Widget child;
-  // Feature Flags
-  final bool isDesktop;
-  final bool controlsLocked;
-  final bool enableHoldToSpeedUp;
-
-  // Hover & Tap Callbacks
-  final void Function(PointerHoverEvent) onPointerHover;
-  final VoidCallback onSingleTap;
-
-  // Double Tap Callbacks (Split by zones)
-  final VoidCallback onDoubleTapLeft;
-  final VoidCallback onDoubleTapCenter;
-  final VoidCallback onDoubleTapRight;
-
-  // Speed Control Callbacks (Long Press + Horizontal Drag)
-  final VoidCallback onSpeedUpStart;
-  final void Function(bool increase) onSpeedChange;
-  final VoidCallback onSpeedUpEnd;
-
-  // Volume & Brightness Callbacks (Vertical Drag)
-  final Future<double> Function() getInitialVolume;
-  final Future<double> Function() getInitialBrightness;
-  final void Function(double) onVolumeUpdate;
-  final void Function(double) onBrightnessUpdate;
-  final VoidCallback onVerticalDragEnd;
-
   const GestureOverlay({
     super.key,
-    required this.child,
-    required this.isDesktop,
-    required this.controlsLocked,
-    required this.enableHoldToSpeedUp,
-    required this.onPointerHover,
     required this.onSingleTap,
     required this.onDoubleTapLeft,
     required this.onDoubleTapCenter,
@@ -51,181 +19,165 @@ class GestureOverlay extends StatefulWidget {
     required this.getInitialBrightness,
     required this.onVolumeUpdate,
     required this.onBrightnessUpdate,
-    required this.onVerticalDragEnd,
+    required this.onSeekStart,
+    required this.onSeekUpdate,
+    required this.onSeekEnd,
+    required this.onSeekCancel,
+    required this.enableHoldToSpeedUp,
+    required this.enableLevels,
+    required this.enableSeek,
+    this.controlsLocked = false,
+    this.enableDoubleTap = true,
   });
+
+  final bool controlsLocked;
+  final bool enableHoldToSpeedUp;
+  final bool enableLevels;
+  final bool enableSeek;
+  final bool enableDoubleTap;
+  final VoidCallback onSingleTap;
+  final VoidCallback onDoubleTapLeft;
+  final VoidCallback onDoubleTapCenter;
+  final VoidCallback onDoubleTapRight;
+  final VoidCallback onSpeedUpStart;
+  final ValueChanged<bool> onSpeedChange;
+  final VoidCallback onSpeedUpEnd;
+  final Future<double> Function() getInitialVolume;
+  final Future<double> Function() getInitialBrightness;
+  final ValueChanged<double> onVolumeUpdate;
+  final ValueChanged<double> onBrightnessUpdate;
+  final VoidCallback onSeekStart;
+  final ValueChanged<double> onSeekUpdate;
+  final VoidCallback onSeekEnd;
+  final VoidCallback onSeekCancel;
 
   @override
   State<GestureOverlay> createState() => _GestureOverlayState();
 }
 
 class _GestureOverlayState extends State<GestureOverlay> {
-    // Tap State
-  Timer? _tapTimer;
+  double _doubleTapX = 0;
+  double _seekOrigin = 0;
+  bool _seeking = false;
+  double? _speedOffset;
+  int _dragId = 0;
+  double? _initialLevel;
+  double _delta = 0;
+  bool _dragEnded = false;
 
-  bool _waitingForSecondTap = false;
-
-  Offset? _lastTapPosition;
-
-  final int _doubleTapThreshold = 300; 
- // ms
-  bool _isSpeedingUp = false;
-
-  double? _lastSpeedChangeOffset;
-
-  // Vertical Drag (Volume/Brightness) State
-  double? _dragStartY;
-
-  double? _startValue;
-
-  bool _isLeftHalfDrag = false;
-
-  final double _verticalDragSensitivity = 300.0;
-
-  final disableGestures = !(currentUserSettings?.enablePlayerGestures ?? false);
-
-  final isDesktop = Platform.isWindows || Platform.isLinux;
-
-  void _handleTapDown(TapDownDetails details) {
-    _lastTapPosition = details.localPosition;
-  }
-
-  void _handleTap() {
-    if (_waitingForSecondTap && _lastTapPosition != null) {
-      _waitingForSecondTap = false;
-      _tapTimer?.cancel();
-      
-      // Calculate which third of the screen was double-tapped
-      final screenWidth = MediaQuery.sizeOf(context).width;
-      final tapX = _lastTapPosition!.dx;
-      
-      if (tapX < screenWidth * 0.33) {
-        widget.onDoubleTapLeft();
-      } else if (tapX > screenWidth * 0.66) {
-        widget.onDoubleTapRight();
-      } else {
-        widget.onDoubleTapCenter();
-      }
-      return;
-    }
-
-    widget.onSingleTap();
-    _waitingForSecondTap = true;
-    
-    _tapTimer = Timer(Duration(milliseconds: _doubleTapThreshold), () {
-      if (mounted) setState(() => _waitingForSecondTap = false);
-    });
-  }
-
-  // --- VERTICAL DRAG (Volume / Brightness) ---
-  void _onVerticalDragStart(DragStartDetails details) async {
-    if (widget.controlsLocked) return;
-    
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final screenHeight = MediaQuery.sizeOf(context).height;
-
-    // the middle part of screen is free from gestures.
-    final freeSpace = screenWidth / 3;
-    
-    // Add dead zones at top and bottom to prevent accidental triggers (like status bar pulldown)
-    final verticalSafeArea = (screenHeight * 0.1).clamp(40.0, 80.0);
-    if (details.localPosition.dy < verticalSafeArea || 
-        details.localPosition.dy > screenHeight - verticalSafeArea) {
-      return;
-    }
-
-    final isAtFreeSpace = details.localPosition.dx > freeSpace && details.localPosition.dx < (screenWidth - freeSpace);
-    
-    // Add dead zones at left and right edges to prevent interference with system 'back' gestures
-    final horizontalSafeArea = 40.0;
-    if (details.localPosition.dx < horizontalSafeArea ||
-        details.localPosition.dx > screenWidth - horizontalSafeArea || isAtFreeSpace) {
-      return;
-    }
-
-    _dragStartY = details.localPosition.dy;
-    _isLeftHalfDrag = details.localPosition.dx < (screenWidth / 2);
-
-    if (_isLeftHalfDrag) {
-      _startValue = await widget.getInitialBrightness();
-    } else {
-      _startValue = await widget.getInitialVolume();
-    }
-  }
-
-  void _onVerticalDragUpdate(DragUpdateDetails details) {
-    if (widget.controlsLocked || _dragStartY == null || _startValue == null) return;
-
-    final double dragDistance = _dragStartY! - details.localPosition.dy;
-    final double changePercentage = dragDistance / _verticalDragSensitivity;
-    final double newValue = (_startValue! + changePercentage).clamp(0.0, 1.0);
-
-    if (_isLeftHalfDrag) {
-      widget.onBrightnessUpdate(newValue);
-    } else {
-      widget.onVolumeUpdate(newValue);
-    }
-  }
-
-  void _onVerticalDragEnd(DragEndDetails details) {
-    _dragStartY = null;
-    _startValue = null;
-    widget.onVerticalDragEnd();
-  }
-
-  // Speed Control
-  void _onLongPressStart(LongPressStartDetails details) {
-    if (widget.isDesktop || widget.controlsLocked || !widget.enableHoldToSpeedUp) return;
-    
-    _isSpeedingUp = true;
-    _lastSpeedChangeOffset = null;
-    widget.onSpeedUpStart();
-  }
-
-  void _onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
-    if (widget.isDesktop || !_isSpeedingUp) return;
-
-    final offset = details.localOffsetFromOrigin.dx;
-    if (_lastSpeedChangeOffset == null) {
-      _lastSpeedChangeOffset = offset;
-      return;
-    }
-
-    final delta = (offset - _lastSpeedChangeOffset!).abs();
-    if (delta >= 40) { // 40px threshold to snap to next speed
-      widget.onSpeedChange(offset > _lastSpeedChangeOffset!);
-      _lastSpeedChangeOffset = offset;
-    }
-  }
-
-  void _onLongPressEnd(LongPressEndDetails details) {
-    if (!_isSpeedingUp || widget.isDesktop) return;
-    _isSpeedingUp = false;
-    _lastSpeedChangeOffset = null;
+  void _endHold() {
+    if (_speedOffset == null) return;
+    _speedOffset = null;
     widget.onSpeedUpEnd();
   }
 
-  @override
-  void dispose() {
-    _tapTimer?.cancel();
-    super.dispose();
+  void _applyLevel(bool left) {
+    if (_initialLevel == null || _delta == 0 || widget.controlsLocked) return;
+    final value = (_initialLevel! + _delta).clamp(0.0, 1.0);
+    (left ? widget.onBrightnessUpdate : widget.onVolumeUpdate)(value);
+  }
+
+  Future<void> _beginLevel(bool left) async {
+    final id = ++_dragId;
+    _initialLevel = null;
+    _delta = 0;
+    _dragEnded = false;
+    final initial = await (left ? widget.getInitialBrightness : widget.getInitialVolume)();
+    if (!mounted || id != _dragId || !widget.enableLevels || !initial.isFinite) return;
+    _initialLevel = initial;
+    _applyLevel(left);
+    if (_dragEnded) _initialLevel = null;
+  }
+
+  void _cancelSeek() {
+    if (!_seeking) return;
+    _seeking = false;
+    widget.onSeekCancel();
+  }
+
+  Widget _side(bool left, double height) {
+    final range = (height * .65).clamp(96.0, 360.0);
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        dragStartBehavior: DragStartBehavior.down,
+        onVerticalDragStart: (_) => unawaited(_beginLevel(left)),
+        onVerticalDragUpdate: (d) {
+          _delta -= d.delta.dy / range;
+          _applyLevel(left);
+        },
+        onVerticalDragEnd: (_) => _dragEnded = true,
+        onVerticalDragCancel: () => _dragId++,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      onPointerHover: widget.onPointerHover,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTapDown: _handleTapDown,
-        onTap: _handleTap,
-        onVerticalDragStart: isDesktop || disableGestures ? null : _onVerticalDragStart,
-        onVerticalDragUpdate: isDesktop || disableGestures ? null : _onVerticalDragUpdate,
-        onVerticalDragEnd: isDesktop || disableGestures ? null : _onVerticalDragEnd,
-        onLongPressStart: _onLongPressStart,
-        onLongPressMoveUpdate: _onLongPressMoveUpdate,
-        onLongPressEnd: _onLongPressEnd,
-        child: widget.child,
-      ),
-    );
+    final hold = widget.enableHoldToSpeedUp && !widget.controlsLocked;
+    final seek = widget.enableSeek && !widget.controlsLocked;
+    final doubleTap = widget.enableDoubleTap && !widget.controlsLocked;
+    return LayoutBuilder(builder: (context, box) {
+      final width = box.maxWidth;
+      return Listener(
+        onPointerCancel: (_) {
+          ++_dragId;
+          _cancelSeek();
+          _endHold();
+        },
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onTap: widget.onSingleTap,
+        onDoubleTapDown: !doubleTap ? null : (d) => _doubleTapX = d.localPosition.dx,
+        onDoubleTap: !doubleTap ? null : () {
+          if (_doubleTapX < width / 3) {
+            widget.onDoubleTapLeft();
+          } else if (_doubleTapX > width * 2 / 3) {
+            widget.onDoubleTapRight();
+          } else {
+            widget.onDoubleTapCenter();
+          }
+        },
+        onHorizontalDragStart: !seek ? null : (d) {
+          _seeking = true;
+          _seekOrigin = d.localPosition.dx;
+          widget.onSeekStart();
+        },
+        onHorizontalDragUpdate: !seek ? null : (d) {
+          if (width > 0) widget.onSeekUpdate((d.localPosition.dx - _seekOrigin) / width);
+        },
+        onHorizontalDragEnd: !seek ? null : (_) {
+          if (!_seeking) return;
+          _seeking = false;
+          widget.onSeekEnd();
+        },
+        onHorizontalDragCancel: !seek ? null : _cancelSeek,
+        onLongPressStart: !hold ? null : (_) {
+          _speedOffset = 0;
+          widget.onSpeedUpStart();
+        },
+        onLongPressMoveUpdate: !hold ? null : (d) {
+          if (_speedOffset == null) return;
+          final dx = d.localOffsetFromOrigin.dx;
+          if ((dx - _speedOffset!).abs() < 40) return;
+          widget.onSpeedChange(dx > _speedOffset!);
+          _speedOffset = dx;
+        },
+        onLongPressEnd: !hold ? null : (_) => _endHold(),
+        onLongPressCancel: !hold ? null : _endHold,
+        child: widget.controlsLocked || !widget.enableLevels
+            ? const SizedBox.expand()
+            : SafeArea(
+                minimum: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _side(true, box.maxHeight),
+                  const Spacer(),
+                  _side(false, box.maxHeight),
+                ]),
+              ),
+      ));
+    });
   }
 }

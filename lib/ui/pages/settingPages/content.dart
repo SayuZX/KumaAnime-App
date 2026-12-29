@@ -1,26 +1,27 @@
+import 'package:intl/intl.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/settings.dart';
 import 'package:kumaanime/core/data/types.dart';
-import 'package:kumaanime/ui/models/providers/appProvider.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
-import 'package:kumaanime/ui/pages/settingPages/common.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/settings/widgets/settings_rows.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/ui/android/pages/settings/settingsDetail.dart';
+import 'package:kumaanime/ui/models/providers/appProvider.dart';
+import 'package:kumaanime/ui/pages/settingPages/common.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-class ContentSetting extends StatefulWidget {
-  const ContentSetting({super.key});
+class ContentSetting extends StatelessWidget {
+  const ContentSetting({
+    super.key,
+    this.embedded = false,
+    this.android = false,
+  });
+  final bool embedded;
+  final bool android;
 
-  @override
-  State<ContentSetting> createState() => _ContentSettingState();
-}
-
-class _ContentSettingState extends State<ContentSetting> {
-  static const _keys = ['locale', 'showAdultContent', 'blockedGenres'];
-
-  static const _languageNames = {'en': 'English', 'id': 'Bahasa Indonesia'};
-
-  static const _commonGenres = [
+  static const _genres = [
     'Action',
     'Adventure',
     'Comedy',
@@ -35,173 +36,171 @@ class _ContentSettingState extends State<ContentSetting> {
     'Supernatural',
   ];
 
-  Future<void> _write(SettingsModal settings) async {
-    await Settings().writeSettings(settings);
-    if (mounted) setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
+    final l = AppLocalizations.of(context);
+    final colors = context.appColors;
+    context.select<AppProvider, int>((app) => app.appearanceRevision);
+    final app = context.read<AppProvider>();
+    final save = app.updateAppearance;
     final s = currentUserSettings;
-    final blocked = s?.blockedGenres ?? [];
-    final isDark = currentUserSettings?.darkMode ?? true;
-
-    return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
-      body: buildFluentSettingsBody(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: pagePadding(context, bottom: true),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                settingPagesTitleHeader(context, loc.ctContentAndLanguage),
-
-                buildFluentSettingsSectionHeader(loc.ctContentAndLanguage),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: buildFluentSettingsCard(
-                    children: [
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.language_rounded,
-                        title: loc.ctLanguage,
-                        description: _languageNames[s?.locale] ?? _languageNames['en']!,
-                        trailing: Icon(Icons.arrow_drop_down, color: appTheme.textSubColor),
-                        onTap: () => _showLanguageSheet(s?.locale ?? 'en'),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.no_adult_content_rounded,
-                        title: loc.ctShowAdultContent,
-                        description: loc.ctRequiresAgeVerification,
-                        trailing: Switch(
-                          value: s?.showAdultContent ?? false,
-                          onChanged: (val) => _toggleAdult(s?.showAdultContent ?? false),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                buildFluentSettingsSectionHeader(loc.ctBlockedGenres),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _commonGenres.map((g) {
-                      final isBlocked = blocked.contains(g);
-                      return GestureDetector(
-                        onTap: () {
-                          final next = List<String>.from(blocked);
-                          isBlocked ? next.remove(g) : next.add(g);
-                          _write(SettingsModal(blockedGenres: next));
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isBlocked ? appTheme.accentColor : appTheme.backgroundSubColor,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isBlocked) ...[
-                                Icon(Icons.block_rounded, size: 14, color: appTheme.onAccent),
-                                const SizedBox(width: 4),
-                              ],
-                              Text(
-                                g,
-                                style: TextStyle(
-                                  color: isBlocked ? appTheme.onAccent : appTheme.textMainColor,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                resetCategoryButton(context, loc.ctResetContent, () async {
-                  await Settings().resetKeys(_keys);
-                  if (mounted) setState(() {});
-                  floatingSnackBar(loc.ctContentSettingsReset);
-                }),
-                const SizedBox(height: 20),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _toggleAdult(bool current) {
-    final loc = AppLocalizations.of(context);
-    if (current) {
-      _write(SettingsModal(showAdultContent: false));
-      return;
-    }
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: appTheme.modalSheetBackgroundColor,
-        title: Text(loc.ctAgeVerification, style: TextStyle(color: appTheme.textMainColor)),
-        content: Text(loc.ctAgeVerificationBody,
-            style: TextStyle(color: appTheme.textSubColor)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(loc.ctCancel)),
-          TextButton(
-            onPressed: () {
-              _write(SettingsModal(showAdultContent: true));
-              Navigator.pop(context);
-            },
-            style: TextButton.styleFrom(foregroundColor: appTheme.accentColor),
-            child: Text(loc.ctIAm18Plus),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showLanguageSheet(String current) {
-    final loc = AppLocalizations.of(context);
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: appTheme.modalSheetBackgroundColor,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(left: 20, right: 20, bottom: MediaQuery.of(context).padding.bottom + 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final blocked = s?.blockedGenres ?? const <String>[];
+    final percent = NumberFormat.percentPattern(l.localeName);
+    const margin = EdgeInsets.symmetric(horizontal: AppSpacing.lg);
+    return SettingsDetail(
+      title: l.novaSettingsPersonalization,
+      embedded: embedded,
+      children: [
+        FluentOverline(l.uiVisualCustomization),
+        SettingsRows(
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12, left: 8),
-              child: Text(loc.ctSelectLanguage, style: textStyle().copyWith(fontSize: 22)),
+            SettingsSwitch(
+              icon: AppIcons.translate,
+              tone: colors.sky,
+              title: l.uiPreferNativeTitles,
+              value: s?.nativeTitle ?? false,
+              onChanged: (v) => save(SettingsModal(nativeTitle: v)),
             ),
-            ..._languageNames.entries.map((e) => optionTile(
-                  label: e.value,
-                  selected: e.key == current,
-                  onTap: () async {
-                    await Settings().writeSettings(SettingsModal(locale: e.key));
-                    context.read<AppProvider>().justRefresh();
-                    if (mounted) setState(() {});
-                    Navigator.pop(context);
-                  },
-                )),
+            if (!android)
+              SettingsSwitch(
+                icon: AppIcons.layers01,
+                tone: colors.iris,
+                title: l.apLiquidNavbar,
+                detail: l.apLiquidNavbarDesc,
+                value: !(s?.useOldNavbar ?? false),
+                onChanged: (v) => save(SettingsModal(useOldNavbar: !v)),
+              ),
+            SettingsSwitch(
+              icon: AppIcons.image02,
+              tone: colors.peach,
+              title: l.apBlurHero,
+              value: s?.heroBlur ?? true,
+              onChanged: (v) => save(SettingsModal(heroBlur: v)),
+            ),
           ],
         ),
-      ),
+        FluentOverline(l.apAnimeListLayout),
+        FluentSegmented<String>(
+          margin: margin,
+          values: const ['grid', 'list', 'compact'],
+          selected: s?.listLayout ?? 'grid',
+          labelOf: (v) => switch (v) {
+            'list' => l.layoutList,
+            'compact' => l.layoutCompact,
+            _ => l.layoutGrid,
+          },
+          onChanged: (v) => save(SettingsModal(listLayout: v)),
+        ),
+        FluentOverline(l.apCardSize),
+        FluentSegmented<double>(
+          margin: margin,
+          values: const [.9, 1, 1.15],
+          selected: s?.cardScale ?? 1,
+          labelOf: (v) => v < 1
+              ? l.sizeSmall
+              : v > 1
+              ? l.sizeLarge
+              : l.sizeMedium,
+          onChanged: (v) => save(SettingsModal(cardScale: v)),
+        ),
+        if (android) ...[
+          FluentOverline('${l.filmTitle} · ${l.layoutGrid}'),
+          FluentSegmented<int>(
+            margin: margin,
+            values: const [2, 3, 4],
+            selected: s?.filmGridColumns ?? 2,
+            labelOf: (v) =>
+                '$v · ${v == 2
+                    ? l.sizeLarge
+                    : v == 3
+                    ? l.sizeMedium
+                    : l.sizeSmall}',
+            onChanged: (v) => save(SettingsModal(filmGridColumns: v)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: AppSliderCard(
+              title: '${l.filmTitle} · ${l.apCardSize}',
+              value: s?.filmGridScale ?? 1,
+              min: .7,
+              max: 1.4,
+              formatValue: percent.format,
+              resetLabel: l.ncResetDefault,
+              onChanged: (v) => save(SettingsModal(filmGridScale: v)),
+              onReset: () => save(SettingsModal(filmGridScale: 1)),
+            ),
+          ),
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: AppSliderCard(
+            title: l.uiNavbarTransparency,
+            value: s?.navbarTranslucency ?? 1,
+            min: 0,
+            max: 1,
+            formatValue: percent.format,
+            resetLabel: l.ncResetDefault,
+            onChanged: (v) => save(SettingsModal(navbarTranslucency: v)),
+            onReset: () => save(SettingsModal(navbarTranslucency: 1)),
+          ),
+        ),
+        FluentOverline(l.genresFilters),
+        SettingsRows(
+          children: [
+            SettingsSwitch(
+              icon: AppIcons.viewOffSlash,
+              tone: colors.danger,
+              title: l.ctShowAdultContent,
+              detail: l.ctRequiresAgeVerification,
+              value: s?.showAdultContent ?? false,
+              onChanged: (enabled) async {
+                if (enabled &&
+                    !await AppDialog.confirm(
+                      context,
+                      title: l.ctAgeVerification,
+                      body: l.ctAgeVerificationBody,
+                      confirmLabel: l.ctIAm18Plus,
+                      cancelLabel: l.ctCancel,
+                    ))
+                  return;
+                if (context.mounted)
+                  await save(SettingsModal(showAdultContent: enabled));
+              },
+            ),
+          ],
+        ),
+        FluentOverline(l.ctBlockedGenres),
+        Padding(
+          padding: margin,
+          child: Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final genre in _genres)
+                FluentChip(
+                  label: genre,
+                  selected: blocked.contains(genre),
+                  icon: blocked.contains(genre) ? AppIcons.cancelCircle : null,
+                  onTap: () {
+                    final next = List<String>.of(blocked);
+                    if (!next.remove(genre)) next.add(genre);
+                    save(SettingsModal(blockedGenres: next));
+                  },
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        resetCategoryButton(context, l.ctResetContent, () async {
+          await Settings().resetKeys(const [
+            'showAdultContent',
+            'blockedGenres',
+          ]);
+          app.justRefresh();
+          if (context.mounted)
+            AppNotification.success(l.ctContentSettingsReset);
+        }),
+      ],
     );
   }
 }

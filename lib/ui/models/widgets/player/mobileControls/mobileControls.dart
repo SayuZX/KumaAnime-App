@@ -1,80 +1,65 @@
-import 'package:kumaanime/ui/models/bottomSheets/customControlsSheet.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
 import 'package:kumaanime/ui/models/widgets/player/mobileControls/bottomControls.dart';
 import 'package:kumaanime/ui/models/widgets/player/mobileControls/topControls.dart';
 import 'package:kumaanime/ui/models/widgets/player/squigglySlider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums.dart';
-import 'package:kumaanime/core/commons/systemBars.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/features/player/controls/player_chrome_frame.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 class MobileControls extends StatefulWidget {
-  const MobileControls({
-    super.key,
-  });
+  const MobileControls({super.key});
 
   @override
   State<MobileControls> createState() => _MobileControlsState();
 }
 
 class _MobileControlsState extends State<MobileControls> {
-  bool startedLoadingNext = false;
-
-  bool calledAutoNext = false;
-
-  @override
-  void initState() {
-    super.initState();
-  }
-
-  int? skipDuration = currentUserSettings?.skipDuration ?? 10;
-  int? megaSkipDuration = currentUserSettings?.megaSkipDuration ?? 85;
+  int get skipDuration => currentUserSettings?.skipDuration ?? 10;
+  int get megaSkipDuration => currentUserSettings?.megaSkipDuration ?? 85;
 
   @override
   void dispose() {
-    super.dispose();
-    WakelockPlus.disable();
     _fn.dispose();
+    super.dispose();
   }
 
   final _fn = FocusNode();
 
   void _keyListenerEvent(KeyEvent event) {
     if (event is KeyUpEvent) return;
-    print("Key pressed: ${event.logicalKey.keyLabel}");
-    print(event);
     switch (event.logicalKey) {
       case LogicalKeyboardKey.mediaPlayPause:
+        provider.togglePlayback();
+        break;
       case LogicalKeyboardKey.mediaPause:
         provider.controller.pause();
         break;
       case LogicalKeyboardKey.mediaPlay:
-        provider.controller.play();
+        provider.play();
         break;
       case LogicalKeyboardKey.mediaTrackNext:
-        if (dataProvider.state.currentEpIndex + 1 == dataProvider.epLinks.length) return;
+        if (dataProvider.state.currentEpIndex + 1 ==
+            dataProvider.epLinks.length)
+          return;
         provider.playPreloadedEpisode(dataProvider);
         break;
       case LogicalKeyboardKey.mediaTrackPrevious:
         if (dataProvider.state.currentEpIndex == 0) return;
-        showSheet(
-            context,
-            CustomControlsBottomSheet(
-                index: dataProvider.state.currentEpIndex - 1, dataProvider: dataProvider, playerProvider: provider));
+        provider.changeEpisode(dataProvider.state.currentEpIndex - 1);
         break;
       case LogicalKeyboardKey.mediaFastForward:
-        provider.fastForward(skipDuration ?? 10);
+        provider.fastForward(skipDuration);
         break;
       case LogicalKeyboardKey.mediaRewind:
-        provider.fastForward(-(skipDuration ?? 10));
+        provider.fastForward(-skipDuration);
         break;
       case LogicalKeyboardKey.select:
         {
@@ -94,7 +79,7 @@ class _MobileControlsState extends State<MobileControls> {
         }
 
       default:
-        print("Unhandled key: ${event.logicalKey.keyLabel} (${event.logicalKey.keyId}) type: ${event.deviceType.name}");
+        break;
     }
   }
 
@@ -110,144 +95,81 @@ class _MobileControlsState extends State<MobileControls> {
       focusNode: _fn,
       autofocus: true,
       onKeyEvent: _keyListenerEvent,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bool isMini = constraints.maxHeight < 260;
-          final double LRpadding = isMini ? 10 : 30;
-          return Padding(
-            padding: EdgeInsets.only(top: isMini ? 6 : 15, left: LRpadding, right: LRpadding, bottom: 5),
-            child: Column(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      TopControls(provider: provider, dataProvider: dataProvider, context: context),
-                      Expanded(
-                        child: dataProvider.state.controlsLocked ? lockedCenterControls() : centerControls(context),
-                      ),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      dataProvider.state.currentTimeStamp,
-                                      style: TextStyle(color: Colors.white, ),
-                                    ),
-                                    const Text(
-                                      " / ",
-                                      style: TextStyle(color: Colors.white, ),
-                                    ),
-                                    Text(
-                                      dataProvider.state.maxTimeStamp,
-                                      style: TextStyle(color: Colors.white, ),
-                                    ),
-                                  ],
-                                ),
-                                if (!dataProvider.state.controlsLocked)
-                                  Row(
-                                    children: [
-                                      if (megaSkipDuration != null && (currentUserSettings?.enableMegaSkip ?? true))
-                                        megaSkipButton(loc),
-                                      _fullscreenButton(isMini),
-                                    ],
-                                  ),
-                              ],
-                            ),
-                            Container(
-                              alignment: Alignment.bottomCenter,
-                              child: Container(
-                                height: 20,
-                                child: IgnorePointer(
-                                  ignoring: dataProvider.state.controlsLocked,
-                                  child: Container(
-                                    child: StyledSeekBar(
-                                      style: seekbarStyleFromString(currentUserSettings?.seekbarStyle),
-                                      value: dataProvider.state.sliderValue.toDouble(),
-                                      max: (provider.controller.duration ?? 0) / 1000,
-                                      secondaryValue: provider.controller.buffered?.toDouble(),
-                                      isPlaying: provider.state.playerState == PlayerState.playing,
-                                      showThumb: !dataProvider.state.controlsLocked,
-                                      activeColor: appTheme.accentColor,
-                                      onChangeStart: (val) => provider.controller.pause(),
-                                      onChanged: (val) {
-                                        provider.controller.seekTo(Duration(seconds: val.toInt()));
-                                        if (mounted) setState(() {});
-                                      },
-                                      onChangeEnd: (val) => provider.controller.play(),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (!isMini) BottomControls(),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+      child: PlayerChromeFrame(
+        top: (_) => TopControls(provider: provider, dataProvider: dataProvider),
+        center: (_) => dataProvider.state.controlsLocked
+            ? const SizedBox.shrink()
+            : centerControls(context),
+        bottom: (layout) => dataProvider.state.controlsLocked
+            ? const SizedBox.shrink()
+            : Column(children: [
+                SizedBox(height: 48, child: Row(children: [
+                  if (layout.width > 240)
+                    SizedBox(width: layout.compact ? 54 : 120, child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(layout.compact ? dataProvider.state.currentTimeStamp
+                          : '${dataProvider.state.currentTimeStamp} / ${dataProvider.state.maxTimeStamp}',
+                          style: const TextStyle(color: Colors.white)),
+                    )),
+                  Expanded(child: SizedBox(height: 48, child: StyledSeekBar(
+                    style: seekbarStyleFromString(currentUserSettings?.seekbarStyle),
+                    value: dataProvider.state.sliderValue.toDouble(),
+                    max: (provider.controller.duration ?? 0) / 1000,
+                    secondaryValue: provider.controller.buffered?.toDouble(),
+                    isPlaying: provider.state.playerState == PlayerState.playing,
+                    activeColor: context.appColors.accent,
+                    onChanged: (value) => dataProvider.update(dataProvider.state.copyWith(sliderValue: value.round())),
+                    onChangeEnd: (value) => provider.seekTo(Duration(milliseconds: (value * 1000).round())),
+                  ))),
+                  if (layout.width > 360 && (currentUserSettings?.enableMegaSkip ?? true))
+                    SizedBox(width: 116, child: FittedBox(fit: BoxFit.scaleDown, child: megaSkipButton(loc))),
+                  if (layout.compact) _fullscreenButton(),
+                ])),
+                if (!layout.compact)
+                  Expanded(child: Row(children: [
+                    const Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: BottomControls())),
+                    _fullscreenButton(),
+                  ])),
+              ]),
       ),
     );
   }
 
-  Widget _fullscreenButton(bool isMini) {
-    return InkWell(
-      onTap: () {
-        if (isMini) {
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          hideSystemBars();
-          SystemChrome.setPreferredOrientations(
-              const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-        } else {
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-          showSystemBars();
-          SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
-        }
-      },
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Icon(
-          isMini ? Icons.fullscreen_rounded : Icons.fullscreen_exit_rounded,
-          color: Colors.white,
-          size: 26,
-        ),
-      ),
+  Widget _fullscreenButton() {
+    return IconButton(
+      tooltip: provider.fullscreen ? 'Exit fullscreen' : 'Fullscreen',
+      onPressed: () => provider.setFullscreen(!provider.fullscreen),
+      icon: Icon(provider.fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+        color: Colors.white, size: 26),
     );
   }
 
   ElevatedButton megaSkipButton(AppLocalizations loc) {
-    int posInSec = (provider.controller.position! / 1000).toInt();
-    final isAtOp = dataProvider.state.opSkip != null &&
+    int posInSec = ((provider.controller.position ?? 0) / 1000).toInt();
+    final isAtOp =
+        dataProvider.state.opSkip != null &&
         posInSec >= dataProvider.state.opSkip!.start &&
         posInSec <= dataProvider.state.opSkip!.end;
-    final isAtEd = dataProvider.state.edSkip != null &&
+    final isAtEd =
+        dataProvider.state.edSkip != null &&
         posInSec >= dataProvider.state.edSkip!.start &&
         posInSec <= dataProvider.state.edSkip!.end;
 
     return ElevatedButton(
       onPressed: () {
-        provider.fastForward(isAtOp
-            ? dataProvider.state.opSkip!.end - posInSec
-            : isAtEd
-                ? dataProvider.state.edSkip!.end - posInSec
-                : megaSkipDuration!);
+        provider.fastForward(
+          isAtOp
+              ? dataProvider.state.opSkip!.end - posInSec
+              : isAtEd
+              ? dataProvider.state.edSkip!.end - posInSec
+              : megaSkipDuration,
+        );
       },
       style: ElevatedButton.styleFrom(
         backgroundColor: Color.fromARGB(68, 0, 0, 0),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
-          side: BorderSide(color: appTheme.accentColor),
+          side: BorderSide(color: AppTokens.accent),
         ),
       ),
       child: Container(
@@ -260,216 +182,77 @@ class _MobileControlsState extends State<MobileControls> {
                 isAtOp
                     ? loc.mcSkipOp
                     : isAtEd
-                        ? loc.mcSkipEd
-                        : loc.mcMegaSkipSeconds(megaSkipDuration ?? 0),
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 17,
-                ),
+                    ? loc.mcSkipEd
+                      : loc.mcMegaSkipSeconds(megaSkipDuration),
+                style: TextStyle(color: Colors.white, fontSize: 17),
               ),
             ),
-            Icon(
-              Icons.fast_forward_rounded,
-              color: Colors.white,
-            )
+            Icon(Icons.fast_forward_rounded, color: Colors.white),
           ],
         ),
       ),
     );
   }
 
-  Container lockedCenterControls() {
-    return Container(
-      alignment: Alignment.center,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (provider.controller.isBuffering ?? false)
-            Container(
-              width: 40,
-              height: 40,
-              child: Center(
-                child: KumaAnimeLoading(color: appTheme.accentColor, size: 40),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Container centerControls(BuildContext context) {
+  Widget centerControls(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    return Container(
-      alignment: Alignment.center,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: Container(
-              margin: EdgeInsets.only(right: 5),
-              height: 65,
-              width: 65,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () async {
-                  if (dataProvider.state.currentEpIndex == 0) return floatingSnackBar(loc.mcAlreadyFirstEpisode);
-                  showSheet(
-                    context,
-                    CustomControlsBottomSheet(
-                      index: dataProvider.state.currentEpIndex - 1,
-                      dataProvider: dataProvider,
-                      playerProvider: provider,
-                    ),
-                  );
-                },
-                child: Icon(
-                  Icons.skip_previous_rounded,
-                  color: Colors.white,
-                  size: 40,
-                ),
-              ),
+    final index = dataProvider.state.currentEpIndex;
+    final episodes = dataProvider.epLinks.length > 1;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (episodes)
+          IconButton(
+            tooltip: index == 0 ? loc.mcAlreadyFirstEpisode : loc.tcEpisodeNumber(index),
+            color: Colors.white,
+            onPressed: () {
+              if (index > 0) {
+                provider.changeEpisode(index - 1);
+              } else {
+                AppNotification.info(loc.mcAlreadyFirstEpisode);
+              }
+            },
+            icon: const Icon(Icons.skip_previous_rounded),
+          ),
+        IconButton(
+          tooltip: '−$skipDuration s',
+          color: Colors.white,
+          onPressed: () => provider.fastForward(-skipDuration),
+          icon: const Icon(Icons.fast_rewind_rounded),
+        ),
+        SizedBox.square(
+          dimension: 56,
+          child: Stack(alignment: Alignment.center, children: [
+            if (provider.state.playerState == PlayerState.buffering)
+              Positioned.fill(child: CircularProgressIndicator(color: AppTokens.accent)),
+            IconButton(
+              tooltip: provider.controller.isPlaying == true ? loc.dlPause : loc.pcPlayNow,
+              onPressed: provider.togglePlayback,
+              icon: Icon(provider.controller.isPlaying == true ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white, size: 34),
             ),
+          ]),
+        ),
+        IconButton(
+          tooltip: '+$skipDuration s',
+          color: Colors.white,
+          onPressed: () => provider.fastForward(skipDuration),
+          icon: const Icon(Icons.fast_forward_rounded),
+        ),
+        if (episodes)
+          IconButton(
+            tooltip: index + 1 >= dataProvider.epLinks.length ? loc.mcAlreadyFinalEpisode : loc.tcEpisodeNumber(index + 2),
+            color: Colors.white,
+            onPressed: () {
+              if (index + 1 < dataProvider.epLinks.length) {
+                provider.changeEpisode(index + 1);
+              } else {
+                AppNotification.info(loc.mcAlreadyFinalEpisode);
+              }
+            },
+            icon: const Icon(Icons.skip_next_rounded),
           ),
-          // ),
-          Material(
-            color: Colors.transparent,
-            child: Container(
-              height: 65,
-              width: 65,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  provider.fastForward(skipDuration != null ? -skipDuration! : -10);
-                },
-                child: Icon(
-                  Icons.fast_rewind_rounded,
-                  color: Colors.white,
-                  size: 40,
-                ),
-              ),
-            ),
-          ),
-          Container(
-            // padding: EdgeInsets.only(left: 35, right: 35),
-            child: !(provider.controller.isBuffering ?? false)
-                ? Material(
-                    color: Colors.transparent,
-                    child: Container(
-                      margin: EdgeInsets.only(left: 5, right: 5),
-                      height: 65,
-                      width: 65,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          if (provider.state.playerState == PlayerState.playing) {
-                            // playPause = Icons.play_arrow_rounded;
-                            provider.controller.pause();
-                          } else {
-                            // playPause = Icons.pause_rounded;
-                            provider.controller.play();
-                          }
-                        },
-                        child: Icon(
-                          provider.state.playerState == PlayerState.playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 45,
-                        ),
-                      ),
-                    ),
-                  )
-                : Container(
-                    width: 65,
-                    height: 65,
-                    margin: EdgeInsets.only(left: 5, right: 5),
-                    child: Center(
-                      child: KumaAnimeLoading(color: appTheme.accentColor, size: 40),
-                    ),
-                  ),
-          ),
-          Material(
-            color: Colors.transparent,
-            child: Container(
-              height: 65,
-              width: 65,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  provider.fastForward(skipDuration ?? 10);
-                },
-                child: Icon(
-                  Icons.fast_forward_rounded,
-                  color: Colors.white,
-                  size: 40,
-                ),
-              ),
-            ),
-          ),
-          Material(
-            color: Colors.transparent,
-            child: Container(
-              margin: EdgeInsets.only(left: 5),
-              height: 65,
-              width: 65,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () async {
-                  //get next episode sources!
-                  if (dataProvider.state.currentEpIndex + 1 == dataProvider.epLinks.length)
-                    return floatingSnackBar(loc.mcAlreadyFinalEpisode);
-                  if (dataProvider.state.preloadedSources.isNotEmpty) {
-                    print("from preload");
-                    provider.playPreloadedEpisode(dataProvider);
-                  } else {
-                    showSheet(
-                      context,
-                      CustomControlsBottomSheet(
-                        index: dataProvider.state.currentEpIndex + 1,
-                        dataProvider: dataProvider,
-                        playerProvider: provider,
-                      ),
-                    );
-                  }
-                },
-                child: Icon(
-                  Icons.skip_next_rounded,
-                  color: Colors.white,
-                  size: 40,
-                ),
-              ),
-            ),
-          ),
-          // ),
-        ],
-      ),
+      ],
     );
-  }
-
-  void showSheet(BuildContext context, Widget child) => showModalBottomSheet(
-      isScrollControlled: true,
-      backgroundColor: appTheme.modalSheetBackgroundColor,
-      context: context,
-      builder: (BuildContext context) {
-        return child;
-      });
-}
-
-class EdgeToEdgeTrackShape extends RoundedRectSliderTrackShape {
-  // Override getPreferredRect to adjust the track's dimensions
-  @override
-  Rect getPreferredRect({
-    required RenderBox parentBox,
-    Offset offset = Offset.zero,
-    required SliderThemeData sliderTheme,
-    bool isEnabled = false,
-    bool isDiscrete = false,
-  }) {
-    final double trackHeight = sliderTheme.trackHeight ?? 2.0;
-    final double trackWidth = parentBox.size.width;
-    final double trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
-    return Rect.fromLTWH(offset.dx, trackTop, trackWidth, trackHeight);
   }
 }

@@ -5,14 +5,14 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums.dart';
 import 'package:kumaanime/core/database/anilist/login.dart';
 import 'package:kumaanime/core/database/commentum/commentumTokenStore.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/models/widgets/comment.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/pages/settingPages/account.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:commentum_client/commentum_client.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class Commentsection extends StatefulWidget {
@@ -80,7 +80,8 @@ class _CommentsectionState extends State<Commentsection> {
 
     try {
       final res = await commentum.listComments(
-          mediaId: widget.mediaId.toString(), cursor: cursor ?? paginatedComments.lastOrNull?.nextCursor);
+          mediaId: widget.mediaId.toString(),
+          cursor: cursor ?? paginatedComments.lastOrNull?.nextCursor);
 
       // if (_nextPageCursor == null) reachedEnd = true;
       paginatedComments.add(res);
@@ -101,8 +102,20 @@ class _CommentsectionState extends State<Commentsection> {
     });
   }
 
+  Widget _viewerAvatar(double size) {
+    final viewer = storedUserData;
+    return FluentAvatar(
+      userId: viewer == null ? null : SocialService.instance.uid,
+      draftPhoto: true,
+      avatar: viewer?.avatar ?? '',
+      name: viewer?.name ?? '',
+      size: size,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     return PopScope(
       canPop: !replyMode,
       onPopInvokedWithResult: (didPop, result) {
@@ -133,14 +146,16 @@ class _CommentsectionState extends State<Commentsection> {
                         Text(
                           replyMode ? "Replies" : "Comments",
                           style: TextStyle(
-                            color: appTheme.textMainColor,
+                            color: palette.text,
                             fontSize: 24,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         Text(
                           "${replyMode ? comments[activeCommentIndex!].replies.length : totalComments ?? comments.length} items",
-                          style: TextStyle(color: appTheme.textSubColor, ),
+                          style: TextStyle(
+                            color: palette.textSub,
+                          ),
                         ),
                       ],
                     ),
@@ -160,15 +175,18 @@ class _CommentsectionState extends State<Commentsection> {
                       ? _loginDialog()
                       : loading
                           ? Center(
-                              child: KumaAnimeLoading(
-                              color: appTheme.textMainColor,
+                              child: AppLoading(
+                              color: palette.text,
                             ))
                           : replyMode
                               ? ListView.builder(
-                                  itemCount: comments[activeCommentIndex!].replies.length,
+                                  itemCount: comments[activeCommentIndex!]
+                                      .replies
+                                      .length,
                                   itemBuilder: (context, index) {
                                     return CommentItem(
-                                      comment: comments[activeCommentIndex!].replies[index],
+                                      comment: comments[activeCommentIndex!]
+                                          .replies[index],
                                       client: commentum,
                                       replyMode: true,
                                       showLoginDialog: showLoginDialog,
@@ -195,10 +213,7 @@ class _CommentsectionState extends State<Commentsection> {
               if (!showLogin)
                 Row(
                   children: [
-                    CircleAvatar(
-                      foregroundImage: NetworkImage(storedUserData!.avatar!),
-                      minRadius: 22,
-                    ),
+                    _viewerAvatar(44),
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.only(left: 8, right: 8),
@@ -210,22 +225,27 @@ class _CommentsectionState extends State<Commentsection> {
                           decoration: InputDecoration(
                             hintText: replyMode
                                 ? "reply to @${comments[activeCommentIndex!].username}"
-                                : "comment as ${storedUserData!.name}",
-                            hintStyle: TextStyle(fontSize: 14, color: appTheme.textSubColor),
-                            focusColor: appTheme.accentColor,
+                                : "comment as ${storedUserData?.name ?? ''}",
+                            hintStyle: TextStyle(
+                                fontSize: 14, color: palette.textSub),
+                            focusColor: palette.accent,
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: appTheme.textMainColor),
+                              borderSide:
+                                  BorderSide(color: palette.text),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: appTheme.textMainColor),
+                              borderSide:
+                                  BorderSide(color: palette.text),
                             ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: appTheme.textMainColor),
+                              borderSide:
+                                  BorderSide(color: palette.text),
                             ),
-                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                            contentPadding: EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 0),
                           ),
                         ),
                       ),
@@ -253,9 +273,13 @@ class _CommentsectionState extends State<Commentsection> {
                                   try {
                                     if (replyMode) {
                                       final cmt = await commentum.createReply(
-                                          parentId: comments[activeCommentIndex!].id, content: content);
+                                          parentId:
+                                              comments[activeCommentIndex!].id,
+                                          content: content);
                                       // print("cmt: $cmt");
-                                      comments[activeCommentIndex!].replies.add(cmt);
+                                      comments[activeCommentIndex!]
+                                          .replies
+                                          .add(cmt);
                                     } else {
                                       final cmt = await commentum.createComment(
                                         mediaId: widget.mediaId.toString(),
@@ -274,10 +298,11 @@ class _CommentsectionState extends State<Commentsection> {
                                 },
                           icon: Icon(Icons.send_rounded),
                           style: IconButton.styleFrom(
-                              backgroundColor: appTheme.textMainColor,
-                              foregroundColor: appTheme.backgroundColor,
-                              disabledForegroundColor: appTheme.backgroundColor,
-                              disabledBackgroundColor: appTheme.textMainColor.withAlpha(80)),
+                              backgroundColor: palette.text,
+                              foregroundColor: palette.background,
+                              disabledForegroundColor: palette.background,
+                              disabledBackgroundColor:
+                                  palette.text.withAlpha(80)),
                         );
                       },
                     ),
@@ -301,7 +326,9 @@ class _CommentsectionState extends State<Commentsection> {
           child: loggingIn
               ? Text(
                   "Logging in...",
-                  style: TextStyle(fontSize: 18, ),
+                  style: TextStyle(
+                    fontSize: 18,
+                  ),
                 )
               : Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -311,7 +338,9 @@ class _CommentsectionState extends State<Commentsection> {
                     ),
                     Text(
                       "Login to Commentum",
-                      style: TextStyle(fontSize: 18, ),
+                      style: TextStyle(
+                        fontSize: 18,
+                      ),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -331,12 +360,16 @@ class _CommentsectionState extends State<Commentsection> {
 
                             if (!(await AniListLogin().isAnilistLoggedIn())) {
                               Navigator.pop(context);
-                              Navigator.of(context).push(MaterialPageRoute(builder: (ctx) => AccountSetting()));
-                              floatingSnackBar("Login with anilist first!");
+                              Navigator.of(context).push(MaterialPageRoute(
+                                  builder: (ctx) => AccountSetting()));
+                              AppNotification.warning("Login with anilist first!");
                             }
                             await commentum
-                                .login(CommentumProvider.anilist,
-                                    (await FlutterSecureStorage().read(key: SecureStorageKey.anilistToken.value))!)
+                                .login(
+                                    CommentumProvider.anilist,
+                                    (await FlutterSecureStorage().read(
+                                        key: SecureStorageKey
+                                            .anilistToken.value))!)
                                 .onError((er, st) {});
 
                             setState(() {
@@ -346,8 +379,8 @@ class _CommentsectionState extends State<Commentsection> {
                           },
                           child: Text("Login"),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: appTheme.accentColor,
-                            foregroundColor: appTheme.onAccent,
+                            backgroundColor: AppTokens.accent,
+                            foregroundColor: AppTokens.onAccent,
                           ),
                         ),
                       ],
@@ -358,12 +391,9 @@ class _CommentsectionState extends State<Commentsection> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            CircleAvatar(
-              foregroundImage: CachedNetworkImageProvider(storedUserData!.avatar!),
-              radius: 15,
-            ),
+            _viewerAvatar(30),
             Text(
-              " @${storedUserData!.name}",
+              " @${storedUserData?.name ?? ''}",
               style: TextStyle(fontWeight: FontWeight.bold),
             )
           ],

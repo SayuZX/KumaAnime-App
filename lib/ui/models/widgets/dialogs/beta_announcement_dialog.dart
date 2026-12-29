@@ -1,8 +1,7 @@
-import 'package:flutter/material.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/data/misc.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class BetaAnnouncementDialog extends StatelessWidget {
   final String version;
@@ -34,22 +33,23 @@ class BetaAnnouncementDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context)!;
+    final palette = context.appColors;
+    final loc = AppLocalizations.of(context);
 
     return AlertDialog(
-      backgroundColor: appTheme.modalSheetBackgroundColor,
+      backgroundColor: palette.sheet,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
       ),
       icon: Icon(
         Icons.rocket_launch_outlined,
-        color: appTheme.accentColor,
+        color: palette.accent,
         size: 40,
       ),
       title: Text(
         loc.betaAnnouncementTitle,
         style: TextStyle(
-          color: appTheme.textMainColor,
+          color: palette.text,
           fontWeight: FontWeight.bold,
           fontSize: 20,
         ),
@@ -62,7 +62,7 @@ class BetaAnnouncementDialog extends StatelessWidget {
             Text(
               loc.betaAnnouncementBody,
               style: TextStyle(
-                color: appTheme.textSubColor,
+                color: palette.textSub,
                 fontSize: 14,
                 height: 1.5,
               ),
@@ -72,7 +72,7 @@ class BetaAnnouncementDialog extends StatelessWidget {
             Text(
               "Version: $version",
               style: TextStyle(
-                color: appTheme.textSubColor.withOpacity(0.6),
+                color: palette.textSub.withValues(alpha: 0.6),
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
@@ -95,8 +95,8 @@ class BetaAnnouncementDialog extends StatelessWidget {
                 }
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: appTheme.accentColor,
-                foregroundColor: appTheme.onAccent,
+                backgroundColor: palette.accent,
+                foregroundColor: palette.onAccent,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -118,7 +118,7 @@ class BetaAnnouncementDialog extends StatelessWidget {
                 }
               },
               style: TextButton.styleFrom(
-                foregroundColor: appTheme.textSubColor,
+                foregroundColor: palette.textSub,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),

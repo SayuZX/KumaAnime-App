@@ -1,74 +1,210 @@
 import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuthException;
 import 'package:flutter/foundation.dart';
+import 'package:kumaanime/core/social/userFields.dart';
+
 import '../models/app_user.dart';
 import '../models/user_badge.dart';
 import '../models/user_role.dart';
 import '../repositories/auth_repository.dart';
-import '../services/account_linking_service.dart';
+import '../services/roleGate.dart';
 
 class AuthProvider extends ChangeNotifier {
-  final AuthRepository _authRepository;
-  
-  AppUser? _user;
-  StreamSubscription? _authSubscription;
-  bool _isInitialized = false;
+  AuthProvider(this._repository);
 
-  AuthProvider(this._authRepository);
+  final AuthRepository _repository;
+  StreamSubscription<AppUser?>? _sessions;
+  StreamSubscription<AppUser?>? _profiles;
+  final _firstSession = Completer<void>();
+  Future<void>? _initialization;
+  Future<void>? _guestSignIn;
+  AppUser? _identity;
+  AppUser? _user;
+  int _generation = 0;
+  int _revision = 0;
+  bool _disposed = false;
+  bool _initialized = false;
+  bool _busy = false;
+  String? _errorCode;
 
   AppUser? get user => _user;
-  bool get isAnonymous => _user?.anonymous ?? true;
-  bool get isContributor => !isAnonymous;
+  bool get isAnonymous => _identity?.anonymous ?? true;
+  bool get isRestoring => !_initialized;
+  bool get isInitialized => _initialized;
+  bool get isLoggedIn => !isAnonymous;
+  bool get isContributor => role.hasAtLeast(UserRole.contributor);
   UserRole get role => _user?.role ?? UserRole.guest;
-  List<UserBadge> get badges => _user?.badges ?? [];
-  bool get isInitialized => _isInitialized;
+  List<UserBadge> get badges => _user?.badges ?? const [];
+  String get rawRole => _user?.rawRole ?? UserDefaults.roleGuest;
+  List<String> get permissions => _user?.permissions ?? const [];
+  String get edition => _user?.edition ?? UserDefaults.editionGuest;
+  bool get isVerified => _user?.isVerified ?? false;
+  bool get isBusy => _busy;
+  String? get errorCode => _errorCode;
 
-  Future<void> initialize() async {
-    if (_isInitialized) return;
-    
-    _authSubscription = _authRepository.authStateChanges.listen((user) {
-      _user = user;
-      notifyListeners();
-    });
+  static bool _sameSession(AppUser? a, AppUser? b) =>
+      a?.uid == b?.uid && a?.anonymous == b?.anonymous;
 
-    // Attempt anonymous sign in if not already signed in
-    if (_authRepository.currentUser == null) {
-      await _authRepository.signInAnonymously();
+  Future<void> initialize() => _initialization ??= _restore();
+
+  Future<void> _restore() async {
+    if (_disposed) return;
+    _sessions = _repository.sessions.listen(
+      (session) {
+        if (!_sameSession(session, _repository.session)) return;
+        _syncSession(session);
+        if (!_firstSession.isCompleted) _firstSession.complete();
+        if (session == null && _initialized && !_busy) {
+          unawaited(_ensureGuest());
+        }
+      },
+      onError: (Object error) {
+        _syncSession(_repository.session);
+        if (!_firstSession.isCompleted) _firstSession.complete();
+      },
+    );
+    // Wait for Firebase's persisted credentials before creating a new uid.
+    try {
+      await _firstSession.future.timeout(const Duration(seconds: 8));
+    } on TimeoutException {
+      _syncSession(_repository.session);
     }
-    
-    _isInitialized = true;
+    if (_disposed) return;
+    if (_repository.session == null) await _ensureGuest();
+    if (_disposed) return;
+    _syncSession(_repository.session);
+    _initialized = true;
     notifyListeners();
   }
 
-  Future<void> loginWithAuth0() async {
+  Future<void> _ensureGuest() =>
+      _guestSignIn ??= _startGuest().whenComplete(() => _guestSignIn = null);
+
+  Future<void> _startGuest() async {
+    if (_disposed || _repository.session != null) return;
     try {
-      await _authRepository.signInWithAuth0();
-    } catch (e) {
-      debugPrint('Failed to login with Auth0: $e');
-      rethrow;
+      await _repository.signInAnonymously();
+    } on Exception {
+      // No Firebase connectivity: stay a local guest without inventing a uid.
+    }
+    if (!_disposed) _syncSession(_repository.session);
+  }
+
+  void _syncSession(AppUser? identity) {
+    if (_disposed || _sameSession(identity, _identity)) return;
+    final generation = ++_generation;
+    unawaited(_profiles?.cancel());
+    _profiles = null;
+    RoleGate.instance.invalidate();
+    _identity = identity;
+    _user = identity;
+    if (!_busy) _errorCode = null;
+    if (identity != null) {
+      _profiles = _repository.watchProfile(identity.uid).listen(
+        (profile) => _applyProfile(generation, profile),
+        onError: (Object error) => _applyProfile(generation, null),
+      );
+    }
+    notifyListeners();
+  }
+
+  void _applyProfile(int generation, AppUser? profile) {
+    final identity = _identity;
+    if (_disposed || generation != _generation || identity == null ||
+        !_sameSession(identity, _repository.session)) return;
+    _revision++;
+    // A guest upgrade keeps its uid. The pre-link document is not a member.
+    if (profile != null && !_sameSession(identity, profile)) return;
+    final next = profile == null || (identity.anonymous &&
+        (profile.role != UserRole.guest || profile.permissions.isNotEmpty ||
+            profile.isVerified || profile.rawBadges.isNotEmpty))
+        ? identity
+        : profile;
+    if (identical(_user, next)) return;
+    if (rawRole != next.rawRole || !listEquals(permissions, next.permissions)) {
+      RoleGate.instance.invalidate();
+    }
+    _user = next;
+    notifyListeners();
+  }
+
+  Future<void> reloadProfile() async {
+    final identity = _identity;
+    if (_disposed || identity == null) return;
+    final generation = _generation;
+    final revision = ++_revision;
+    try {
+      final profile = await _repository.loadProfile(identity.uid);
+      if (revision == _revision) _applyProfile(generation, profile);
+    } on Exception {
+      // A failed one-shot read must not replace the live snapshot.
     }
   }
+
+  Future<bool> registerWithEmailPassword(
+    String email,
+    String password,
+    String nickname, {
+    String? username,
+  }) => _run(() => _repository.registerWithEmailPassword(
+        email, password, nickname, username: username,
+      ));
+
+  Future<bool> signInWithEmailPassword(String identifier, String password) =>
+      _run(() => _repository.signInWithEmailPassword(identifier, password));
+
+  Future<bool> sendPasswordReset(String identifier) =>
+      _run(() => _repository.sendPasswordReset(identifier));
 
   Future<void> logout() async {
-    try {
-      await _authRepository.signOut();
-    } catch (e) {
-      debugPrint('Failed to logout: $e');
-      rethrow;
+    final ok = await _run(() async {
+      await _repository.signOut();
+      if (_disposed) return;
+      _syncSession(_repository.session);
+      await _ensureGuest();
+    });
+    if (!ok && !_disposed) {
+      throw FirebaseAuthException(code: _errorCode ?? 'operation-not-allowed');
     }
   }
 
-  Future<void> linkAccount(LinkStrategy strategy) async {
+  Future<bool> _run(Future<void> Function() action) async {
+    if (_disposed || _busy) return false;
+    _busy = true;
+    _errorCode = null;
+    notifyListeners();
     try {
-      await _authRepository.linkAnonymousToAuth0(strategy);
-    } catch (e) {
-      debugPrint('Failed to link account: $e');
-      rethrow;
+      if (!_initialized) await initialize();
+      if (_guestSignIn != null) await _guestSignIn;
+      if (_disposed) return false;
+      await action();
+      return !_disposed;
+    } on FirebaseAuthException catch (error) {
+      _errorCode = error.code;
+    } on Exception {
+      _errorCode = 'unknown';
+    } finally {
+      if (!_disposed) _syncSession(_repository.session);
+      _busy = false;
+      if (!_disposed) notifyListeners();
     }
+    return false;
+  }
+
+  void clearError() {
+    if (_disposed || _errorCode == null) return;
+    _errorCode = null;
+    notifyListeners();
   }
 
   @override
   void dispose() {
-    _authSubscription?.cancel();
+    _disposed = true;
+    if (!_firstSession.isCompleted) _firstSession.complete();
+    unawaited(_sessions?.cancel());
+    unawaited(_profiles?.cancel());
+    RoleGate.instance.invalidate();
     super.dispose();
   }
 }

@@ -142,6 +142,7 @@ class AnilistInfo extends DatabaseInfo {
   final List<AnilistAnimeRelatedRecommendation> related;
   final String? status;
   final String type;
+  final String? format;
   final List<String?> studios;
   final List<Object?> synonyms;
   final String? synopsis;
@@ -170,9 +171,13 @@ class AnilistInfo extends DatabaseInfo {
     required this.tags,
     required this.title,
     required this.type,
+    this.format,
     required this.alternateDatabases,
     required this.listId,
-  });
+    int? progress,
+  }) {
+    mediaListProgress = progress;
+  }
 }
 
 class AnilistMutationResult extends DatabaseMutationResult {
@@ -198,16 +203,13 @@ class CurrentlyAiringResult {
   final String status;
   final double? rating;
   final int? episodes;
-  final int? watchProgress;
-
-  CurrentlyAiringResult(
-      {required this.cover,
+  
+  CurrentlyAiringResult({required this.cover,
       required this.id,
       required this.status,
       required this.title,
       required this.rating,
-      required this.episodes,
-      required this.watchProgress});
+      required this.episodes});
 }
 
 class AnilistSearchResult extends DatabaseSearchResult {

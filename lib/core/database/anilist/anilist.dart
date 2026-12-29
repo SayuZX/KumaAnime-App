@@ -7,6 +7,7 @@ import 'package:kumaanime/core/data/secureStorage.dart';
 import 'package:kumaanime/core/database/anilist/queries.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/core/database/database.dart';
+import 'package:kumaanime/core/database/jikan/jikan.dart';
 import 'package:kumaanime/core/database/types.dart';
 
 class AnilistApiException implements Exception {
@@ -43,7 +44,12 @@ class Anilist extends Database {
                 }
             }
         ''';
-    final data = await fetchQuery(gquery, RequestType.media);
+    late final dynamic data;
+    try {
+      data = await fetchQuery(gquery, RequestType.media);
+    } on AnilistApiException {
+      return Jikan().search(query);
+    }
 
     List<AnilistSearchResult> searchResults = [];
 
@@ -72,7 +78,12 @@ class Anilist extends Database {
   Future<AnilistInfo> getAnimeInfo(int id) async {
     final query = AnilistQueries.infoQuery(id);
     final String? token = await getSecureVal(SecureStorageKey.anilistToken);
-    final result = await Anilist().fetchQuery(query, RequestType.media, token: token);
+    late final dynamic result;
+    try {
+      result = await Anilist().fetchQuery(query, RequestType.media, token: token);
+    } on AnilistApiException {
+      return Jikan().getAnimeInfo(id);
+    }
 
     final Map<String, dynamic> info = result[0];
 
@@ -163,11 +174,13 @@ class Anilist extends Database {
           related: relations,
           status: info['status'],
           type: info['type'],
+          format: info['format'],
           studios: studios,
           synonyms: info['synonyms'],
           synopsis: info['description'].replaceAll(RegExp(r'<[^>]*>'), "").replaceAll(RegExp(r'\n+'), '\n'),
           tags: tags,
           mediaListStatus: info['mediaListEntry']?['status'],
+          progress: info['mediaListEntry']?['progress'],
           listId: info['mediaListEntry']?['id'],
           alternateDatabases: [
             AlternateDatabaseId(database: Databases.anilist, id: id),
@@ -196,15 +209,16 @@ class Anilist extends Database {
                 coverImage {
                   large
                 }
-                mediaListEntry {
-                  progress
-                }
               }
             }
           }''';
 
-    final List<dynamic> data =
-        await fetchQuery(query, RequestType.media, token: await getSecureVal(SecureStorageKey.anilistToken));
+    late final List<dynamic> data;
+    try {
+      data = await fetchQuery(query, RequestType.media);
+    } on AnilistApiException {
+      return Jikan().getCurrentlyAiringAnime();
+    }
 
     final List<CurrentlyAiringResult> airingAnimes = [];
 
@@ -221,7 +235,6 @@ class Anilist extends Database {
             'native': airingAnime['title']['native'],
           },
           episodes: airingAnime['episodes'],
-          watchProgress: airingAnime['mediaListEntry']?['progress'],
         ),
       );
     }
@@ -257,7 +270,12 @@ class Anilist extends Database {
     }
   }
 }''';
-    final res = await fetchQuery(query, RequestType.recentlyUpdatedAnime);
+    late final dynamic res;
+    try {
+      res = await fetchQuery(query, RequestType.recentlyUpdatedAnime);
+    } on AnilistApiException {
+      return Jikan().recentlyUpdated();
+    }
     final List<dynamic> recentlyUpdatedAnimes = res;
 
     final List<RecentlyUpdatedResult> trendingList = [];
@@ -306,7 +324,12 @@ class Anilist extends Database {
                 }
             }
         ''';
-    final List<dynamic> trendings = await fetchQuery(gquery, RequestType.media);
+    late final List<dynamic> trendings;
+    try {
+      trendings = await fetchQuery(gquery, RequestType.media);
+    } on AnilistApiException {
+      return Jikan().getTrending();
+    }
 
     final List<TrendingResult> typed = [];
 

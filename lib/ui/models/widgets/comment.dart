@@ -1,6 +1,6 @@
-import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:commentum_client/commentum_client.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CommentItem extends StatefulWidget {
   final Comment comment;
@@ -9,7 +9,11 @@ class CommentItem extends StatefulWidget {
 
   final Function showLoginDialog;
   const CommentItem(
-      {super.key, required this.comment, required this.client, required this.showLoginDialog, this.replyMode = false});
+      {super.key,
+      required this.comment,
+      required this.client,
+      required this.showLoginDialog,
+      this.replyMode = false});
 
   @override
   State<CommentItem> createState() => _CommentItemState();
@@ -25,12 +29,18 @@ class _CommentItemState extends State<CommentItem> {
 
   String _getFriendlyTimeDifference() {
     final diff = DateTime.now().difference(widget.comment.updatedAt);
-    if (diff.inDays > 365) return "${diff.inDays ~/ 365} year${diff.inDays ~/ 365 > 1 ? "s" : ''} ago";
-    if (diff.inDays > 30) return "${diff.inDays ~/ 30} month${diff.inDays ~/ 30 > 1 ? "s" : ''} ago";
-    if (diff.inDays > 7) return "${diff.inDays ~/ 7} week${diff.inDays ~/ 7 > 1 ? "s" : ''} ago";
-    if (diff.inDays > 0) return "${diff.inDays} day${diff.inDays > 1 ? "s" : ''} ago";
-    if (diff.inHours > 0) return "${diff.inHours} hour${diff.inHours > 1 ? "s" : ''} ago";
-    if (diff.inMinutes > 0) return "${diff.inMinutes} minute${diff.inMinutes > 1 ? "s" : ''} ago";
+    if (diff.inDays > 365)
+      return "${diff.inDays ~/ 365} year${diff.inDays ~/ 365 > 1 ? "s" : ''} ago";
+    if (diff.inDays > 30)
+      return "${diff.inDays ~/ 30} month${diff.inDays ~/ 30 > 1 ? "s" : ''} ago";
+    if (diff.inDays > 7)
+      return "${diff.inDays ~/ 7} week${diff.inDays ~/ 7 > 1 ? "s" : ''} ago";
+    if (diff.inDays > 0)
+      return "${diff.inDays} day${diff.inDays > 1 ? "s" : ''} ago";
+    if (diff.inHours > 0)
+      return "${diff.inHours} hour${diff.inHours > 1 ? "s" : ''} ago";
+    if (diff.inMinutes > 0)
+      return "${diff.inMinutes} minute${diff.inMinutes > 1 ? "s" : ''} ago";
     return "just now";
   }
 
@@ -39,17 +49,19 @@ class _CommentItemState extends State<CommentItem> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     return Container(
       margin: EdgeInsets.only(top: 15),
-      // decoration: BoxDecoration(color: appTheme.backgroundColor),
+      // decoration: BoxDecoration(color: AppTokens.background),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              CircleAvatar(
-                foregroundImage: widget.comment.avatarUrl != null ? NetworkImage(widget.comment.avatarUrl!) : null,
-                backgroundColor: appTheme.backgroundSubColor.withAlpha(80),
+              FluentAvatar(
+                avatar: widget.comment.avatarUrl ?? '',
+                name: widget.comment.username,
+                size: 40,
               ),
               Padding(
                 padding: const EdgeInsets.only(left: 8),
@@ -58,11 +70,13 @@ class _CommentItemState extends State<CommentItem> {
                   children: [
                     Text(
                       widget.comment.username,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                     Text(
                       _getFriendlyTimeDifference(),
-                      style: TextStyle(fontSize: 12, color: appTheme.textSubColor),
+                      style:
+                          TextStyle(fontSize: 12, color: palette.textSub),
                     ),
                   ],
                 ),
@@ -130,9 +144,11 @@ class _CommentItemState extends State<CommentItem> {
                 if (!widget.replyMode) ...[
                   Spacer(),
                   Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration:
-                          BoxDecoration(color: appTheme.backgroundColor, borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                          color: palette.background,
+                          borderRadius: BorderRadius.circular(12)),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -149,7 +165,10 @@ class _CommentItemState extends State<CommentItem> {
     );
   }
 
-  Widget _buildVoteButton({required IconData icon, required bool active, required VoidCallback onPressed}) {
+  Widget _buildVoteButton(
+      {required IconData icon,
+      required bool active,
+      required VoidCallback onPressed}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: InkWell(
@@ -163,7 +182,7 @@ class _CommentItemState extends State<CommentItem> {
         child: Icon(
           icon,
           size: 28,
-          color: active ? appTheme.accentColor : appTheme.textSubColor,
+          color: active ? AppTokens.accent : AppTokens.textSub,
         ),
       ),
     );

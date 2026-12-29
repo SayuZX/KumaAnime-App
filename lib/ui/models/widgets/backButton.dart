@@ -1,23 +1,28 @@
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 class KumaBackButton extends StatelessWidget {
   final Color? color;
   final double size;
   final VoidCallback? onTap;
 
-  const KumaBackButton({super.key, this.color, this.size = 24, this.onTap});
+  const KumaBackButton({
+    super.key,
+    this.color,
+    this.size = AppIconSize.md,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
+    return AppIconButton(
       onPressed: onTap ?? () => Navigator.of(context).maybePop(),
-      splashRadius: 22,
-      icon: Icon(
-        Icons.west_rounded,
-        color: color ?? appTheme.textMainColor,
-        size: size,
-      ),
+      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+      icon: Directionality.of(context) == TextDirection.rtl
+          ? AppIcons.arrowRight01
+          : AppIcons.arrowLeft01,
+      color: color,
+      iconSize: size,
     );
   }
 }

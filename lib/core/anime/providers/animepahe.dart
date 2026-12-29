@@ -1,34 +1,78 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:html/parser.dart' as html;
+import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/anime/extractors/kwik.dart';
 import 'package:kumaanime/core/anime/providers/animeProvider.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:http/http.dart' as http;
-import 'package:html/parser.dart' as html;
 
 class AnimePahe extends AnimeProvider {
   @override
   String providerName = "animepahe";
 
-  final _headers = {
-    'Cookie': "__ddg1=;__ddg2_=",
-    'referer': "https://animepahe.pw/",
-  };
+  static const List<String> _mirrors = [
+    'https://animepahe.ru',
+    'https://animepahe.su',
+    'https://animepahe.pw',
+  ];
+
+  static String _activeBase = _mirrors.first;
+
+  Map<String, String> _headersFor(String base) => {
+        'Cookie': '__ddg1=;__ddg2_=',
+        'Referer': '$base/',
+        'Accept': 'application/json, text/html, */*',
+      };
+
+  Future<http.Response> _getWithMirrors(String path, {bool expectJson = false}) async {
+    Object? lastError;
+    final bases = path.startsWith('http')
+        ? ['']
+        : [_activeBase, ..._mirrors.where((m) => m != _activeBase)];
+    for (final base in bases) {
+      final url = path.startsWith('http') ? path : '$base$path';
+      final effective = base.isEmpty ? _activeBase : base;
+      try {
+        final res = await StreamResilience.get(
+          url,
+          headers: _headersFor(effective),
+          timeout: const Duration(seconds: 12),
+        );
+        if (res.statusCode != 200 || StreamResilience.isBlockedResponse(res.statusCode, res.body, url: url)) {
+          lastError = Exception('AnimePahe blocked/HTTP ${res.statusCode}');
+          continue;
+        }
+        if (expectJson && !res.body.trimLeft().startsWith('{')) {
+          lastError = Exception('AnimePahe returned challenge HTML instead of JSON');
+          continue;
+        }
+        if (base.isNotEmpty) _activeBase = base;
+        return res;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? Exception('AnimePahe unreachable');
+  }
 
   @override
   Future<List<Map<String, String?>>> search(String query) async {
     query = query.replaceAll("-", "");
-    final String url = "https://animepahe.pw/api?m=search&q=$query";
-    final res = await http.get(Uri.parse(url), headers: _headers);
-    final Map<String, dynamic> decoded = json.decode(res.body);
-    final List<dynamic> results = decoded['data'];
+    final res = await _getWithMirrors(
+      "/api?m=search&q=${Uri.encodeQueryComponent(query)}",
+      expectJson: true,
+    );
+    final decoded = json.decode(res.body);
+    final results = decoded is Map ? decoded['data'] : null;
+    if (results is! List) return [];
     final List<Map<String, String?>> searchResults = [];
-    for (final result in results) {
+    for (final result in results.whereType<Map>()) {
       searchResults.add({
-        'name': result['title'],
-        'alias': result['session'],
-        'imageUrl': result['poster'],
+        'name': result['title']?.toString(),
+        'alias': result['session']?.toString(),
+        'imageUrl': result['poster']?.toString(),
       });
     }
     return searchResults;
@@ -36,89 +80,81 @@ class AnimePahe extends AnimeProvider {
 
   @override
   Future<List<Map<String, dynamic>>> getAnimeEpisodeLink(String session, {bool dub = false}) async {
-    List list = [];
-    final String url = "https://animepahe.pw/api?m=release&id=$session&sort=episode_asc`";
-    final data = await http.get(Uri.parse(url), headers: _headers);
+    final List<dynamic> list = [];
+    final String path = "/api?m=release&id=${Uri.encodeQueryComponent(session)}&sort=episode_asc";
+    final data = await _getWithMirrors(path, expectJson: true);
     final bodyDecoded = json.decode(data.body);
+    if (bodyDecoded is! Map || bodyDecoded['data'] is! List) return [];
 
-    list.add(bodyDecoded['data']);
-    final int totalPages = bodyDecoded['last_page'];
+    list.addAll(bodyDecoded['data'] as List);
+    final int totalPages = (bodyDecoded['last_page'] as num?)?.toInt() ?? 1;
 
     for (int i = 1; i < totalPages; i++) {
-      if (i > 6) break; //sorry long episoded anime fans, its just not worth 40 requests. the time it gon take is huge!
-      final res = await http.get(Uri.parse("$url&page=${i + 1}"), headers: _headers);
-      list.add(json.decode(res.body)['data']);
+      if (i > 6) break;
+      final res = await _getWithMirrors("$path&page=${i + 1}", expectJson: true);
+      final pageDecoded = json.decode(res.body);
+      if (pageDecoded is Map && pageDecoded['data'] is List) {
+        list.addAll(pageDecoded['data'] as List);
+      }
     }
-
-    list = list.expand((item) => item).toList();
 
     final List<Map<String, dynamic>> episodeLinks = [];
 
     for (int i = 0; i < list.length; i++) {
-      final episodeLink = "https://animepahe.pw/play/$session/${list[i]['session']}";
-      final String? thumbnail = list[i]['snapshot'];
-      final filler = list[i]['filler'] != 0;
-      final String? title = ((list[i]['title'] as String?)?.isEmpty ?? true) ? null : list[i]['title'];
-      final bool? dub = list[i]['audio'] != 'jpn';
+      final item = list[i];
+      if (item is! Map) continue;
+      final episodeLink = "$_activeBase/play/$session/${item['session']}";
+      final String? thumbnail = item['snapshot']?.toString();
+      final filler = item['filler'] != 0;
+      final rawTitle = item['title']?.toString();
+      final String? title = (rawTitle == null || rawTitle.isEmpty) ? null : rawTitle;
+      final bool hasDub = item['audio'] != 'jpn';
+      final epNum = (item['episode'] is num) ? (item['episode'] as num).toInt() : (i + 1);
       episodeLinks.add({
         'episodeLink': episodeLink,
-        'episodeNumber': list.length - i,
+        'episodeNumber': epNum,
         'thumbnail': thumbnail,
         'episodeTitle': title,
         'isFiller': filler,
-        'hasDub': dub,
+        'hasDub': hasDub,
       });
     }
 
-    return episodeLinks.reversed.toList();
+    return episodeLinks;
   }
 
   @override
   Future<void> getStreams(String episodeUrl, Function(List<VideoStream> list, bool) update,
       {bool dub = false, String? metadata}) async {
-    // return await getDownloadSources(episodeUrl, update, dub: dub, metadata: metadata);
-
-    final data = await http.get(Uri.parse(episodeUrl), headers: _headers);
+    final data = await _getWithMirrors(episodeUrl, expectJson: false);
     final document = html.parse(data.body);
     final streams = document.querySelectorAll('div#resolutionMenu > button');
-    final links = [];
-    streams.forEach((e) {
+    final links = <Map<String, String>>[];
+    for (final e in streams) {
       final link = e.attributes['data-src'] ?? '';
-      final text = e.text;
-      final server = text.split('·')[0].trim();
-      final quality = text.split('·')[1].trim();
+      if (link.isEmpty) continue;
+      final parts = e.text.split('·');
+      if (parts.length < 2) continue;
+      final server = parts[0].trim();
+      final quality = parts[1].trim();
+      final hasDub = quality.toLowerCase().split(' ').contains("eng");
+      if (dub == hasDub) {
+        links.add({'link': link, 'server': server, 'quality': quality});
+      }
+    }
 
-      final hasDub = quality.split(' ').contains("eng");
-      
-      // filter dubs
-      if(dub == hasDub)
-      links.add({'link': link, 'server': server, 'quality': quality});
-    });
+    if (links.isEmpty) {
+      update([], true);
+      return;
+    }
 
-    // final servers = document.querySelectorAll('div#pickProvider > button');
-
-    // servers.forEach((e) {
-    //   final link = e.attributes['data-src'] ?? '';
-    //   final text = e.text;
-    //   final server = text.split('·')[0].trim();
-    //   final quality = text.split('·')[1].trim();
-    //   links.add({'link': link, 'server': server, 'quality': quality});
-    // });
-
-    final totalStreams = links.length;
-    int returns = 0;
-
-    links.forEach((e) {
-      final extracted = Kwik().extract(e['link'], server: e['server'], quality: e['quality']);
-      extracted.then((res) {
-        returns++;
-        update(res, returns == totalStreams);
-      }).catchError((error) {
-        print(error);
-        returns++;
-        update([], returns == totalStreams);
-      });
-    });
+    await Future.wait(links.map((e) async {
+      try {
+        final res = await Kwik().extract(e['link']!, server: e['server'], quality: e['quality']);
+        if (res.isNotEmpty) update(res, false);
+      } catch (_) {}
+    }));
+    update([], true);
   }
 
   Future<void> getDownloadSources(String episodeUrl, Function(List<VideoStream> list, bool) update,

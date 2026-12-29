@@ -1,17 +1,23 @@
 import 'package:flutter/foundation.dart';
+import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/models/subtitle.dart';
+import 'package:kumaanime/services/subtitleLabels.dart';
 import 'package:kumaanime/services/subtitle_provider.dart';
 import 'package:kumaanime/services/subtitle_repository.dart';
 import 'package:kumaanime/services/subtitle_service.dart';
 import 'package:kumaanime/ui/models/widgets/subtitles/subtitle.dart' as model;
 
 class SubtitleController extends ChangeNotifier {
-  final SubtitleRepository _repository = ApiSubtitleRepositoryImpl();
-  final SubtitleService _service = SubtitleService();
+  SubtitleController({SubtitleRepository? repository, SubtitleService? service})
+    : _repository = repository ?? ApiSubtitleRepositoryImpl(),
+      _service = service ?? SubtitleService();
 
-  List<SubtitleTrack> _availableTracks = [];
+  final SubtitleRepository _repository;
+  final SubtitleService _service;
+  int _generation = 0;
+  List<SubtitleTrack> _availableTracks = const [];
   SubtitleTrack? _selectedTrack;
-  List<model.Subtitle> _parsedSubtitles = [];
+  List<model.Subtitle> _parsedSubtitles = const [];
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -21,151 +27,157 @@ class SubtitleController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  Future<void> loadSubtitlesForEpisode(int animeId, int episodeNumber, String defaultLang) async {
-    _isLoading = true;
+  int _begin() {
+    final request = ++_generation;
     _errorMessage = null;
-    _parsedSubtitles = [];
-    _selectedTrack = null;
-    _availableTracks = [];
+    _isLoading = true;
     notifyListeners();
+    return request;
+  }
 
+  void _finish(int request, [String? error]) {
+    if (request != _generation) return;
+    _isLoading = false;
+    _errorMessage = error;
+    notifyListeners();
+  }
+
+  Future<void> loadSubtitlesForEpisode(
+    int animeId,
+    int episodeNumber,
+    String defaultLang, {
+    String? streamSubtitleUrl,
+    String? streamSubtitleFormat,
+    Map<String, String>? headers,
+    String? title,
+    List<String> altTitles = const [],
+    ContentKind contentKind = ContentKind.anime,
+  }) async {
+    _parsedSubtitles = const [];
+    _selectedTrack = null;
+    _availableTracks = const [];
+    final request = _begin();
+    final tracks = <String, SubtitleTrack>{};
+    if (streamSubtitleUrl != null && streamSubtitleUrl.isNotEmpty) {
+      final url = streamSubtitleUrl.toLowerCase();
+      final format = streamSubtitleFormat?.trim().toLowerCase();
+      tracks[streamSubtitleUrl] = SubtitleTrack(
+        language: 'Subtitle Bawaan',
+        url: streamSubtitleUrl,
+        format: format != null && format.isNotEmpty
+            ? format
+            : url.contains('.ass') || url.contains('.ssa')
+            ? 'ass'
+            : url.contains('.srt')
+            ? 'srt'
+            : 'vtt',
+      );
+    }
     try {
-      _availableTracks = await _repository.fetchSubtitleTracks(animeId, episodeNumber);
-      if (_availableTracks.isEmpty) {
-        _errorMessage = "Subtitle belum tersedia";
-        _isLoading = false;
-        notifyListeners();
-        return;
+      final results = await _repository.fetchSubtitleTracks(
+        animeId,
+        episodeNumber,
+        title: title,
+        altTitles: altTitles,
+        contentKind: contentKind,
+      );
+      if (request != _generation) return;
+      for (final track in results) {
+        if (track.url.isNotEmpty) tracks.putIfAbsent(track.url, () => track);
       }
-
-      final initialTrack = _selectInitialTrack(defaultLang);
-      if (initialTrack != null) {
-        await _loadAndParseTrack(initialTrack);
-      } else {
-        _errorMessage = "Subtitle tidak ditemukan untuk bahasa pilihan";
-      }
-    } catch (e) {
-      _errorMessage = "Gagal memuat subtitle: ${e.toString()}";
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+    } on Exception {
+      // A stream-provided track can still work without the external catalog.
+      if (request != _generation) return;
     }
-  }
-
-  SubtitleTrack? _selectInitialTrack(String defaultLang) {
-    var track = _findTrackForLanguage(defaultLang);
-    if (track != null) return track;
-
-    final fallbackPriorities = ["Indonesia", "Jepang", "English"];
-    for (final lang in fallbackPriorities) {
-      track = _findTrackForLanguage(lang);
-      if (track != null) return track;
-    }
-
-    if (_availableTracks.isNotEmpty) {
-      return _availableTracks.first;
-    }
-
-    return null;
-  }
-
-  SubtitleTrack? _findTrackForLanguage(String languageName) {
-    final searchName = languageName.toLowerCase();
-    for (final track in _availableTracks) {
-      final trackLang = track.language.toLowerCase();
-      if (trackLang == searchName ||
-          (searchName == "id" && trackLang == "indonesia") ||
-          (searchName == "ja" && trackLang == "jepang") ||
-          (searchName == "en" && trackLang == "english")) {
-        return track;
-      }
-    }
-    return null;
-  }
-
-  Future<void> _loadAndParseTrack(SubtitleTrack track) async {
-    try {
-      _parsedSubtitles = await _service.loadAndParseSubtitle(track);
-      _selectedTrack = track;
-      _errorMessage = null;
-    } catch (e) {
-      _errorMessage = "Gagal memuat ${track.language} subtitle, mencoba fallback...";
-      
-      final fallbacks = _availableTracks.where((t) => t.url != track.url).toList();
-      bool loadedFallback = false;
-      
-      final priorityLangs = ["Indonesia", "Jepang", "English"];
-      for (final lang in priorityLangs) {
-        final fallbackTrack = fallbacks.where((t) => t.language.toLowerCase() == lang.toLowerCase() || 
-            (lang == "Indonesia" && t.language.toLowerCase() == "id") ||
-            (lang == "Jepang" && t.language.toLowerCase() == "ja") ||
-            (lang == "English" && t.language.toLowerCase() == "en")).firstOrNull;
-            
-        if (fallbackTrack != null) {
-          try {
-            _parsedSubtitles = await _service.loadAndParseSubtitle(fallbackTrack);
-            _selectedTrack = fallbackTrack;
-            _errorMessage = null;
-            loadedFallback = true;
-            break;
-          } catch (_) {
-            continue;
-          }
-        }
-      }
-
-      if (!loadedFallback && fallbacks.isNotEmpty) {
-        for (final remainingTrack in fallbacks) {
-          try {
-            _parsedSubtitles = await _service.loadAndParseSubtitle(remainingTrack);
-            _selectedTrack = remainingTrack;
-            _errorMessage = null;
-            loadedFallback = true;
-            break;
-          } catch (_) {
-            continue;
-          }
-        }
-      }
-
-      if (!loadedFallback) {
-        _parsedSubtitles = [];
-        _selectedTrack = null;
-        _errorMessage = "Subtitle tidak tersedia";
-      }
-    }
-  }
-
-  Future<void> changeTrack(SubtitleTrack? track) async {
-    if (track == null) {
-      _selectedTrack = null;
-      _parsedSubtitles = [];
-      _errorMessage = null;
-      notifyListeners();
+    _availableTracks = tracks.values.toList(growable: false);
+    if (tracks.isEmpty) {
+      _finish(request, 'Subtitle belum tersedia');
       return;
     }
-
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      _parsedSubtitles = await _service.loadAndParseSubtitle(track);
-      _selectedTrack = track;
-    } catch (e) {
-      _errorMessage = "Gagal memuat subtitle ${track.language}: ${e.toString()}";
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+    final ordered = <SubtitleTrack>{};
+    for (final lang in [defaultLang, 'Indonesia', 'Jepang', 'English']) {
+      final wanted = SubtitleLabels.languageName(lang).toLowerCase();
+      for (final track in _availableTracks) {
+        if (SubtitleLabels.languageName(track.language).toLowerCase() ==
+            wanted) {
+          ordered.add(track);
+          break;
+        }
+      }
     }
+    ordered.addAll(_availableTracks);
+    await _select(request, ordered, headers);
+  }
+
+  Future<void> manualSearch(String query, int episodeNumber) async {
+    if (query.trim().isEmpty) return;
+    final request = _begin();
+    try {
+      final results = await _repository.fetchSubtitleTracks(
+        0,
+        episodeNumber,
+        title: query.trim(),
+      );
+      if (request != _generation) return;
+      final urls = <String>{};
+      _availableTracks = [
+        ..._availableTracks.where((t) => t.source == null),
+        ...results,
+      ].where((track) => urls.add(track.url)).toList(growable: false);
+      _finish(request, results.isEmpty ? 'Subtitle tidak ditemukan' : null);
+    } on Exception {
+      _finish(request, 'Pencarian subtitle gagal');
+    }
+  }
+
+  Future<void> _select(
+    int request,
+    Iterable<SubtitleTrack> candidates,
+    Map<String, String>? headers,
+  ) async {
+    for (final track in candidates) {
+      if (request != _generation) return;
+      try {
+        final cues = await _service.loadAndParseSubtitle(
+          track,
+          headers: headers,
+        );
+        if (request != _generation) return;
+        if (cues.isEmpty) continue;
+        _parsedSubtitles = cues;
+        _selectedTrack = track;
+        _finish(request);
+        return;
+      } on Exception {
+        continue;
+      }
+    }
+    _finish(request, 'Gagal memuat subtitle');
+  }
+
+  Future<void> changeTrack(
+    SubtitleTrack? track, {
+    Map<String, String>? headers,
+  }) async {
+    if (track == null) {
+      _selectedTrack = null;
+      _parsedSubtitles = const [];
+      _finish(++_generation);
+      return;
+    }
+    await _select(_begin(), [track], headers);
   }
 
   void clear() {
-    _availableTracks = [];
+    _availableTracks = const [];
     _selectedTrack = null;
-    _parsedSubtitles = [];
-    _isLoading = false;
-    _errorMessage = null;
-    notifyListeners();
+    _parsedSubtitles = const [];
+    _finish(++_generation);
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    super.dispose();
   }
 }

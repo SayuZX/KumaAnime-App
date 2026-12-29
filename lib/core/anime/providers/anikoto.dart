@@ -1,55 +1,87 @@
 import 'dart:convert';
 
+import 'package:html/parser.dart';
+import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/anime/extractors/vidtube.dart';
 import 'package:kumaanime/core/anime/providers/animeProvider.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:html/parser.dart';
-import 'package:http/http.dart';
 
 class Anikoto implements AnimeProvider {
   @override
   final String providerName = "Anikoto";
 
-  //final _baseUrl = "https://anikototv.to";
-  final _ajaxUrl = "https://anikototv.to/ajax";
-  final _mapperUrl = "https://mapper.nekostream.site/";
+  static const List<String> _mirrors = [
+    "https://anikototv.bz",
+    "https://anikototv.to",
+  ];
 
-  final _headers = {
-    "Referer": "https://anikototv.to/",
-    "X-Requested-With": "XMLHttpRequest",
-  };
+  static String _activeBase = _mirrors.first;
+
+  Map<String, String> _ajaxHeaders(String base) => {
+        "Referer": "$base/",
+        "Origin": base,
+        "X-Requested-With": "XMLHttpRequest",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+      };
+
+  Future<http.Response> _getWithMirrors(String path, {bool ajax = true}) async {
+    Object? lastError;
+    final bases = path.startsWith('http')
+        ? ['']
+        : [_activeBase, ..._mirrors.where((m) => m != _activeBase)];
+
+    for (final base in bases) {
+      final url = path.startsWith('http') ? path : '$base$path';
+      final effectiveBase = base.isEmpty ? _activeBase : base;
+      try {
+        final res = await StreamResilience.get(
+          url,
+          headers: ajax ? _ajaxHeaders(effectiveBase) : {'Referer': '$effectiveBase/'},
+          timeout: const Duration(seconds: 15),
+        );
+        if (res.statusCode == 200 &&
+            !StreamResilience.isBlockedResponse(res.statusCode, res.body, url: url)) {
+          if (base.isNotEmpty) _activeBase = base;
+          return res;
+        }
+        lastError = Exception('Anikoto HTTP ${res.statusCode} at $url');
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? Exception('Anikoto unreachable');
+  }
 
   @override
   Future<List<Map<String, String?>>> search(String query) async {
-    final url = "$_ajaxUrl/anime/search?keyword=$query";
+    final res = await _getWithMirrors(
+      "/ajax/anime/search?keyword=${Uri.encodeQueryComponent(query)}",
+      ajax: true,
+    );
     final sr = <Map<String, String?>>[];
-    final res = await get(Uri.parse(url), headers: _headers);
-
     final json = jsonDecode(res.body);
-    final htmlString = json['result']?['html'];
+    final resultMap = json is Map ? json['result'] : null;
+    final htmlString = resultMap is Map ? resultMap['html'] : null;
 
-    if (htmlString == null) {
-      throw Exception("Failed to fetch search results");
+    if (htmlString is! String || htmlString.isEmpty) {
+      return sr;
     }
 
-    final html = parse(htmlString);
-
-    final items = html.querySelector("div.scaff.items")?.children;
-
-    if (items == null) {
-      throw Exception("Failed to parse search results. No items found.");
-    }
+    final doc = parse(htmlString);
+    final items = doc.querySelector("div.scaff.items")?.children;
+    if (items == null) return sr;
 
     for (final item in items) {
       final title = item.querySelector(".name.d-title")?.text.trim();
       final link = item.attributes['href'];
       final img = item.querySelector("img")?.attributes['src'];
 
-      if (title != null && link != null) {
+      if (title != null && title.isNotEmpty && link != null && link.isNotEmpty) {
         sr.add({
           'name': title,
-          'alias': link,
+          'alias': link.startsWith('http') ? link : '$_activeBase$link',
           'imageUrl': img,
         });
       }
@@ -60,46 +92,35 @@ class Anikoto implements AnimeProvider {
 
   @override
   Future<List<Map<String, dynamic>>> getAnimeEpisodeLink(String aliasId, {bool dub = false}) async {
-    final url = Uri.parse(aliasId);
+    final webRes = await _getWithMirrors(aliasId, ajax: false);
+    final doc = parse(webRes.body);
+    final id = doc.querySelector("div#watch-main")?.attributes['data-id']?.trim();
 
-    final webRes = await get(url, headers: _headers);
-
-    final html = parse(webRes.body);
-    final id = html.querySelector("div#watch-main")?.attributes['data-id']?.trim();
-
-    if (id == null) {
+    if (id == null || id.isEmpty) {
       throw Exception("Failed to fetch anime episode link. No data-id found.");
     }
 
-    final episodeListUrl = "$_ajaxUrl/episode/list/$id?vrf=";
-
-    final episodeListRes = await get(Uri.parse(episodeListUrl), headers: _headers);
-
+    final episodeListRes = await _getWithMirrors("/ajax/episode/list/$id?vrf=", ajax: true);
     final episodeListJson = jsonDecode(episodeListRes.body);
-    final episodeListHtml = episodeListJson['result'];
+    final episodeListHtml = episodeListJson is Map ? episodeListJson['result'] : null;
 
-    if (episodeListHtml == null) {
+    if (episodeListHtml is! String || episodeListHtml.isEmpty) {
       throw Exception("Failed to fetch episode list. No HTML found.");
     }
 
     final episodeListDoc = parse(episodeListHtml);
     final episodeItems = episodeListDoc.querySelector("div.episodes")?.children;
-
     if (episodeItems == null) {
       throw Exception("Failed to parse episode list. No episodes found.");
     }
 
     final episodes = <Map<String, dynamic>>[];
 
-    // atp its a list of ul, with each of max 100 entries
     for (final range in episodeItems) {
       for (final episode in range.children) {
         final title = episode.attributes['title']?.trim();
         final a = episode.querySelector("a");
-
-        if (a == null) {
-          continue;
-        }
+        if (a == null) continue;
 
         final episodeId = a.attributes['data-ids']?.trim();
         final episodeLink = a.attributes['href'];
@@ -108,10 +129,10 @@ class Anikoto implements AnimeProvider {
         final dubAvailable = a.attributes['data-dub']?.trim() == '1';
         final isFiller = a.className.trim().contains('filler');
 
-        if (episodeLink != null && episodeNumber != null) {
+        if (episodeId != null && episodeId.isNotEmpty && episodeLink != null && episodeNumber != null) {
           episodes.add({
             'episodeLink': episodeId,
-            'episodeNumber': episodeNumber,
+            'episodeNumber': int.tryParse(episodeNumber) ?? episodeNumber,
             'episodeTitle': title,
             'thumbnail': null,
             'hasDub': dubAvailable,
@@ -128,111 +149,85 @@ class Anikoto implements AnimeProvider {
   @override
   Future<void> getStreams(String episodeId, Function(List<VideoStream>, bool) update,
       {bool dub = false, String? metadata}) async {
-
-    // do this mf async-ly it should be giving a response till we got the other streams
-    Future<Map<String, dynamic>>? kiwires;
-    final splitMetadata = metadata?.split("-");
-    if (splitMetadata != null && splitMetadata.length == 2) {
-      final ep = int.tryParse(splitMetadata[1]) ?? 0;
-      if (ep > 0) {
-        kiwires = _getKiwiStreamId(splitMetadata[0], ep);
-      }
-    }
-
-    final serverListUrl = "$_ajaxUrl/server/list?servers=$episodeId";
-
-    final serverListRes = await get(Uri.parse(serverListUrl), headers: _headers);
+    final serverListRes = await _getWithMirrors(
+      "/ajax/server/list?servers=${Uri.encodeQueryComponent(episodeId)}",
+      ajax: true,
+    );
 
     final serverListJson = jsonDecode(serverListRes.body);
-    final serverListHtml = serverListJson['result'];
+    final serverListHtml = serverListJson is Map ? serverListJson['result'] : null;
 
-    if (serverListHtml == null) {
+    if (serverListHtml is! String || serverListHtml.isEmpty) {
+      update([], true);
       throw Exception("Failed to fetch server list. No HTML found.");
     }
 
     final serverListDoc = parse(serverListHtml);
-    final groups = serverListDoc.querySelectorAll("div.servers");
+    final groups = serverListDoc.querySelectorAll("div.servers div.type, div.servers");
 
     final servers = <Map<String, String?>>[];
+    final seenLinkIds = <String>{};
 
     for (final group in groups) {
-      final grpName = group.firstChild?.text?.trim();
+      final dataType = group.attributes['data-type']?.toLowerCase();
+      final grpName = dataType ?? group.querySelector('label')?.text.trim() ?? group.firstChild?.text?.trim();
       final items = group.querySelector("ul")?.children;
+      if (items == null) continue;
 
-      if (items == null) {
-        continue;
-      }
+      final isDub = (grpName?.toLowerCase().contains("dub") ?? false);
+      if (isDub != dub) continue;
 
       for (final item in items) {
         final serverName = item.text.trim();
         final linkId = item.attributes['data-link-id']?.trim();
-
-        final isDub = grpName?.toLowerCase().contains("dub") ?? false;
-
-        if(isDub != dub) {
-          continue;
-        }
-
+        if (linkId == null || linkId.isEmpty || !seenLinkIds.add(linkId)) continue;
         servers.add({"srv_name": serverName, "link_id": linkId, "group_name": grpName});
       }
-
-      // it should be recieving the kiwires data in parallel, so we can update the streams as soon as we get them
-      final kiwiresData = await kiwires;
-      if(kiwiresData != null && kiwiresData.isNotEmpty) {
-        servers.add({"srv_name": "Kiwi", "link_id": kiwiresData['sub']?['url']?.toString(), "group_name": "Kiwi"});
-      }
     }
 
-    final serverGetUrl = "$_ajaxUrl/server?get=";
+    final seenStreamUrls = <String>{};
+    final serverGetPath = "/ajax/server?get=";
 
-    for (final server in servers) {
+    await Future.wait(servers.map((server) async {
       final linkId = server['link_id'];
-      if (linkId == null) {
-        continue;
+      if (linkId == null || linkId.isEmpty) return;
+      try {
+        final serverRes = await _getWithMirrors(
+          "$serverGetPath${Uri.encodeQueryComponent(linkId)}",
+          ajax: true,
+        );
+        final serverJson = jsonDecode(serverRes.body);
+        final srvResult = serverJson is Map ? serverJson['result'] : null;
+        final streamUrl = srvResult is Map ? srvResult['url']?.toString().trim() : null;
+        if (streamUrl == null || streamUrl.isEmpty) return;
+
+        final extracted = await _extractStreams(streamUrl, server: server['srv_name']);
+        final fresh = extracted.where((s) => seenStreamUrls.add(s.url)).toList();
+        if (fresh.isNotEmpty) {
+          update(fresh, false);
+        }
+      } catch (e) {
+        Logs.app.log("<ANIKOTO> server ${server['srv_name']} failed: $e");
       }
-
-      final serverRes = await get(Uri.parse("$serverGetUrl$linkId"), headers: _headers);
-
-      final serverJson = jsonDecode(serverRes.body);
-
-      final streamUrl = serverJson['result']?['url']?.trim();
-
-      if (streamUrl == null) {
-        continue;
-      }
-
-      update(await _extractStreams(streamUrl, server: server['srv_name']), false);
-    }
+    }));
 
     update([], true);
   }
 
-  Future<List<VideoStream>> _extractStreams(String streamUrl, {String quality = "default", String? server}) async {
-    final host = Uri.parse(streamUrl).host.toLowerCase().split(".").first;
+  Future<List<VideoStream>> _extractStreams(String streamUrl, {String quality = "multi-quality", String? server}) async {
+    final host = Uri.tryParse(streamUrl)?.host.toLowerCase() ?? '';
 
-    switch (host.toLowerCase()) {
-      case "vidtube":
-        return await VidtubeExtractor().extract(streamUrl, quality: quality, server: server);
-      // case "mewcdn":
-      //   return Kwik().extract(streamUrl, quality: quality, server: server);
-      default:
-        {
-          Logs.app.log("Couldnt find extractor for $host");
-          return [];
-        }
+    if (host.contains("megaplay") || host.contains("vidtube") || streamUrl.contains('/stream/')) {
+      return await VidtubeExtractor().extract(
+        streamUrl,
+        quality: quality,
+        server: server,
+        referer: '$_activeBase/',
+      );
     }
-  }
 
-  Future<Map<String, dynamic>> _getKiwiStreamId(String malId, int ep) async {
-    final mapperApiUrl = "$_mapperUrl/api/mal/$malId/$ep/${DateTime.now().millisecondsSinceEpoch ~/ 1000}";
-
-    // remove the XMLHTTPRequest header if causing issues
-    final mapperRes = await get(Uri.parse(mapperApiUrl), headers: _headers);
-
-
-    final mapperJson = jsonDecode(mapperRes.body);
-
-    return Map.castFrom(mapperJson['Kiwi-Stream-'] ?? {});
+    Logs.app.log("<ANIKOTO> Couldn't find extractor for $host ($streamUrl)");
+    return [];
   }
 
   @override

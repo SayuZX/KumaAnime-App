@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:http/http.dart';
 import 'package:open_file/open_file.dart';
@@ -78,7 +78,7 @@ class _UpdateSheetState extends State<UpdateSheet> {
       try {
         await completer.future;
       } catch (err) {
-        floatingSnackBar(loc.usIssueDownloading);
+        AppNotification.error(loc.usIssueDownloading);
         Logs.app.log("Error downloading the update: ${err.toString()}");
 
         setState(() {
@@ -131,6 +131,7 @@ class _UpdateSheetState extends State<UpdateSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom, left: 15, right: 15, top: 10),
@@ -168,12 +169,12 @@ class _UpdateSheetState extends State<UpdateSheet> {
                               margin: EdgeInsets.only(left: 12),
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(100),
-                                color: appTheme.accentColor,
+                                color: palette.accent,
                               ),
                               child: Text(
                                 widget.pre ? loc.usBeta : loc.usStable,
                                 style: TextStyle(
-                                  color: appTheme.onAccent,
+                                  color: palette.onAccent,
                                   fontSize: 15,
                                   ),
                               )),
@@ -199,7 +200,7 @@ class _UpdateSheetState extends State<UpdateSheet> {
             ),
             Container(
               height: 400,
-              decoration: BoxDecoration(color: appTheme.backgroundSubColor, borderRadius: BorderRadius.circular(25)),
+              decoration: BoxDecoration(color: palette.layer, borderRadius: BorderRadius.circular(25)),
               padding: EdgeInsets.all(14),
               child: ListView(
                 shrinkWrap: true,
@@ -255,9 +256,9 @@ class _UpdateSheetState extends State<UpdateSheet> {
                         setState(() {});
                         Navigator.pop(context);
                       },
-                      color: appTheme.accentColor,
+                      color: palette.accent,
                       style: IconButton.styleFrom(
-                        side: BorderSide(color: appTheme.accentColor),
+                        side: BorderSide(color: palette.accent),
                         fixedSize: Size.fromHeight(50),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                       ),
@@ -275,7 +276,7 @@ class _UpdateSheetState extends State<UpdateSheet> {
 
   TextStyle style({bool bold = false}) {
     return TextStyle(
-      color: appTheme.textMainColor,
+      color: AppTokens.text,
       fontWeight: bold ? FontWeight.bold : null,
     );
   }
@@ -297,6 +298,7 @@ class LiquidDownloadButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     return GestureDetector(
       onTap: onPressed,
@@ -305,7 +307,7 @@ class LiquidDownloadButton extends StatelessWidget {
         child: Container(
           height: 50,
           width: double.infinity,
-          color: state == DownloadState.idle ? appTheme.accentColor : appTheme.backgroundSubColor,
+          color: state == DownloadState.idle ? palette.accent : palette.layer,
           child: Stack(
             children: [
               if (state != DownloadState.idle)
@@ -316,7 +318,7 @@ class LiquidDownloadButton extends StatelessWidget {
                       curve: Curves.easeOut,
                       width: constraints.maxWidth * progress,
                       height: constraints.maxHeight,
-                      color: appTheme.accentColor,
+                      color: palette.accent,
                     );
                   },
                 ),
@@ -324,7 +326,7 @@ class LiquidDownloadButton extends StatelessWidget {
                 child: Text(
                   _getButtonText(loc),
                   style: TextStyle(
-                    color: appTheme.onAccent,
+                    color: palette.onAccent,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                   ),

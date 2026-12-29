@@ -1,0 +1,306 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/core/social/imageCompressor.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/avatar_decoration/services/decoration_cache.dart';
+import 'package:kumaanime/features/nchat/profile/header.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('long names keep visitor identity readable without edit controls', (
+    tester,
+  ) async {
+    const capture = String.fromEnvironment('IDENTITY_CAPTURE');
+    final boundary = GlobalKey();
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      final box = await Hive.openBox(
+        HiveBox.kumaanime.boxName,
+        bytes: Uint8List(0),
+      );
+      await box.put('socialProfile', {
+        'displayName': 'Alya Rose',
+        'username': 'alyarose',
+        'customStatus': 'Reading a new chapter',
+      });
+      await SocialService.instance.init();
+      await DecorationCache.instance.load();
+      await (FontLoader('NotoSans')
+            ..addFont(rootBundle.load('lib/assets/fonts/NotoSans-Regular.ttf'))
+            ..addFont(rootBundle.load('lib/assets/fonts/NotoSans-Bold.ttf')))
+          .load();
+      await (FontLoader(
+        'MaterialIcons',
+      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+    });
+    addTearDown(Hive.close);
+    for (final (size, scale, dark) in [
+      (const Size(360, 800), 1.3, true),
+      (const Size(412, 915), 1.0, false),
+      (const Size(360, 800), 2.0, false),
+    ]) {
+      tester.view.physicalSize = size;
+      Future<void> show(Widget page, String name) async {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: boundary,
+            child: MaterialApp(
+              key: UniqueKey(),
+              theme: AppTheme.build(dark ? AppColors.dark : AppColors.light),
+              locale: const Locale('en'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations: true,
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: child!,
+              ),
+              home: page,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (capture.isNotEmpty) {
+          await tester.runAsync(() async {
+            final frame =
+                await (boundary.currentContext!.findRenderObject()
+                        as RenderRepaintBoundary)
+                    .toImage();
+            final bytes = await frame.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            frame.dispose();
+            await File(
+              'output/nova-rework/$capture/identity-$name-${size.width.toInt()}-$scale.png',
+            ).writeAsBytes(bytes!.buffer.asUint8List());
+          });
+        }
+      }
+
+      await show(
+        const Scaffold(
+          body: SingleChildScrollView(
+            child: NChatProfileHeader(
+              uid: 'visitor-01',
+              document: {
+                'displayName': 'Rania Maharani Andriani Rose',
+                'username': 'raniamaharani',
+                'customStatus': 'Reading a new chapter',
+                'pronouns': 'she/her',
+              },
+            ),
+          ),
+        ),
+        'visitor',
+      );
+      expect(find.text('@raniamaharani'), findsOneWidget);
+      final name = tester.renderObject<RenderParagraph>(
+        find.text('Rania Maharani Andriani Rose'),
+      );
+      expect(name.didExceedMaxLines, isFalse);
+      expect(find.byType(AppIconButton), findsNothing);
+      await show(const EditProfilePage(), 'editor');
+      expect(find.text('@alyarose'), findsOneWidget);
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text('Appearance'))
+            .didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.getSize(find.text('Appearance')).height,
+        lessThan(13 * 1.5 * scale),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+  testWidgets(
+    'banner encoding preserves the selected crop without surrounding pixels',
+    (tester) async {
+      await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        canvas.drawColor(const Color(0xffff0000), BlendMode.src);
+        const crop = Rect.fromLTWH(24, 32, 288, 96);
+        canvas.drawRect(crop, Paint()..color = const Color(0xff00ff00));
+        final picture = recorder.endRecording();
+        final source = await picture.toImage(400, 200);
+        picture.dispose();
+        final encoded = await ImageCompressor.cropProfileImage(
+          source,
+          crop,
+          banner: true,
+        );
+        source.dispose();
+        final decoded = await ImageCompressor.decodeProfileImage(encoded);
+        try {
+          expect(decoded.width, 288);
+          expect(decoded.height, 96);
+          final pixels = await decoded.toByteData();
+          expect(pixels!.getUint32(0), 0x00ff00ff);
+          expect(pixels.getUint32(pixels.lengthInBytes - 4), 0x00ff00ff);
+        } finally {
+          decoded.dispose();
+        }
+      });
+    },
+  );
+
+  testWidgets('profile drafts stay private until saved and reset on request', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      final box = await Hive.openBox(
+        HiveBox.kumaanime.boxName,
+        bytes: Uint8List(0),
+      );
+      await box.put('socialProfile', {
+        'displayName': 'Alya',
+        'username': 'alya',
+        'customStatus': 'Away',
+      });
+      await SocialService.instance.init();
+      await DecorationCache.instance.load();
+    });
+    addTearDown(Hive.close);
+    Future<void> settle() async {
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 4),
+      );
+    }
+
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        theme: AppTheme.build(appTheme),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: const Scaffold(),
+      ),
+    );
+    navigator.currentState!.push(
+      MaterialPageRoute<bool>(builder: (_) => const EditProfilePage()),
+    );
+    await settle();
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await settle();
+      await tester.tap(finder);
+      await settle();
+    }
+
+    final handle = find.byType(TextField).at(1);
+    bool canSave() =>
+        tester
+            .widget<AppButton>(find.widgetWithText(AppButton, 'Save changes'))
+            .onPressed !=
+        null;
+    expect(canSave(), isFalse);
+    await tester.enterText(handle, 'al ya');
+    await settle();
+    expect(canSave(), isFalse);
+    await tester.enterText(handle, 'alyarose');
+    await settle();
+    expect(canSave(), isTrue);
+    expect(find.byTooltip('Reset'), findsOneWidget);
+    await tester.enterText(handle, 'Alya');
+    await settle();
+    expect(find.byTooltip('Reset'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).first, 'Alya Rose');
+    await settle();
+    expect(find.text('Alya Rose'), findsNWidgets(2));
+    expect(SocialService.instance.nickname, 'Alya');
+    await tap(find.byTooltip('Back'));
+    await settle();
+    expect(find.text('Discard unsaved changes?'), findsOneWidget);
+    await tap(find.text('Cancel'));
+    await tap(find.byTooltip('Reset'));
+    await tap(find.text('Reset'));
+    expect(find.text('Alya Rose'), findsNothing);
+    await tap(find.text('Appearance'));
+    expect(find.text('Nameplate'), findsOneWidget);
+    tester.view.physicalSize = const Size(844, 390);
+    await settle();
+    await tap(find.text('Privacy'));
+    await tester.enterText(find.byType(TextField).first, 'invalid');
+    await settle();
+    expect(canSave(), isFalse);
+    expect(find.text('Enter a valid public https:// address.'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://example.org/alyarose',
+    );
+    await settle();
+    expect(canSave(), isTrue);
+    await tap(find.text('Show links on profile'));
+    await tap(find.text('Show status on profile'));
+    await tap(find.text('Save changes'));
+    expect(find.byType(EditProfilePage), findsNothing);
+    await tester.runAsync(SocialService.instance.init);
+    final restored = await SocialService.instance.profileForEditing();
+    expect(restored.visibleStatus, isEmpty);
+    expect(restored.visibleSocialLinks, isEmpty);
+    expect(restored.customStatus, 'Away');
+    expect(restored.socialLinks, ['https://example.org/alyarose']);
+    navigator.currentState!.push(
+      MaterialPageRoute<bool>(
+        builder: (_) => const EditProfilePage.connections(),
+      ),
+    );
+    await settle();
+    expect(find.text('https://example.org/alyarose'), findsOneWidget);
+    await tap(find.text('Add link'));
+    await tester.enterText(
+      find.byType(TextField).last,
+      'https://EXAMPLE.ORG/alyarose',
+    );
+    await settle();
+    expect(find.text('You already added this link.'), findsOneWidget);
+    expect(canSave(), isFalse);
+    await tap(find.byTooltip('Remove').last);
+    expect(canSave(), isFalse);
+    await tap(find.byTooltip('Remove'));
+    expect(canSave(), isTrue);
+    await tap(find.text('Save changes'));
+    await tester.runAsync(SocialService.instance.init);
+    expect(
+      (await SocialService.instance.profileForEditing()).socialLinks,
+      isEmpty,
+    );
+  });
+}

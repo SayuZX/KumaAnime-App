@@ -1,23 +1,18 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FloatyBottomBarController {
   final int length;
-  final List<int> nonViewIndices;
-  final int animDuration;
-  // late int currentIndex;
-
-  ValueNotifier<int> currentIndexNotifier;
+  final ValueNotifier<int> currentIndexNotifier;
 
   int get currentIndex => currentIndexNotifier.value;
 
   set currentIndex(int index) {
-    if (!nonViewIndices.contains(index)) currentIndexNotifier.value = index;
+    RangeError.checkValueInInterval(index, 0, length - 1);
+    currentIndexNotifier.value = index;
   }
 
   FloatyBottomBarController({
     required this.length,
-    this.nonViewIndices = const [],
-    this.animDuration = 200,
     int initialIndex = 0,
   }) : currentIndexNotifier = ValueNotifier<int>(initialIndex);
 }

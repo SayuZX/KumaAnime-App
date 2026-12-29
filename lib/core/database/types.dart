@@ -61,11 +61,13 @@ abstract class DatabaseInfo {
   List<DatabaseRelatedRecommendation> get related;
   String? get status;
   String get type;
+  String? get format;
   List<String?> get studios;
   List<Object?> get synonyms;
   String? get synopsis;
   List<String>? tags;
   String? mediaListStatus;
+  int? mediaListProgress;
   List<AlternateDatabaseId> get alternateDatabases;
   int? listId;
 }

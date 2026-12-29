@@ -1,6 +1,7 @@
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 
 enum SeekbarStyle { standard, wavy, thick, circular, simple }
 
@@ -30,6 +31,7 @@ class StyledSeekBar extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeStart;
   final ValueChanged<double>? onChangeEnd;
+  final VoidCallback? onChangeCancel;
 
   const StyledSeekBar({
     super.key,
@@ -43,24 +45,33 @@ class StyledSeekBar extends StatefulWidget {
     this.onChanged,
     this.onChangeStart,
     this.onChangeEnd,
+    this.onChangeCancel,
   });
 
   @override
   State<StyledSeekBar> createState() => _StyledSeekBarState();
 }
 
-class _StyledSeekBarState extends State<StyledSeekBar> with TickerProviderStateMixin {
+class _StyledSeekBarState extends State<StyledSeekBar>
+    with TickerProviderStateMixin {
   late final AnimationController _phase;
   late final AnimationController _amplitude;
   double? _dragValue;
   double _width = 0;
+  bool _reduced = false;
+  late final _animation = Listenable.merge([_phase, _amplitude]);
 
-  bool get _wavy => widget.style == SeekbarStyle.wavy || widget.style == SeekbarStyle.circular;
+  bool get _wavy =>
+      widget.style == SeekbarStyle.wavy ||
+      widget.style == SeekbarStyle.circular;
 
   @override
   void initState() {
     super.initState();
-    _phase = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+    _phase = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
     _amplitude = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 350),
@@ -69,11 +80,21 @@ class _StyledSeekBarState extends State<StyledSeekBar> with TickerProviderStateM
     _amplitude.addStatusListener((status) {
       if (status == AnimationStatus.dismissed) _phase.stop();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = MediaQuery.disableAnimationsOf(context) || AppAnimations.reduce;
     _syncPhase();
   }
 
   void _syncPhase() {
-    if (_wavy && widget.isPlaying) {
+    if (_reduced || !_wavy) {
+      if (_phase.isAnimating) _phase.stop();
+      if (_amplitude.isAnimating) _amplitude.stop();
+      if (_reduced) _amplitude.value = widget.isPlaying ? 1 : 0;
+    } else if (widget.isPlaying) {
       if (!_phase.isAnimating) _phase.repeat();
     } else if (_amplitude.value == 0 && _phase.isAnimating) {
       _phase.stop();
@@ -83,8 +104,14 @@ class _StyledSeekBarState extends State<StyledSeekBar> with TickerProviderStateM
   @override
   void didUpdateWidget(covariant StyledSeekBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying != oldWidget.isPlaying) {
-      widget.isPlaying ? _amplitude.forward() : _amplitude.reverse();
+    _reduced = AppAnimations.reduce || MediaQuery.disableAnimationsOf(context);
+    if (widget.isPlaying != oldWidget.isPlaying ||
+        widget.style != oldWidget.style) {
+      if (_reduced || !_wavy) {
+        _amplitude.value = widget.isPlaying ? 1 : 0;
+      } else {
+        widget.isPlaying ? _amplitude.forward() : _amplitude.reverse();
+      }
     }
     _syncPhase();
   }
@@ -101,54 +128,90 @@ class _StyledSeekBarState extends State<StyledSeekBar> with TickerProviderStateM
     return (dx / _width).clamp(0.0, 1.0) * widget.max;
   }
 
+  void _seek(double value) {
+    widget.onChangeStart?.call(value);
+    widget.onChanged?.call(value);
+    widget.onChangeEnd?.call(value);
+  }
+
+  void _cancelDrag() {
+    if (_dragValue == null) return;
+    setState(() => _dragValue = null);
+    widget.onChangeCancel?.call();
+  }
+
+  void _finishDrag() {
+    if (_dragValue == null) return;
+    widget.onChangeEnd?.call(_dragValue!);
+    setState(() => _dragValue = null);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        _width = constraints.maxWidth;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (d) {
-            final v = _valueFromDx(d.localPosition.dx);
-            setState(() => _dragValue = v);
-            widget.onChangeStart?.call(v);
-          },
-          onHorizontalDragUpdate: (d) {
-            final v = _valueFromDx(d.localPosition.dx);
-            setState(() => _dragValue = v);
-            widget.onChanged?.call(v);
-          },
-          onHorizontalDragEnd: (d) {
-            final v = _dragValue ?? widget.value;
-            widget.onChangeEnd?.call(v);
-            setState(() => _dragValue = null);
-          },
-          onTapDown: (d) {
-            final v = _valueFromDx(d.localPosition.dx);
-            widget.onChangeStart?.call(v);
-            widget.onChanged?.call(v);
-            widget.onChangeEnd?.call(v);
-          },
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_phase, _amplitude]),
-            builder: (context, _) {
-              return CustomPaint(
-                size: const Size(double.infinity, 24),
-                painter: _SeekBarPainter(
-                  style: widget.style,
-                  value: _dragValue ?? widget.value,
-                  max: widget.max <= 0 ? 1 : widget.max,
-                  buffered: widget.secondaryValue,
-                  phase: _phase.value * 2 * pi,
-                  amplitude: _wavy ? _amplitude.value * 2.5 : 0,
-                  showThumb: widget.showThumb,
-                  activeColor: widget.activeColor,
-                ),
-              );
-            },
-          ),
-        );
-      },
+    final enabled = widget.max > 0 && widget.onChanged != null;
+    final current = (_dragValue ?? widget.value)
+        .clamp(0.0, max(0.0, widget.max))
+        .toDouble();
+    final next = min(widget.max, current + 10);
+    final previous = max(0.0, current - 10);
+    String timestamp(double value) {
+      final seconds = value.round();
+      return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    }
+
+    return Semantics(
+      slider: true,
+      enabled: enabled,
+      value: timestamp(current),
+      increasedValue: enabled ? timestamp(next) : null,
+      decreasedValue: enabled ? timestamp(previous) : null,
+      onIncrease: enabled ? () => _seek(next) : null,
+      onDecrease: enabled ? () => _seek(previous) : null,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          _width = constraints.maxWidth;
+          return Listener(
+            onPointerCancel: (_) => _cancelDrag(),
+            child: GestureDetector(
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: !enabled
+                ? null
+                : (d) {
+                    final value = _valueFromDx(d.localPosition.dx);
+                    setState(() => _dragValue = value);
+                    widget.onChangeStart?.call(value);
+                  },
+            onHorizontalDragUpdate: !enabled
+                ? null
+                : (d) {
+                    final value = _valueFromDx(d.localPosition.dx);
+                    setState(() => _dragValue = value);
+                    widget.onChanged?.call(value);
+                  },
+            onHorizontalDragEnd: !enabled ? null : (_) => _finishDrag(),
+            onHorizontalDragCancel: !enabled ? null : _cancelDrag,
+            onTapUp: !enabled
+                ? null
+                : (d) => _seek(_valueFromDx(d.localPosition.dx)),
+            child: CustomPaint(
+              size: const Size(double.infinity, 24),
+              painter: _SeekBarPainter(
+                style: widget.style,
+                value: current,
+                max: widget.max <= 0 ? 1 : widget.max,
+                buffered: widget.secondaryValue,
+                phase: _phase,
+                amplitude: _wavy ? 2.5 : 0,
+                amplitudeAnimation: _amplitude,
+                repaint: _animation,
+                showThumb: widget.showThumb,
+                activeColor: widget.activeColor,
+              ),
+            ),
+          ));
+        },
+      ),
     );
   }
 }
@@ -178,8 +241,10 @@ class SeekbarProgressBar extends StatelessWidget {
           value: value.clamp(0.0, 1.0),
           max: 1,
           buffered: null,
-          phase: 0,
-          amplitude: (style == SeekbarStyle.wavy || style == SeekbarStyle.circular) ? 2.0 : 0,
+          amplitude:
+              (style == SeekbarStyle.wavy || style == SeekbarStyle.circular)
+              ? 2.0
+              : 0,
           showThumb: true,
           activeColor: activeColor,
         ),
@@ -192,22 +257,53 @@ class SeekbarStylePreview extends StatefulWidget {
   final SeekbarStyle style;
   final Color activeColor;
 
-  const SeekbarStylePreview({super.key, required this.style, required this.activeColor});
+  const SeekbarStylePreview({
+    super.key,
+    required this.style,
+    required this.activeColor,
+  });
 
   @override
   State<SeekbarStylePreview> createState() => _SeekbarStylePreviewState();
 }
 
-class _SeekbarStylePreviewState extends State<SeekbarStylePreview> with SingleTickerProviderStateMixin {
+class _SeekbarStylePreviewState extends State<SeekbarStylePreview>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _phase;
 
-  bool get _wavy => widget.style == SeekbarStyle.wavy || widget.style == SeekbarStyle.circular;
+  bool get _wavy =>
+      widget.style == SeekbarStyle.wavy ||
+      widget.style == SeekbarStyle.circular;
 
   @override
   void initState() {
     super.initState();
-    _phase = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
-    if (_wavy) _phase.repeat();
+    _phase = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant SeekbarStylePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    if (_wavy &&
+        !AppAnimations.reduce &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      if (!_phase.isAnimating) _phase.repeat();
+    } else {
+      _phase.stop();
+    }
   }
 
   @override
@@ -218,22 +314,21 @@ class _SeekbarStylePreviewState extends State<SeekbarStylePreview> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _phase,
-      builder: (context, _) => CustomPaint(
-        size: const Size(64, 24),
-        painter: _SeekBarPainter(
-          style: widget.style,
-          value: 0.5,
-          max: 1,
-          buffered: null,
-          phase: _phase.value * 2 * pi,
-          amplitude: _wavy ? 2.5 : 0,
-          showThumb: true,
-          activeColor: widget.activeColor,
-        ),
+    final preview = CustomPaint(
+      size: const Size(64, 24),
+      painter: _SeekBarPainter(
+        style: widget.style,
+        value: 0.5,
+        max: 1,
+        buffered: null,
+        phase: _phase,
+        repaint: _phase,
+        amplitude: _wavy ? 2.5 : 0,
+        showThumb: true,
+        activeColor: widget.activeColor,
       ),
     );
+    return _phase.isAnimating ? RepaintBoundary(child: preview) : preview;
   }
 }
 
@@ -242,7 +337,8 @@ class _SeekBarPainter extends CustomPainter {
   final double value;
   final double max;
   final double? buffered;
-  final double phase;
+  final Animation<double>? phase;
+  final Animation<double>? amplitudeAnimation;
   final double amplitude;
   final bool showThumb;
   final Color activeColor;
@@ -252,7 +348,9 @@ class _SeekBarPainter extends CustomPainter {
     required this.value,
     required this.max,
     required this.buffered,
-    required this.phase,
+    this.phase,
+    this.amplitudeAnimation,
+    super.repaint,
     required this.amplitude,
     required this.showThumb,
     required this.activeColor,
@@ -294,10 +392,12 @@ class _SeekBarPainter extends CustomPainter {
     }
   }
 
-  Color get _activeEffective =>
-      style == SeekbarStyle.simple ? activeColor.withValues(alpha: 0.8) : activeColor;
+  Color get _activeEffective => style == SeekbarStyle.simple
+      ? activeColor.withValues(alpha: 0.8)
+      : activeColor;
 
-  bool get _hasThumb => style == SeekbarStyle.standard || style == SeekbarStyle.circular;
+  bool get _hasThumb =>
+      style == SeekbarStyle.standard || style == SeekbarStyle.circular;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -337,11 +437,13 @@ class _SeekBarPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
-    if (amplitude >= 0.15 && valueX > 1) {
+    final waveHeight = amplitude * (amplitudeAnimation?.value ?? 1);
+    if (waveHeight >= 0.15 && valueX > 1) {
+      final angle = (phase?.value ?? 0) * 2 * pi;
       const wavelength = 22.0;
       final path = Path()..moveTo(0, centerY);
       for (double x = 0; x <= valueX; x += 2) {
-        final y = centerY + amplitude * sin((x / wavelength) * 2 * pi + phase);
+        final y = centerY + waveHeight * sin((x / wavelength) * 2 * pi + angle);
         path.lineTo(x, y);
       }
       canvas.drawPath(path, activePaint);
@@ -350,7 +452,11 @@ class _SeekBarPainter extends CustomPainter {
     }
 
     if (showThumb && _hasThumb) {
-      canvas.drawCircle(Offset(valueX, centerY), 7, Paint()..color = activeColor);
+      canvas.drawCircle(
+        Offset(valueX, centerY),
+        7,
+        Paint()..color = activeColor,
+      );
     }
   }
 
@@ -358,10 +464,12 @@ class _SeekBarPainter extends CustomPainter {
   bool shouldRepaint(covariant _SeekBarPainter old) {
     return old.value != value ||
         old.phase != phase ||
+        old.amplitudeAnimation != amplitudeAnimation ||
         old.amplitude != amplitude ||
         old.buffered != buffered ||
         old.max != max ||
         old.style != style ||
+        old.showThumb != showThumb ||
         old.activeColor != activeColor;
   }
 }

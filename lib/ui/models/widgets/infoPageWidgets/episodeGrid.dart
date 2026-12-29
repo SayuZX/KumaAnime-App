@@ -1,335 +1,115 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums.dart';
-import 'package:kumaanime/ui/models/bottomSheets/serverSelectionSheet.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/infoProvider.dart';
 import 'package:kumaanime/ui/models/widgets/ContextMenu.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/ui/models/widgets/infoPageWidgets/continueBoxes.dart';
+import 'package:kumaanime/ui/models/widgets/infoPageWidgets/detailHero.dart';
 
 class InfoPageEpisodeGrid extends StatelessWidget {
   final Size size;
   final InfoProvider provider;
-  const InfoPageEpisodeGrid({
-    super.key,
-    required this.provider,
-    required this.size,
-  });
+  const InfoPageEpisodeGrid({super.key, required this.provider, required this.size});
 
   @override
   Widget build(BuildContext context) {
-    final crossAxisExtents = <double>[330, 150, 100];
-    final mainAxisExtents = <double>[130, 150, 100];
+    final loc = AppLocalizations.of(context);
+    final page = provider.visibleEpList[provider.currentPageIndex];
+    final mode = provider.viewMode;
+    final scale = MediaQuery.textScalerOf(context);
     return GridView.builder(
-      itemCount: provider.visibleEpList[provider.currentPageIndex].length,
+      shrinkWrap: true,
+      primary: false,
+      padding: EdgeInsets.zero,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: page.length,
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: crossAxisExtents[provider.viewMode],
-        mainAxisExtent: mainAxisExtents[provider.viewMode],
+        maxCrossAxisExtent: switch (mode) { 0 => 360, 1 => 224, _ => scale.scale(48) + 48 },
+        mainAxisExtent: switch (mode) { 0 => 104 + scale.scale(48), 1 => 104 + scale.scale(28), _ => 32 + scale.scale(20) },
         mainAxisSpacing: 12,
-        crossAxisSpacing: 8,
+        crossAxisSpacing: 12,
       ),
       itemBuilder: (context, index) {
-        final ValueNotifier<bool> hovered = ValueNotifier<bool>(false);
-        return Container(
-          decoration: BoxDecoration(
-            color: appTheme.backgroundColor,
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: GestureDetector(
-            onTap: () {
-              provider.selectedEpisodeToLoadStreams = index + (provider.currentPageIndex * 24);
-              showDialog(
-                context: context,
-                useRootNavigator: false,
-                builder: (context) {
-                  return Dialog(
-                    backgroundColor: appTheme.backgroundColor,
-                    child: Container(
-                      padding: EdgeInsets.all(20),
-                      width: size.width / 3,
-                      child: ServerSelectionBottomSheet(
-                        provider: provider,
-                        episodeIndex: index + (provider.currentPageIndex * 24),
-                        type: ServerSheetType.watch,
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-            child: MouseRegion(
-              onEnter: (event) => Future.microtask(() => hovered.value = true),
-              onExit: (event) => Future.microtask(() => hovered.value = false),
-              child: ValueListenableBuilder(
-                valueListenable: hovered,
-                builder: (context, value, child) {
-                  // Subject to change
-                  final desktopWidgets = [_episodeTileDesktop, _episodeGridTileDesktop, _episodeCompactTileDesktop];
-                  return desktopWidgets[provider.viewMode](hovered, index, context);
-                },
-              ),
-            ),
-          ),
+        final entry = page[index];
+        final realIndex = entry['realIndex'] as int;
+        final ep = entry['epLink'] as EpisodeDetails;
+        final number = realIndex + 1;
+        final watched = number <= provider.watched;
+        final last = number == provider.watched;
+        void play() => showEpisodeServers(context, provider, realIndex, ServerSheetType.watch);
+        void download() => showEpisodeServers(context, provider, realIndex, ServerSheetType.download);
+        return ContextMenu(
+          menuItems: [
+            FluentMenuEntry(icon: Icons.play_arrow_rounded, label: loc.imWatchNow, onTap: play),
+            FluentMenuEntry(icon: Icons.download_rounded, label: loc.usDownload, onTap: download),
+          ],
+          child: mode == 2
+              ? EpisodeButton(number: number, watched: watched, selected: last, onPressed: play)
+              : _tile(context, loc, ep, number, watched, last, play, download),
         );
       },
     );
   }
 
-  Widget _episodeCompactTileDesktop(ValueNotifier<bool> hovered, int index, BuildContext context) {
-    final episodeNumber = provider.visibleEpList[provider.currentPageIndex][index]['realIndex'] + 1;
-
-    return ContextMenu(
-      menuItems: [
-        ContextMenuItem(
-            icon: Icons.play_arrow_rounded,
-            label: "Watch",
-            onClick: () {
-              provider.selectedEpisodeToLoadStreams = index;
-              showDialog(
-                context: context,
-                useRootNavigator: false,
-                builder: (context) {
-                  return Dialog(
-                    backgroundColor: appTheme.backgroundColor,
-                    child: Container(
-                      padding: EdgeInsets.all(20),
-                      width: size.width / 3,
-                      child: ServerSelectionBottomSheet(
-                        provider: provider,
-                        episodeIndex: index,
-                        type: ServerSheetType.watch,
-                      ),
-                    ),
-                  );
-                },
-              );
-            }),
-        ContextMenuItem(
-            icon: Icons.download, label: "Download", onClick: () => _showDownloadDialog(context, provider, index))
-      ],
-      child: Container(
-        margin: EdgeInsets.all(5),
-        padding: EdgeInsets.all(8),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: hovered.value ? appTheme.backgroundColor : appTheme.backgroundSubColor,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          "$episodeNumber",
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: appTheme.textMainColor,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _episodeGridTileDesktop(ValueNotifier<bool> hovered, int index, BuildContext context) {
-    final episodeNumber = provider.visibleEpList[provider.currentPageIndex][index]['realIndex'] + 1;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-        children: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(
-                height: 90,
-                width: double.infinity,
-                padding: EdgeInsets.all(5),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    provider.data.cover,
-                    fit: BoxFit.cover,
-                    color: hovered.value ? Colors.black.withAlpha(100) : null,
-                    colorBlendMode: BlendMode.darken,
-                  ),
-                ),
-              ),
-              AnimatedOpacity(
-                  duration: Duration(milliseconds: 100),
-                  opacity: hovered.value ? 1 : 0,
-                  child: Icon(
-                    Icons.play_circle_fill_rounded,
-                    size: 35,
-                    color: appTheme.textMainColor,
-                  ))
-            ],
-          ),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  "EP $episodeNumber",
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: appTheme.textMainColor,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () {
-                    _showDownloadDialog(context, provider, index);
-                  },
-                  icon: Icon(Icons.download_rounded, color: Colors.white),
-                  style: ButtonStyle(
-                    backgroundColor: WidgetStatePropertyAll(Colors.black.withAlpha(180)),
-                    shape: WidgetStatePropertyAll(
-                      RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _episodeTileDesktop(ValueNotifier<bool> hovered, int index, BuildContext context) {
-    final episode = provider.visibleEpList[provider.currentPageIndex][index]['epLink'] as EpisodeDetails;
-    final episodeNumber = episode.episodeNumber;
-    final thumbnail = episode.thumbnail ?? provider.data.cover;
-    final title = episode.episodeTitle != null && episode.episodeTitle!.isNotEmpty
-        ? "$episodeNumber: ${episode.episodeTitle}"
-        : 'Episode $episodeNumber';
-    final isFiller = episode.isFiller ?? false;
-
-    return MouseRegion(
-      onEnter: (_) => Future.microtask(() => hovered.value = true),
-      onExit: (_) => Future.microtask(() => hovered.value = false),
-      child: Stack(
-        children: [
-          Container(
-            margin: EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              // overflow: Overflow.hidden,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Image.network(
-              thumbnail,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              color: hovered.value ? Colors.black.withAlpha(100) : null,
-              colorBlendMode: BlendMode.darken,
-              errorBuilder: (context, error, stackTrace) {
-                return Image.network(
-                  provider.data.cover,
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
-                  color: hovered.value ? Colors.black.withAlpha(100) : null,
-                  colorBlendMode: BlendMode.darken,
-                );
-              },
-            ),
-          ),
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withAlpha(179),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 12,
-            left: 12,
-            right: 60,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (isFiller)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      'Filler',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: appTheme.accentColor,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Positioned(
-            bottom: 10,
-            right: 10,
+  Widget _tile(BuildContext context, AppLocalizations loc, EpisodeDetails episode, int number,
+      bool watched, bool last, VoidCallback play, VoidCallback download) {
+        final palette = context.appColors;
+    final progress = provider.episodeFraction(number);
+    final title = episode.episodeTitle?.trim() ?? '';
+    final label = title.isEmpty || provider.viewMode == 1 ? loc.tcEpisodeNumber(number) : '$number. $title';
+    final status = [
+      if (last) loc.adLastWatched else if (watched) loc.langWatched,
+      if (episode.isFiller == true) loc.adFiller,
+      if (episode.hasDub == true) loc.imDub,
+    ];
+    return Semantics(
+      button: true,
+      child: AppCard(
+        onTap: play,
+        border: false,
+        radius: AppRadius.md,
+        child: Stack(fit: StackFit.expand, children: [
+          FluentPoster(url: episode.thumbnail ?? provider.data.banner ?? provider.data.cover,
+              width: provider.viewMode == 1 ? 224 : 360, radius: 0),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.black26, Colors.black54, Colors.black87],
+            stops: [0, .48, 1],
+          ))),
+          PositionedDirectional(
+            top: 4,
+            end: 4,
             child: IconButton(
-              onPressed: () {
-                _showDownloadDialog(context, provider, index);
-              },
-              icon: Icon(Icons.download_rounded, color: Colors.white),
-              style: ButtonStyle(
-                backgroundColor: WidgetStatePropertyAll(Colors.black.withAlpha(150)),
-                shape: WidgetStatePropertyAll(
-                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-              tooltip: 'Download',
+              tooltip: loc.adDownloadEpisode,
+              onPressed: download,
+              style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+              icon: const Icon(Icons.download_rounded, size: 20),
             ),
           ),
-          AnimatedOpacity(
-            duration: Duration(milliseconds: 120),
-            opacity: hovered.value ? 1 : 0,
-            child: Center(
-              child: Icon(
-                Icons.play_circle_fill_rounded,
-                size: 52,
-                color: Colors.white.withAlpha(204),
-              ),
-            ),
+          PositionedDirectional(
+            top: 12,
+            start: 12,
+            child: Icon(watched ? Icons.check_circle_rounded : Icons.play_circle_fill_rounded,
+                color: Colors.white, size: 26, shadows: const [Shadow(blurRadius: 8)]),
           ),
-        ],
+          PositionedDirectional(
+            bottom: 12,
+            start: 12,
+            end: 12,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: palette.typography.bodyStrong.copyWith(color: Colors.white)),
+              if (status.isNotEmpty)
+                Text(status.join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: palette.typography.caption.copyWith(color: Colors.white)),
+            ]),
+          ),
+          if (progress > 0) Align(alignment: Alignment.bottomCenter, child: FluentProgressBar(value: progress)),
+        ]),
       ),
-    );
-  }
-
-  void _showDownloadDialog(BuildContext context, InfoProvider provider, int index) {
-    showDialog(
-      context: context,
-      useRootNavigator: false,
-      builder: (context) {
-        return Dialog(
-          backgroundColor: appTheme.backgroundColor,
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            width: MediaQuery.of(context).size.width / 3,
-            child: ServerSelectionBottomSheet(
-              provider: provider,
-              episodeIndex: index + (provider.currentPageIndex * 24),
-              type: ServerSheetType.download,
-            ),
-          ),
-        );
-      },
     );
   }
 }

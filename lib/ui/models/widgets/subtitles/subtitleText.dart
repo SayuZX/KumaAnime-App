@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SubtitleText extends StatelessWidget {
   final String text;
@@ -27,16 +27,18 @@ class SubtitleText extends StatelessWidget {
       child: Stack(
         children: [
           //the stroke of that text since the flutter doesnt have it :(
-          Text(
-            text,
-            style: style.copyWith(
-              foreground: Paint()
-                ..style = PaintingStyle.stroke
-                ..color = strokeColor
-                ..strokeWidth = strokeWidth,
+          if (strokeWidth > 0)
+            Text(
+              text,
+              style: style.copyWith(
+                foreground: Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeJoin = StrokeJoin.round
+                  ..color = strokeColor
+                  ..strokeWidth = strokeWidth,
+              ),
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
-          ),
 
           //the actual text
           Text(

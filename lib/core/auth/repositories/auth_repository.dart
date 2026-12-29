@@ -1,13 +1,20 @@
-import 'dart:async';
 import '../models/app_user.dart';
-import '../services/account_linking_service.dart';
 
-abstract class AuthRepository {
-  Stream<AppUser?> get authStateChanges;
-  AppUser? get currentUser;
-  
-  Future<AppUser> signInAnonymously();
-  Future<AppUser> signInWithAuth0();
+abstract interface class AuthRepository {
+  /// Firebase identities, before any profile or authorization data is loaded.
+  AppUser? get session;
+  Stream<AppUser?> get sessions;
+  Stream<AppUser?> watchProfile(String uid);
+  Future<AppUser?> loadProfile(String uid);
+
+  Future<void> signInAnonymously();
+  Future<void> registerWithEmailPassword(
+    String email,
+    String password,
+    String nickname, {
+    String? username,
+  });
+  Future<void> signInWithEmailPassword(String identifier, String password);
+  Future<void> sendPasswordReset(String identifier);
   Future<void> signOut();
-  Future<AppUser> linkAnonymousToAuth0(LinkStrategy strategy);
 }

@@ -1,8 +1,8 @@
-import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -24,7 +24,7 @@ class AppWrapper extends StatelessWidget {
           ? PreferredSize(
               preferredSize: const Size(double.maxFinite, 33),
               child: Container(
-                color: Provider.of<AppProvider>(context).titleBarColor ?? appTheme.backgroundColor.withAlpha(150),
+                color: Provider.of<AppProvider>(context).titleBarColor ?? context.appColors.background.withAlpha(150),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -102,6 +102,7 @@ class _WindowButtonState extends State<WindowButton> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (event) => Future.microtask(() {
@@ -122,7 +123,7 @@ class _WindowButtonState extends State<WindowButton> {
             fit: BoxFit.none,
             // size: widget.size ?? 16,
             colorFilter: ColorFilter.mode(
-                hovered ? (widget.iconColorOnHover ?? appTheme.textMainColor) : appTheme.textMainColor,
+                hovered ? (widget.iconColorOnHover ?? palette.text) : palette.text,
                 BlendMode.srcIn),
           ),
         ),

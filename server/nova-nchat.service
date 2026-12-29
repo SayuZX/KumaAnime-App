@@ -1,0 +1,55 @@
+[Unit]
+Description=Nova NChat, Clan and World API
+After=network-online.target nova-nchat-rewards.service
+Requires=nova-nchat-rewards.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=nova-nchat
+Group=nova-nchat
+WorkingDirectory=/opt/nova-services/current
+Environment=GCLOUD_PROJECT=rayhan-ba768
+Environment=NODE_ENV=production
+Environment=METADATA_SERVER_DETECTION=none
+Environment=NOVA_DATABASE=/var/lib/nova-store/nova.sqlite
+SupplementaryGroups=nova-store
+ReadWritePaths=/var/lib/nova-store /var/lib/nova-media
+Environment=NOVA_MEDIA_DIR=/var/lib/nova-media
+Environment=NOVA_MEDIA_QUOTA_BYTES=4294967296
+Environment=NOVA_MEDIA_USER_BYTES=536870912
+Environment=NOVA_MEDIA_RESERVE_BYTES=8589934592
+Environment=NOVA_MEDIA_MAX_PARALLEL=2
+Environment=NOVA_MEDIA_BANDWIDTH=4194304
+Environment=NOVA_MEDIA_USER_BANDWIDTH=2097152
+EnvironmentFile=-/etc/nova-nchat/media
+Environment=NOVA_NCHAT_OUTBOX=1
+Environment=NOVA_REWARD_PROJECTION=/run/nova-nchat-rewards/rewards.sqlite
+EnvironmentFile=/etc/nova-nchat/rollout
+EnvironmentFile=-/etc/nova/updates.env
+ReadOnlyPaths=-/var/lib/nova/updates
+LoadCredential=adc.json:/etc/nova-nchat/adc.json
+ExecStart=/usr/bin/env GOOGLE_APPLICATION_CREDENTIALS=${CREDENTIALS_DIRECTORY}/adc.json /opt/node-v24.24.0-linux-x64/bin/node --max-old-space-size=112 server/nchat.cjs
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=40s
+UMask=0007
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+InaccessiblePaths=/etc/nova-billing /var/lib/nova-billing /etc/nova-avatar /etc/nova-world
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+MemoryHigh=144M
+MemoryMax=192M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target

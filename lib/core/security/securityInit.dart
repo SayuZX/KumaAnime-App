@@ -6,66 +6,58 @@ import 'package:kumaanime/core/security/checks/antiDebugCheck.dart';
 import 'package:kumaanime/core/security/checks/copyrightCheck.dart';
 import 'package:kumaanime/core/security/checks/integrityCheck.dart';
 import 'package:kumaanime/core/security/checks/tokenCheck.dart';
-import 'package:kumaanime/core/security/security_manager.dart';
 import 'package:kumaanime/core/security/securityBindings.dart';
 
 class SecurityInit {
   static final ValueNotifier<bool> verified = ValueNotifier<bool>(false);
+  static int failCount = 0;
 
   static bool get isVerified => verified.value;
 
   static Timer? _timer;
 
-  static Future<void> initialize() async {
-    // Always set to true initially to allow app to start
-    verified.value = true;
+  static Future<bool> initialize() async {
+    verified.value = false;
+    failCount = 0;
 
-    if (!Platform.isAndroid || kDebugMode) {
-      try {
-        await SecurityManager.initialize().timeout(
-          const Duration(seconds: 5),
-          onTimeout: () {
-            // Timeout is okay, just log it
-          },
-        );
-      } catch (e) {
-        // Ignore errors in debug mode
-      }
-      return;
+    if (!Platform.isAndroid) {
+      verified.value = true;
+      return true;
+    }
+
+    if (kDebugMode) {
+      verified.value = true;
+      return true;
     }
 
     try {
-      await SecurityManager.initialize().timeout(
-        const Duration(seconds: 5),
-        onTimeout: () {
-          // Continue without security manager if timeout
-        },
-      );
-
-      verified.value = _runChecks();
+      final ok = _runChecks();
+      verified.value = ok;
 
       _timer?.cancel();
-      _timer = Timer.periodic(const Duration(minutes: 5), (_) {
-        final ok = _runChecks();
-        if (verified.value != ok) verified.value = ok;
+      _timer = Timer.periodic(const Duration(minutes: 2), (_) {
+        final cur = _runChecks();
+        if (!cur) failCount++;
+        if (verified.value != cur) verified.value = cur;
       });
-    } catch (e) {
-      // On error, still allow the app to run but log the issue
-      verified.value = true;
+      return ok;
+    } catch (_) {
+      verified.value = false;
+      return false;
     }
   }
 
   static bool _runChecks() {
     try {
-      if (!SecurityBindings.load()) return true; // Changed to true to not block
-      if (!IntegrityCheck.verify()) return true;
-      if (!CopyrightCheck.verify()) return true;
-      if (!TokenCheck.verify()) return true;
-      if (!AntiDebugCheck.verify()) return true;
+      if (!SecurityBindings.load()) return false;
+      if (SecurityBindings.integrityOk() == 0) return false;
+      if (!IntegrityCheck.verify()) return false;
+      if (!CopyrightCheck.verify()) return false;
+      if (!TokenCheck.verify()) return false;
+      if (!AntiDebugCheck.verify()) return false;
       return true;
-    } catch (e) {
-      // On any error, return true to allow app to continue
-      return true;
+    } catch (_) {
+      return false;
     }
   }
 

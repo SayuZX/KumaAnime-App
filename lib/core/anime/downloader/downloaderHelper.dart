@@ -10,7 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/ui/models/notification.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 
 class DownloaderHelper {
   static final _idSet = <int>{};
@@ -38,7 +38,7 @@ class DownloaderHelper {
     }
 
     if (status.isDenied) {
-      showToast("Provide storage access for downloading!");
+      AppNotification.warning("Provide storage access for downloading!");
       return (await fileAccessPermission.request()).isGranted;
     } else {
       return true;

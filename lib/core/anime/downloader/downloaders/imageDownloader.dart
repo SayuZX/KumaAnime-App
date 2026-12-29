@@ -12,7 +12,7 @@ class ImageDownloader extends BaseDownloader {
     try {
       final ext = helper.extractExtension(task.url);
       final fileName = task.fileName.substring(
-          0, task.fileName.length - "-Banner".length); // jst to remove the 'banner' suffix from anime_name-banner
+          0, task.fileName.length - "-Banner".length);
       final outDir = await helper.makeDirectory(
         fileName: fileName,
         isImage: true,

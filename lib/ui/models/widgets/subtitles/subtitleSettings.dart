@@ -1,7 +1,7 @@
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:kumaanime/core/commons/extensions.dart';
 
@@ -24,6 +24,10 @@ class SubtitleSettings {
   final double offset; // in seconds
   final String defaultLanguage;
 
+  /// Honour the font/colour/weight embedded in the subtitle file (ASS styles)
+  /// instead of forcing the app-wide look.
+  final bool useEmbeddedStyles;
+
   const SubtitleSettings({
     this.backgroundColor = Colors.black,
     this.backgroundTransparency = 0,
@@ -38,6 +42,7 @@ class SubtitleSettings {
     this.opacity = 1.0,
     this.offset = 0.0,
     this.defaultLanguage = "Indonesia",
+    this.useEmbeddedStyles = true,
   });
 
   SubtitleSettings copyWith({
@@ -54,6 +59,7 @@ class SubtitleSettings {
     double? opacity,
     double? offset,
     String? defaultLanguage,
+    bool? useEmbeddedStyles,
   }) {
     return SubtitleSettings(
       textColor: textColor ?? this.textColor,
@@ -69,6 +75,7 @@ class SubtitleSettings {
       opacity: opacity ?? this.opacity,
       offset: offset ?? this.offset,
       defaultLanguage: defaultLanguage ?? this.defaultLanguage,
+      useEmbeddedStyles: useEmbeddedStyles ?? this.useEmbeddedStyles,
     );
   }
 
@@ -87,6 +94,7 @@ class SubtitleSettings {
       'opacity': opacity,
       'offset': offset,
       'defaultLanguage': defaultLanguage,
+      'useEmbeddedStyles': useEmbeddedStyles,
     };
   }
 
@@ -95,16 +103,17 @@ class SubtitleSettings {
       textColor: Color(map['textColor'] as int? ?? Colors.white.toInt()),
       strokeColor: Color(map['strokeColor'] as int? ?? Colors.black.toInt()),
       backgroundColor: Color((map['backgroundColor'] ?? Colors.black.toInt()) as int),
-      fontFamily: map['fontFamily'] != null ? map['fontFamily'] as String : "Rubik",
-      strokeWidth: (map['strokeWidth'] ?? 1.1) as double,
-      fontSize: (map['fontSize'] ?? 24) as double,
-      bottomMargin: (map['bottomMargin'] ?? 30) as double,
-      backgroundTransparency: (map['backgroundTransparency'] ?? 0) as double,
+      fontFamily: map['fontFamily'] as String? ?? 'Rubik',
+      strokeWidth: (map['strokeWidth'] as num?)?.toDouble() ?? 1.1,
+      fontSize: (map['fontSize'] as num?)?.toDouble() ?? 24,
+      bottomMargin: (map['bottomMargin'] as num?)?.toDouble() ?? 30,
+      backgroundTransparency: (map['backgroundTransparency'] as num?)?.toDouble() ?? 0,
       bold: (map['bold'] ?? false) as bool,
       enableShadows: (map['enableShadows'] ?? true) as bool,
-      opacity: (map['opacity'] ?? 1.0) as double,
-      offset: (map['offset'] ?? 0.0) as double,
+      opacity: (map['opacity'] as num?)?.toDouble() ?? 1,
+      offset: (map['offset'] as num?)?.toDouble() ?? 0,
       defaultLanguage: (map['defaultLanguage'] ?? "Indonesia") as String,
+      useEmbeddedStyles: (map['useEmbeddedStyles'] ?? true) as bool,
     );
   }
 

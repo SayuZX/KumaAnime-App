@@ -1,16 +1,14 @@
 import 'dart:math';
-import 'dart:ui';
 
-import 'package:kumaanime/ui/models/widgets/backButton.dart';
-
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/database/anilist/queries.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
-import 'package:kumaanime/ui/pages/settingPages/common.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/ui/models/widgets/skeletons/skeletons.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class UserStats extends StatefulWidget {
   final UserModal userModal;
@@ -21,393 +19,183 @@ class UserStats extends StatefulWidget {
 }
 
 class _UserStatsState extends State<UserStats> {
+  AnilistUserStats? _stats;
+  bool _failed = false;
+  Future<String?>? _banner;
+
   @override
   void initState() {
-    user = widget.userModal;
-    fetchUserStats();
     super.initState();
+    _load();
   }
 
-  Future<void> fetchUserStats() async {
+  Future<void> _load() async {
+    if (_failed) setState(() => _failed = false);
     try {
-      final res = await AnilistQueries().getUserStats(user.name);
-      final genreRes = res.genres.isNotEmpty ? await AnilistQueries().getGenreThumbnail(res.genres[0].genre) : [];
+      final queries = AnilistQueries();
+      final result = await queries.getUserStats(widget.userModal.name);
+      if (!mounted) return;
       setState(() {
-        stats = res;
-        genreThumbnail = genreRes.isNotEmpty ? genreRes[Random().nextInt(genreRes.length)] : null;
-        timeSpent = convertMinutes(res.minutesWatched);
+        _stats = result;
+        if (result.genres.isNotEmpty) {
+          _banner = queries.getGenreThumbnail(result.genres.first.genre).then(
+              (images) => images.isEmpty ? null : images[Random().nextInt(images.length)]);
+        }
       });
-    } catch (err) {
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _failed = true);
       if (currentUserSettings?.showErrors ?? false) {
-        floatingSnackBar(err.toString());
+        AppNotification.error(error.toString());
       }
     }
   }
 
-  late UserModal user;
-  String? genreThumbnail;
-  AnilistUserStats? stats;
-
-  ({int minutes, int hours, int days, int months, int years})? timeSpent;
-
-  TextStyle textStyle(double fontSize, {bool bold = false, String fontFamily = "NotoSans"}) => TextStyle(
-        color: appTheme.textMainColor,
-        fontFamily: fontFamily,
-        fontSize: fontSize,
-        fontWeight: bold ? FontWeight.bold : null,
-      );
-
-  ({int minutes, int hours, int days, int months, int years}) convertMinutes(int minutes) {
-    int minutesInYear = 60 * 24 * 365;
-    int minutesInMonth = 60 * 24 * 30;
-    int minutesInDay = 60 * 24;
-    int minutesInHour = 60;
-
-    int years = minutes ~/ minutesInYear;
-    int months = (minutes % minutesInYear) ~/ minutesInMonth;
-    int days = ((minutes % minutesInYear) % minutesInMonth) ~/ minutesInDay;
-    int hours = (((minutes % minutesInYear) % minutesInMonth) % minutesInDay) ~/ minutesInHour;
-    int remainingMinutes = (((minutes % minutesInYear) % minutesInMonth) % minutesInDay) % minutesInHour;
-
-    return (minutes: remainingMinutes, hours: hours, days: days, months: months, years: years);
+  void _showTime(AppLocalizations loc, int minutes) {
+    const day = 60 * 24;
+    const month = day * 30;
+    const year = day * 365;
+    showDialog<void>(context: context, builder: (context) => AlertDialog(
+      backgroundColor: AppTokens.sheet,
+      content: Text(loc.stTimeSpentDetail(minutes ~/ year, minutes % year ~/ month,
+          minutes % year % month ~/ day, minutes % day ~/ 60, minutes % 60),
+          style: AppTypography.body),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(loc.stAight))],
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
+    final stats = _stats;
     return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
-      appBar: AppBar(
-        leading: KumaBackButton(),
-        backgroundColor: appTheme.backgroundColor,
-        title: Text(
-          loc.stStats,
-          style: TextStyle(color: appTheme.textMainColor, fontSize: 25),
-        ),
+      backgroundColor: palette.background,
+      appBar: FluentAppBar(title: loc.stStats),
+      body: SafeArea(
+        top: false,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 880 && MediaQuery.textScalerOf(context).scale(15) <= 20;
+          final limit = wide ? 1120 : 720;
+          final inset = ((constraints.maxWidth - limit) / 2)
+              .clamp(AppSpacing.gutter(constraints.maxWidth), double.infinity);
+          final padding = EdgeInsets.fromLTRB(inset, AppSpacing.md, inset, AppSpacing.xxl);
+          if (_failed) {
+            return ListView(padding: padding, children: [
+              AppSurface(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(children: [
+                  Text(loc.stateErrorGeneric, style: palette.typography.bodyStrong),
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton.secondary(label: loc.retry, icon: AppIcons.refresh, onPressed: _load),
+                ]),
+              ),
+            ]);
+          }
+          if (stats == null) return const StatsPageSkeleton();
+          final profile = AppEntrance(index: 0, child: _profile(loc, stats));
+          final genres = _genres(loc, stats.genres);
+          return Padding(
+            padding: padding,
+            child: wide ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 2, child: SingleChildScrollView(child: profile)),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(flex: 3, child: CustomScrollView(slivers: [genres])),
+            ]) : CustomScrollView(slivers: [
+              SliverToBoxAdapter(child: profile),
+              SliverPadding(padding: const EdgeInsets.only(top: AppSpacing.md), sliver: genres),
+            ]),
+          );
+        }),
       ),
-      body: stats != null
-          ? Container(
-              padding: pagePadding(context).copyWith(top: 0),
-              child: Container(
-                margin:
-                    EdgeInsets.only(top: 30, left: 15, right: 15, bottom: MediaQuery.of(context).padding.bottom + 10),
-                child: MediaQuery.sizeOf(context).width < 1200
-                    ? SingleChildScrollView(
-                        child: Column(
-                          children: [_profileSection(false, loc), _tableSection(loc)],
-                        ),
-                      )
-                    : Row(
-                        // crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 2, child: _profileSection(true, loc)),
-                          Expanded(flex: 3, child: SingleChildScrollView(child: _tableSection(loc))),
-                        ],
-                      ),
-              ),
-            )
-          : Center(
-              child: KumaAnimeLoading(
-                color: appTheme.accentColor,
-              ),
+    );
+  }
+
+  Widget _profile(AppLocalizations loc, AnilistUserStats stats) {
+    final user = widget.userModal;
+    final genre = stats.genres.firstOrNull;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AppSurface(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            FluentAvatar(
+              userId: user.id == storedUserData?.id ? SocialService.instance.uid : null,
+              onProfile: true,
+              draftPhoto: true,
+              avatar: user.avatar ?? '',
+              name: user.name,
+              size: 56,
             ),
-    );
+            const SizedBox(width: AppSpacing.md),
+            Expanded(child: Text(user.name, style: AppTypography.title)),
+          ]),
+          Divider(height: AppSpacing.xxl, color: AppTokens.stroke),
+          _stat(loc.stAnimesWatched, '${stats.notInPlanned}'),
+          _stat(loc.stEpisodesWatched, '${stats.episodesWatched}'),
+          Row(children: [
+            Expanded(child: _stat(loc.stTotalTime, loc.stMinutesValue(stats.minutesWatched))),
+            AppIconButton(icon: AppIcons.informationCircle, tooltip: loc.stTotalTime,
+                onPressed: () => _showTime(loc, stats.minutesWatched)),
+          ]),
+        ]),
+      ),
+      FluentOverline(loc.stMostWatchedGenre, padding: const EdgeInsets.fromLTRB(4, 16, 4, 8)),
+      AppSurface(
+        color: Color.alphaBlend(AppTokens.accentSoft, AppTokens.layer),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_banner != null) FutureBuilder<String?>(
+            future: _banner,
+            builder: (context, snapshot) {
+              final image = fluentImageProvider(snapshot.data);
+              if (image == null) return const SizedBox.shrink();
+              return Image(image: image, height: 104, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink());
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(genre?.genre ?? loc.stNoGenreData, style: AppTypography.title),
+              if (genre != null) ...[
+                _stat(loc.stWatchedLabel, '${genre.count}'),
+                _stat(loc.stTimeSpent, loc.stMinValue(genre.minutesWatched)),
+              ],
+            ]),
+          ),
+        ]),
+      ),
+    ]);
   }
 
-  Column _tableSection(AppLocalizations loc) {
-    return Column(
-      children: [
-        Container(
-          margin: EdgeInsets.only(top: 35),
-          decoration: BoxDecoration(
-              // color: appTheme.backgroundSubColor,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: appTheme.textMainColor.withAlpha(30))),
-          child: Column(
-            children: [
-              Container(
-                padding: EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  // color: appTheme.accentColor.withAlpha(30),
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        loc.stGenre,
-                        style: textStyle(18, bold: true, ).copyWith(color: appTheme.accentColor),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        loc.stWatched,
-                        textAlign: TextAlign.center,
-                        style: textStyle(18, bold: true, ).copyWith(color: appTheme.accentColor),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        loc.stMinutes,
-                        textAlign: TextAlign.right,
-                        style: textStyle(18, bold: true, ).copyWith(color: appTheme.accentColor),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              ListView.builder(
-                shrinkWrap: true,
-                physics: NeverScrollableScrollPhysics(),
-                itemCount: stats?.genres.length ?? 0,
-                itemBuilder: (context, index) {
-                  final genre = stats!.genres[index];
-                  final isLast = index == stats!.genres.length - 1;
+  Widget _stat(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+    child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: AppSpacing.sm, children: [
+      Text(label, style: AppTypography.bodySub),
+      Text(value, style: AppTypography.bodyStrong),
+    ]),
+  );
 
-                  return Container(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: isLast ? Colors.transparent : appTheme.textMainColor.withAlpha(30),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  genre.genre,
-                                  style: textStyle(17, bold: true),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              "${genre.count}",
-                              textAlign: TextAlign.center,
-                              style: textStyle(17, bold: true),
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            genre.minutesWatched.toString(),
-                            textAlign: TextAlign.right,
-                            style: textStyle(17, bold: true).copyWith(color: appTheme.textMainColor),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Column _profileSection(bool center, AppLocalizations loc) {
-    return Column(
-      mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start,
-      children: [
-        Container(
-          alignment: Alignment.center,
-          child: CircleAvatar(
-            backgroundImage: user.avatar != null
-                ? NetworkImage(user.avatar!)
-                : AssetImage('lib/assets/images/chisato_AI.jpg') as ImageProvider,
-            backgroundColor: Colors.grey,
-            radius: 50,
-          ),
-        ),
-        Container(
-          alignment: Alignment.center,
-          padding: const EdgeInsets.only(top: 15),
-          child: Text(
-            "${user.name}",
-            style: textStyle(22, bold: true),
-          ),
-        ),
-        Container(
-          margin: EdgeInsets.only(top: 30),
-          child: Text(
-            loc.stStats,
-            style: textStyle(23, bold: true, ),
-          ),
-        ),
-        Container(
-          padding: EdgeInsets.only(top: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    loc.stAnimesWatched,
-                    style: textStyle(18, bold: true),
-                  ),
-                  Text(
-                    "${stats!.notInPlanned}",
-                    style: textStyle(18),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    loc.stEpisodesWatched,
-                    style: textStyle(18, bold: true),
-                  ),
-                  Text(
-                    "${stats!.episodesWatched}",
-                    style: textStyle(18),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    loc.stTotalTime,
-                    style: textStyle(18, bold: true),
-                  ),
-                  Text(
-                    loc.stMinutesValue(stats!.minutesWatched),
-                    style: textStyle(17),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          actions: [
-                            TextButton(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                },
-                                child: Text(loc.stAight))
-                          ],
-                          content: Text(
-                            loc.stTimeSpentDetail(timeSpent!.years, timeSpent!.months, timeSpent!.days,
-                                timeSpent!.hours, timeSpent!.minutes),
-                            style: textStyle(18),
-                          ),
-                        ),
-                      );
-                    },
-                    child: Icon(
-                      Icons.info_outline_rounded,
-                      color: appTheme.textMainColor,
-                      size: 18,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Container(
-          padding: EdgeInsets.only(top: 30),
-          child: Text(
-            loc.stMostWatchedGenre,
-            style: textStyle(23, bold: true, ),
-          ),
-        ),
-        Container(
-          padding: EdgeInsets.only(top: 20),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 1.3, sigmaY: 1.3),
-                child: Container(
-                  width: 400,
-                  height: 150,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(15),
-                    image: DecorationImage(
-                      image: genreThumbnail != null
-                          ? NetworkImage(genreThumbnail!)
-                          : AssetImage('lib/assets/images/chisato.jpeg') as ImageProvider,
-                      fit: BoxFit.cover,
-                      opacity: 0.55,
-                    ),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.all(15),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        stats?.genres.isNotEmpty == true ? stats!.genres.first.genre : loc.stNoGenreData,
-                        style: textStyle(35, bold: true),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                      SizedBox(height: 8),
-                      if (stats?.genres.isNotEmpty == true) ...[
-                        _buildStatRow(
-                          loc.stWatchedLabel,
-                          "${stats!.genres.first.count}",
-                        ),
-                        SizedBox(height: 4),
-                        _buildStatRow(
-                          loc.stTimeSpent,
-                          loc.stMinValue(stats!.genres.first.minutesWatched),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatRow(String label, String value) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          style: textStyle(18, bold: true),
-        ),
-        Text(
-          value,
-          style: textStyle(17),
-        ),
-      ],
+  Widget _genres(AppLocalizations loc, List<GenreWatchStats> genres) {
+    return SliverList.builder(
+      itemCount: genres.isEmpty ? 0 : genres.length + 1,
+      itemBuilder: (context, index) {
+        final genre = index == 0 ? null : genres[index - 1];
+        final style = genre == null ? AppTypography.caption : AppTypography.bodyStrong;
+        return AppSurface(
+          margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.md),
+          color: genre == null ? AppTokens.layerAlt : AppTokens.layer,
+          radius: AppRadius.md,
+          child: Row(children: [
+            Expanded(flex: 3, child: Text(genre?.genre ?? loc.stGenre, style: style)),
+            Expanded(flex: 2, child: Text(genre == null ? loc.stWatched : '${genre.count}',
+                style: style, textAlign: TextAlign.center)),
+            Expanded(flex: 2, child: Text(genre == null ? loc.stMinutes : '${genre.minutesWatched}',
+                style: style, textAlign: TextAlign.end)),
+          ]),
+        );
+      },
     );
   }
 }

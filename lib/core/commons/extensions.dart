@@ -1,5 +1,5 @@
 import 'package:kumaanime/core/anime/downloader/types.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 extension ColorExtensions on Color {
   String toHexString() {

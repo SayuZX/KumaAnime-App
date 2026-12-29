@@ -1,0 +1,18 @@
+import 'package:flutter/foundation.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+
+abstract final class ProfileDecorationFlags {
+  static final _settings = NChatSettings.instance;
+  static final _base = Listenable.merge([
+    _settings.changes('disableDecorations'),
+    _settings.changes('dataSaver'),
+  ]);
+  static final avatar = Listenable.merge([
+    _base,
+    _settings.changes('disableAvatarAnimation'),
+  ]);
+  static final effects = Listenable.merge([
+    _base,
+    _settings.changes('disableProfileEffects'),
+  ]);
+}

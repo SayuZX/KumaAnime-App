@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'package:kumaanime/core/audio/fx/audioFxSettings.dart';
 import 'package:kumaanime/core/commons/extractQuality.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class Player extends StatelessWidget {
   late final VideoController controller;
@@ -22,7 +23,8 @@ abstract class VideoController {
   Future<void> pause();
 
   // initiate a source
-  Future<void> initiateVideo(String url, {Map<String, String>? headers = null, bool offline = false});
+  Future<void> initiateVideo(String url,
+      {Map<String, String>? headers = null, bool offline = false});
 
   /// Retuns the Widget of the player
   Widget getWidget();
@@ -64,7 +66,7 @@ abstract class VideoController {
   /// Total duration of the video in milliseconds
   int? get duration;
 
-  /// Buffered duration, in milliseconds. Returns null for windows
+  /// End of the buffered range, in seconds, matching the seek bar.
   int? get buffered;
 
   /// Volume level, a value between 0 and 1
@@ -78,7 +80,16 @@ abstract class VideoController {
 
   // List<QualityStream> get qualities;
 
-  void setAudioTrack(AudioStream aud);
+  /// Tracks exposed by the loaded backend, not guesses from language labels.
+  Future<List<AudioStream>> getAudioTracks();
 
-  void setQuality(QualityStream qs);
+  AudioStream? get selectedAudioTrack;
+
+  /// Completes only after the backend accepts the requested track.
+  Future<void> setAudioTrack(AudioStream aud);
+
+  Future<void> setQuality(QualityStream qs);
+
+  /// Apply the Kuma Audio FX chain to the live playback pipeline
+  void applyAudioFx(AudioFxSettings settings);
 }

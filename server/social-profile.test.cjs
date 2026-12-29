@@ -1,0 +1,340 @@
+'use strict';
+
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {mkdtempSync, rmSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const {join} = require('node:path');
+const {openStore} = require('./nova-store.cjs');
+const {runProfile} = require('./social-profile.cjs');
+const {readData, commitData} = require('./nova-access.cjs');
+
+const claims = uid => ({uid, firebase: {sign_in_provider: 'password'}});
+const denied = result => assert.rejects(result, {code: 'permission-denied'});
+const invalid = result => assert.rejects(result, {code: 'invalid-argument'});
+const shared = {type: 'anime', ref: '11', title: 'River', poster: '', source: 'anilist', url: ''};
+const wish = {shared, privacy: 'private', collection: 'weekend', progress: 3, total: 5, favorite: true};
+const post = {privacy: 'public', body: 'first', shared: null, media: null, pinned: false};
+
+async function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'nova-social-profile-'));
+  const db = openStore(join(dir, 'store.sqlite'));
+  t.after(async () => {
+    await db.terminate();
+    rmSync(dir, {recursive: true, force: true});
+  });
+  const seed = (path, data) => db.doc(path).set(data);
+  const command = (viewer, action, data = {}) => runProfile(db, claims(viewer), {owner: viewer, uid: 'a', action, ...data});
+  const owner = (action, data) => command('a', action, data);
+  const reader = (action, data) => command('b', action, data);
+  for (const uid of ['a', 'b', 'c']) await seed(`users/${uid}`, {uid, role: 'member', anonymous: false});
+  return {seed, db, owner, reader, command};
+}
+
+test('reads require the actual member and never mutate versions or consume write limits', async t => {
+  const {db, owner, reader, command} = await setup(t);
+  await assert.rejects(runProfile(db, {}, {uid: 'a', owner: 'a', action: 'board'}), {code: 'unauthenticated'});
+  await denied(command('b', 'board', {owner: 'a'}));
+  await denied(command('b', 'wishlist', {owner: 'a', favorite: true}));
+  const p = await owner('savePost', post);
+  await owner('saveWish', {...wish, privacy: 'public'});
+  const user = db.doc('users/a');
+  const revision = (await user.get()).get('socialRevision');
+  const before = (await db.doc('nchat_limits/a').get()).data();
+  for (const call of [owner, reader]) {
+    assert.equal((await call('board')).items[0].id, p.id);
+    assert.deepEqual((await call('comments', {id: p.id})).items, []);
+    assert.equal((await call('wishlist', {favorite: true})).items[0].shared.title, shared.title);
+    assert.equal((await call('access')).wishlistPrivacy, true);
+  }
+  assert.deepEqual((await user.get()).get('socialRevision'), revision);
+  assert.deepEqual((await db.doc('nchat_limits/a').get()).data(), before);
+  assert.equal((await db.doc('nchat_limits/b').get()).exists, false);
+  await user.update({standing: 'suspended'});
+  await denied(owner('board'));
+  await denied(reader('wishlist'));
+});
+
+test('lost post acknowledgements can be retried without duplicates or overwriting a newer edit', async t => {
+  const {owner, reader, db} = await setup(t);
+  const draft = {...post, clientPostId: 'a'.repeat(20), body: '  Across the river  '};
+  const original = await owner('savePost', draft);
+  assert.deepEqual(await owner('savePost', draft), original);
+  await assert.rejects(owner('savePost', {...draft, privacy: 'private'}), {code: 'aborted'});
+  await invalid(owner('savePost', {...draft, clientPostId: '../invalid'}));
+  await denied(reader('savePost', draft));
+  const edit = {...post, ...original, body: 'Beyond the river', pinned: true};
+  const saved = await owner('savePost', edit);
+  assert.deepEqual(await owner('savePost', edit), saved);
+  assert.equal(saved.version, 2);
+  await assert.rejects(owner('savePost', draft), {code: 'aborted'});
+  const path = db.doc(`users/a/profileBoard/${original.id}`);
+  await path.update({privateNote: 'owner data'});
+  const rows = (await reader('board')).items;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].body, edit.body);
+  assert.equal(rows[0].privateNote, undefined);
+  await owner('deletePost', saved);
+  assert.deepEqual((await reader('board')).items, []);
+});
+
+test('wishlist sorting, favorites and status honor both profile and item visibility', async t => {
+  const {owner, reader, seed} = await setup(t);
+  for (const [ref, title, privacy, favorite] of [
+    ['1', 'Orchard', 'friends', true], ['2', 'River', 'public', false],
+    ['3', 'Alpine', 'public', true], ['4', 'Horizon', 'private', true],
+  ]) {
+    await owner('saveWish', {...wish, shared: {...shared, ref, title}, privacy, favorite, watchStatus: 'paused'});
+  }
+  await invalid(owner('wishlist', {sort: 'unexpected'}));
+  await invalid(owner('wishlist', {favorite: 'false'}));
+  await invalid(owner('saveWish', {...wish, watchStatus: 'reading'}));
+  const titles = async query => (await reader('wishlist', query)).items.map(item => item.shared.title);
+  assert.deepEqual(await titles({sort: 'titleDesc'}), ['River', 'Alpine']);
+  assert.deepEqual(await titles({favorite: true}), ['Alpine']);
+  await seed('users/a/friends/b', {status: 'accepted'});
+  assert.deepEqual(await titles({sort: 'title', favorite: true}), ['Alpine', 'Orchard']);
+  assert.equal((await reader('wishlist')).items[0].watchStatus, 'paused');
+  await seed('users/a/nchatSettings/account', {values: {wishlistPrivacy: 'nobody'}});
+  await denied(reader('wishlist', {favorite: true}));
+  assert.equal((await owner('wishlist', {favorite: true})).items.length, 3);
+  await seed('users/a/nchatSettings/account', {values: {wishlistPrivacy: 'everyone'}});
+  await seed('users/a/blocks/b', {createdAt: 12});
+  await denied(reader('wishlist', {sort: 'titleDesc'}));
+});
+
+test('a denied slot rolls back the profile and every cosmetic choice in the same commit', async t => {
+  const {seed, db} = await setup(t);
+  await seed('app_config/avatar_decorations', {items: {effect_test: {access: 'free'}, nameplate_test: {access: 'free'}}});
+  const save = avatar => commitData(db, claims('a'), {writes: [{op: 'update', path: 'users/a', data: {
+    displayName: 'Ari', profileSelections: {effect: 'effect_test', nameplate: 'nameplate_test', avatar},
+  }}]});
+  await denied(save('pearl'));
+  assert.equal((await db.doc('users/a').get()).get('displayName'), undefined);
+  assert.equal((await db.doc('avatar_decorations/a').get()).exists, false);
+  assert.equal((await db.doc('avatar_decoration_choices/a').get()).exists, false);
+  await save('cat');
+  assert.equal((await db.doc('users/a').get()).get('displayName'), 'Ari');
+  assert.equal((await db.doc('users/a').get()).get('profileSelections'), undefined);
+  const row = (await db.doc('avatar_decorations/a').get()).data();
+  assert.equal(row.id, 'cat');
+  assert.equal(row.nameplateId, 'nameplate_test');
+  assert.equal(row.effectId, 'effect_test');
+});
+
+test('manual links remain unverified, hidden links stay owner-only, and opting out retires old activity', async t => {
+  const {owner, db} = await setup(t);
+  const save = data => commitData(db, claims('a'), {writes: [{op: 'update', path: 'users/a', data}]});
+  const view = async () => (await readData(db, claims('b'), {path: 'users/a'})).docs[0].data;
+  const link = 'https://example.org/reader';
+  for (const socialLinks of [[link, 'https://EXAMPLE.org/reader'], ['https://127.0.0.1/profile'], ['https://example.org:8443'], ['https://localhost']]) {
+    await invalid(save({socialLinks}));
+  }
+  await save({socialLinks: [link], showSocialLinks: true, shareActivity: true});
+  await owner('activity', {kind: 'listening', title: 'Radio'});
+  const publicView = await view();
+  assert.deepEqual(publicView.socialLinks, [link]);
+  assert.equal(publicView.connections, undefined);
+  assert.equal(publicView.liveActivity.listening.title, 'Radio');
+  await save({showSocialLinks: false, socialLinks: [], shareActivity: false});
+  assert.equal((await view()).socialLinks, undefined);
+  await save({shareActivity: true});
+  assert.equal((await view()).liveActivity, undefined);
+});
+
+test('removing a connection keeps unrelated legacy metadata and rejects a stale card atomically', async t => {
+  const {db} = await setup(t);
+  const old = {platform: 'forum', handle: 'reader', url: 'https://example.org/reader', verified: true};
+  const retained = {...old, handle: 'second', internalNote: 'owner only'};
+  const card = {type: 'forum', label: 'reader', url: old.url, verified: true};
+  const save = data => commitData(db, claims('a'), {writes: [{op: 'update', path: 'users/a', data}]});
+  await db.doc('users/a').update({connections: [old, retained]});
+  await save({removeProfileConnections: [card]});
+  assert.deepEqual((await db.doc('users/a').get()).get('connections'), [retained]);
+  const visible = (await readData(db, claims('b'), {path: 'users/a'})).docs[0].data;
+  assert.deepEqual(visible.connections, [{...old, handle: 'second'}]);
+  await assert.rejects(save({removeProfileConnections: [card], bio: 'not saved'}), {code: 'aborted'});
+  assert.equal((await db.doc('users/a').get()).get('bio'), undefined);
+});
+
+test('a private post can be shared and then withdrawn, and clearing one slot keeps the others', async t => {
+  const {seed, db, owner, reader} = await setup(t);
+  const entry = await owner('savePost', {...post, privacy: 'private'});
+  assert.deepEqual((await reader('board')).items, []);
+  const published = await owner('savePost', {...entry, ...post});
+  assert.deepEqual((await reader('board')).items.map(item => item.id), [entry.id]);
+  await owner('deletePost', published);
+  assert.deepEqual((await reader('board')).items, []);
+  await seed('app_config/avatar_decorations', {items: {effect_test: {access: 'free'}, nameplate_test: {access: 'free'}}});
+  const choose = profileSelections => commitData(db, claims('a'), {writes: [{op: 'update', path: 'users/a', data: {profileSelections}}]});
+  await choose({avatar: 'cat', effect: 'effect_test', nameplate: 'nameplate_test'});
+  await choose({effect: 'none'});
+  const visible = (await db.doc('avatar_decorations/a').get()).data();
+  assert.equal(visible.id, 'cat');
+  assert.equal(visible.nameplateId, 'nameplate_test');
+  assert.equal(visible.effectId, undefined);
+});
+
+test('a stale cosmetic revision cannot overwrite another device or commit a partial rename', async t => {
+  const {db} = await setup(t);
+  const profile = 'users/a';
+  const path = 'avatar_decorations/a';
+  const save = (avatar, version) => commitData(db, claims('a'), {
+    reads: [{path, version}],
+    writes: [{op: 'update', path: profile, data: {displayName: avatar, profileSelections: {avatar}}}],
+  });
+  await save('cat', null);
+  const reader = async () => (await readData(db, claims('a'), {path})).docs[0];
+  const base = await reader();
+  await save('prisma', base.version);
+  await assert.rejects(save('headset', base.version), {code: 'aborted'});
+  assert.equal((await reader()).data.id, 'prisma');
+  assert.equal((await db.doc(profile).get()).get('displayName'), 'prisma');
+});
+
+test('per-item visibility intersects account permissions, exceptions and blocks', async t => {
+  const {seed, reader, owner, db} = await setup(t);
+  await owner('savePost', {...post, privacy: 'private'});
+  const visible = await owner('savePost', {...post, privacy: 'friends', body: 'friends'});
+  await owner('savePost', {...post, pinned: true});
+  assert.deepEqual((await reader('board')).items.map(row => row.body), ['first']);
+  await denied(reader('comment', {id: visible.id, body: 'not yet'}));
+  await seed('users/a/friends/b', {status: 'accepted'});
+  assert.deepEqual((await reader('board')).items.map(row => row.body), ['first', 'friends']);
+  await seed('users/a/nchatSettings/account', {values: {boardPrivacy: 'nobody'}});
+  await denied(reader('board'));
+  await denied(reader('react', {id: visible.id, active: true}));
+  await seed('users/a/nchatSettings/account', {values: {boardPrivacy: 'selected', selected: ['b']}});
+  assert.equal((await reader('access')).boardPrivacy, true);
+  await seed('users/b/blocks/a', {createdAt: 1});
+  assert.equal((await reader('access')).boardPrivacy, false);
+  await denied(reader('board'));
+  await denied(readData(db, claims('b'), {path: `users/a/profileBoard/${visible.id}`}));
+  assert.equal((await owner('board')).items.length, 3);
+});
+
+test('editing or unpinning does not reset reactions or expose a privatized post', async t => {
+  const {owner, reader} = await setup(t);
+  const entry = await owner('savePost', {...post, pinned: true});
+  await reader('react', {id: entry.id, active: true});
+  const updated = await owner('savePost', {...entry, ...post, privacy: 'private', body: 'edited'});
+  assert.deepEqual((await reader('board')).items, []);
+  await denied(reader('comments', {id: updated.id}));
+  await assert.rejects(owner('savePost', {...entry, ...post}), {code: 'aborted'});
+  const [saved] = (await owner('board')).items;
+  assert.equal(saved.reactionCount, 1);
+  assert.equal(saved.pinnedAt, 0);
+  assert.equal(saved.body, 'edited');
+});
+
+test('reaction retries are idempotent, replies are scoped and post removal clears child data', async t => {
+  const {owner, reader, command, db} = await setup(t);
+  const first = await owner('savePost', post);
+  const other = await owner('savePost', post);
+  const {id} = first;
+  await reader('react', {id, active: true});
+  await reader('react', {id, active: true});
+  const entry = (await reader('board')).items.find(row => row.id === id);
+  assert.equal(entry.reactionCount, 1);
+  assert.equal(entry.reacted, true);
+  assert.equal((await owner('board')).items.find(row => row.id === id).reacted, false);
+  const reply = await reader('comment', {id, body: 'thread'});
+  await denied(owner('comment', {id: other.id, parent: reply.id, body: 'wrong post'}));
+  await owner('comment', {id, parent: reply.id, body: 'answer'});
+  await denied(command('c', 'deleteComment', {id, commentId: reply.id}));
+  await denied(reader('deletePost', first));
+  assert.ok((await reader('comments', {id})).items.some(row => row.parent === reply.id));
+  await owner('deletePost', first);
+  await denied(reader('comments', {id}));
+  assert.equal((await db.doc(`users/a/profileBoard/${id}/comments/${reply.id}`).get()).exists, false);
+  assert.equal((await db.doc(`users/a/profileBoard/${id}/reactions/b`).get()).exists, false);
+});
+
+test('moderation references the visible author once and never copies a private post body', async t => {
+  const {owner, reader, db} = await setup(t);
+  const entry = await owner('savePost', post);
+  const comment = await reader('comment', {id: entry.id, body: 'response'});
+  const report = {id: entry.id, reason: 'Spam', target: 'other'};
+  await denied(owner('reportPost', report));
+  await reader('reportPost', report);
+  await reader('reportPost', report);
+  await owner('reportComment', {...report, commentId: comment.id});
+  const rows = (await db.collection('reports').get()).docs.map(d => d.data());
+  assert.deepEqual(rows.map(r => r.target).sort(), ['a', 'b']);
+  assert.ok(rows.every(r => !('body' in r) && r.profileId === 'a' && r.postId === entry.id));
+  await owner('savePost', {...entry, ...post, privacy: 'private'});
+  await denied(reader('reportPost', report));
+});
+
+test('wishlist enforces ownership, progress, versioning, duplicates and privacy changes', async t => {
+  const {owner, reader} = await setup(t);
+  await denied(reader('saveWish', wish));
+  await invalid(owner('saveWish', {...wish, progress: 6}));
+  await invalid(owner('saveWish', {...wish, shared: {...shared, type: 'music', url: 'http://example.test'}}));
+  const first = await owner('saveWish', wish);
+  await assert.rejects(owner('saveWish', wish), {code: 'already-exists'});
+  assert.deepEqual((await reader('wishlist', {favorite: true})).items, []);
+  const update = await owner('saveWish', {...first, ...wish, privacy: 'public', progress: 4});
+  await assert.rejects(owner('saveWish', {...first, ...wish}), {code: 'aborted'});
+  await assert.rejects(owner('deleteWish', first), {code: 'aborted'});
+  const list = await reader('wishlist', {type: 'anime', collection: 'weekend', sort: 'title'});
+  assert.equal(list.items[0].progress, 4);
+  await owner('deleteWish', update);
+  assert.deepEqual((await reader('wishlist')).items, []);
+});
+
+test('wishlist kind filters join both catalogs and Board only accepts canonical playlist references', async t => {
+  const {owner, reader, seed} = await setup(t);
+  const playlist = {...shared, type: 'music', ref: 'PL_fixture', source: 'youtube-playlist', url: 'https://www.youtube.com/playlist?list=PL_fixture'};
+  await invalid(owner('savePost', {...post, shared: {...playlist, ref: 'different'}}));
+  await owner('savePost', {...post, shared: playlist});
+  assert.deepEqual((await reader('board')).items[0].shared, playlist);
+  await owner('saveWish', {...wish, shared: playlist, privacy: 'public'});
+  await owner('saveWish', {...wish, privacy: 'public'});
+  for (const source of ['manga', 'anime']) {
+    await seed(`users/a/profileWishlist/${source.padEnd(20, '1')}`, {
+      ...wish, shared: {...shared, source, type: 'nova'}, type: 'nova', privacy: 'public', updatedAt: 1,
+    });
+  }
+  assert.equal((await reader('wishlist', {kind: 'anime'})).items.length, 2);
+  assert.deepEqual((await reader('wishlist', {kind: 'manga'})).items.map(row => row.shared.source), ['manga']);
+  assert.deepEqual((await reader('wishlist', {kind: 'youtube-playlist'})).items.map(row => row.shared), [playlist]);
+});
+
+test('cursor ties do not lose or repeat pinned items; malformed cursors are rejected', async t => {
+  const {owner, reader} = await setup(t);
+  const ids = new Set();
+  for (let i = 0; i < 26; i++) ids.add((await owner('savePost', {...post, pinned: i % 2 === 0, body: String(i)})).id);
+  const page = await reader('board');
+  assert.ok(page.next);
+  const tail = await reader('board', {after: page.next});
+  assert.equal(tail.next, null);
+  const rows = page.items.concat(tail.items);
+  assert.ok(rows.slice(0, 13).every(row => row.pinned));
+  assert.equal(rows.length, ids.size);
+  assert.deepEqual(new Set(rows.map(row => row.id)), ids);
+  await invalid(reader('board', {after: [0, 0, 'bad']}));
+});
+
+test('live activity requires explicit owner opt-in and cannot inject other profile fields', async t => {
+  const {owner, reader, db} = await setup(t);
+  const activity = {kind: 'watching', title: 'River'};
+  await denied(owner('activity', activity));
+  await db.doc('users/a').update({shareActivity: true});
+  await denied(reader('activity', activity));
+  await invalid(owner('activity', {...activity, kind: 'role'}));
+  await owner('activity', activity);
+  const data = (await db.doc('users/a').get()).data();
+  assert.equal(data.liveActivity.watching.title, activity.title);
+  assert.ok(data.liveActivity.watching.until > Date.now());
+  await owner('activity', {...activity, title: ''});
+  assert.deepEqual((await db.doc('users/a').get()).data().liveActivity, {});
+});
+
+test('mutual friends never return a one-sided contact or unprojected profile metadata', async t => {
+  const {seed, reader} = await setup(t);
+  for (const path of ['a/friends/c', 'b/friends/c', 'b/friends/d']) await seed(`users/${path}`, {status: 'accepted'});
+  assert.deepEqual((await reader('mutual')).items, ['c']);
+  await seed('users/a/nchatSettings/account', {values: {friendsPrivacy: 'nobody'}});
+  await denied(reader('mutual'));
+});

@@ -1,0 +1,74 @@
+'use strict';
+
+const {test, after} = require('node:test');
+const assert = require('node:assert/strict');
+const {mkdtempSync, rmSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const {join} = require('node:path');
+const {openStore} = require('./nova-store.cjs');
+const dir = mkdtempSync(join(tmpdir(), 'nova-friends-'));
+const path = join(dir, 'friends.sqlite');
+process.env.NOVA_DATABASE = path;
+const {db} = require('../functions/lib/src/core/firebase.js');
+const {friendshipChange, friendshipDiscover} = require('../functions/lib/src/friends/callables.js');
+
+after(async () => {
+  await db.terminate();
+  rmSync(dir, {recursive: true, force: true});
+});
+
+const request = (uid, fields) => ({auth: {uid, token: {firebase: {sign_in_provider: 'password'}}}, data: {owner: uid, ...fields}});
+const change = (uid, peer, action) => friendshipChange.run(request(uid, {peer, action}));
+const discover = async (uid, mode, fields = {}) => (await friendshipDiscover.run(request(uid, {mode, ...fields}))).items;
+const seed = (...ids) => Promise.all(ids.map(uid => db.doc(`users/${uid}`).set({
+  uid, displayName: uid, username: uid.toLowerCase(), anonymous: false, avatar: `https://example.org/${uid}`,
+})));
+
+test('crossed invitations settle once, survive a fresh SQLite reader and disappear on block', async () => {
+  await seed('Alice', 'Bob');
+  await assert.rejects(change('Alice', 'Alice', 'send'), /invalid_friend/);
+  const race = await Promise.allSettled([change('Alice', 'Bob', 'send'), change('Bob', 'Alice', 'send')]);
+  assert.equal(race.filter(row => row.status === 'fulfilled').length, 1);
+  const [sender, recipient] = race[0].status === 'fulfilled' ? ['Alice', 'Bob'] : ['Bob', 'Alice'];
+  await change(recipient, sender, 'accept');
+  const reopened = openStore(path);
+  try {
+    for (const [owner, peer] of [['Alice', 'Bob'], ['Bob', 'Alice']]) {
+      assert.equal((await reopened.doc(`users/${owner}/friends/${peer}`).get()).get('status'), 'accepted');
+    }
+  } finally {
+    await reopened.terminate();
+  }
+  assert.equal((await discover('Bob', 'search', {query: '@alice'}))[0].status, 'accepted');
+  await change('Alice', 'Bob', 'block');
+  for (const [owner, peer] of [['Alice', 'Bob'], ['Bob', 'Alice']]) {
+    assert.equal((await db.doc(`users/${owner}/friends/${peer}`).get()).exists, false);
+    assert.deepEqual(await discover(owner, 'search', {query: peer}), []);
+    await assert.rejects(change(owner, peer, 'send'), /friend_unavailable/);
+  }
+  await change('Alice', 'Bob', 'unblock');
+  await assert.rejects(change(sender, recipient, 'send'), /friend_cooldown/);
+});
+
+test('suggestions respect both friend lists, invitation opt-out and changed mutual avatar visibility', async () => {
+  await seed('Dara', 'Eka', 'Fira');
+  await change('Dara', 'Eka', 'send');
+  await change('Eka', 'Dara', 'accept');
+  await change('Fira', 'Eka', 'send');
+  await change('Eka', 'Fira', 'accept');
+  const suggest = async () => (await discover('Dara', 'suggest')).find(row => row.uid === 'Fira');
+  const set = (uid, values) => db.doc(`users/${uid}/nchatSettings/account`).set({values});
+  assert.equal((await suggest()).knownBy, 'Eka');
+  await set('Eka', {friendsPrivacy: 'nobody', avatarPrivacy: 'nobody'});
+  assert.equal((await suggest()).knownBy, '');
+  const [mutual] = await discover('Dara', 'mutual', {peer: 'Fira'});
+  assert.equal(mutual.uid, 'Eka');
+  assert.equal(mutual.avatar, '');
+  await set('Eka', {});
+  await set('Fira', {friendsPrivacy: 'nobody'});
+  assert.equal((await suggest()).knownBy, '');
+  assert.deepEqual(await discover('Dara', 'mutual', {peer: 'Fira'}), []);
+  await set('Fira', {friendPrivacy: 'nobody'});
+  assert.equal(await suggest(), undefined);
+  await assert.rejects(change('Dara', 'Fira', 'send'), /friend_unavailable/);
+});

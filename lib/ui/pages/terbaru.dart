@@ -1,15 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hive/hive.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:pull_to_refresh/pull_to_refresh.dart';
 
-import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/app/values.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/database/anilist/anilist.dart';
-import 'package:kumaanime/ui/models/widgets/cards.dart';
+import 'package:kumaanime/ui/models/widgets/cards/animeCard.dart';
 import 'package:kumaanime/ui/models/widgets/comingSoonOverlay.dart';
 import 'package:kumaanime/ui/models/widgets/header.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -39,8 +39,9 @@ class _TerbaruPageState extends State<TerbaruPage> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
+      backgroundColor: palette.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -48,9 +49,9 @@ class _TerbaruPageState extends State<TerbaruPage> with SingleTickerProviderStat
               buildHeader(AppLocalizations.of(context).navUpdates, context),
             TabBar(
               controller: _tabController,
-              indicatorColor: appTheme.accentColor,
-              labelColor: appTheme.accentColor,
-              unselectedLabelColor: appTheme.textSubColor,
+              indicatorColor: palette.accent,
+              labelColor: palette.accent,
+              unselectedLabelColor: palette.textSub,
               tabs: [
                 Tab(text: AppLocalizations.of(context).tabTerbaruEpisodes),
                 Tab(text: AppLocalizations.of(context).tabTerbaruAnime),
@@ -351,74 +352,27 @@ class _TerbaruTabContentState extends State<TerbaruTabContent> {
     return null;
   }
 
-  Widget _buildSkeletonList() {
-    final isDesktop = Platform.isWindows || Platform.isLinux;
-    return GridView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 180,
-        mainAxisExtent: isDesktop ? 260 : 220,
-        mainAxisSpacing: 15,
-      ),
-      itemCount: 10,
-      itemBuilder: (context, index) => _buildShimmerCard(),
-    );
-  }
-
-  Widget _buildShimmerCard() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 5),
-      decoration: BoxDecoration(
-        color: appTheme.backgroundSubColor.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            height: 12,
-            width: 80,
-            margin: const EdgeInsets.only(left: 8),
-            color: Colors.grey.withValues(alpha: 0.15),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            height: 10,
-            width: 50,
-            margin: const EdgeInsets.only(left: 8, bottom: 8),
-            color: Colors.grey.withValues(alpha: 0.1),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildSkeletonList() => const KumaShimmer(
+    child: CustomScrollView(slivers: [CatalogSliverSkeleton()]),
+  );
 
   Widget _buildErrorState() {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.error_outline_rounded, size: 50, color: appTheme.textSubColor),
+          Icon(Icons.error_outline_rounded, size: 50, color: AppTokens.textSub),
           const SizedBox(height: 12),
           Text(
             AppLocalizations.of(context).stateError,
-            style: TextStyle(color: appTheme.textMainColor, fontSize: 16),
+            style: TextStyle(color: AppTokens.text, fontSize: 16),
           ),
           const SizedBox(height: 16),
           ElevatedButton(
             onPressed: () => _fetchData(refresh: true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: appTheme.accentColor,
-              foregroundColor: appTheme.onAccent,
+              backgroundColor: AppTokens.accent,
+              foregroundColor: AppTokens.onAccent,
             ),
             child: Text(AppLocalizations.of(context).btnRetry),
           ),
@@ -432,23 +386,23 @@ class _TerbaruTabContentState extends State<TerbaruTabContent> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.wifi_off_rounded, size: 55, color: appTheme.textSubColor),
+          Icon(Icons.wifi_off_rounded, size: 55, color: AppTokens.textSub),
           const SizedBox(height: 12),
           Text(
             AppLocalizations.of(context).stateOffline,
-            style: TextStyle(color: appTheme.textMainColor, fontSize: 16, fontWeight: FontWeight.bold),
+            style: TextStyle(color: AppTokens.text, fontSize: 16, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
           Text(
             AppLocalizations.of(context).stateOfflineSub,
-            style: TextStyle(color: appTheme.textSubColor, fontSize: 13),
+            style: TextStyle(color: AppTokens.textSub, fontSize: 13),
           ),
           const SizedBox(height: 20),
           ElevatedButton(
             onPressed: () => _fetchData(refresh: true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: appTheme.accentColor,
-              foregroundColor: appTheme.onAccent,
+              backgroundColor: AppTokens.accent,
+              foregroundColor: AppTokens.onAccent,
             ),
             child: Text(AppLocalizations.of(context).btnRetry),
           ),
@@ -459,6 +413,7 @@ class _TerbaruTabContentState extends State<TerbaruTabContent> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final isManga = widget.type == "new_manga";
     final mangaComingSoon = isManga && AppValues.mangaComingSoon;
 
@@ -490,59 +445,33 @@ class _TerbaruTabContentState extends State<TerbaruTabContent> {
           onRefresh: () => _fetchData(refresh: true),
           onLoading: () => _fetchData(refresh: false),
           header: WaterDropMaterialHeader(
-            backgroundColor: appTheme.backgroundSubColor,
-            color: appTheme.accentColor,
+            backgroundColor: palette.layer,
+            color: palette.accent,
           ),
           child: _items.isEmpty
               ? Center(
                   child: Text(
                     AppLocalizations.of(context).stateEmpty,
-                    style: TextStyle(color: appTheme.textSubColor, fontSize: 14),
+                    style: TextStyle(color: palette.textSub, fontSize: 14),
                   ),
                 )
               : GridView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 180,
-                    mainAxisExtent: isDesktop ? 260 : 220,
-                    mainAxisSpacing: 15,
-                  ),
+                  gridDelegate: CatalogGrid(context),
                   itemCount: _items.length,
                   itemBuilder: (context, index) {
                     final item = _items[index];
-                    return Stack(
-                      children: [
-                        Cards.animeCard(
-                          item['id'] as int,
-                          item['title'] as String,
-                          item['cover'] as String,
-                          rating: item['rating'] as double?,
-                          isAnime: !mangaComingSoon,
-                          isMobile: !isDesktop,
-                          subText: item['subText'] as String?,
-                          subIcon: item['subText'] != null ? Icons.access_time_rounded : null,
-                        ),
-                        if (item['badgeText'] != null)
-                          Positioned(
-                            top: 8,
-                            left: 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: appTheme.accentColor,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                item['badgeText'] as String,
-                                style: TextStyle(
-                                  color: appTheme.onAccent,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                    return AnimeCard(
+                      id: item['id'] as int,
+                      title: item['title'] as String,
+                      imageUrl: item['cover'] as String,
+                      rating: item['rating'] as double?,
+                      isAnime: !mangaComingSoon,
+                      isMobile: !isDesktop,
+                      subText: item['subText'] as String?,
+                      subIcon: item['subText'] != null ? Icons.access_time_rounded : null,
+                      badge: item['badgeText'] as String?,
+                      afterNavigation: null,
                     );
                   },
                 ),
@@ -553,11 +482,11 @@ class _TerbaruTabContentState extends State<TerbaruTabContent> {
             left: 0,
             right: 0,
             child: Container(
-              color: Colors.redAccent,
+              color: palette.accent,
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
                 AppLocalizations.of(context).stateOfflineCacheAlert,
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+                style: TextStyle(color: palette.onAccent, fontSize: 12),
                 textAlign: TextAlign.center,
               ),
             ),

@@ -49,7 +49,6 @@ class HomePageList {
   final Map<String, String?> title;
   final int id;
   final int? totalEpisodes;
-  final int? watchedEpisodeCount;
 
   HomePageList({
     required this.coverImage,
@@ -57,6 +56,5 @@ class HomePageList {
     required this.title,
     required this.id,
     this.totalEpisodes,
-    this.watchedEpisodeCount,
   });
 }

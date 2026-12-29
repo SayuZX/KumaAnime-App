@@ -15,14 +15,10 @@ abstract class BaseDownloader {
 
   Future<void> onCancel();
 
-  /// If the item is in this class, it's default state is definitely downloading
   DownloadStatus _status = DownloadStatus.downloading;
-
-  /// The current download state
   @nonVirtual
   DownloadStatus get status => _status;
 
-  // The download helper instance ofcourse
   DownloaderHelper helper = DownloaderHelper();
 
   Completer? _completer;
@@ -35,7 +31,6 @@ abstract class BaseDownloader {
     _completer = c;
   }
 
-  // Timer to kill the Isolate after pausing for n duration
   Timer? _timer;
 
   @nonVirtual
@@ -88,9 +83,6 @@ abstract class BaseDownloader {
         ));
   }
 
-  /// Set up the isolate ports for communicating with main thread.
-  /// This method also sets up the listeners for commands from the [Downloader]
-  /// and performs necessary changes to downloading states
   @nonVirtual
   Future<void> setUpPorts(DownloadTaskIsolate task) async {
     final rp = ReceivePort();

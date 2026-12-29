@@ -1,0 +1,528 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {once} = require('node:events');
+const {createHash, randomBytes, randomUUID, createCipheriv, createDecipheriv, generateKeyPairSync} = require('node:crypto');
+const {DatabaseSync} = require('node:sqlite');
+const {mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, rmSync} = require('node:fs');
+const {join, resolve} = require('node:path');
+const {tmpdir} = require('node:os');
+const {createRequire} = require('node:module');
+const {setTimeout: delay} = require('node:timers/promises');
+const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
+const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const isolated = /^127\.0\.0\.1:\d+$/.test(emulator) && process.env.GCLOUD_PROJECT === 'demo-nova-nchat';
+const root = mkdtempSync(join(tmpdir(), 'nchat-media-'));
+process.env.NOVA_DATABASE = join(root, 'chat.sqlite');
+process.env.NOVA_NCHAT_OUTBOX = '1';
+const {db, auth} = sdk('./lib/src/core/firebase.js');
+const {gateway} = require('./nchat.cjs');
+const {Timestamp} = require('./nova-access-common.cjs');
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const id = () => randomBytes(16).toString('hex');
+const chunkSize = 16384;
+const integration = (description, fn) => test(description, {skip: !isolated, timeout: 12000}, fn);
+
+test.after(async () => {
+  await db.terminate();
+  rmSync(root, {recursive: true, force: true});
+});
+
+function device(user) {
+  const pair = generateKeyPairSync('x25519');
+  const key = Buffer.from(pair.publicKey.export({format: 'jwk'}).x, 'base64url');
+  return {...user, device: hash(key), publicKey: key.toString('base64'), proof: randomBytes(32).toString('hex')};
+}
+
+async function user(t, role = 'member') {
+  const guest = role === 'guest';
+  const response = await fetch(`http://${emulator}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({returnSecureToken: true,
+      ...(!guest && {email: `${randomUUID()}@example.test`, password: randomUUID()})}),
+  });
+  assert.equal(response.status, 200);
+  const {idToken, localId: uid} = await response.json();
+  t.after(() => auth.deleteUser(uid));
+  await db.doc(`users/${uid}`).create({uid, role, anonymous: guest});
+  return device({uid, idToken});
+}
+
+async function fixture(t, overrides = {}) {
+  const base = join(root, id());
+  const options = {DIR: base, RESERVE_BYTES: 0, CHUNK_SIZE: chunkSize, CLEAN_SECONDS: 60, ...overrides};
+  for (const [key, value] of Object.entries(options)) process.env[`NOVA_MEDIA_${key}`] = String(value);
+  let server, stopLive, endpoint;
+  async function stop() {
+    if (!server) return;
+    stopLive();
+    await new Promise(resolve => server.close(resolve));
+    server = null;
+  }
+  async function start() {
+    ({server, stopLive} = gateway({mode: 'active'}));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    endpoint = `http://127.0.0.1:${server.address().port}/v2`;
+  }
+  await start();
+  t.after(async () => {
+    await stop();
+    for (const key of Object.keys(options)) delete process.env[`NOVA_MEDIA_${key}`];
+  });
+  async function request(actor, path, data, method = 'POST', headers = {}, expected = 200) {
+    const response = await fetch(`${endpoint}/${path}`, {method, headers: {
+      ...(actor && {Authorization: `Bearer ${actor.idToken}`, 'X-Nova-Owner': actor.uid,
+        'X-Nova-Device': actor.device, 'X-Nova-Proof': actor.proof}),
+      'Content-Type': method === 'PUT' ? 'application/octet-stream' : 'application/json', ...headers,
+    }, body: method === 'POST' ? JSON.stringify(data) : data});
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    if (method === 'GET' && response.status === 200) {
+      const bytes = Buffer.from(await response.arrayBuffer());
+      assert.equal(response.headers.get('x-nova-digest'), hash(bytes));
+      assert.equal(expected, response.status);
+      return bytes;
+    }
+    const json = await response.json();
+    assert.equal(response.status, expected, `${path} ${json.error?.code} ${json.error?.message}`);
+    return expected === 200 ? json.result : json.error;
+  }
+  const post = (actor, action, data = {}, code = 200, headers = {}) => request(actor, `media/${action}`, data, 'POST', headers, code);
+  const register = actor => post(actor, 'register', {publicKey: actor.publicKey});
+  const put = (actor, key, index, bytes, code = 200, checksum = hash(bytes)) =>
+    request(actor, `media/${key}/${index}`, bytes, 'PUT', {'X-Nova-Digest': checksum}, code);
+  const get = (actor, key, index, ticket, code = 200) =>
+    request(actor, `media/${key}/${index}`, undefined, 'GET', {'X-Nova-Ticket': ticket}, code);
+  const send = (actor, plan, code = 200, patch = {}) => request(actor, 'nchatMessage', {
+    action: 'send', owner: actor.uid, id: plan.room, clientMessageId: plan.clientMessageId,
+    message: {type: plan.type, mediaUrl: `https://media.nchat.invalid/v1/${plan.id}`, fileSize: plan.size,
+      fileName: 'report.bin', text: 'attachment', mime: plan.mime, mediaQuality: plan.mediaQuality, ...patch},
+  }, 'POST', {}, code);
+  async function chat(actors, kind = 'direct', extra = {}) {
+    const room = id();
+    await db.doc(`chats/${room}`).create({participants: [...new Set(actors.map(a => a.uid))],
+      kind, ownerId: actors[0].uid, ...extra});
+    return room;
+  }
+  const file = key => join(base, 'ciphertext', key);
+  const sql = () => new DatabaseSync(join(base, 'media.sqlite'));
+  return {start, stop, post, register, put, get, send, request, chat, file, sql};
+}
+
+// Transport tests use actual authenticated ciphertext with the same 24-byte
+// nonce and 16-byte tag framing; the Flutter suite covers the NaCl wire codec.
+function seal(key, plain) {
+  const nonce = randomBytes(24);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  return Buffer.concat([nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+}
+function open(key, bytes) {
+  const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 24));
+  cipher.setAuthTag(bytes.subarray(-16));
+  return Buffer.concat([cipher.update(bytes.subarray(24, -16)), cipher.final()]);
+}
+function transfer(room, actors, options = {}) {
+  const receipts = new Map();
+  const key = randomBytes(32);
+  const size = options.size ?? chunkSize + 87;
+  const source = randomBytes(size);
+  const parts = [];
+  for (let i=0; i<size; i+=chunkSize) parts.push(seal(key, source.subarray(i, i + chunkSize)));
+  const wire = Buffer.concat(parts);
+  const devices = actors.map(actor => {
+    const raw = randomBytes(32);
+    receipts.set(actor.device, raw.toString('hex'));
+    return {uid: actor.uid, device: actor.device, receiptHash: hash(raw),
+      box: seal(key, Buffer.concat([randomBytes(96), raw])).toString('base64')};
+  });
+  const plan = {id: id(), room, type: 'file', mime: 'application/octet-stream', mediaQuality: 'original',
+    size, chunkSize, clientMessageId: randomUUID(), digest: hash(wire), devices, direct: false, ...options};
+  return {plan, parts, wire, source, key, ref: {id: plan.id}, receipt(actor) { return {id: plan.id, receipt: receipts.get(actor.device)}; }};
+}
+async function publish(f, sender, upload) {
+  const {plan, ref, parts} = upload;
+  await f.post(sender, 'begin', plan);
+  for (const [index, part] of parts.entries()) await f.put(sender, plan.id, index, part);
+  assert.equal((await f.post(sender, 'complete', ref)).state, 'ready');
+  return f.send(sender, plan);
+}
+
+integration('owner, profile and session checks bind key registration and keep backup hints private', async t => {
+  const f = await fixture(t);
+  const [a,b,guest] = await Promise.all([user(t), user(t), user(t, 'guest')]);
+  await f.post(null, 'policy', {}, 401);
+  await f.post(guest, 'policy', {}, 403);
+  await f.post(a, 'policy', {}, 403, {'X-Nova-Owner': b.uid});
+  await f.post(a, 'pending', {}, 403);
+  await f.post(a, 'register', {publicKey: b.publicKey}, 400);
+  await f.register(a);
+  await f.register(a);
+  await f.post(a, 'register', {publicKey: a.publicKey}, 403, {'X-Nova-Proof': b.proof});
+  await f.post({...b, device: a.device, proof: a.proof}, 'register', {publicKey: a.publicKey}, 403);
+  await f.post(a, 'pending', {}, 403, {'X-Nova-Proof': b.proof});
+  await f.post(a, 'backupHint', {available: true});
+  assert.equal((await f.post(a, 'backupHint')).available, true);
+  assert.equal((await f.post(b, 'backupHint')).available, false);
+  await f.post(a, 'backupHint', {available: false});
+  assert.equal((await f.post(a, 'backupHint')).available, false);
+  await f.post(a, 'monitor', {}, 403);
+  await db.doc(`users/${a.uid}`).update({role: 'admin'});
+  const monitor = await f.post(a, 'monitor');
+  assert.ok(monitor.capacityBytes >= monitor.freeBytes && monitor.freeBytes > 0);
+  assert.ok(!JSON.stringify(monitor).includes(a.uid));
+  await db.doc(`users/${a.uid}`).update({standing: 'suspended'});
+  await f.post(a, 'pending', {}, 403);
+  await db.doc(`nchat_security/${b.uid}`).set({through: Math.ceil(Date.now() / 1000)});
+  await f.post(b, 'register', {publicKey: b.publicKey}, 401);
+});
+
+integration('offline delivery resumes after restart, publishes once and waits for all devices before deletion', async t => {
+  const f = await fixture(t);
+  const [a,b,c,outsider] = await Promise.all([user(t), user(t), user(t), user(t)]);
+  const phone = device(b), tablet = device(a);
+  const room = await f.chat([a,b,c], 'group', {clanId: id()});
+  await Promise.all([a,b,outsider].map(f.register));
+  assert.equal((await f.post(a, 'recipients', {room})).missing, 1);
+  await f.post(outsider, 'recipients', {room}, 403);
+  await Promise.all([c,phone,tablet].map(f.register));
+  const recipients = [b,phone,tablet,c];
+  const roster = await f.post(a, 'recipients', {room});
+  assert.deepEqual(new Set(roster.devices.map(d => d.device)), new Set(recipients.map(d => d.device)));
+  const {plan, parts, wire, ref, receipt, key, source} = transfer(room, recipients, {direct: true});
+  await f.post(a, 'begin', {...plan, devices: plan.devices.slice(1)}, 412);
+  assert.equal((await f.post(a, 'begin', plan)).state, 'uploading');
+  await f.post(a, 'begin', {...plan, digest: hash('different')}, 409);
+  await f.post(a, 'begin', {...plan, id: id()}, 409);
+  await f.send(a, plan, 412);
+  await f.post(b, 'grant', ref, 412);
+  await f.put(b, plan.id, 0, parts[0], 403);
+  await f.put(a, plan.id, 1, parts[1], 412);
+  await f.put(a, plan.id, 0, parts[0], 400, hash('wrong chunk'));
+  await f.put(a, plan.id, 0, parts[0]);
+  await f.put(a, plan.id, 0, randomBytes(parts[0].length), 409);
+  await f.post(a, 'complete', ref, 412);
+  await f.stop();
+  const orphan = f.file(id());
+  writeFileSync(orphan, randomBytes(33));
+  await f.start();
+  const next = await f.post(a, 'begin', plan);
+  assert.equal(next.next, 1);
+  await f.put(a, plan.id, 0, parts[0]);
+  await f.put(a, plan.id, 1, parts[1]);
+  assert.equal((await f.post(a, 'complete', ref)).state, 'ready');
+  assert.deepEqual(readFileSync(f.file(plan.id)), wire);
+  assert.equal(statSync(f.file(plan.id)).mode & 0o077, 0);
+  assert.equal(existsSync(orphan), false);
+  await f.post(b, 'grant', ref, 412);
+  await f.send(b, plan, 403);
+  await f.send(a, plan, 403, {fileSize: plan.size + 1});
+  await f.send(a, {...plan, clientMessageId: randomUUID()}, 403);
+  await f.send(a, plan, 400, {mediaUrl: ` https://media.nchat.invalid/v1/${plan.id}`});
+  const [first, replay] = await Promise.all([f.send(a, plan), f.send(a, plan)]);
+  assert.equal(first.id, replay.id);
+  assert.equal((await db.doc(`chats/${room}`).get()).get('unread')[b.uid], 1);
+  const path = `chats/${room}/messages/${first.id}`;
+  const record = (await db.doc(path).get()).data();
+  assert.equal(record.noForward, true);
+  const read = await f.request(b, 'data', {path});
+  assert.equal(read.docs[0].data.mime, plan.mime);
+  assert.equal(read.docs[0].data.mediaQuality, 'original');
+  await f.request(b, 'nchatMessage', {action: 'send', owner: b.uid, id: room, clientMessageId: id(),
+    forward: {conversationId: room, messageId: first.id}}, 'POST', {}, 403);
+  const pending = (await f.post(b, 'pending')).items[0];
+  assert.equal(pending.messageId, first.id);
+  assert.equal(pending.fileName, 'report.bin');
+  assert.equal((await f.post(outsider, 'pending')).items.length, 0);
+  await db.doc(`chats/${room}`).update({participants: [a.uid,b.uid,c.uid,outsider.uid]});
+  await f.post(outsider, 'grant', ref, 403);
+  await f.post(outsider, 'resend', ref, 403);
+  const grant = await f.post(b, 'grant', ref);
+  assert.equal(grant.box, plan.devices[0].box);
+  assert.equal(grant.senderKey, a.publicKey);
+  await f.get(phone, plan.id, 0, grant.ticket, 403);
+  await f.post(phone, 'ack', receipt(b), 403);
+  for (const actor of recipients) {
+    const {ticket} = await f.post(actor, 'grant', ref);
+    const chunks = [];
+    for (const index of parts.keys()) chunks.push(open(key, await f.get(actor, plan.id, index, ticket)));
+    assert.deepEqual(Buffer.concat(chunks), source);
+    assert.equal(existsSync(f.file(plan.id)), true);
+    await f.post(actor, 'ack', receipt(actor));
+    await f.post(actor, 'ack', receipt(actor));
+    assert.deepEqual((await f.post(actor, 'pending')).items, []);
+  }
+  const status = await f.post(a, 'status', ref);
+  assert.equal(status.delivered, 4);
+  assert.equal(status.total, 4);
+  assert.equal(status.messageId, first.id);
+  assert.equal(status.state, 'delivered');
+  assert.equal(existsSync(f.file(plan.id)), false);
+  await f.get(b, plan.id, 0, grant.ticket, 404);
+  await f.post(b, 'resend', ref);
+  await f.post(b, 'resend', ref);
+  const requests = (await f.post(a, 'pending')).resends;
+  assert.deepEqual(requests, [{...ref, room, requester: b.uid}]);
+  await f.post(a, 'resendDone', requests[0]);
+  assert.deepEqual((await f.post(a, 'pending')).resends, []);
+});
+
+integration('only the online peer may signal or confirm direct media; decline supports authenticated VPS fallback', async t => {
+  const f = await fixture(t);
+  const [a,b,c] = await Promise.all([user(t), user(t), user(t)]);
+  const room = await f.chat([a,b]);
+  await Promise.all([a,b,c].map(f.register));
+  const upload = transfer(room, [b], {direct: true, size: 55});
+  const {plan, ref, receipt} = upload;
+  assert.equal((await f.post(a, 'begin', plan)).state, 'direct');
+  const offer = (await f.post(b, 'pending')).offers[0];
+  assert.equal(offer.id, plan.id);
+  const grant = await f.post(b, 'grant', ref);
+  assert.equal(grant.ticket, '');
+  assert.equal(grant.messageId, offer.messageId);
+  await f.get(b, plan.id, 0, 'invalid', 404);
+  await f.send(a, plan, 412);
+  const signal = {type: 'offer', sdp: 'v=0\r\n'};
+  const initial = await f.post(a, 'signal', {...ref, signal});
+  assert.deepEqual(await f.post(a, 'signal', {...ref, signal}), initial);
+  await f.post(b, 'signal', {...ref, signal}, 403);
+  await f.post(c, 'signals', {...ref, after: 0}, 403);
+  assert.deepEqual((await f.post(a, 'signals', {...ref, after: 0})).items, []);
+  assert.deepEqual((await f.post(b, 'signals', {...ref, after: 0})).items, [{seq: initial.seq, signal}]);
+  assert.deepEqual((await f.post(b, 'signals', {...ref, after: initial.seq})).items, []);
+  await f.post(b, 'signal', {...ref, signal: {type: 'answer', sdp: 'v=0\r\n'}});
+  await f.post(b, 'signal', {...ref, signal: {type: 'ice', candidate: 'candidate:local', sdpMid: '0', sdpMLineIndex: 0}});
+  await f.post(b, 'ack', {...ref, receipt: hash('wrong')}, 403);
+  await f.post(c, 'ack', receipt(b), 403);
+  assert.equal((await f.post(b, 'ack', receipt(b))).state, 'ready');
+  assert.equal((await f.post(a, 'status', ref)).delivered, 1);
+  assert.equal((await f.post(a, 'fallback', ref)).state, 'ready');
+  await f.post(b, 'signals', {...ref, after: 0}, 412);
+  const message = await f.send(a, plan);
+  assert.equal(message.id, grant.messageId);
+  assert.equal((await f.post(a, 'status', ref)).state, 'delivered');
+  assert.equal(existsSync(f.file(plan.id)), false);
+  const second = transfer(room, [b], {direct: true, size: 44});
+  await f.post(a, 'begin', second.plan);
+  await f.post(b, 'signal', {...second.ref, signal: {type: 'decline'}});
+  assert.equal((await f.post(a, 'signals', {...second.ref, after: 0})).items[0].signal.type, 'decline');
+  assert.equal((await f.post(a, 'fallback', second.ref)).state, 'uploading');
+  await f.post(b, 'ack', second.receipt(b), 412);
+  await f.post(b, 'grant', second.ref, 412);
+  await publish(f, a, second);
+  assert.equal((await f.post(b, 'grant', second.ref)).state, 'published');
+});
+
+integration('download tickets do not bypass blocks, privacy, sender rights, hides, deletion or revoked sessions', async t => {
+  const f = await fixture(t, {TICKET_SECONDS: 1});
+  const [a,b] = await Promise.all([user(t), user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b]);
+  const chat = db.doc(`chats/${room}`);
+  await chat.update({mutedMembers: [a.uid]});
+  await f.post(a, 'recipients', {room}, 403);
+  await chat.update({mutedMembers: []});
+  const upload = transfer(room, [b], {size: 32});
+  const {plan, ref} = upload;
+  const sent = await publish(f, a, upload);
+  const ticket = (await f.post(b, 'grant', ref)).ticket;
+  const block = db.doc(`users/${a.uid}/blocks/${b.uid}`);
+  await block.set({createdAt: Timestamp.now()});
+  await f.get(b, plan.id, 0, ticket, 403);
+  await f.post(a, 'recipients', {room}, 403);
+  assert.deepEqual((await f.post(b, 'pending')).items, []);
+  await block.delete();
+  const privacy = db.doc(`users/${b.uid}/nchatSettings/account`);
+  await privacy.set({values: {messagePrivacy: 'nobody'}});
+  await f.post(b, 'grant', ref, 403);
+  await privacy.delete();
+  const message = chat.collection('messages').doc(sent.id);
+  await message.update({hiddenFor: [b.uid]});
+  await f.post(b, 'grant', ref, 403);
+  await message.update({hiddenFor: []});
+  await chat.update({clearedAt: {[b.uid]: Timestamp.now()}});
+  await f.post(b, 'ack', upload.receipt(b), 403);
+  await f.post(b, 'resend', ref, 403);
+  await chat.update({clearedAt: {}});
+  await delay(1010);
+  assert.equal((await f.get(b, plan.id, 0, ticket, 403)).message, 'media_ticket_expired');
+  const renewed = (await f.post(b, 'grant', ref)).ticket;
+  assert.deepEqual(await f.get(b, plan.id, 0, renewed), upload.wire);
+  await f.request(a, 'nchatMessage', {action: 'delete', id: room, owner: a.uid, ids: [sent.id]});
+  await f.get(b, plan.id, 0, renewed, 403);
+  await f.send(a, plan, 403);
+  await db.doc(`nchat_security/${b.uid}`).set({through: Math.ceil(Date.now() / 1000)});
+  await f.get(b, plan.id, 0, renewed, 401);
+  const roster = await f.post(a, 'recipients', {room});
+  assert.equal(roster.missing, 1);
+  assert.deepEqual(roster.devices, []);
+});
+
+integration('a rejoin cannot restore snapshot access; the worker prunes revoked devices after other ACKs', async t => {
+  const f = await fixture(t);
+  const [a,b,c] = await Promise.all([user(t), user(t), user(t)]);
+  await Promise.all([a,b,c].map(f.register));
+  const room = await f.chat([a,b,c], 'community', {visibility: 'public', publicSlug: 'reading', name: 'Reading'});
+  const upload = transfer(room, [b,c]);
+  await publish(f, a, upload);
+  const ticket = (await f.post(b, 'grant', upload.ref)).ticket;
+  await f.post(c, 'ack', upload.receipt(c));
+  await f.request(b, 'nchatSpace', {action: 'leave', id: room, owner: b.uid});
+  await f.get(b, upload.plan.id, 0, ticket, 403);
+  await f.request(b, 'nchatSpace', {action: 'join', id: room, owner: b.uid});
+  await f.get(b, upload.plan.id, 0, ticket, 403);
+  await f.post(b, 'resend', upload.ref, 403);
+  await f.stop();
+  await f.start();
+  const status = await f.post(a, 'status', upload.ref);
+  assert.equal(status.state, 'delivered');
+  assert.equal(status.total, 1);
+  assert.equal(existsSync(f.file(upload.plan.id)), false);
+});
+
+integration('ciphertext corruption is detected on complete and GET; partial uploads and cancelled files cannot leak', async t => {
+  const f = await fixture(t);
+  const [a,b] = await Promise.all([user(t), user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b]);
+  const upload = transfer(room, [b], {size: 33});
+  await f.post(a, 'begin', upload.plan);
+  await f.put(a, upload.plan.id, 0, randomBytes(upload.wire.length));
+  assert.equal((await f.post(a, 'complete', upload.ref, 412)).message, 'media_integrity');
+  assert.equal((await f.post(a, 'status', upload.ref)).next, 0);
+  await publish(f, a, upload);
+  const ticket = (await f.post(b, 'grant', upload.ref)).ticket;
+  writeFileSync(f.file(upload.plan.id), randomBytes(upload.wire.length));
+  assert.equal((await f.get(b, upload.plan.id, 0, ticket, 412)).message, 'media_integrity');
+  await f.post(a, 'cancel', upload.ref, 412);
+  const partial = transfer(room, [b]);
+  await f.post(a, 'begin', partial.plan);
+  await f.put(a, partial.plan.id, 0, partial.parts[0]);
+  await f.post(b, 'cancel', partial.ref, 403);
+  await f.post(a, 'cancel', partial.ref);
+  assert.equal((await f.post(a, 'cancel', partial.ref)).state, 'cancelled');
+  assert.equal(existsSync(f.file(partial.plan.id)), false);
+  await f.put(a, partial.plan.id, 1, partial.parts[1], 412);
+  assert.equal((await f.post(a, 'begin', partial.plan)).state, 'cancelled');
+  await f.post(a, 'begin', {...partial.plan, id: '../../etc'}, 400);
+});
+
+integration('disk, account and global reservations survive restarts and are released only on cleanup', async t => {
+  const f = await fixture(t, {USER_BYTES: 6000, QUOTA_BYTES: 8000, MAX_BYTES: 6000});
+  const [a,b] = await Promise.all([user(t), user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b]);
+  await f.post(a, 'begin', transfer(room,[b],{size:6001}).plan, 400);
+  const one = transfer(room,[b],{size:4400});
+  const two = transfer(room,[a],{size:4400});
+  await f.post(a, 'begin', one.plan);
+  await f.put(a, one.plan.id, 0, one.parts[0]);
+  await f.stop();
+  await f.start();
+  await f.post(a, 'begin', transfer(room,[b],{size:1700}).plan, 429);
+  await f.post(b, 'begin', two.plan, 429);
+  await f.post(a, 'cancel', one.ref);
+  await f.post(b, 'begin', two.plan);
+  await f.stop();
+  process.env.NOVA_MEDIA_RESERVE_BYTES = String(Number.MAX_SAFE_INTEGER);
+  await f.start();
+  assert.equal((await f.post(a, 'begin', transfer(room,[b],{size:32}).plan, 429)).message, 'media_disk_pressure');
+});
+
+integration('expired and abandoned transfers are collected on restart; crash after publication remains idempotent', async t => {
+  const f = await fixture(t);
+  const [a,b] = await Promise.all([user(t), user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b]);
+  const abandoned = transfer(room,[b]);
+  const expired = transfer(room,[b]);
+  const ready = transfer(room,[b]);
+  await f.post(a, 'begin', abandoned.plan);
+  await f.put(a, abandoned.plan.id, 0, abandoned.parts[0]);
+  await publish(f, a, expired);
+  const sent = await publish(f, a, ready);
+  await f.stop();
+  const sql = f.sql();
+  try {
+    sql.prepare('UPDATE transfers SET deadline=? WHERE id IN (?,?)').run(Date.now()-1, expired.plan.id, abandoned.plan.id);
+    sql.prepare("UPDATE transfers SET state='ready',publishing=1,published=0 WHERE id=?").run(ready.plan.id);
+  } finally { sql.close(); }
+  await f.start();
+  assert.equal((await f.post(a, 'status', abandoned.ref)).state, 'expired');
+  assert.equal((await f.post(b, 'grant', expired.ref, 404)).message, 'media_expired');
+  assert.equal(existsSync(f.file(abandoned.plan.id)), false);
+  assert.equal(existsSync(f.file(expired.plan.id)), false);
+  assert.equal((await f.post(a, 'begin', expired.plan)).state, 'expired');
+  await f.post(b, 'begin', abandoned.plan, 403);
+  await f.post(a, 'begin', {...abandoned.plan, digest: hash('different')}, 409);
+  const extra = device(b);
+  await f.register(extra);
+  await f.post(a, 'begin', abandoned.plan, 412);
+  const chat = db.doc(`chats/${room}`);
+  await chat.update({mutedMembers: [a.uid]});
+  await f.post(a, 'begin', abandoned.plan, 403);
+  await chat.update({mutedMembers: []});
+  await f.stop();
+  const reset = f.sql();
+  try { reset.prepare('DELETE FROM devices WHERE device=?').run(extra.device); }
+  finally { reset.close(); }
+  await f.start();
+  assert.deepEqual(await f.post(a, 'begin', abandoned.plan), {state: 'uploading', next: 0});
+  await publish(f, a, abandoned);
+  assert.deepEqual(readFileSync(f.file(abandoned.plan.id)), abandoned.wire);
+  assert.equal((await f.post(a, 'status', ready.ref)).messageId, sent.id);
+  assert.equal((await f.send(a, ready.plan)).id, sent.id);
+  assert.equal((await f.post(b, 'grant', ready.ref)).state, 'published');
+  await f.post(b, 'resend', expired.ref);
+  assert.equal((await f.post(a, 'pending')).resends[0].id, expired.plan.id);
+});
+
+integration('albums and ordinary links preserve metadata without accepting forged locators or a conflicting operation', async t => {
+  const f = await fixture(t);
+  const [a,b] = await Promise.all([user(t),user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b], 'channel');
+  const photo = transfer(room, [b], {size: 513, type: 'image', mediaQuality: 'hd', mime: 'image/jpeg'});
+  const {plan, parts, ref} = photo;
+  await f.post(a, 'begin', plan);
+  await f.put(a, plan.id, 0, parts[0]);
+  await f.post(a, 'complete', ref);
+  await f.send(a, plan, 400, {albumId: '../bad'});
+  await f.send(a, plan, 400, {mediaQuality: 'original'});
+  await f.send(a, plan, 400, {mime: 'video/mp4'});
+  await f.send(a, plan, 400, {mediaUrl: 'https://MEDIA.NCHAT.INVALID/v1/' + plan.id});
+  const albumId = id();
+  const {id: messageId} = await f.send(a, plan, 200, {albumId, width: 720, height: 1024});
+  const pending = (await f.post(b, 'pending')).items[0];
+  assert.equal(pending.albumId, albumId);
+  assert.equal(pending.width, 720);
+  assert.equal(pending.height, 1024);
+  assert.equal(pending.mime, plan.mime);
+  assert.equal(pending.mediaQuality, 'hd');
+  assert.equal(pending.messageId, messageId);
+  await f.post(b, 'recipients', {room}, 403);
+  const next = transfer(room, [b], {size: 33});
+  await f.post(a, 'begin', next.plan);
+  await f.put(a, next.plan.id, 0, next.wire);
+  await f.post(a, 'complete', next.ref);
+  const legacy = await f.request(a, 'nchatMessage', {id: room, owner: a.uid, action: 'send',
+    clientMessageId: next.plan.clientMessageId, message: {type: 'image', text: '', mediaUrl: 'https://example.test/legacy.jpg'}});
+  await f.send(a, next.plan, 409);
+  const row = (await db.doc(`chats/${room}/messages/${legacy.id}`).get()).data();
+  assert.equal(row.mediaUrl, 'https://example.test/legacy.jpg');
+  await f.post(b, 'grant', next.ref, 412);
+});
+
+integration('per-account bandwidth throttling does not advance offsets or throttle a different sender', async t => {
+  const f = await fixture(t, {USER_BANDWIDTH: 1});
+  const [a,b] = await Promise.all([user(t),user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b]);
+  const first = transfer(room, [b]);
+  const second = transfer(room, [a]);
+  await f.post(a, 'begin', first.plan);
+  await f.post(b, 'begin', second.plan);
+  await f.put(a, first.plan.id, 0, first.parts[0]);
+  assert.equal((await f.put(a, first.plan.id, 1, first.parts[1], 429)).message, 'media_bandwidth');
+  assert.equal((await f.post(a, 'status', first.ref)).next, 1);
+  assert.equal((await f.put(b, second.plan.id, 0, second.parts[0])).next, 1);
+});

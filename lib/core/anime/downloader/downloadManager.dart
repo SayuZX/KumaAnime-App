@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
@@ -11,7 +10,7 @@ import 'package:kumaanime/core/anime/downloader/types.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/downloadHistory.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 
 /// Manages and Keeps track of downloads.
 class DownloadManager {
@@ -19,8 +18,10 @@ class DownloadManager {
   factory DownloadManager() => _instance;
   
   DownloadManager._internal() {
-    _loadQueueFromDatabase();
+    _queueReady = _loadQueueFromDatabase();
   }
+
+  late final Future<void> _queueReady;
 
   /// The currently downloading items (includes queue)
   static final List<DownloadItem> _downloadingItems = [];
@@ -40,41 +41,46 @@ class DownloadManager {
         await DownloadHistory.initBox();
       }
       final historyItems = DownloadHistory.getDownloadHistory(status: null);
+      final ids = _downloadingItems.map((item) => item.id).toSet();
       for (final item in historyItems) {
-        if (item.status != DownloadStatus.completed && item.status != DownloadStatus.cancelled) {
-          if (_downloadingItems.any((it) => it.id == item.id)) continue;
-
-          final dlItem = DownloadItem(
-            id: item.id,
-            url: item.url,
-            status: item.status,
-            fileName: item.fileName,
-            customHeaders: item.headers ?? const {},
-            progress: 0,
-            lastDownloadedPart: item.lastDownloadedPart,
-            animeName: item.animeName,
-            episodeTitle: item.episodeTitle,
-            resolution: item.resolution,
-            serverName: item.serverName,
-            fallbackUrls: item.fallbackUrls,
-            fallbackHeaders: item.fallbackHeaders,
-            totalSize: item.totalSize ?? -1,
-          );
-
-          if (item.filePath != null && item.totalSize != null && item.totalSize! > 0) {
-            final file = File(item.filePath!);
-            if (file.existsSync()) {
-              final len = file.lengthSync();
-              dlItem.progress = ((len / item.totalSize!) * 100).toInt().clamp(0, 100);
-              dlItem.lastDownloadedPart = len;
-            }
-          }
-
-          _downloadingItems.add(dlItem);
-          downloadsCount.value++;
-        }
+        if (item.status == DownloadStatus.completed || item.status == DownloadStatus.cancelled) continue;
+        if (!ids.add(item.id)) continue;
+        _downloadingItems.add(_restoreItem(item));
       }
+      downloadsCount.value = _downloadingItems.length;
     } catch (_) {}
+  }
+
+  DownloadItem _restoreItem(DownloadHistoryItem item) {
+    final path = item.filePath;
+    final totalSize = item.totalSize ?? -1;
+    var progress = 0;
+    var lastPart = item.lastDownloadedPart;
+    if (path != null && totalSize > 0) {
+      try {
+        final length = File(path).lengthSync();
+        progress = ((length / totalSize) * 100).toInt().clamp(0, 100);
+        lastPart = length;
+      } on FileSystemException {
+        // A removed or inaccessible file must not prevent restoring the rest of the queue.
+      }
+    }
+    return DownloadItem(
+      id: item.id,
+      url: item.url,
+      status: item.status,
+      fileName: item.fileName,
+      customHeaders: item.headers ?? const {},
+      progress: progress,
+      lastDownloadedPart: lastPart,
+      animeName: item.animeName,
+      episodeTitle: item.episodeTitle,
+      resolution: item.resolution,
+      serverName: item.serverName,
+      fallbackUrls: item.fallbackUrls,
+      fallbackHeaders: item.fallbackHeaders,
+      totalSize: totalSize,
+    );
   }
 
   /// The queue is managed from [Downloader] class
@@ -108,11 +114,12 @@ class DownloadManager {
     String? serverName,
   }) async {
     if (!(await DownloaderHelper().checkAndRequestPermission())) {
-      floatingSnackBar("Allow 'All files access' to download files.");
+      AppNotification.warning("Allow 'All files access' to download files.");
       Logs.downloader.log("Storage permission not granted. Rejecting download request...");
       return;
     }
 
+    await _queueReady;
     final existing = _downloadingItems.firstWhereOrNull((it) => it.fileName == filename);
     if (existing != null) {
       if (existing.status == DownloadStatus.failed || existing.status == DownloadStatus.cancelled) {
@@ -120,7 +127,7 @@ class DownloadManager {
         existing.progress = 0;
         await _downloader.startDownload(existing);
       } else {
-        floatingSnackBar("This episode is already in the download queue!");
+        AppNotification.info("This episode is already in the download queue!");
       }
       return;
     }
@@ -144,25 +151,7 @@ class DownloadManager {
       fallbackHeaders: fallbackHeaders,
     );
 
-    await DownloadHistory.saveItem(DownloadHistoryItem(
-      id: id,
-      status: DownloadStatus.queued,
-      timestamp: DateTime.now().millisecondsSinceEpoch,
-      filePath: null,
-      url: url,
-      headers: customHeaders,
-      fileName: filename,
-      size: 0,
-      lastDownloadedPart: null,
-      animeName: animeName,
-      episodeTitle: episodeTitle,
-      resolution: resolution,
-      serverName: serverName,
-      fallbackUrls: fallbackUrls,
-      fallbackHeaders: fallbackHeaders,
-    ));
-
-    await _downloader.startDownload(item);
+    await _saveAndStart(item);
   }
 
   void cancelDownload(int id) {
@@ -178,28 +167,32 @@ class DownloadManager {
   }
 
   Future<void> retryDownload(int id) async {
+    await _queueReady;
     final item = _downloadingItems.firstWhereOrNull((it) => it.id == id);
-    if (item != null) {
-      item.status = DownloadStatus.queued;
-      item.progress = 0;
-      await DownloadHistory.saveItem(DownloadHistoryItem(
-        id: item.id,
-        status: DownloadStatus.queued,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-        filePath: null,
-        url: item.url,
-        headers: item.customHeaders,
-        fileName: item.fileName,
-        size: 0,
-        lastDownloadedPart: null,
-        animeName: item.animeName,
-        episodeTitle: item.episodeTitle,
-        resolution: item.resolution,
-        serverName: item.serverName,
-        fallbackUrls: item.fallbackUrls,
-        fallbackHeaders: item.fallbackHeaders,
-      ));
-      await _downloader.startDownload(item);
-    }
+    if (item == null) return;
+    item.status = DownloadStatus.queued;
+    item.progress = 0;
+    await _saveAndStart(item);
+  }
+
+  Future<void> _saveAndStart(DownloadItem item) async {
+    await DownloadHistory.saveItem(DownloadHistoryItem(
+      id: item.id,
+      status: DownloadStatus.queued,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      filePath: null,
+      url: item.url,
+      headers: item.customHeaders,
+      fileName: item.fileName,
+      size: 0,
+      lastDownloadedPart: null,
+      animeName: item.animeName,
+      episodeTitle: item.episodeTitle,
+      resolution: item.resolution,
+      serverName: item.serverName,
+      fallbackUrls: item.fallbackUrls,
+      fallbackHeaders: item.fallbackHeaders,
+    ));
+    await _downloader.startDownload(item);
   }
 }

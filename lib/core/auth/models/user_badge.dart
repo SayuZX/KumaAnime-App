@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum UserBadge {
   betaTester('BETA_TESTER', 'Beta Tester', Color(0xFF9C27B0), Icons.bug_report),
@@ -10,16 +10,16 @@ enum UserBadge {
   vip('VIP', 'VIP', Color(0xFFFFD700), Icons.star),
   donator('DONATOR', 'Donator', Color(0xFF00BCD4), Icons.volunteer_activism);
 
-  final String firestoreKey;
+  final String storageKey;
   final String displayLabel;
   final Color color;
   final IconData icon;
 
-  const UserBadge(this.firestoreKey, this.displayLabel, this.color, this.icon);
+  const UserBadge(this.storageKey, this.displayLabel, this.color, this.icon);
 
   static UserBadge? fromString(String key) {
     try {
-      return UserBadge.values.firstWhere((b) => b.firestoreKey == key);
+      return UserBadge.values.firstWhere((b) => b.storageKey == key);
     } catch (_) {
       return null;
     }

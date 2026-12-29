@@ -1,468 +1,376 @@
 import 'dart:io';
-import 'dart:math';
 
-import 'package:kumaanime/ui/models/widgets/backButton.dart';
-
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:kumaanime/core/anime/downloader/downloadManager.dart';
 import 'package:kumaanime/core/anime/downloader/types.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/commons/extensions.dart';
 import 'package:kumaanime/core/data/downloadHistory.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/settings/androidLogsPage.dart';
+import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
+import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/models/playerControllers/betterPlayer.dart';
 import 'package:kumaanime/ui/models/playerControllers/fvp.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/models/widgets/fileExplorer.dart';
 import 'package:kumaanime/ui/pages/settingPages/logs.dart';
 import 'package:kumaanime/ui/pages/watch.dart';
-import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 class DownloadsPage extends StatefulWidget {
-  const DownloadsPage({super.key});
+  const DownloadsPage({super.key}) : _android = false;
+  const DownloadsPage.android({super.key}) : _android = true;
+
+  final bool _android;
 
   @override
   State<DownloadsPage> createState() => _DownloadsPageState();
 }
 
-class _DownloadsPageState extends State<DownloadsPage> with TickerProviderStateMixin {
+class _DownloadsPageState extends State<DownloadsPage> with SingleTickerProviderStateMixin {
+  final _manager = DownloadManager();
+  late final _tabs = TabController(length: 3, vsync: this,
+    animationDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppAnimations.normal);
+
   @override
-  initState() {
-    _tabController = TabController(length: 3, vsync: this);
-    super.initState();
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
   }
 
-  late final TabController _tabController;
-  // int dc = 0;
-
-  final DownloadManager _dm = DownloadManager();
-
-  final _boxListenable = DownloadHistory.listenable;
-
-  Future<void> _deleteDownload(String filePath, int? id) async {
-    if (id != null) await DownloadHistory.removeItem(id);
-    final file = File(filePath);
-    if (await file.exists()) {
-      await file.delete();
+  void _logs() {
+    if (widget._android) {
+      AndroidRoutes.push(context, const AndroidLogsPage(initialTab: 1));
+    } else {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => LogScreen(initialTabBarIndex: 1)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     return Scaffold(
-        floatingActionButton: kDebugMode
-            ? FloatingActionButton(
-                onPressed: () {
-                  // final url =
-                  //     "https://vault-14.kwikie.ru/stream/14/04/949408bf3775e6800948c22550842b1147995c801349d3de960e76760b81de14/uwu.m3u8";
-                  // DownloadManager().addDownloadTask(url, "Down$dc");
-                  final id = Random().nextInt(6969);
-                  DownloadManager().addDownloadTask("", "mock_${id}", mock: true);
-                  setState(() {});
-                },
-                child: Icon(Icons.download),
-              )
-            : null,
-        appBar: AppBar(
-          title: Text(
-            loc.dlTitle,
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24),
+      backgroundColor: palette.background,
+      appBar: FluentAppBar(
+        title: loc.dlTitle,
+        actions: [
+          AppIconButton(
+            icon: AppIcons.workHistory,
+            tooltip: loc.dlLogsTooltip,
+            size: 48,
+            onPressed: _logs,
           ),
-          leading: KumaBackButton(size: 28),
-          actions: [
-            // if (kDebugMode)
-            IconButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (context) => LogScreen(
-                        initialTabBarIndex: 1,
-                      ))),
-              icon: Icon(
-                Icons.book_rounded,
-                size: 28,
-                color: appTheme.textMainColor,
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(children: [
+          TabBar(
+            controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.center,
+            labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            labelStyle: palette.typography.bodyStrong,
+            labelColor: palette.accent,
+            unselectedLabelColor: palette.textSub,
+            dividerColor: palette.stroke,
+            indicatorColor: palette.accent,
+            tabs: [
+              ValueListenableBuilder<int>(
+                valueListenable: DownloadManager.downloadsCount,
+                builder: (context, count, _) => Tab(text: count > 0 ? '${loc.dlActive} ($count)' : loc.dlActive),
               ),
-              tooltip: loc.dlLogsTooltip,
-            ),
-          ],
-          surfaceTintColor: Colors.transparent,
-          backgroundColor: appTheme.backgroundColor,
-        ),
-        body: Container(
-          // padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-          child: Column(
-            children: [
-              TabBar(
-                controller: _tabController,
-                tabAlignment: TabAlignment.center,
-                isScrollable: true,
-                indicatorColor: appTheme.accentColor,
-                overlayColor: WidgetStatePropertyAll(appTheme.accentColor.withValues(alpha: 0.3)),
-                labelColor: appTheme.textMainColor,
-                unselectedLabelColor: appTheme.textSubColor,
-                labelStyle: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  ),
-                tabs: [_tabBarItem(loc.dlTabActive), _tabBarItem(loc.dlTabHistory), _tabBarItem(loc.dlTabDownloads)],
-              ),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(
-                      left: MediaQuery.paddingOf(context).left, right: MediaQuery.paddingOf(context).right),
-                  child: TabBarView(controller: _tabController, children: [
-                    _buildActive(),
-                    _buildHistory(),
-                    _buildDownloads(),
-                  ]),
-                ),
-              ),
+              Tab(text: loc.dlCompleted),
+              Tab(text: loc.dlBrowse),
             ],
           ),
-        ));
+          Expanded(child: TabBarView(controller: _tabs, children: [
+            _ActiveTab(manager: _manager, showCompleted: () => _tabs.animateTo(1)),
+            _CompletedTab(android: widget._android, browse: () => _tabs.animateTo(2)),
+            const FileExplorer(),
+          ])),
+        ]),
+      ),
+    );
   }
+}
 
-  Widget _buildActive() {
+class _ActiveTab extends StatelessWidget {
+  const _ActiveTab({required this.manager, required this.showCompleted});
+  final DownloadManager manager;
+  final VoidCallback showCompleted;
+
+  @override
+  Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    return ValueListenableBuilder(
+    return ValueListenableBuilder<int>(
       valueListenable: DownloadManager.downloadsCount,
-      builder: (ctx, val, child) => (val == 0)
-          ? Center(
-              child: Text(loc.dlStartDownload),
+      builder: (context, count, _) {
+        final items = DownloadManager.downloadingItems;
+        return items.isEmpty
+          ? AndroidStateView.empty(
+              key: const ValueKey('empty'), title: loc.dlNoActive,
+              compact: true, scrollable: true, actionLabel: loc.dlCompleted,
+              onAction: () async => showCompleted(),
             )
-          : ListView.builder(
-              itemCount: DownloadManager.downloadsCount.value,
-              // itemCount: dc,
-              padding: EdgeInsets.only(top: 16),
-              itemBuilder: (context, index) {
-                // final it = DownloadItem(
-                //     id: dc,
-                //     url: "",
-                //     status: DownloadStatus.downloading,
-                //     fileName: "That Time I Got Reincarnated as a Slime EP ${"$dc".padLeft(2, '0')}");
-                // return _downloadItem(it);
-                return _downloadItem(DownloadManager.downloadingItems[index]);
-              },
-            ),
+          : _DownloadList(
+              key: const ValueKey('queue'),
+              itemCount: items.length,
+              itemBuilder: (context, i) => _ActiveDownloadCard(
+                key: ValueKey(items[i].id), item: items[i], manager: manager,
+              ),
+            );
+      },
     );
   }
+}
 
-  Widget _buildHistory() {
+class _CompletedTab extends StatelessWidget {
+  const _CompletedTab({required this.android, required this.browse});
+  final bool android;
+  final VoidCallback browse;
+
+  @override
+  Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     return ValueListenableBuilder(
-        valueListenable: _boxListenable,
-        builder: (context, box, child) {
-          final values = DownloadHistory.getDownloadHistory(status: DownloadStatus.completed);
-          return values.length == 0
-              ? Center(
-                  child: Text(loc.dlEmptyHistory),
+      valueListenable: DownloadHistory.listenable,
+      builder: (context, _, __) {
+        final items = DownloadHistory.getDownloadHistory()
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        return AppSwap(child: items.isEmpty
+          ? AndroidStateView.empty(
+              key: const ValueKey('empty'), title: loc.dlNoCompleted,
+              compact: true, scrollable: true, actionLabel: loc.dlBrowse,
+              onAction: () async => browse(),
+            )
+          : _DownloadList(
+              key: const ValueKey('completed'), itemCount: items.length,
+              itemBuilder: (context, i) => DownloadEntry(
+                key: ValueKey(items[i].id), item: items[i], android: android, canDelete: true,
+              ),
+            ));
+      },
+    );
+  }
+}
+
+class _DownloadList extends StatelessWidget {
+  const _DownloadList({super.key, required this.itemCount, required this.itemBuilder});
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: ListView.separated(
+          padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 24),
+          itemCount: itemCount,
+          separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.md),
+          itemBuilder: itemBuilder,
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveDownloadCard extends StatelessWidget {
+  const _ActiveDownloadCard({super.key, required this.item, required this.manager});
+  final DownloadItem item;
+  final DownloadManager manager;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appColors;
+    final loc = AppLocalizations.of(context);
+    final title = item.animeName != null && item.episodeTitle != null
+        ? '${item.animeName} · ${item.episodeTitle}'
+        : item.animeName ?? item.episodeTitle ?? item.fileName;
+    final info = [item.resolution, item.serverName].whereType<String>().join(' · ');
+    return AppSurface(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: palette.typography.bodyStrong, maxLines: 2, overflow: TextOverflow.ellipsis),
+        if (info.isNotEmpty) Text(info, style: palette.typography.caption),
+        const SizedBox(height: AppSpacing.sm),
+        ValueListenableBuilder<int>(
+          valueListenable: item.progressNotifier,
+          builder: (context, progress, _) => Row(children: [
+            Expanded(child: FluentProgressBar(value: progress / 100, height: 6)),
+            const SizedBox(width: AppSpacing.md),
+            Text('$progress%', style: palette.typography.bodyStrong),
+          ]),
+        ),
+        ValueListenableBuilder<DownloadStatus>(
+          valueListenable: item.statusNotifier,
+          builder: (context, status, _) {
+            final paused = status == DownloadStatus.paused;
+            final failed = status == DownloadStatus.failed;
+            final label = switch (status) {
+              DownloadStatus.downloading => loc.dlActive,
+              DownloadStatus.paused => loc.dlPause,
+              DownloadStatus.cancelled => loc.monStatusCancelled,
+              DownloadStatus.failed => loc.monStatusFailed,
+              DownloadStatus.completed => loc.dlCompleted,
+              DownloadStatus.queued => loc.queuedDownloads,
+            };
+            return Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: palette.typography.caption.copyWith(
+                  color: failed ? palette.danger : paused ? palette.warning : palette.textSub,
+                )),
+                if (status == DownloadStatus.downloading)
+                  ListenableBuilder(
+                    listenable: Listenable.merge([item.speedNotifier, item.etaNotifier]),
+                    builder: (context, _) {
+                      final metrics = [
+                        if (item.speed > 0) loc.dlSpeed((item.speed / 1048576).toStringAsFixed(1)),
+                        if (item.eta >= 0) loc.dlEta(item.eta),
+                      ];
+                      return metrics.isEmpty ? const SizedBox.shrink()
+                          : Text(metrics.join(' · '), style: palette.typography.caption);
+                    },
+                  ),
+              ])),
+              if (failed)
+                AppIconButton(
+                  tooltip: loc.dlRetry, icon: AppIcons.refresh, size: 48, tonal: true,
+                  onPressed: () => manager.retryDownload(item.id),
                 )
-              : ListView.builder(
-                  itemCount: values.length,
-                  padding: EdgeInsets.only(top: 16),
-                  itemBuilder: (context, index) {
-                    return _downloadedItem(values[index]);
-                  },
-                );
-        });
-  }
-
-  Widget _buildDownloads() {
-    return FileExplorer();
-  }
-
-  Container _tabBarItem(String label) {
-    return Container(
-      alignment: Alignment.center,
-      height: 50,
-      child: Text(
-        label,
-        style: TextStyle(
-          fontWeight: FontWeight.w700,
-          fontSize: 17,
-        ),
-      ),
-    );
-  }
-
-  Widget _downloadedItem(DownloadHistoryItem item) {
-    final loc = AppLocalizations.of(context);
-    return Container(
-      decoration: BoxDecoration(color: appTheme.backgroundSubColor, borderRadius: BorderRadius.circular(12)),
-      padding: EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-      margin: EdgeInsets.all(8),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 1,
-            child: Container(
-              child: Icon(
-                Icons.play_arrow_rounded,
-                size: 35,
+              else
+                AppIconButton(
+                  tooltip: paused ? loc.dlResume : loc.dlPause,
+                  icon: paused ? AppIcons.play : AppIcons.pause,
+                  size: 48, tonal: true,
+                  onPressed: () => paused ? manager.resumeDownload(item.id) : manager.pauseDownload(item.id),
+                ),
+              const SizedBox(width: AppSpacing.sm),
+              AppIconButton(
+                tooltip: loc.dlCancel, icon: AppIcons.cancel01, size: 48,
+                onPressed: () => manager.cancelDownload(item.id),
               ),
-              padding: EdgeInsets.all(16),
-              margin: EdgeInsets.only(right: 15),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                color: appTheme.backgroundColor.withAlpha(130),
-              ),
-            ),
-          ),
-          Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.fileName,
-                    style: _titleStyle(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Text(
-                      item.status.name + loc.dlDownloadSize(_toMegs(item.size)),
-                      style: TextStyle(color: appTheme.textSubColor),
-                    ),
-                  ),
-                  Container(
-                    padding: EdgeInsets.only(right: 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: IconButton.filled(
-                              onPressed: () => _playVideo(item.filePath!),
-                              icon: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.open_in_new),
-                                  Text(
-                                    loc.dlOpen,
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.bold, color: appTheme.onAccent),
-                                  )
-                                ],
-                              ),
-                              style: _iconButtonStyle(),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: IconButton.filled(
-                            onPressed: () => _deleteDialog(item.filePath!, item.id),
-                            icon: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.delete),
-                                Text(
-                                  loc.dlDelete,
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.bold, color: appTheme.onAccent),
-                                ),
-                              ],
-                            ),
-                            style: _iconButtonStyle(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                ],
-              )),
-        ],
-      ),
-    );
-  }
-
-  void _deleteDialog(String filepath, int? id) {
-    final loc = AppLocalizations.of(context);
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(loc.dlDeleteTitle),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-            },
-            child: Text(loc.dlNo),
-          ),
-          TextButton(
-            onPressed: () async {
-              await _deleteDownload(filepath, id);
-              Navigator.pop(context);
-            },
-            style: TextButton.styleFrom(
-              backgroundColor: appTheme.accentColor,
-              foregroundColor: appTheme.onAccent,
-            ),
-            child: Text(loc.dlYes),
-          ),
-        ],
-        content: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Text(loc.dlDeleteConfirm(filepath.split("/").last)),
+            ]);
+          },
         ),
-      ),
+      ]),
     );
   }
+}
 
-  void _playVideo(String filepath) {
-    if (!File(filepath).existsSync()) {
-      floatingSnackBar(AppLocalizations.of(context).dlFileNotFound);
+class DownloadEntry extends StatelessWidget {
+  const DownloadEntry({super.key, required this.item, required this.android, this.canDelete = false});
+  final DownloadHistoryItem item;
+  final bool android;
+  final bool canDelete;
+
+  Future<void> _open(BuildContext context) async {
+    final filepath = item.filePath;
+    if (filepath == null || !await File(filepath).exists()) {
+      if (context.mounted) {
+        AppNotification.error(AppLocalizations.of(context).dlFileNotFound);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final dot = item.fileName.lastIndexOf('.');
+    final filename = dot > 0 ? item.fileName.substring(0, dot) : item.fileName;
+    if (android) {
+      await AndroidRoutes.openLocalFile(context, filepath, filename);
       return;
     }
     final controller = Platform.isAndroid ? BetterPlayerWrapper() : FvpWrapper();
-    final filename = filepath.split("/").last.split(".").first;
-    final filenameSplit = filename.split(" EP ");
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => MultiProvider(
-          providers: [
-            ChangeNotifierProvider(
-              create: (context) => PlayerDataProvider(
-                initialStreams: [],
-                initialStream: VideoStream(quality: "default", url: filepath, server: "local", backup: false),
-                epLinks: [], // doesnt matter
-                showTitle: filenameSplit.first,
-                showId: 0, // doesnt matter
-                selectedSource: "default", //doesnt matter
-                startIndex: 0, // does matter! [change with episode number, need to fw download methods]
-                altDatabases: [], // doesnt matter
-                preferDubs: false, // doesnt matter
-                lastWatchDuration: null, // does matter!
-              ),
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (context) => MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (context) => PlayerDataProvider(
+              initialStreams: [],
+              initialStream: VideoStream(quality: 'default', url: filepath, server: 'local', backup: false),
+              epLinks: [],
+              showTitle: filename.split(' EP ').first,
+              showId: 0,
+              selectedSource: 'default',
+              startIndex: 0,
+              altDatabases: [],
+              preferDubs: false,
+              lastWatchDuration: null,
             ),
-            ChangeNotifierProvider(
-              create: (context) => PlayerProvider(controller, true),
-            ),
-          ],
-          child: Watch(
-            controller: controller,
-            localSource: true,
           ),
-        ),
+          ChangeNotifierProvider(create: (context) => PlayerProvider(controller, true)),
+        ],
+        child: Watch(controller: controller, localSource: true),
       ),
-    );
+    ));
   }
 
-  Widget _downloadItem(DownloadItem item) {
-    return Container(
-      decoration: BoxDecoration(color: appTheme.backgroundSubColor, borderRadius: BorderRadius.circular(12)),
-      padding: EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-      margin: EdgeInsets.all(8),
-      child: ValueListenableBuilder(
-        valueListenable: item.statusNotifier,
-        builder: (context, status, child) => Row(
-          children: [
-            Expanded(
-              flex: 1,
-              child: Container(
-                child: ValueListenableBuilder(
-                  valueListenable: item.progressNotifier,
-                  builder: (context, progress, child) => Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Center(
-                          child: ProgressIndicatorTheme(
-                            data: ProgressIndicatorThemeData(
-                              year2023: false,
-                            ),
-                            child: CircularProgressIndicator(
-                              value: item.progress / 100,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Text(
-                        "$progress%",
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      )
-                    ],
-                  ),
-                ),
-                padding: EdgeInsets.all(16),
-                margin: EdgeInsets.only(right: 15),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  color: appTheme.backgroundColor.withAlpha(130),
-                ),
-              ),
-            ),
-            Expanded(
-                flex: 2,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.fileName,
-                      style: _titleStyle(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Text(
-                        item.status.name,
-                        // + " • ?? MB",
-                        style: TextStyle(color: appTheme.textSubColor),
-                      ),
-                    ),
-                    Container(
-                      padding: EdgeInsets.only(right: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: IconButton.filled(
-                                onPressed: () {
-                                  if (status.isPaused)
-                                    _dm.resumeDownload(item.id);
-                                  else
-                                    _dm.pauseDownload(item.id);
-                                },
-                                icon: Icon(status.isPaused ? Icons.play_arrow_rounded : Icons.pause),
-                                style: _iconButtonStyle(),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: IconButton.filled(
-                              onPressed: () {
-                                _dm.cancelDownload(item.id);
-                              },
-                              icon: Icon(Icons.close),
-                              style: _iconButtonStyle(),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  ],
-                )),
+  Future<void> _delete(BuildContext context) async {
+    final loc = AppLocalizations.of(context);
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.dlDeleteTitle,
+      body: loc.dlDeleteConfirm(item.fileName),
+      confirmLabel: loc.dlDelete,
+      cancelLabel: loc.dlCancel,
+      danger: true,
+    );
+    if (!confirmed) return;
+    try {
+      final path = item.filePath;
+      if (path != null) {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      }
+      await DownloadHistory.removeItem(item.id);
+    } on FileSystemException {
+      AppNotification.error(loc.stateErrorGeneric);
+    }
+  }
+
+  String _size(int bytes) {
+    if (bytes < 1048576) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    if (bytes < 1073741824) return '${(bytes / 1048576).toStringAsFixed(1)} MB';
+    return '${(bytes / 1073741824).toStringAsFixed(2)} GB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appColors;
+    final loc = AppLocalizations.of(context);
+    final detail = [
+      if (item.resolution != null) item.resolution!,
+      if (item.size > 0) _size(item.size),
+      if (item.serverName != null) item.serverName!,
+    ].join(' · ');
+    return AppAnimatedCard(
+      onTap: () => _open(context),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(children: [
+        Container(
+          width: 44, height: 44,
+          decoration: BoxDecoration(color: palette.accentSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
+          child: Semantics(label: loc.dlOpen, child: AppIcon(AppIcons.play, size: AppIconSize.lg, color: palette.accent)),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(item.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: palette.typography.bodyStrong),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: palette.typography.caption),
           ],
-        ),
-      ),
+        ])),
+        if (canDelete)
+          AppIconButton(
+            icon: AppIcons.delete02, size: 48, iconSize: AppIconSize.md,
+            tooltip: loc.dlDelete, onPressed: () => _delete(context),
+          ),
+      ]),
     );
   }
-
-  String _toMegs(int sizeInBytes) => (sizeInBytes / (1024 * 1024)).toStringAsFixed(1);
-
-  TextStyle _titleStyle() => TextStyle(fontWeight: FontWeight.bold, fontSize: 18);
-
-  ButtonStyle _iconButtonStyle() => IconButton.styleFrom(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        backgroundColor: appTheme.accentColor,
-        foregroundColor: appTheme.onAccent,
-      );
 }

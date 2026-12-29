@@ -29,6 +29,12 @@ class VideoStream {
   /// The custom headers to be used when making requests to the video URL, optional unless required to access the stream
   final Map<String, String>? customHeaders;
 
+  final String? sourceId;
+  final String? animeId;
+  final String? episodeId;
+  final int? episodeNumber;
+  final String? serverId;
+
   VideoStream({
     required this.quality,
     required this.url,
@@ -37,11 +43,78 @@ class VideoStream {
     this.subtitleFormat = null,
     this.subtitle = null,
     this.customHeaders = null,
+    this.sourceId,
+    this.animeId,
+    this.episodeId,
+    this.episodeNumber,
+    this.serverId,
   });
+
+  String get resolvedServerId => (serverId == null || serverId!.trim().isEmpty)
+      ? AnimeStreamContext.normalizeId(server)
+      : AnimeStreamContext.normalizeId(serverId!);
+
+  String get cacheKey => AnimeStreamContext.composeKey([
+        sourceId,
+        animeId,
+        episodeId,
+        resolvedServerId,
+      ]);
+
+  String get dedupKey => AnimeStreamContext.composeKey([
+        cacheKey,
+        quality,
+        url,
+      ]);
+
+  bool get hasCompleteProvenance =>
+      (sourceId?.trim().isNotEmpty ?? false) &&
+      (animeId?.trim().isNotEmpty ?? false) &&
+      (episodeId?.trim().isNotEmpty ?? false) &&
+      episodeNumber != null &&
+      resolvedServerId.isNotEmpty;
+
+  bool canBindTo(AnimeStreamContext context) {
+    bool compatibleId(String? actual, String expected) =>
+        actual == null ||
+        actual.trim().isEmpty ||
+        actual.trim() == expected.trim();
+    final compatibleSource = sourceId == null ||
+        sourceId!.trim().isEmpty ||
+        AnimeStreamContext.normalizeId(sourceId!) ==
+            AnimeStreamContext.normalizeId(context.sourceId);
+
+    return compatibleSource &&
+        compatibleId(animeId, context.animeId) &&
+        compatibleId(episodeId, context.episodeId) &&
+        (episodeNumber == null || episodeNumber == context.episodeNumber);
+  }
+
+  VideoStream withContext(AnimeStreamContext context) {
+    if (!canBindTo(context)) {
+      throw StateError(
+        'Stream provenance does not match the requested anime episode.',
+      );
+    }
+    return VideoStream(
+      quality: quality,
+      url: url,
+      server: server,
+      backup: backup,
+      subtitleFormat: subtitleFormat,
+      subtitle: subtitle,
+      customHeaders: customHeaders,
+      sourceId: context.sourceId,
+      animeId: context.animeId,
+      episodeId: context.episodeId,
+      episodeNumber: context.episodeNumber,
+      serverId: resolvedServerId,
+    );
+  }
 
   @override
   String toString() {
-    return 'VideoStream(quality: $quality, url: $url, subtitle: $subtitle, subtitleFormat: $subtitleFormat, server: $server, backup: $backup, customHeaders: $customHeaders)';
+    return 'VideoStream(quality: $quality, url: $url, subtitle: $subtitle, subtitleFormat: $subtitleFormat, server: $server, backup: $backup, customHeaders: $customHeaders, sourceId: $sourceId, animeId: $animeId, episodeId: $episodeId, episodeNumber: $episodeNumber, serverId: $serverId)';
   }
 
   Map<String, dynamic> toMap() {
@@ -53,6 +126,11 @@ class VideoStream {
       'server': server,
       'backup': backup,
       'customHeaders': customHeaders,
+      'sourceId': sourceId,
+      'animeId': animeId,
+      'episodeId': episodeId,
+      'episodeNumber': episodeNumber,
+      'serverId': serverId,
     };
   }
 
@@ -61,16 +139,27 @@ class VideoStream {
       quality: map['quality'] as String,
       url: map['url'] as String,
       subtitle: map['subtitle'] != null ? map['subtitle'] as String : null,
-      subtitleFormat: map['subtitleFormat'] != null ? map['subtitleFormat'] : null,
+      subtitleFormat:
+          map['subtitleFormat'] != null ? map['subtitleFormat'] : null,
       server: map['server'] as String,
       backup: map['backup'] as bool,
-      customHeaders: map['customHeaders'] != null ? Map<String, String>.from(map['customHeaders'] as Map) : null,
+      customHeaders: map['customHeaders'] != null
+          ? Map<String, String>.from(map['customHeaders'] as Map)
+          : null,
+      sourceId: map['sourceId'] as String?,
+      animeId: map['animeId'] as String?,
+      episodeId: map['episodeId'] as String?,
+      episodeNumber: map['episodeNumber'] is int
+          ? map['episodeNumber'] as int
+          : int.tryParse('${map['episodeNumber'] ?? ''}'),
+      serverId: map['serverId'] as String?,
     );
   }
 
   String toJson() => json.encode(toMap());
 
-  factory VideoStream.fromJson(String source) => VideoStream.fromMap(json.decode(source) as Map<String, dynamic>);
+  factory VideoStream.fromJson(String source) =>
+      VideoStream.fromMap(json.decode(source) as Map<String, dynamic>);
 }
 
 class EpisodeDetails {
@@ -98,6 +187,10 @@ class EpisodeDetails {
   /// Additional data for processing if required in getStreams function
   final String? metadata;
 
+  final String? sourceId;
+  final String? animeId;
+  final String? episodeId;
+
   EpisodeDetails({
     required this.episodeLink,
     required this.episodeNumber,
@@ -107,7 +200,43 @@ class EpisodeDetails {
     this.isFiller = false,
     this.metadata = null,
     this.description = null,
+    this.sourceId,
+    this.animeId,
+    this.episodeId,
   });
+
+  AnimeStreamContext? get streamContext {
+    final source = sourceId?.trim() ?? '';
+    final anime = animeId?.trim() ?? '';
+    final episode = (episodeId ?? episodeLink).trim();
+    if (source.isEmpty || anime.isEmpty || episode.isEmpty) return null;
+    return AnimeStreamContext(
+      sourceId: source,
+      animeId: anime,
+      episodeId: episode,
+      episodeNumber: episodeNumber,
+    );
+  }
+
+  EpisodeDetails withProvenance({
+    required String sourceId,
+    required String animeId,
+    String? episodeId,
+  }) {
+    return EpisodeDetails(
+      episodeLink: episodeLink,
+      episodeNumber: episodeNumber,
+      thumbnail: thumbnail,
+      episodeTitle: episodeTitle,
+      description: description,
+      hasDub: hasDub,
+      isFiller: isFiller,
+      metadata: metadata,
+      sourceId: sourceId,
+      animeId: animeId,
+      episodeId: episodeId ?? this.episodeId ?? episodeLink,
+    );
+  }
 
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
@@ -119,6 +248,9 @@ class EpisodeDetails {
       'isFiller': isFiller,
       'metadata': metadata,
       'description': description,
+      'sourceId': sourceId,
+      'animeId': animeId,
+      'episodeId': episodeId,
     };
   }
 
@@ -127,9 +259,11 @@ class EpisodeDetails {
     final isFiller = map['isFiller'];
     return EpisodeDetails(
       episodeLink: map['episodeLink'] as String,
-      episodeNumber: episodeNumber is int ? episodeNumber : int.parse(episodeNumber),
+      episodeNumber:
+          episodeNumber is int ? episodeNumber : int.parse(episodeNumber),
       thumbnail: map['thumbnail'] != null ? map['thumbnail'] as String : null,
-      episodeTitle: map['episodeTitle'] != null ? map['episodeTitle'] as String : null,
+      episodeTitle:
+          map['episodeTitle'] != null ? map['episodeTitle'] as String : null,
       hasDub: map['hasDub'] != null
           ? map['hasDub'] is bool
               ? map['hasDub']
@@ -142,15 +276,46 @@ class EpisodeDetails {
           : null,
       metadata: map['metadata'] != null ? map['metadata'] as String : null,
       description: map['description'] as String?,
+      sourceId: map['sourceId'] as String?,
+      animeId: map['animeId'] as String?,
+      episodeId: map['episodeId'] as String?,
     );
   }
 
   String toJson() => json.encode(toMap());
 
-  factory EpisodeDetails.fromJson(String source) => EpisodeDetails.fromMap(json.decode(source) as Map<String, dynamic>);
+  factory EpisodeDetails.fromJson(String source) =>
+      EpisodeDetails.fromMap(json.decode(source) as Map<String, dynamic>);
 
   @override
   String toString() {
-    return 'EpisodeDetails(episodeLink: $episodeLink, episodeNumber: $episodeNumber, thumbnail: $thumbnail, episodeTitle: $episodeTitle, description: $description, hasDub: $hasDub, isFiller: $isFiller, metadata: $metadata)';
+    return 'EpisodeDetails(episodeLink: $episodeLink, episodeNumber: $episodeNumber, thumbnail: $thumbnail, episodeTitle: $episodeTitle, description: $description, hasDub: $hasDub, isFiller: $isFiller, metadata: $metadata, sourceId: $sourceId, animeId: $animeId, episodeId: $episodeId)';
   }
+}
+
+class AnimeStreamContext {
+  final String sourceId;
+  final String animeId;
+  final String episodeId;
+  final int episodeNumber;
+
+  const AnimeStreamContext({
+    required this.sourceId,
+    required this.animeId,
+    required this.episodeId,
+    required this.episodeNumber,
+  });
+
+  String cacheKeyFor(String serverId) => composeKey([
+        sourceId,
+        animeId,
+        episodeId,
+        serverId,
+      ]);
+
+  static String normalizeId(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '-');
+
+  static String composeKey(Iterable<String?> parts) =>
+      parts.map((part) => Uri.encodeComponent((part ?? '').trim())).join(':');
 }

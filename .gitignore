@@ -17,8 +17,8 @@ migrate_working_dir/
 .idea/
 
 # The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
+# VS Code which you may wish to be included in version control, so this line is
+# commented out by default.
 #.vscode/
 
 # Flutter/Dart/Pub related
@@ -30,6 +30,12 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/output/cosmetics/
+/output/nova-world/*.html.gz
+/output/nova-size/
+/.tmp/kuma-v31.*/
+/tools/cosmetics/__pycache__/
+/.tmp/kuma-cosmetics.*/
 
 # Symbolication related
 app.*.symbols
@@ -46,10 +52,41 @@ flutter_*.png
 
 *.env
 *.env.g.dart
+.env.json
+.env.production.json
+assets/config/keys.json
+lib/assets/.kuma/*.kuma
 
-todo.md
-localChangelog.md
+# Apps Script bootstrap secrets (pushed by clasp, never committed)
+tools/monetization_secrets.gs
+tools/.clasp.json
 
-# FVM Version Cache
-.fvm/
-lib/l10n/generated/
+# Local credentials and payment emulators
+/reyy
+/android/key.properties
+*.jks
+*.p12
+*.pem
+functions/.env*
+functions/.secret*
+/game_engine/node_modules/
+/tools/nova-billing-server/node_modules/
+/.tmp/nova-sdk/
+/.tmp/kuma-*/
+/.tmp/nova-release/
+/.tmp/kuma-*.log
+/custom-engine/artifacts/*
+!/custom-engine/artifacts/.gitignore
+/custom-engine/**/__pycache__/
+/.tmp/nova-before-godot-*.tgz
+/.tmp/nova-qa*/
+/.tmp/nova-pixel-*/
+/android/app/src/godot/google-services.json
+/nova_world/.godot/
+/nova_world/android/
+/nova_world/*.pck
+/nova_world/export_credentials.cfg
+/server/.env
+**/*-firebase-adminsdk-*.json
+# Widget Preview related
+.widget_preview/

@@ -1,67 +1,47 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/ui/models/widgets/tabStage.dart';
 import 'package:kumaanime/ui/models/widgets/floatyBar/controller.dart';
-import 'package:flutter/material.dart';
 
 class FloatyBarView extends StatefulWidget {
-  final List<Widget> children;
+  final Widget Function(int index) pageBuilder;
   final FloatyBottomBarController controller;
-  const FloatyBarView({super.key, required this.children, required this.controller});
+  const FloatyBarView({
+    super.key,
+    required this.pageBuilder,
+    required this.controller,
+  });
 
   @override
   State<FloatyBarView> createState() => _FloatyBarViewState();
 }
 
 class _FloatyBarViewState extends State<FloatyBarView> {
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.currentIndexNotifier.addListener(_onControllerIndexChanged);
-  }
+  final _pages = <int, Widget>{};
 
   @override
-  void dispose() {
-    widget.controller.currentIndexNotifier.removeListener(_onControllerIndexChanged);
-    super.dispose();
-  }
-
-  void _onControllerIndexChanged() {
-    setState(() {});
+  void didUpdateWidget(FloatyBarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _pages.clear();
+    } else if (oldWidget.pageBuilder != widget.pageBuilder) {
+      _pages.updateAll((index, _) => widget.pageBuilder(index));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.children.length < 2) {
-      throw Exception("BottomBarView requires at least 2 children");
-    }
-    if ((widget.controller.length - widget.controller.nonViewIndices.length) != widget.children.length) {
-      throw Exception("Index out of bounds");
-    }
-
-    // Generate list based on available views
-    List<int> viewIndices = List.generate(widget.controller.length, (i) => i)
-        .where((i) => !widget.controller.nonViewIndices.contains(i))
-        .toList();
-
-    final activeViewIndex = viewIndices.indexOf(widget.controller.currentIndex);
-
-    if (activeViewIndex == -1)
-      throw Exception(
-        [
-          "The index of active views recieved as -1.",
-          "This usually means that you have only provided a non view buttons to controller"
-        ].join(" "),
-      );
-
-    // return widget.children[widget.controller.currentIndex];
-    return AnimatedSwitcher(
-      duration: Duration(milliseconds: widget.controller.animDuration),
-      reverseDuration: Duration(milliseconds: widget.controller.animDuration),
-      transitionBuilder: (Widget child, Animation<double> animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: child,
+    return ValueListenableBuilder<int>(
+      valueListenable: widget.controller.currentIndexNotifier,
+      builder: (context, index, _) {
+        _pages.putIfAbsent(index, () => widget.pageBuilder(index));
+        return TabStage(
+          index: index,
+          children: [
+            for (var i = 0; i < widget.controller.length; ++i)
+              _pages[i] ?? const SizedBox.shrink(),
+          ],
         );
       },
-      child: widget.children[activeViewIndex],
     );
   }
 }

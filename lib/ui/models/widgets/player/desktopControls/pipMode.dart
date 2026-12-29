@@ -1,6 +1,8 @@
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 class PipUi extends StatelessWidget {
@@ -10,7 +12,9 @@ class PipUi extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final isPlaying = playerProvider.controller.isPlaying ?? false;
+    final loc = AppLocalizations.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onPanStart: (details) {
@@ -25,7 +29,8 @@ class PipUi extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 IconButton(
-                    tooltip: "Exit PiP Mode",
+                    tooltip: '${loc.bcClose} · ${loc.pcPip}',
+                    color: Colors.white,
                     onPressed: () {
                       playerProvider.setPip(false);
                     },
@@ -35,12 +40,12 @@ class PipUi extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                IconButton(
-                    iconSize: 40,
-                    tooltip: isPlaying ? "Pause" : "Play",
-                    onPressed: () {
-                      isPlaying ? playerProvider.controller.pause() : playerProvider.controller.play();
-                    },
+                IconButton.filled(
+                    style: IconButton.styleFrom(backgroundColor: palette.accent,
+                        foregroundColor: palette.onAccent, minimumSize: const Size.square(48)),
+                    iconSize: 28,
+                    tooltip: isPlaying ? loc.dlPause : loc.pcPlayNow,
+                    onPressed: playerProvider.togglePlayback,
                     icon: Icon(isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded))
               ],
             ),

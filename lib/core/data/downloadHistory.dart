@@ -1,4 +1,3 @@
-import 'package:kumaanime/core/anime/downloader/downloaderHelper.dart';
 import 'package:kumaanime/core/anime/downloader/types.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:flutter/foundation.dart';

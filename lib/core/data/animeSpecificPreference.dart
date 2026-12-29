@@ -3,93 +3,65 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/data/hive.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/core/database/database.dart';
-import 'package:hive/hive.dart';
 
-/// Max number of anime-specific preference entries to retain (LRU policy)
-const int _animeInfoLruCapacity = 40;
+const _animeInfoLruCapacity = 40;
+final _key = HiveKey.animeSpecificPreference.name;
 
-final String _boxName = HiveBox.animeInfo.boxName;
-
-/// Retruns an object of [AnimeSpecificPreference] if it exists!
-Future<AnimeSpecificPreference?> getAnimeSpecificPreference(String anilistId) async {
-  //just handle anilist
+Future<AnimeSpecificPreference?> getAnimeSpecificPreference(
+  String anilistId,
+) async {
   if (currentUserSettings?.database != Databases.anilist) return null;
+  final box = await appBox(HiveBox.animeInfo);
+  final Map? saved = box.get(_key);
+  final Map? item = saved?[anilistId];
+  if (item == null || item.isEmpty) return AnimeSpecificPreference();
 
-  var box = await Hive.openBox(_boxName);
-  if (!box.isOpen) {
-    box = await Hive.openBox(_boxName);
-  }
-
-  String? manSearch, provider;
-  Map<dynamic, dynamic>? lastWatch;
-
-  final Map<dynamic, dynamic> asp = await box.get(HiveKey.animeSpecificPreference.name) ?? {};
-  if (asp.isEmpty) {
-    Logs.app.log("EMPTY MAP 'animeSpecificPreference'");
-  }
-
-  final Map<String, dynamic> item = Map.castFrom(asp[anilistId] ?? {});
-  manSearch = item["manualSearchQuery"];
-  lastWatch = item['lastWatchDuration'];
-  provider = item['preferredProvider'];
-  Logs.app.log(item.toString());
-
-  // Update lastAccessed for LRU on read
-  if (item.isNotEmpty) {
-    item['lastAccessed'] = DateTime.now().millisecondsSinceEpoch;
-    asp[anilistId] = item;
-    await box.put(HiveKey.animeSpecificPreference.name, asp);
-  }
-
-  await box.close();
-
-  return AnimeSpecificPreference(
-      lastWatchDuration: lastWatch, manualSearchQuery: manSearch, preferredProvider: provider);
+  final preference = AnimeSpecificPreference.fromMap(
+    item.cast<String, dynamic>(),
+  );
+  final entries = Map.of(saved!);
+  entries[anilistId] = {
+    ...item,
+    'lastAccessed': DateTime.now().millisecondsSinceEpoch,
+  };
+  await box.put(_key, entries);
+  return preference;
 }
 
-Future<void> saveAnimeSpecificPreference(String anilistId, AnimeSpecificPreference preference) async {
-  Map<dynamic, dynamic> map = Map.castFrom(await getVal(HiveKey.animeSpecificPreference, boxName: HiveBox.animeInfo) ?? {});
-
-  // print(map);
-
-  final item = map[anilistId] ?? {};
-
-  // Merge fields, with special handling for nested lastWatchDuration map
-  final prefMap = preference.toMap();
-  // Handle lastWatchDuration by merging existing entries instead of overwriting
-  if (prefMap['lastWatchDuration'] != null) {
-    final Map<dynamic, dynamic> existing = Map<dynamic, dynamic>.from(item['lastWatchDuration'] ?? {});
-    final Map<dynamic, dynamic> incoming = Map<dynamic, dynamic>.from(prefMap['lastWatchDuration'] as Map);
-    existing.addAll(incoming);
-    item['lastWatchDuration'] = existing;
-  }
-
-  // Handle other simple fields
-  for (final entry in prefMap.entries) {
-    if (entry.key == 'lastWatchDuration') continue; // already merged above
-    if (entry.value != null) {
-      item[entry.key] = entry.value;
+Future<void> saveAnimeSpecificPreference(
+  String anilistId,
+  AnimeSpecificPreference preference,
+) async {
+  try {
+    await WatchHistory.instance.importLegacyProgress();
+    final box = await appBox(HiveBox.animeInfo);
+    // Hive exposes pending writes synchronously. Do not yield between get and put.
+    final entries = Map<dynamic, dynamic>.of(box.get(_key) ?? const {});
+    final item = Map<dynamic, dynamic>.of(entries[anilistId] ?? const {});
+    final changes = preference.toMap()
+      ..removeWhere((_, value) => value == null);
+    entries[anilistId] = item
+      ..addAll(changes)
+      ..['lastAccessed'] = DateTime.now().millisecondsSinceEpoch;
+    if (entries.length > _animeInfoLruCapacity) {
+      num lastAccess(Object? value) => switch (value) {
+        {'lastAccessed': num time} => time,
+        _ => 0,
+      };
+      // Prefer the current write if multiple updates share a millisecond.
+      final oldest = entries.keys.where((key) => key != anilistId).toList()
+        ..sort(
+          (a, b) => lastAccess(entries[a]).compareTo(lastAccess(entries[b])),
+        );
+      final excess = entries.length - _animeInfoLruCapacity;
+      for (final key in oldest.take(excess)) {
+        entries.remove(key);
+      }
     }
+    await box.put(_key, entries);
+  } on Exception catch (error) {
+    Logs.app.log('Anime preference write failed: $error');
   }
-
-  // Update lastAccessed for LRU on write
-  item['lastAccessed'] = DateTime.now().millisecondsSinceEpoch;
-
-  map[anilistId] = item;
-
-  // Apply LRU eviction: keep the most recently accessed _animeInfoLruCapacity entries
-  Map<dynamic, dynamic> finalMap = map;
-  if (map.length > _animeInfoLruCapacity) {
-    final List<MapEntry<dynamic, dynamic>> entries = map.entries.toList();
-    // Sort by lastAccessed descending (most recent first)
-    entries.sort((a, b) {
-      final aTs = (a.value is Map && (a.value)['lastAccessed'] is num) ? (a.value)['lastAccessed'] as num : 0;
-      final bTs = (b.value is Map && (b.value)['lastAccessed'] is num) ? (b.value)['lastAccessed'] as num : 0;
-      return bTs.compareTo(aTs);
-    });
-    finalMap = Map<dynamic, dynamic>.fromEntries(entries.take(_animeInfoLruCapacity));
-  }
-
-  await storeVal(HiveKey.animeSpecificPreference, finalMap, boxName: HiveBox.animeInfo);
 }

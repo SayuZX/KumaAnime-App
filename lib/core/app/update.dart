@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:collection/collection.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/utils.dart';
 import 'package:kumaanime/ui/models/bottomSheets/updateSheet.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class UpdateCheckResult {
@@ -32,8 +34,15 @@ class UpdateCheckResult {
   }
 }
 
+final ValueNotifier<UpdateCheckResult?> availableUpdate = ValueNotifier(null);
+
 Future<UpdateCheckResult?> checkForUpdates() async {
-  print(_checkIfTheNewVersionIsActuallyAnUpgrade("1.6.0-beta1", "1.6.0-beta1"));
+  final result = await _runUpdateCheck();
+  availableUpdate.value = result;
+  return result;
+}
+
+Future<UpdateCheckResult?> _runUpdateCheck() async {
   try {
     final releasesUrl =
         'https://api.github.com/repos/SayuZX/KumaAnime-App/releases';
@@ -75,14 +84,14 @@ Future<UpdateCheckResult?> checkForUpdates() async {
     // we can assert not null since we do null check in try statement & the comparison wont occur if theres an issue
     if (triggerSheet || isAnUpgrade) {
       Logs.app.log("<UPDATE-CHECK> UPDATE AVAILABLE!!!");
-      final List<dynamic> asset = releasesRes['assets']
-          .where((item) =>
-              item['name'] ==
-              (Platform.isAndroid ? "app-release.apk" : "kumaanime-x86_64.exe"))
-          .toList();
-      if (asset.isEmpty) return null;
-      final downloadLink = asset[0]['browser_download_url'];
-      final hash = asset[0]['digest'] as String;
+      final asset = _pickAsset(releasesRes['assets']);
+      if (asset == null) {
+        Logs.app.log(
+            "<UPDATE-CHECK> No downloadable asset for this platform in $latestVersion");
+        return null;
+      }
+      final downloadLink = asset['browser_download_url'];
+      final hash = (asset['digest'] ?? '') as String;
       return UpdateCheckResult(
         latestVersion: latestVersion,
         currentVersion: currentVersion,
@@ -100,6 +109,32 @@ Future<UpdateCheckResult?> checkForUpdates() async {
     Logs.app.log("<UPDATE-CHECK> Update check failed. \n$err");
     return null;
   }
+}
+
+Map<String, dynamic>? _pickAsset(dynamic rawAssets) {
+  if (rawAssets is! List) return null;
+  final assets = rawAssets
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .where((e) => (e['browser_download_url'] ?? '').toString().isNotEmpty)
+      .toList();
+  if (assets.isEmpty) return null;
+
+  final wantedExtension = Platform.isAndroid ? '.apk' : '.exe';
+  final matching = assets
+      .where((e) =>
+          (e['name'] ?? '').toString().toLowerCase().endsWith(wantedExtension))
+      .toList();
+  if (matching.isEmpty) return null;
+
+  if (Platform.isAndroid) {
+    for (final preferred in ['arm64-v8a', 'arm64', 'universal']) {
+      final hit = matching.firstWhereOrNull(
+          (e) => (e['name'] ?? '').toString().toLowerCase().contains(preferred));
+      if (hit != null) return hit;
+    }
+  }
+  return matching.first;
 }
 
 // Naming Conventions?
@@ -234,7 +269,7 @@ showUpdateSheet(BuildContext context, String markdownText, String downloadLink,
   }
   return showModalBottomSheet(
     showDragHandle: true,
-    backgroundColor: appTheme.modalSheetBackgroundColor,
+    backgroundColor: AppTokens.sheet,
     isScrollControlled: true,
     context: context,
     builder: (context) {

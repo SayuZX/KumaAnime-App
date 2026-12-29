@@ -17,13 +17,12 @@ enum SubtitleFormat {
   SRT;
 
   static SubtitleFormat fromName(String name) {
-    return switch (name.toLowerCase()) {
-      "vtt" => SubtitleFormat.VTT,
-      "ass" => SubtitleFormat.ASS,
-      "ssa" => SubtitleFormat.SSA,
-      "srt" => SubtitleFormat.SRT,
-      _ => throw ArgumentError("$name doesnt exist on SubtitleFormat enum"),
-    };
+    final clean = name.toLowerCase().replaceAll('.', '').trim();
+    if (clean.contains("vtt") || clean.contains("webvtt")) return SubtitleFormat.VTT;
+    if (clean.contains("ass")) return SubtitleFormat.ASS;
+    if (clean.contains("ssa")) return SubtitleFormat.SSA;
+    if (clean.contains("srt")) return SubtitleFormat.SRT;
+    return SubtitleFormat.ASS;
   }
 }
 

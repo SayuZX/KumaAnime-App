@@ -1,11 +1,15 @@
-import 'package:kumaanime/core/anime/extractors/type.dart';
-import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:http/http.dart';
 import 'package:html/parser.dart' as html;
+import 'package:kumaanime/core/anime/extractors/type.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
+import 'package:kumaanime/core/anime/providers/types.dart';
 
 class Kwik extends AnimeExtractor {
   Future<List<VideoStream>> extract(String streamUrl, {String? quality, String? server}) async {
-    final res = await get(Uri.parse(streamUrl), headers: {'referer': 'https://animepahe.pw/'});
+    final res = await StreamResilience.get(
+      streamUrl,
+      headers: const {'Referer': 'https://animepahe.ru/'},
+      timeout: const Duration(seconds: 15),
+    );
     final doc = html.parse(res.body);
     String? streamLink;
     doc.querySelectorAll("script").forEach((element) {

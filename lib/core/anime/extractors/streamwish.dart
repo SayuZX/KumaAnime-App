@@ -1,78 +1,106 @@
-import 'package:kumaanime/core/anime/extractors/type.dart';
-import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:html/parser.dart' as html;
 import 'package:js_unpack/js_unpack.dart';
-import '../../commons/utils.dart';
+import 'package:kumaanime/core/anime/extractors/type.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
+import 'package:kumaanime/core/anime/providers/types.dart';
 
 class StreamWish extends AnimeExtractor {
-  Future<List<VideoStream>> extract(String streamUrl, {String? label, Map<String, String>? headersOverrides}) async {
+  Future<List<VideoStream>> extract(
+    String streamUrl, {
+    String? label,
+    Map<String, String>? headersOverrides,
+  }) async {
     if (streamUrl.isEmpty) {
-      throw new Exception("ERROR: INVALID STREAM LINK");
+      throw Exception("ERROR: INVALID STREAM LINK");
     }
 
     final serverName = label ?? "streamwish";
-    final res = await fetch(streamUrl);
+    final pageUri = Uri.parse(streamUrl);
+    final resp = await StreamResilience.get(
+      streamUrl,
+      headers: headersOverrides ?? {'Referer': 'https://${pageUri.host}/'},
+      timeout: const Duration(seconds: 15),
+    );
+    final res = resp.body;
     final doc = html.parse(res);
     String streamLink = '';
     String? subtitles;
     String unpackedData = "";
-    doc.querySelectorAll('script').forEach((element) {
-      if (streamLink.isEmpty) {
-        try {
-          final regex = RegExp(r'file:\s*"(.*?)"');
-          final link = regex.allMatches(element.innerHtml);
-          if (link.isNotEmpty) {
-            unpackedData = element.innerHtml;
-            // print(unpackedData);
-            streamLink = link.firstOrNull?[1].toString() ?? '';
-          } else {
-            throw new Exception("WRONG FORMAT!");
+
+    for (final element in doc.querySelectorAll('script')) {
+      if (streamLink.isNotEmpty) break;
+      final scriptBody = element.innerHtml;
+      try {
+        final packed = RegExp(r'eval\(function\(p,a,c,k,e,[dr]\)').firstMatch(scriptBody);
+        if (packed != null) {
+          final String data = JsUnpack(scriptBody).unpack();
+          unpackedData = data;
+          final dataMatch = RegExp(r'sources\s*:\s*\[([\s\S]*?)\]').firstMatch(data)?.group(1) ?? '';
+          final directFile = RegExp(r'''file\s*:\s*["']([^"']+)["']''').firstMatch(dataMatch)?.group(1);
+          streamLink = directFile ?? dataMatch.replaceAll(RegExp(r'[{}"\s]|file:'), '');
+        } else {
+          final direct = RegExp(r'''file\s*:\s*["'](https?://[^"']+)["']''').firstMatch(scriptBody);
+          if (direct != null) {
+            unpackedData = scriptBody;
+            streamLink = direct.group(1) ?? '';
           }
-        } catch (err) {
-          final regex = RegExp(r'eval\(function\(p,a,c,k,e,d\)');
-          final html = element.innerHtml;
-          final matched = regex.firstMatch(html);
-          if (matched != null) {
-            final String data = JsUnpack(html).unpack();
-            // print(data);
-            unpackedData = data;
-            final dataMatch = RegExp(r'sources:\s*\[([\s\S]*?)\]').allMatches(data).firstOrNull?[1] ?? '';
-            streamLink = dataMatch.replaceAll(RegExp(r'{|}|\"|file:'), '');
-          }
-        } finally {
-          final subtitleData = RegExp(r'tracks:\[([\s\S]*?)\]').allMatches(unpackedData).firstOrNull;
-          if (subtitleData != null) {
-            subtitles = _extractEnglishSubtitleLink(subtitleData[1] ?? "");
-          }
-          final uri = Uri.tryParse(streamLink);
-          if (uri == null || !uri.hasScheme) {
-            final variables = streamLink.split("||");
-            final extracted = _extractLinksObject(unpackedData);
-            for (final variable in variables) {
-              final parts = variable.split(".");
-              if (parts.length == 2 && parts[0].trim() == 'links') {
-                final key = parts[1].trim();
-                final resolved = extracted[key];
-                if (resolved != null)
-                  streamLink = resolved;
-                else
-                  streamLink = "";
-              }
+        }
+      } catch (_) {}
+
+      if (unpackedData.isNotEmpty) {
+        final subtitleData = RegExp(r'tracks\s*:\s*\[([\s\S]*?)\]').firstMatch(unpackedData);
+        if (subtitleData != null) {
+          subtitles ??= _extractEnglishSubtitleLink(subtitleData.group(1) ?? "");
+        }
+        final uri = Uri.tryParse(streamLink);
+        if (uri == null || !uri.hasScheme) {
+          final extracted = _extractLinksObject(unpackedData);
+          for (final variable in streamLink.split("||")) {
+            final cleaned = variable.trim().replaceAll(RegExp(r'^links\.'), '');
+            final resolved = extracted[cleaned];
+            if (resolved != null && resolved.startsWith('http')) {
+              streamLink = resolved;
+              break;
             }
+          }
+          if (streamLink.isEmpty || !(Uri.tryParse(streamLink)?.hasScheme ?? false)) {
+            streamLink = extracted.values.firstWhere(
+              (v) => v.startsWith('http') && (v.contains('.m3u8') || v.contains('.mp4')),
+              orElse: () => '',
+            );
           }
         }
       }
-    });
-    if (streamLink.isEmpty) throw new Exception("Couldnt get any $serverName streams");
+    }
+
+    streamLink = StreamResilience.unescapeUrl(streamLink);
+    if (streamLink.startsWith('/')) {
+      streamLink = pageUri.resolve(streamLink).toString();
+    }
+    if (streamLink.isEmpty || !StreamResilience.isLikelyPlayableUrl(streamLink)) {
+      throw Exception("Couldnt get any $serverName streams");
+    }
+
     return [
       VideoStream(
         server: serverName,
         url: streamLink,
         quality: "multi-quality",
         backup: false,
-        subtitle: subtitles,
-        subtitleFormat: subtitles != null ? subtitles!.endsWith(".vtt") ? "vtt" : "ass" : null,
-        customHeaders: headersOverrides ?? {"Referer": streamUrl, "Origin": "https://${Uri.parse(streamUrl).host}"},
+        subtitle: subtitles != null ? StreamResilience.unescapeUrl(subtitles) : null,
+        subtitleFormat: subtitles != null
+            ? (subtitles.toLowerCase().endsWith(".vtt")
+                ? "vtt"
+                : subtitles.toLowerCase().endsWith(".srt")
+                    ? "srt"
+                    : "ass")
+            : null,
+        customHeaders: headersOverrides ??
+            {
+              "User-Agent": StreamResilience.defaultUserAgent,
+              "Referer": streamUrl,
+              "Origin": "https://${pageUri.host}",
+            },
       )
     ];
   }

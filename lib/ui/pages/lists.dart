@@ -1,19 +1,17 @@
-import 'dart:io';
-
-import 'package:kumaanime/ui/models/widgets/backButton.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums.dart';
 import 'package:kumaanime/core/database/anilist/queries.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
-import 'package:kumaanime/ui/models/widgets/bottomBar.dart';
-import 'package:kumaanime/ui/models/widgets/cards.dart';
-import 'package:kumaanime/ui/models/widgets/cards/animeCard.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
-import 'package:kumaanime/ui/models/widgets/navRail.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/ui/android/kit/androidCards.dart';
+import 'package:kumaanime/ui/android/states/androidStateView.dart';
+import 'package:kumaanime/ui/models/widgets/cards.dart';
+import 'package:kumaanime/ui/pages/search.dart';
+
+const _categories = [MediaStatus.CURRENT, MediaStatus.PLANNING, MediaStatus.DROPPED, MediaStatus.COMPLETED];
 
 class AnimeLists extends StatefulWidget {
   const AnimeLists({super.key});
@@ -22,386 +20,202 @@ class AnimeLists extends StatefulWidget {
   State<AnimeLists> createState() => _AnimeListsState();
 }
 
-class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
+class _AnimeListsState extends State<AnimeLists> {
+  final _query = ValueNotifier<String>('');
+  final _sort = ValueNotifier(SortType.RecentlyUpdated);
+  Map<String, List<UserAnimeListItem>>? _data;
+  bool _error = false;
+  int _generation = 0;
+
   @override
   void initState() {
-    tabController = TabController(length: 4, vsync: this);
-    getAnimeList();
     super.initState();
-  }
-
-  List<AnimeCard> watchingList = [];
-  List<AnimeCard> plannedList = [];
-  List<AnimeCard> completedList = [];
-  List<AnimeCard> droppedList = [];
-  List<UserAnimeList> rawAnimeList = [];
-
-  final railController = KumaAnimeBottomBarController(length: 4);
-
-  List<AnimeCard> getSelectedTabView(int tabIndex) {
-    switch (tabIndex) {
-      case 0:
-        return watchingList;
-      case 1:
-        return plannedList;
-      case 2:
-        return droppedList;
-      case 3:
-        return completedList;
-      default:
-        throw new Exception("UNKNOWN STUFF (BAD INDEX)");
-    }
-  }
-
-  String getTitle(Map<String, String?> titles) {
-    final preferNativeTitle = currentUserSettings?.nativeTitle ?? false;
-    final defaultTitle = titles['english'] ?? titles['romaji'] ?? '';
-    return preferNativeTitle ? titles['native'] ?? defaultTitle : defaultTitle;
-  }
-
-  void injectToCorrespondingList(List<UserAnimeList> list) {
-    //empty all the lists first
-    watchingList = [];
-    plannedList = [];
-    completedList = [];
-    droppedList = [];
-
-    //inject em boi!
-    list.forEach((element) {
-      if (element.name == "Watching") {
-        element.list.forEach((item) {
-          watchingList.add(
-            Cards.animeCard(
-              item.id,
-              getTitle(item.title),
-              item.coverImage,
-              rating: item.rating,
-            ),
-          );
-        });
-      }
-      if (element.name == "Planning") {
-        element.list.forEach((item) {
-          plannedList.add(
-            Cards.animeCard(
-              item.id,
-              getTitle(item.title),
-              item.coverImage,
-              rating: item.rating,
-            ),
-          );
-        });
-      }
-      if (element.name == "Dropped") {
-        element.list.forEach((item) {
-          droppedList.add(
-            Cards.animeCard(
-              item.id,
-              getTitle(item.title),
-              item.coverImage,
-              rating: item.rating,
-            ),
-          );
-        });
-      }
-      if (element.name == "Completed") {
-        element.list.forEach((item) {
-          completedList.add(
-            Cards.animeCard(
-              item.id,
-              getTitle(item.title),
-              item.coverImage,
-              rating: item.rating,
-            ),
-          );
-        });
-      }
-    });
-  }
-
-  Future<void> getAnimeList() async {
-    final list = await AnilistQueries().getUserAnimeList(storedUserData!.name);
-    if (list.isEmpty) throw new Exception("List is empty lil bro!");
-    rawAnimeList = list;
-    sort(SortType.RecentlyUpdated);
-    setState(() {
-      dataLoaded = true;
-    });
-  }
-
-  void sort(SortType type) {
-    switch (type) {
-      case SortType.AtoZ:
-        return setState(() {
-          final List<UserAnimeList> atozList = copyRawAnimeList(false);
-          atozList.forEach(
-            (element) {
-              element.list.sort(
-                (a, b) => a.title['english'] != null
-                    ? a.title['english']!.compareTo(b.title['english'] ?? b.title['romaji']!)
-                    : a.title['romaji']!.compareTo(b.title['english'] ?? b.title['romaji']!),
-              );
-            },
-          );
-          injectToCorrespondingList(atozList);
-        });
-
-      case SortType.RecentlyUpdated:
-        return setState(() {
-          final List<UserAnimeList> recentlyUpdatedList = copyRawAnimeList(true);
-          injectToCorrespondingList(recentlyUpdatedList);
-        });
-      case SortType.TopRated:
-        setState(() {
-          final List<UserAnimeList> ratingList = copyRawAnimeList(false);
-          ratingList.forEach(
-            (element) {
-              element.list.sort((a, b) {
-                double? ratingA = a.rating;
-                double? ratingB = b.rating;
-                if (ratingA == null) ratingA = 0;
-                if (ratingB == null) ratingB = 0;
-                return ratingB.compareTo(ratingA);
-              });
-            },
-          );
-          injectToCorrespondingList(ratingList);
-        });
-    }
-  }
-
-  List<UserAnimeList> copyRawAnimeList(bool reverse) {
-    final List<UserAnimeList> cloneList = [];
-    for (final list in rawAnimeList) {
-      cloneList.add(UserAnimeList(
-        list: reverse ? List.from(list.list.reversed) : List.from(list.list),
-        name: list.name,
-        status: list.status,
-      ));
-    }
-    return cloneList;
-  }
-
-  bool dataLoaded = false;
-
-  late TabController tabController;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
-      body: Padding(
-        padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top, left: MediaQuery.of(context).padding.left),
-        child: dataLoaded
-            ? Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          KumaBackButton(size: 28),
-                          Container(
-                            padding: EdgeInsets.only(left: 10, right: 20),
-                            child: Text(
-                              loc.listsUserList(storedUserData?.name ?? ''),
-                              style: TextStyle(
-                                color: appTheme.textMainColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 20,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      PopupMenuButton(
-                        color: appTheme.backgroundColor,
-                        surfaceTintColor: Colors.white,
-                        tooltip: loc.listsSortTooltip,
-                        itemBuilder: (context) {
-                          return [
-                            sortOptionButton(loc.listsSortAtoZ, SortType.AtoZ),
-                            sortOptionButton(loc.listsSortTopRated, SortType.TopRated),
-                            sortOptionButton(loc.listsSortRecent, SortType.RecentlyUpdated),
-                          ];
-                        },
-                        icon: Icon(
-                          Icons.sort,
-                          color: appTheme.textMainColor,
-                          size: 28,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (!Platform.isWindows && !Platform.isLinux)
-                    Container(
-                      margin: EdgeInsets.only(top: 10),
-                      child: TabBar(
-                        tabAlignment: TabAlignment.center,
-                        isScrollable: true,
-                        controller: tabController,
-                        indicatorColor: appTheme.accentColor,
-                        overlayColor: WidgetStatePropertyAll(appTheme.accentColor.withValues(alpha: 0.3)),
-                        labelColor: appTheme.textMainColor,
-                        unselectedLabelColor: appTheme.textSubColor,
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          ),
-                        tabs: [
-                          Container(
-                            alignment: Alignment.center,
-                            height: 50,
-                            child: Text(
-                              loc.listsWatching(watchingList.length),
-                              style: _textStyle(),
-                            ),
-                          ),
-                          Container(
-                            alignment: Alignment.center,
-                            height: 50,
-                            child: Text(
-                              loc.listsPlanning(plannedList.length),
-                              style: _textStyle(),
-                            ),
-                          ),
-                          Container(
-                            alignment: Alignment.center,
-                            height: 50,
-                            child: Text(
-                              loc.listsDropped(droppedList.length),
-                              style: _textStyle(),
-                            ),
-                          ),
-                          Container(
-                            alignment: Alignment.center,
-                            height: 50,
-                            child: Text(
-                              loc.listsCompleted(completedList.length),
-                              style: _textStyle(),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (Platform.isWindows || Platform.isLinux)
-                          KumaAnimeNavRail(
-                              shouldExpand: true,
-                              destinations: [
-                                KumaAnimeNavDestination(icon: Icons.movie, label: loc.listsNavWatching),
-                                KumaAnimeNavDestination(icon: Icons.calendar_month, label: loc.listsNavPlanned),
-                                KumaAnimeNavDestination(icon: Icons.highlight_off_outlined, label: loc.listsNavDropped),
-                                KumaAnimeNavDestination(icon: Icons.task_alt_rounded, label: loc.listsNavCompleted)
-                              ],
-                              controller: railController,
-                              initialIndex: 0),
-                        getSelectedTabView(tabController.index).length == 0
-                            //this wouldnt be shown! ik
-                            ? Center(
-                                child: Text(
-                                  loc.listsEmpty,
-                                  style: TextStyle(
-                                    color: appTheme.textSubColor,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              )
-                            : Expanded(
-                                child: (Platform.isWindows || Platform.isLinux)
-                                    ? Container(
-                                        margin: EdgeInsets.all(12),
-                                        padding: EdgeInsets.only(bottom: 22, top: 5, right: 10, left: 10),
-                                        decoration: BoxDecoration(
-                                            color: appTheme.backgroundSubColor.withAlpha(175),
-                                            borderRadius: BorderRadius.circular(20)),
-                                        child: BottomBarView(
-                                            children: List.generate(
-                                                tabController.length, (index) => itemGrid(context, index)),
-                                            controller: railController),
-                                      )
-                                    : TabBarView(
-                                        controller: tabController,
-                                        children:
-                                            List.generate(tabController.length, (index) => itemGrid(context, index))),
-                              ),
-                      ],
-                    ),
-                  ),
-                  // )
-                ],
-              )
-            : Center(
-                child: Container(
-                  child: KumaAnimeLoading(
-                    color: appTheme.accentColor,
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-
-  PopupMenuItem sortOptionButton(String label, SortType sortType) {
-    return PopupMenuItem(
-      onTap: () => sort(sortType),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: appTheme.textMainColor,
-          fontSize: 16,
-        ),
-      ),
-    );
-  }
-
-  Widget itemGrid(BuildContext context, int currentTabIndex) {
-    return RefreshIndicator(
-      onRefresh: () async {
-        await getAnimeList();
-        Logs.app.log("refreshed lists!");
-      },
-      child: Container(
-        padding: EdgeInsets.only(
-          left: 10,
-          right: 10,
-        ),
-        child: GridView.builder(
-          shrinkWrap: true,
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: Platform.isAndroid ? 140 : 180,
-              mainAxisExtent: Platform.isAndroid ? 220 : 265,
-              // crossAxisCount: MediaQuery.of(context).orientation == Orientation.portrait ? 3 : 6,
-              childAspectRatio: 120 / 220,
-              mainAxisSpacing: 10),
-          padding: EdgeInsets.only(top: 20, bottom: MediaQuery.of(context).padding.bottom),
-          // shrinkWrap: true,
-          itemCount: getSelectedTabView(currentTabIndex).length,
-          itemBuilder: (context, index) {
-            return Container(
-              child: getSelectedTabView(currentTabIndex)[index],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  TextStyle _textStyle() {
-    return TextStyle(
-      // color: appTheme.textMainColor,
-      fontWeight: FontWeight.w700,
-      fontSize: 17,
-    );
+    _load();
   }
 
   @override
   void dispose() {
-    tabController.dispose();
+    _query.dispose();
+    _sort.dispose();
     super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    final generation = ++_generation;
+    if (_error) setState(() => _error = false);
+    try {
+      final name = storedUserData?.name;
+      final lists = name == null ? const <UserAnimeList>[] : await AnilistQueries().getUserAnimeList(name);
+      if (!mounted || generation != _generation) return;
+      setState(() => _data = {for (final list in lists) list.status: list.list});
+    } catch (error) {
+      Logs.app.log('Anime lists: $error');
+      if (mounted && generation == _generation) setState(() => _error = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appColors;
+    final loc = AppLocalizations.of(context);
+    final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
+    final data = _data;
+    int count(MediaStatus status) => data?[status.name]?.length ?? 0;
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: FluentAppBar(
+        title: loc.listsUserList(storedUserData?.name ?? ''),
+        actions: [
+          if (data != null)
+            AppIconButton(icon: AppIcons.refresh, tooltip: MaterialLocalizations.of(context).refreshIndicatorSemanticLabel,
+              onPressed: _load, size: 48),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: data == null
+            ? _error
+                ? AndroidStateView.offline(onAction: _load, scrollable: true)
+                : const KumaShimmer(child: CustomScrollView(slivers: [CatalogSliverSkeleton()]))
+            : DefaultTabController(
+                length: _categories.length,
+                animationDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppAnimations.normal,
+                child: Column(children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 12),
+                    child: Row(children: [
+                      Expanded(child: AppSearchField(
+                        hint: loc.searchHint,
+                        margin: EdgeInsets.zero,
+                        debounce: const Duration(milliseconds: 120),
+                        onChanged: (value) => _query.value = value.trim().toLowerCase(),
+                      )),
+                      const SizedBox(width: AppSpacing.sm),
+                      ValueListenableBuilder<SortType>(
+                        valueListenable: _sort,
+                        builder: (context, sort, _) => PopupMenuButton<SortType>(
+                          initialValue: sort,
+                          onSelected: (value) => _sort.value = value,
+                          color: palette.sheet,
+                          tooltip: loc.listsSortTooltip,
+                          icon: AppIcon(AppIcons.sortByDown01, color: palette.accent, size: AppIconSize.lg),
+                          itemBuilder: (context) => [
+                            for (final value in SortType.values)
+                              CheckedPopupMenuItem(
+                                value: value,
+                                checked: sort == value,
+                                child: Text(switch (value) {
+                                  SortType.AtoZ => loc.listsSortAtoZ,
+                                  SortType.RecentlyUpdated => loc.listsSortRecent,
+                                  SortType.TopRated => loc.listsSortTopRated,
+                                }, style: palette.typography.body),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ]),
+                  ),
+                  TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    dividerColor: palette.stroke,
+                    labelColor: palette.accent,
+                    unselectedLabelColor: palette.textSub,
+                    labelStyle: palette.typography.bodyStrong,
+                    padding: EdgeInsets.symmetric(horizontal: gutter - AppSpacing.md),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                    indicatorColor: palette.accent,
+                    tabs: [
+                      Tab(text: loc.listsWatching(count(MediaStatus.CURRENT))),
+                      Tab(text: loc.listsPlanning(count(MediaStatus.PLANNING))),
+                      Tab(text: loc.listsDropped(count(MediaStatus.DROPPED))),
+                      Tab(text: loc.listsCompleted(count(MediaStatus.COMPLETED))),
+                    ],
+                  ),
+                  Expanded(child: TabBarView(children: [
+                    for (final status in _categories)
+                      _CollectionGrid(
+                        key: PageStorageKey(status),
+                        items: data[status.name] ?? const [],
+                        query: _query,
+                        sort: _sort,
+                        refresh: _load,
+                      ),
+                  ])),
+                ]),
+              ),
+      ),
+    );
+  }
+}
+
+class _CollectionGrid extends StatelessWidget {
+  const _CollectionGrid({super.key, required this.items, required this.query, required this.sort, required this.refresh});
+  final List<UserAnimeListItem> items;
+  final ValueNotifier<String> query;
+  final ValueNotifier<SortType> sort;
+  final Future<void> Function() refresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
+    if (items.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: refresh,
+        child: AndroidStateView.empty(
+          title: loc.stateEmpty, body: loc.homeSearchHint, scrollable: true, compact: true,
+          actionLabel: loc.searchTitle,
+          onAction: () async {
+            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const Search()));
+            await refresh();
+          },
+        ),
+      );
+    }
+    return ValueListenableBuilder<SortType>(
+      valueListenable: sort,
+      builder: (context, order, _) {
+        final ordered = switch (order) {
+          SortType.RecentlyUpdated => items,
+          SortType.AtoZ => (List.of(items)..sort((a, b) => pickTitle(a.title).compareTo(pickTitle(b.title)))),
+          SortType.TopRated => (List.of(items)..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0))),
+        };
+        return ValueListenableBuilder<String>(
+          valueListenable: query,
+          builder: (context, filter, _) {
+            final visible = filter.isEmpty ? ordered : ordered.where((item) =>
+                item.title.values.any((t) => t?.toLowerCase().contains(filter) == true)).toList();
+            return RefreshIndicator(
+              onRefresh: refresh,
+              child: AppSwap(child: visible.isEmpty
+                ? const AndroidStateView(key: ValueKey('empty'), kind: AndroidStateKind.noResults,
+                    compact: true, scrollable: true)
+                : GridView.builder(
+                    key: ValueKey(order),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 24),
+                    gridDelegate: CatalogGrid(context, compact: currentUserSettings?.listLayout == 'compact'),
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) {
+                      final item = visible[order == SortType.RecentlyUpdated ? visible.length - 1 - index : index];
+                      final watched = item.watchProgress ?? 0;
+                      final total = item.episodes ?? 0;
+                      return Cards.animeCard(
+                        item.id, pickTitle(item.title), item.coverImage,
+                        rating: item.rating, afterNavigation: refresh,
+                        subText: watched > 0
+                            ? total > 0 ? loc.homeEpisodeOf(watched, total) : '${loc.episode} $watched'
+                            : total > 0 ? loc.sidEpisodesCount('$total') : null,
+                      );
+                    },
+                  )),
+            );
+          },
+        );
+      },
+    );
   }
 }

@@ -1,21 +1,30 @@
 import 'dart:io';
+
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/settings.dart';
 import 'package:kumaanime/core/data/types.dart';
-import 'package:kumaanime/ui/models/bottomSheets/audioOutputSheet.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/settings/widgets/preference_controls.dart';
+import 'package:kumaanime/features/settings/widgets/settings_rows.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/settings/settingsDetail.dart';
 import 'package:kumaanime/ui/models/widgets/player/playerUtils.dart';
 import 'package:kumaanime/ui/models/widgets/player/squigglySlider.dart';
 import 'package:kumaanime/ui/pages/settingPages/common.dart';
 import 'package:kumaanime/ui/pages/settingPages/subtitle.dart';
-import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 class PlaybackSetting extends StatefulWidget {
+  const PlaybackSetting({
+    super.key,
+    this.fromWatchPage = false,
+    this.embedded = false,
+    this.android = false,
+  });
   final bool fromWatchPage;
-
-  const PlaybackSetting({super.key, this.fromWatchPage = false});
+  final bool embedded;
+  final bool android;
 
   @override
   State<PlaybackSetting> createState() => _PlaybackSettingState();
@@ -40,34 +49,17 @@ class _PlaybackSettingState extends State<PlaybackSetting> {
     'enablePlayerGestures',
     'seekbarStyle',
   ];
-
-  static const _orientations = ['auto', 'landscape', 'portrait'];
-
-  static const _seekbarStyles = <String, String>{
-    'standard': 'Standard',
-    'wavy': 'Wavy',
-    'thick': 'Thick',
-    'circular': 'Circular',
-    'simple': 'Simple',
+  static const _qualities = {
+    '1080p': '1080p',
+    '720p': '720p',
+    '480p': '480p',
+    '360p': '360p',
   };
 
   @override
   void initState() {
-    if (widget.fromWatchPage) {
-      SystemChrome.setPreferredOrientations(
-          [DeviceOrientation.portraitUp, DeviceOrientation.landscapeRight, DeviceOrientation.landscapeLeft]);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
     super.initState();
-  }
-
-  @override
-  void dispose() {
-    if (widget.fromWatchPage) {
-      SystemChrome.setPreferredOrientations(watchPreferredOrientations());
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    }
-    super.dispose();
+    if (widget.fromWatchPage) restoreAppViewport();
   }
 
   Future<void> _write(SettingsModal settings) async {
@@ -77,405 +69,244 @@ class _PlaybackSettingState extends State<PlaybackSetting> {
 
   @override
   Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
+    final l = AppLocalizations.of(context);
+    final colors = context.appColors;
     final s = currentUserSettings;
-
-    return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
-      body: buildFluentSettingsBody(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: pagePadding(context, bottom: true),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                settingPagesTitleHeader(context, loc.pbPlayback),
-
-                buildFluentSettingsSectionHeader(loc.pbPlayback),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: buildFluentSettingsCard(
-                    children: [
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.volume_up_rounded,
-                        title: loc.audioSettingsTitle,
-                        description: loc.audioDevice,
-                        onTap: () => AudioOutputSheet.show(context),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.bolt_rounded,
-                        title: loc.pbHardwareAcceleration,
-                        description: loc.pbHardwareAccelerationDesc,
-                        trailing: Switch(
-                          value: s?.hardwareAcceleration ?? true,
-                          onChanged: (val) => _write(SettingsModal(hardwareAcceleration: val)),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.history_rounded,
-                        title: loc.pbResumePlayback,
-                        description: loc.pbResumePlaybackDesc,
-                        trailing: Switch(
-                          value: s?.resumePlayback ?? true,
-                          onChanged: (val) => _write(SettingsModal(resumePlayback: val)),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.play_arrow_rounded,
-                        title: loc.pbAutoPlayNext,
-                        trailing: Switch(
-                          value: s?.autoPlayNext ?? true,
-                          onChanged: (val) => _write(SettingsModal(autoPlayNext: val)),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.timer_rounded,
-                        title: "${loc.pbAutoPlayCountdown}: ${(s?.autoPlayCountdown ?? 10)}s",
-                        trailing: SizedBox(
-                          width: 140,
-                          child: _slider(
-                            value: (s?.autoPlayCountdown ?? 10).toDouble(),
-                            min: 3,
-                            max: 30,
-                            unit: "s",
-                            onChanged: (v) => _write(SettingsModal(autoPlayCountdown: v.round())),
-                          ),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.speed_rounded,
-                        title: "${loc.pbBufferSize}: ${((s?.bufferSizeMs ?? 120000) / 1000).round()}s",
-                        trailing: SizedBox(
-                          width: 140,
-                          child: _slider(
-                            value: ((s?.bufferSizeMs ?? 120000) / 1000),
-                            min: 30,
-                            max: 300,
-                            unit: "s",
-                            onChanged: (v) => _write(SettingsModal(bufferSizeMs: (v * 1000).round())),
-                          ),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.screen_rotation_rounded,
-                        title: loc.pbScreenOrientation,
-                        description: (s?.playerOrientation ?? 'auto').toUpperCase(),
-                        trailing: Icon(Icons.arrow_drop_down, color: appTheme.textSubColor),
-                        onTap: () => _showOrientationSheet(s?.playerOrientation ?? 'auto'),
-                      ),
-                    ],
-                  ),
-                ),
-
-                buildFluentSettingsSectionHeader(loc.plrPlayer),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: buildFluentSettingsCard(
-                    children: [
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.subtitles_rounded,
-                        title: loc.plrSubtitleSettings,
-                        description: loc.plrCustomizeSubtitles,
-                        trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: appTheme.textSubColor),
-                        onTap: () {
-                          Navigator.of(context).push(MaterialPageRoute(builder: (context) => SubtitleSettingPage()));
-                        },
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.linear_scale_rounded,
-                        title: loc.plrSeekbarStyle,
-                        description: _seekbarStyles[currentUserSettings?.seekbarStyle ?? 'standard'] ?? 'Standard',
-                        trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: appTheme.textSubColor),
-                        onTap: () {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _showSeekbarStyleDialog(loc, currentUserSettings?.seekbarStyle ?? 'standard');
-                          });
-                        },
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.skip_next_rounded,
-                        title: loc.plrAutoOpEdSkip,
-                        description: loc.plrAutoOpEdSkipDesc,
-                        trailing: Switch(
-                          value: s?.autoOpEdSkip ?? false,
-                          onChanged: (val) => _write(SettingsModal(autoOpEdSkip: val)),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.double_arrow_rounded,
-                        title: loc.plrShowSkipButton,
-                        description: loc.plrShowSkipButtonDesc(s?.megaSkipDuration ?? 85),
-                        trailing: Switch(
-                          value: s?.enableMegaSkip ?? true,
-                          onChanged: (val) => _write(SettingsModal(enableMegaSkip: val)),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.forward_10_rounded,
-                        title: "${loc.plrSkipDuration}: ${(s?.skipDuration ?? 15)}s",
-                        trailing: SizedBox(
-                          width: 140,
-                          child: _slider(
-                            value: (s?.skipDuration ?? 15).toDouble(),
-                            min: 5,
-                            max: 50,
-                            unit: "s",
-                            onChanged: (v) => _write(SettingsModal(skipDuration: v.round())),
-                          ),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.forward_30_rounded,
-                        title: "${loc.plrMegaSkipDuration}: ${(s?.megaSkipDuration ?? 85)}s",
-                        trailing: SizedBox(
-                          width: 140,
-                          child: _slider(
-                            value: (s?.megaSkipDuration ?? 85).toDouble(),
-                            min: 20,
-                            max: 150,
-                            unit: "s",
-                            onChanged: (v) => _write(SettingsModal(megaSkipDuration: v.round())),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                buildFluentSettingsSectionHeader("Controls & Gestures"),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: buildFluentSettingsCard(
-                    children: [
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.touch_app_rounded,
-                        title: loc.plrHoldToSpeedUp,
-                        description: loc.plrHoldToSpeedUpDesc,
-                        trailing: Switch(
-                          value: s?.enableHoldToSpeedUp ?? true,
-                          onChanged: (val) => _write(SettingsModal(enableHoldToSpeedUp: val)),
-                        ),
-                      ),
-                      if (Platform.isAndroid || Platform.isIOS) ...[
-                        buildFluentSettingsTile(
-                          context: context,
-                          icon: Icons.gesture_rounded,
-                          title: loc.plrPlayerGestures,
-                          description: loc.plrPlayerGesturesDesc,
-                          trailing: Switch(
-                            value: s?.enablePlayerGestures ?? false,
-                            onChanged: (val) => _write(SettingsModal(enablePlayerGestures: val)),
-                          ),
-                        ),
-                        buildFluentSettingsTile(
-                          context: context,
-                          icon: Icons.ads_click_rounded,
-                          title: loc.plrDoubleTapToSeek,
-                          description: loc.plrDoubleTapToSeekDesc(s?.skipDuration ?? 10),
-                          trailing: Switch(
-                            value: s?.doubleTapToSkip ?? true,
-                            onChanged: (val) => _write(SettingsModal(doubleTapToSkip: val)),
-                          ),
-                        ),
-                      ],
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.fast_forward_rounded,
-                        title: loc.plrEnableSuperSpeeds,
-                        description: loc.plrEnableSuperSpeedsDesc,
-                        trailing: Switch(
-                          value: s?.enableSuperSpeeds ?? false,
-                          onChanged: (val) => _write(SettingsModal(enableSuperSpeeds: val)),
-                        ),
-                      ),
-                      buildFluentSettingsTile(
-                        context: context,
-                        icon: Icons.picture_in_picture_alt_rounded,
-                        title: loc.plrAutoPip,
-                        description: loc.plrAutoPipDesc,
-                        trailing: Switch(
-                          value: s?.enablePipOnMinimize ?? false,
-                          onChanged: (val) => _write(SettingsModal(enablePipOnMinimize: val)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-                resetCategoryButton(context, loc.pbResetPlayback, () async {
-                  await Settings().resetKeys(_keys);
-                  if (mounted) setState(() {});
-                  floatingSnackBar(loc.pbPlaybackReset);
-                }),
-                const SizedBox(height: 20),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _slider({
-    required double value,
-    required double min,
-    required double max,
-    required String unit,
-    required void Function(double) onChanged,
-  }) {
-    return Row(
+    final style = seekbarStyleFromString(s?.seekbarStyle);
+    final styles = {
+      SeekbarStyle.standard: l.novaSettingsStandard,
+      SeekbarStyle.wavy: l.novaSettingsWavy,
+      SeekbarStyle.thick: l.novaSettingsThick,
+      SeekbarStyle.circular: l.novaSettingsCircular,
+      SeekbarStyle.simple: l.novaSettingsSimple,
+    };
+    return SettingsDetail(
+      title: l.novaSettingsVideo,
+      embedded: widget.embedded,
       children: [
-        Expanded(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            activeColor: appTheme.accentColor,
-            label: "${value.round()}$unit",
-            divisions: (max - min).round(),
-            onChanged: onChanged,
-          ),
+        FluentOverline(l.pbPlayback),
+        SettingsRows(
+          children: [
+            SettingsSwitch(
+              icon: AppIcons.cpu,
+              tone: colors.sky,
+              title: l.pbHardwareAcceleration,
+              detail: l.pbHardwareAccelerationDesc,
+              value: s?.hardwareAcceleration ?? true,
+              onChanged: (v) => _write(SettingsModal(hardwareAcceleration: v)),
+            ),
+            SettingsSwitch(
+              icon: AppIcons.time01,
+              tone: colors.iris,
+              title: l.pbResumePlayback,
+              detail: l.pbResumePlaybackDesc,
+              value: s?.resumePlayback ?? true,
+              onChanged: (v) => _write(SettingsModal(resumePlayback: v)),
+            ),
+            SettingsSwitch(
+              icon: AppIcons.next,
+              tone: colors.success,
+              title: l.pbAutoPlayNext,
+              value: s?.autoPlayNext ?? true,
+              onChanged: (v) => _write(SettingsModal(autoPlayNext: v)),
+            ),
+            PreferenceSlider(
+              icon: AppIcons.timer01,
+              title: l.pbAutoPlayCountdown,
+              value: (s?.autoPlayCountdown ?? 10).toDouble(),
+              min: 3,
+              max: 30,
+              unit: 's',
+              onCommit: (v) => _write(SettingsModal(autoPlayCountdown: v)),
+            ),
+            PreferenceSlider(
+              icon: AppIcons.hourglass,
+              title: l.pbBufferSize,
+              value: (s?.bufferSizeMs ?? 120000) / 1000,
+              min: 30,
+              max: 300,
+              unit: 's',
+              onCommit: (v) => _write(SettingsModal(bufferSizeMs: v * 1000)),
+            ),
+            PreferenceChoice(
+              icon: AppIcons.rotate01,
+              tone: colors.iris,
+              title: l.pbScreenOrientation,
+              selected: s?.playerOrientation ?? 'auto',
+              choices: {
+                'auto': l.genDnsAuto,
+                'landscape': l.novaSettingsLandscape,
+                'portrait': l.novaSettingsPortrait,
+              },
+              onChanged: (v) => _write(SettingsModal(playerOrientation: v)),
+            ),
+            if (widget.android)
+              PreferenceChoice(
+                icon: AppIcons.hdd,
+                tone: colors.sky,
+                title: l.pbPreferredQuality,
+                description: l.pbPreferredQualityDesc,
+                choices: _qualities,
+                selected: s?.preferredQuality ?? '720p',
+                onChanged: (v) => _write(SettingsModal(preferredQuality: v)),
+              ),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.only(right: 20),
-          child: Text("${value.round()}$unit", style: TextStyle(color: appTheme.textSubColor)),
+        FluentOverline(l.plrPlayer),
+        SettingsRows(
+          children: [
+            SettingsRow(
+              icon: AppIcons.subtitle,
+              tone: colors.sky,
+              title: l.plrSubtitleSettings,
+              detail: l.plrCustomizeSubtitles,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SubtitleSettingPage(
+                    android: widget.android,
+                    fromWatchPage: widget.android && widget.fromWatchPage,
+                  ),
+                ),
+              ),
+            ),
+            SettingsRow(
+              icon: AppIcons.slidersHorizontal,
+              tone: colors.iris,
+              title: l.plrSeekbarStyle,
+              detail: styles[style],
+              onTap: () => _pickStyle(l, styles, style),
+            ),
+            SettingsSwitch(
+              icon: AppIcons.zap,
+              tone: colors.warning,
+              title: l.plrAutoOpEdSkip,
+              detail: l.plrAutoOpEdSkipDesc,
+              value: s?.autoOpEdSkip ?? false,
+              onChanged: (v) => _write(SettingsModal(autoOpEdSkip: v)),
+            ),
+            SettingsSwitch(
+              icon: AppIcons.goForward10Sec,
+              tone: colors.success,
+              title: l.plrShowSkipButton,
+              detail: l.plrShowSkipButtonDesc(s?.megaSkipDuration ?? 85),
+              value: s?.enableMegaSkip ?? true,
+              onChanged: (v) => _write(SettingsModal(enableMegaSkip: v)),
+            ),
+            PreferenceSlider(
+              icon: AppIcons.goForward10Sec,
+              title: l.plrSkipDuration,
+              value: (s?.skipDuration ?? 10).toDouble(),
+              min: 5,
+              max: 50,
+              unit: 's',
+              onCommit: (v) => _write(SettingsModal(skipDuration: v)),
+            ),
+            PreferenceSlider(
+              icon: AppIcons.goForward10Sec,
+              title: l.plrMegaSkipDuration,
+              value: (s?.megaSkipDuration ?? 85).toDouble(),
+              min: 20,
+              max: 150,
+              unit: 's',
+              onCommit: (v) => _write(SettingsModal(megaSkipDuration: v)),
+            ),
+          ],
         ),
+        FluentOverline(l.pbControlsGestures),
+        SettingsRows(
+          children: [
+            SettingsSwitch(
+              icon: AppIcons.touch01,
+              tone: colors.iris,
+              title: l.plrHoldToSpeedUp,
+              detail: l.plrHoldToSpeedUpDesc,
+              value: s?.enableHoldToSpeedUp ?? true,
+              onChanged: (v) => _write(SettingsModal(enableHoldToSpeedUp: v)),
+            ),
+            if (widget.android || Platform.isIOS) ...[
+              SettingsSwitch(
+                icon: AppIcons.smartPhone01,
+                tone: colors.sky,
+                title: l.plrPlayerGestures,
+                detail: l.plrPlayerGesturesDesc,
+                value: s?.enablePlayerGestures ?? false,
+                onChanged: (v) =>
+                    _write(SettingsModal(enablePlayerGestures: v)),
+              ),
+              SettingsSwitch(
+                icon: AppIcons.goForward10Sec,
+                tone: colors.success,
+                title: l.plrDoubleTapToSeek,
+                detail: l.plrDoubleTapToSeekDesc(s?.skipDuration ?? 10),
+                value: s?.doubleTapToSkip ?? true,
+                onChanged: (v) => _write(SettingsModal(doubleTapToSkip: v)),
+              ),
+            ],
+            SettingsSwitch(
+              icon: AppIcons.fire,
+              tone: colors.peach,
+              title: l.plrEnableSuperSpeeds,
+              detail: l.plrEnableSuperSpeedsDesc,
+              value: s?.enableSuperSpeeds ?? false,
+              onChanged: (v) => _write(SettingsModal(enableSuperSpeeds: v)),
+            ),
+            SettingsSwitch(
+              icon: AppIcons.pictureInPictureOn,
+              tone: colors.sky,
+              title: l.plrAutoPip,
+              detail: l.plrAutoPipDesc,
+              value: s?.enablePipOnMinimize ?? false,
+              onChanged: (v) => _write(SettingsModal(enablePipOnMinimize: v)),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        resetCategoryButton(context, l.pbResetPlayback, () async {
+          await Settings().resetKeys([
+            ..._keys,
+            if (widget.android) 'preferredQuality',
+          ]);
+          if (!mounted) return;
+          setState(() {});
+          AppNotification.success(l.pbPlaybackReset);
+        }),
       ],
     );
   }
 
-  void _showOrientationSheet(String current) {
-    final loc = AppLocalizations.of(context);
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: appTheme.modalSheetBackgroundColor,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(left: 20, right: 20, bottom: MediaQuery.of(context).padding.bottom + 10),
-        child: Column(
+  Future<void> _pickStyle(
+    AppLocalizations l,
+    Map<SeekbarStyle, String> styles,
+    SeekbarStyle current,
+  ) async {
+    final accent = context.appColors.accent;
+    final selected = await AppBottomSheet.show<SeekbarStyle>(
+      context,
+      title: l.plrSeekbarStyle,
+      child: Builder(
+        builder: (sheet) => Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12, left: 8),
-              child: Text(loc.pbScreenOrientation, style: textStyle().copyWith(fontSize: 22)),
-            ),
-            ..._orientations.map((o) => optionTile(
-                  label: o.toUpperCase(),
-                  selected: o == current,
-                  onTap: () {
-                    _write(SettingsModal(playerOrientation: o));
-                    Navigator.pop(context);
-                  },
-                )),
+            for (final entry in styles.entries)
+              AppSheetOption(
+                label: entry.value,
+                selected: current == entry.key,
+                trailing: SizedBox(
+                  width: 64,
+                  height: 24,
+                  child: SeekbarStylePreview(
+                    style: entry.key,
+                    activeColor: accent,
+                  ),
+                ),
+                onTap: () => Navigator.of(sheet).pop(entry.key),
+              ),
           ],
         ),
       ),
     );
-  }
-
-  void _showSeekbarStyleDialog(AppLocalizations loc, String current) {
-    final rows = <List<MapEntry<String, String>>>[];
-    final entries = _seekbarStyles.entries.toList();
-    for (var i = 0; i < entries.length; i += 3) {
-      rows.add(entries.sublist(i, (i + 3).clamp(0, entries.length)));
+    if (selected != null && selected != current && mounted) {
+      await _write(SettingsModal(seekbarStyle: selected.name));
     }
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: appTheme.modalSheetBackgroundColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        contentPadding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-        content: SizedBox(
-          width: 300,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: rows.map((row) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    ...row.map(
-                      (entry) => Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: _styleOptionCard(dialogContext, entry.key, entry.value, current == entry.key),
-                        ),
-                      ),
-                    ),
-                    ...List.generate(3 - row.length, (index) => const Expanded(child: SizedBox())),
-                  ],
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(loc.stgCancel, style: TextStyle(color: appTheme.accentColor)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _styleOptionCard(BuildContext dialogContext, String styleKey, String label, bool selected) {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: InkWell(
-        onTap: () {
-          _write(SettingsModal(seekbarStyle: styleKey));
-          Navigator.of(dialogContext).pop();
-        },
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? appTheme.accentColor : appTheme.textSubColor.withValues(alpha: 0.3),
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Column(
-            children: [
-              Expanded(
-                child: Center(
-                  child: SeekbarStylePreview(
-                    style: seekbarStyleFromString(styleKey),
-                    activeColor: appTheme.accentColor,
-                  ),
-                ),
-              ),
-              Text(
-                label,
-                style: textStyle().copyWith(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                  color: selected ? appTheme.accentColor : appTheme.textMainColor,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

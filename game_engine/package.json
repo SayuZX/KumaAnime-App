@@ -1,0 +1,35 @@
+{
+  "name": "nova-world",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "assets": "node art/actors.mjs && node art/landscape.mjs && tsx art/texture.mjs",
+    "check": "tsc --noEmit",
+    "build": "npm run assets && npm run check && node build.mjs",
+    "resources": "npm run assets && node build.mjs --resources-only",
+    "test": "tsx --test test/*.test.ts",
+    "start": "node build.mjs --serve"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.19.3",
+    "@fontsource/lora": "5.3.1",
+    "@fontsource/nunito": "5.3.1",
+    "@hugeicons/core-free-icons": "4.5.0",
+    "fflate": "0.8.4",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@gpu-tex-enc/astc": "4.7.1",
+    "@types/node": "22.20.8",
+    "@types/three": "0.180.0",
+    "esbuild": "0.28.2",
+    "meshoptimizer": "0.22.0",
+    "pngjs": "7.0.0",
+    "prettier": "3.6.2",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,13 +1,11 @@
 import 'dart:io';
 
-import 'package:kumaanime/ui/models/widgets/backButton.dart';
-
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/anime/downloader/downloaderHelper.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:material_ui/material_ui.dart';
 
 class LogScreen extends StatefulWidget {
   final int initialTabBarIndex;
@@ -18,129 +16,93 @@ class LogScreen extends StatefulWidget {
 }
 
 class _LogScreenState extends State<LogScreen> {
-  @override
-  void initState() {
-    super.initState();
-    int idx = 0;
-    if(widget.initialTabBarIndex >= 0 && widget.initialTabBarIndex <= 2) idx = widget.initialTabBarIndex;
-    selectedLogger = {loggers[idx].tag};
+  final _loggers = [Logs.app, Logs.downloader, Logs.player];
+  late int _selected = widget.initialTabBarIndex >= 0 && widget.initialTabBarIndex < _loggers.length
+      ? widget.initialTabBarIndex : 0;
+  bool _saving = false;
+
+  Future<void> _save(AppLocalizations loc) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final downloadPath = await DownloaderHelper().getDownloadsPath();
+      final dir = Directory('$downloadPath/logs/${Logs.app.session}/');
+      await dir.create(recursive: true);
+      for (final logger in _loggers) {
+        logger.log('Saving ${logger.tag} log');
+        await File('${dir.path}/${logger.tag}.txt').writeAsString(
+          logger.logNotifier.value.join('\n'), mode: FileMode.append,
+        );
+      }
+      if (mounted) AppNotification.success(loc.logSavedToDownloads);
+    } on FileSystemException {
+      if (mounted) AppNotification.error(loc.stateErrorGeneric);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
-
-  final loggers = [
-    Logs.app,
-    Logs.downloader,
-    Logs.player,
-  ];
-
-  final loggerMap = {
-    "APP": Logs.app,
-    "DOWNLOADER": Logs.downloader,
-    "PLAYER": Logs.player,
-  };
-
-  Set<String> selectedLogger = {};
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
+    final logger = _loggers[_selected];
     return Scaffold(
-      appBar: AppBar(
-        leading: KumaBackButton(),
-        title: Text(
-          loc.logTitle,
-          style: TextStyle(color: appTheme.textMainColor),
+      backgroundColor: palette.background,
+      appBar: FluentAppBar(title: loc.logTitle, actions: [
+        AppIconButton(
+          icon: _saving ? AppIcons.hourglass : AppIcons.download04,
+          tooltip: loc.logSaveTooltip,
+          onPressed: _saving ? null : () => _save(loc),
         ),
-        actionsPadding: EdgeInsets.only(right: 14),
-        actions: [
-          // IconButton(
-          //   icon: Icon(
-          //     Icons.list,
-          //     color: appTheme.textMainColor,
-          //   ),
-          //   onPressed: () {},
-          //   tooltip: "Show logs",
-          // ),
-          IconButton(
-            icon: Icon(
-              Icons.save,
-              color: appTheme.textMainColor,
-            ),
-            onPressed: () async {
-             final downloadPath = await DownloaderHelper().getDownloadsPath();
-             final dir = Directory(downloadPath + "/logs/${Logs.app.session}/");
-             await dir.create(recursive: true);
-             for(final l in loggers) {
-              l.log("Saving ${l.tag} log");
-              await File(dir.path + "/${l.tag}.txt").writeAsString(l.logNotifier.value.join("\n"), mode: FileMode.append);
-             }
-
-             floatingSnackBar(loc.logSavedToDownloads);
-            },
-            tooltip: loc.logSaveTooltip,
-          ),
-        ],
-        backgroundColor: appTheme.backgroundColor,
-        surfaceTintColor: Colors.transparent,
-      ),
-      body: Padding(
-        padding: MediaQuery.paddingOf(context).copyWith(top: 0),
-        child: Column(
-          children: [
-            SegmentedButton(
-                showSelectedIcon: false,
-                segments: [
-                  for (final l in loggers)
-                    ButtonSegment(
-                      value: l.tag,
-                      label: Text(
-                        "${l.tag}",
-                      ),
-                    ),
-                ],
-                selected: selectedLogger,
-                onSelectionChanged: (e) {
-                  setState(() {
-                    selectedLogger = e;
-                  });
-                }),
-            Expanded(
-              // flex: 5,
-              child: Container(
-                margin: EdgeInsets.all(10),
-                padding: EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                    border: Border.all(
-                      color: appTheme.textSubColor,
-                    ),
-                    borderRadius: BorderRadius.circular(25)),
-                child: ValueListenableBuilder(
-                  valueListenable: loggerMap[selectedLogger.first]!.logNotifier,
-                  builder: (context, logs, child) {
-                    return logs.isNotEmpty
-                        ? ListView.builder(
-                            itemCount: logs.length,
-                            itemBuilder: (ctx, index) {
-                              return Text(logs[index], style: _logsTextStyle());
-                            })
-                        : Center(
-                            child: Text(
-                              loc.logNoLogsYet,
-                              style: _logsTextStyle(),
-                            ),
-                          );
-                  },
+      ]),
+      body: SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(children: [
+                FluentSegmented<int>(
+                  margin: EdgeInsets.zero,
+                  selected: _selected,
+                  values: const [0, 1, 2],
+                  labelOf: (index) => _loggers[index].tag,
+                  onChanged: (index) => setState(() => _selected = index),
                 ),
-              ),
+                const SizedBox(height: AppSpacing.md),
+                Expanded(child: AppSurface(
+                  child: ValueListenableBuilder<List<String>>(
+                    valueListenable: logger.logNotifier,
+                    builder: (context, logs, _) {
+                      if (logs.isEmpty) {
+                        return Center(child: Text(loc.logNoLogsYet, style: palette.typography.bodySub));
+                      }
+                      return ListView.builder(
+                        key: PageStorageKey(logger.tag),
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        itemCount: logs.length + 1,
+                        itemBuilder: (_, index) {
+                          if (index == 0) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                              child: Text(loc.logEntryCount(logs.length), style: palette.typography.caption),
+                            );
+                          }
+                          return SelectableText(logs[index - 1],
+                              style: palette.typography.body.copyWith(fontFamily: 'monospace', fontSize: 13));
+                        },
+                      );
+                    },
+                  ),
+                )),
+              ]),
             ),
-          ],
+          ),
         ),
       ),
-    );
-  }
-
-  TextStyle _logsTextStyle() {
-    return TextStyle(
-      fontSize: 14,
     );
   }
 }

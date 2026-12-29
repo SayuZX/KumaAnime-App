@@ -1,17 +1,22 @@
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/commons/relativeTime.dart';
 import 'package:kumaanime/core/database/database.dart';
 import 'package:kumaanime/core/database/handler/handler.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
+import 'package:kumaanime/ui/models/bottomSheets/animeReportSheet.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 String socialKeyFor(int animeId, String title) {
   if (animeId > 0) return "anime:$animeId";
-  final slug = title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'(^-+)|(-+$)'), '');
+  final slug = title
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'(^-+)|(-+$)'), '');
   return "title:${slug.isEmpty ? 'unknown' : slug}";
 }
 
@@ -31,7 +36,8 @@ class WatchSocialSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final socialKey = socialKeyFor(animeId, title);
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.88,
         child: Column(
@@ -39,13 +45,19 @@ class WatchSocialSheet extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
-              child: _TitleDescription(animeId: animeId, title: title),
+              child: WatchTitleDescription(animeId: animeId, title: title),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: WatchActionsBar(socialKey: socialKey, animeId: animeId, title: title, onDownload: onDownload),
+              child: WatchActionsBar(
+                  socialKey: socialKey,
+                  animeId: animeId,
+                  title: title,
+                  onDownload: onDownload),
             ),
-            Divider(height: 1, color: appTheme.textSubColor.withValues(alpha: 0.15)),
+            Divider(
+                height: 1,
+                color: context.appColors.textSub.withValues(alpha: 0.15)),
             Expanded(child: WatchCommentsView(socialKey: socialKey)),
           ],
         ),
@@ -74,30 +86,36 @@ class WatchSocialPanel extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: _TitleDescription(animeId: animeId, title: title),
+          child: WatchTitleDescription(animeId: animeId, title: title),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: WatchActionsBar(socialKey: socialKey, animeId: animeId, title: title, onDownload: onDownload),
+          child: WatchActionsBar(
+              socialKey: socialKey,
+              animeId: animeId,
+              title: title,
+              onDownload: onDownload),
         ),
-        Divider(height: 1, color: appTheme.textSubColor.withValues(alpha: 0.15)),
+        Divider(
+            height: 1, color: context.appColors.textSub.withValues(alpha: 0.15)),
         Expanded(child: WatchCommentsView(socialKey: socialKey)),
       ],
     );
   }
 }
 
-class _TitleDescription extends StatefulWidget {
+class WatchTitleDescription extends StatefulWidget {
   final int animeId;
   final String title;
 
-  const _TitleDescription({required this.animeId, required this.title});
+  const WatchTitleDescription(
+      {super.key, required this.animeId, required this.title});
 
   @override
-  State<_TitleDescription> createState() => _TitleDescriptionState();
+  State<WatchTitleDescription> createState() => _WatchTitleDescriptionState();
 }
 
-class _TitleDescriptionState extends State<_TitleDescription> {
+class _WatchTitleDescriptionState extends State<WatchTitleDescription> {
   String? _synopsis;
   String? _apiTitle;
   bool _loading = true;
@@ -115,7 +133,8 @@ class _TitleDescriptionState extends State<_TitleDescription> {
       return;
     }
     try {
-      final info = await DatabaseHandler(database: Databases.anilist).getAnimeInfo(widget.animeId);
+      final info = await DatabaseHandler(database: Databases.anilist)
+          .getAnimeInfo(widget.animeId);
       if (!mounted) return;
       setState(() {
         _synopsis = info.synopsis;
@@ -129,9 +148,12 @@ class _TitleDescriptionState extends State<_TitleDescription> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     final desc = (_synopsis ?? '').trim();
-    final displayTitle = (_apiTitle != null && _apiTitle!.trim().isNotEmpty) ? _apiTitle! : widget.title;
+    final displayTitle = (_apiTitle != null && _apiTitle!.trim().isNotEmpty)
+        ? _apiTitle!
+        : widget.title;
     return GestureDetector(
       onTap: desc.isEmpty ? null : () => setState(() => _expanded = !_expanded),
       behavior: HitTestBehavior.opaque,
@@ -142,29 +164,39 @@ class _TitleDescriptionState extends State<_TitleDescription> {
             displayTitle,
             maxLines: _expanded ? 4 : 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: appTheme.textMainColor, fontSize: 17, fontWeight: FontWeight.bold, height: 1.3),
+            style: TextStyle(
+                color: palette.text,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                height: 1.3),
           ),
           if (_loading && widget.animeId > 0)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(loc.wssLoadingDescription, style: TextStyle(color: appTheme.textSubColor, fontSize: 12)),
+              child: Text(loc.wssLoadingDescription,
+                  style: TextStyle(color: palette.textSub, fontSize: 12)),
             )
           else if (desc.isNotEmpty) ...[
             const SizedBox(height: 6),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 180),
+            AppAnimatedSize(
+              duration: AppAnimations.normal,
               alignment: Alignment.topCenter,
               child: Text(
                 desc,
                 maxLines: _expanded ? null : 2,
-                overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
-                style: TextStyle(color: appTheme.textSubColor, fontSize: 13, height: 1.45),
+                overflow:
+                    _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: palette.textSub, fontSize: 13, height: 1.45),
               ),
             ),
             const SizedBox(height: 2),
             Text(
               _expanded ? loc.wssClose : loc.wssReadMore,
-              style: TextStyle(color: appTheme.textMainColor, fontSize: 13, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                  color: palette.text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold),
             ),
           ],
         ],
@@ -195,8 +227,9 @@ class _WatchActionsBarState extends State<WatchActionsBar> {
   final _social = SocialService.instance;
   int _myVote = 0;
 
-  late final Stream<Map<String, int>> _countsStream =
-      _social.isReady ? _social.watchCounts(widget.socialKey) : const Stream<Map<String, int>>.empty();
+  late final Stream<Map<String, int>> _countsStream = _social.isReady
+      ? _social.watchCounts(widget.socialKey)
+      : const Stream<Map<String, int>>.empty();
 
   @override
   void initState() {
@@ -211,14 +244,23 @@ class _WatchActionsBarState extends State<WatchActionsBar> {
 
   Future<void> _vote(int value) async {
     if (!_social.isReady) return;
-    final applied = await _social.setVote(widget.socialKey, value);
-    if (mounted) setState(() => _myVote = applied);
+    final owner = _social.uid;
+    try {
+      final applied = await _social.setVote(widget.socialKey, value);
+      if (mounted && owner == _social.uid) setState(() => _myVote = applied);
+    } on Exception {
+      if (mounted && owner == _social.uid) {
+        AppNotification.error(AppLocalizations.of(context).wssSocialUnavailable);
+      }
+    }
   }
 
   void _share() {
-    final link = widget.animeId > 0 ? "\nhttps://anilist.co/anime/${widget.animeId}" : "";
-    SharePlus.instance
-        .share(ShareParams(text: AppLocalizations.of(context).wssShareText(widget.title, link)));
+    final link = widget.animeId > 0
+        ? "\nhttps://anilist.co/anime/${widget.animeId}"
+        : "";
+    SharePlus.instance.share(ShareParams(
+        text: AppLocalizations.of(context).wssShareText(widget.title, link)));
   }
 
   @override
@@ -238,6 +280,11 @@ class _WatchActionsBarState extends State<WatchActionsBar> {
               _pill(Icons.share_rounded, loc.wssShare, _share),
               const SizedBox(width: 10),
               _pill(Icons.download_rounded, loc.wssDownload, widget.onDownload),
+              const SizedBox(width: 10),
+              _pill(Icons.report_problem_rounded, 'Lapor', () {
+                AnimeReportSheet.show(context,
+                    animeId: widget.animeId, title: widget.title);
+              }),
             ],
           );
         },
@@ -247,39 +294,62 @@ class _WatchActionsBarState extends State<WatchActionsBar> {
 
   Widget _voteSegment(int likes, int dislikes) {
     return Container(
-      decoration: BoxDecoration(color: appTheme.backgroundSubColor, borderRadius: BorderRadius.circular(30)),
+      decoration: BoxDecoration(
+          color: AppTokens.layer,
+          borderRadius: BorderRadius.circular(30)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           InkWell(
-            borderRadius: const BorderRadius.horizontal(left: Radius.circular(30)),
+            borderRadius:
+                const BorderRadius.horizontal(left: Radius.circular(30)),
             onTap: () => _vote(1),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(_myVote == 1 ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined,
-                      size: 20, color: _myVote == 1 ? appTheme.accentColor : appTheme.textMainColor),
+                  Icon(
+                      _myVote == 1
+                          ? Icons.thumb_up_alt_rounded
+                          : Icons.thumb_up_alt_outlined,
+                      size: 20,
+                      color: _myVote == 1
+                          ? AppTokens.accent
+                          : AppTokens.text),
                   const SizedBox(width: 8),
-                  Text("$likes", style: TextStyle(color: appTheme.textMainColor, fontSize: 14)),
+                  Text("$likes",
+                      style: TextStyle(
+                          color: AppTokens.text, fontSize: 14)),
                 ],
               ),
             ),
           ),
-          Container(width: 1, height: 22, color: appTheme.textSubColor.withValues(alpha: 0.25)),
+          Container(
+              width: 1,
+              height: 22,
+              color: AppTokens.textSub.withValues(alpha: 0.25)),
           InkWell(
-            borderRadius: const BorderRadius.horizontal(right: Radius.circular(30)),
+            borderRadius:
+                const BorderRadius.horizontal(right: Radius.circular(30)),
             onTap: () => _vote(-1),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(_myVote == -1 ? Icons.thumb_down_alt_rounded : Icons.thumb_down_alt_outlined,
-                      size: 20, color: _myVote == -1 ? appTheme.accentColor : appTheme.textMainColor),
+                  Icon(
+                      _myVote == -1
+                          ? Icons.thumb_down_alt_rounded
+                          : Icons.thumb_down_alt_outlined,
+                      size: 20,
+                      color: _myVote == -1
+                          ? AppTokens.accent
+                          : AppTokens.text),
                   const SizedBox(width: 8),
-                  Text("$dislikes", style: TextStyle(color: appTheme.textMainColor, fontSize: 14)),
+                  Text("$dislikes",
+                      style: TextStyle(
+                          color: AppTokens.text, fontSize: 14)),
                 ],
               ),
             ),
@@ -294,13 +364,16 @@ class _WatchActionsBarState extends State<WatchActionsBar> {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        decoration: BoxDecoration(color: appTheme.backgroundSubColor, borderRadius: BorderRadius.circular(30)),
+        decoration: BoxDecoration(
+            color: AppTokens.layer,
+            borderRadius: BorderRadius.circular(30)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 20, color: appTheme.textMainColor),
+            Icon(icon, size: 20, color: AppTokens.text),
             const SizedBox(width: 8),
-            Text(label, style: TextStyle(color: appTheme.textMainColor, fontSize: 14)),
+            Text(label,
+                style: TextStyle(color: AppTokens.text, fontSize: 14)),
           ],
         ),
       ),
@@ -310,8 +383,10 @@ class _WatchActionsBarState extends State<WatchActionsBar> {
 
 class WatchCommentsView extends StatefulWidget {
   final String socialKey;
+  final bool showHeader;
 
-  const WatchCommentsView({super.key, required this.socialKey});
+  const WatchCommentsView(
+      {super.key, required this.socialKey, this.showHeader = true});
 
   @override
   State<WatchCommentsView> createState() => _WatchCommentsViewState();
@@ -322,8 +397,9 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
   final _controller = TextEditingController();
   bool _sending = false;
 
-  late final Stream<List<SocialComment>> _commentsStream =
-      _social.isReady ? _social.watchComments(widget.socialKey) : const Stream<List<SocialComment>>.empty();
+  late final Stream<List<SocialComment>> _commentsStream = _social.isReady
+      ? _social.watchComments(widget.socialKey)
+      : const Stream<List<SocialComment>>.empty();
 
   @override
   void dispose() {
@@ -341,7 +417,9 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
     } catch (e) {
       Logs.app.log("[SOCIAL] comment write failed: ${e.toString()}");
       _controller.text = text;
-      if (mounted) floatingSnackBar(AppLocalizations.of(context).wssCommentSendFailed(e.toString()));
+      if (mounted)
+        AppNotification.error(
+            AppLocalizations.of(context).wssCommentSendFailed(e.toString()));
     }
     if (mounted) setState(() => _sending = false);
   }
@@ -354,9 +432,14 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 4),
-          Text(AppLocalizations.of(context).wssComments,
-              style: TextStyle(color: appTheme.textMainColor, fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 10),
+          if (widget.showHeader) ...[
+            Text(AppLocalizations.of(context).wssComments,
+                style: TextStyle(
+                    color: context.appColors.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+          ],
           Expanded(child: _list()),
           _input(),
           SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
@@ -369,19 +452,20 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
     if (!_social.isReady) {
       return Center(
           child: Text(AppLocalizations.of(context).wssSocialUnavailable,
-              style: TextStyle(color: appTheme.textSubColor)));
+              style: TextStyle(color: AppTokens.textSub)));
     }
     return StreamBuilder<List<SocialComment>>(
       stream: _commentsStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(child: KumaAnimeLoading(color: appTheme.accentColor, size: 30));
+          return Center(
+              child: AppLoading(color: AppTokens.accent, size: 30));
         }
         final comments = snapshot.data ?? [];
         if (comments.isEmpty) {
           return Center(
             child: Text(AppLocalizations.of(context).wssNoComments,
-                style: TextStyle(color: appTheme.textSubColor, fontSize: 14)),
+                style: TextStyle(color: AppTokens.textSub, fontSize: 14)),
           );
         }
         return ListView.separated(
@@ -399,22 +483,11 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: appTheme.accentColor.withValues(alpha: 0.2),
-          backgroundImage: comment.avatar.startsWith('http') ? NetworkImage(comment.avatar) : null,
-          child: comment.avatar.startsWith('http')
-              ? null
-              : Text(
-                  comment.avatar.isNotEmpty
-                      ? comment.avatar
-                      : (comment.nickname.isNotEmpty ? comment.nickname[0].toUpperCase() : "?"),
-                  style: TextStyle(
-                    color: appTheme.accentColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: comment.avatar.isNotEmpty ? 18 : 14,
-                  ),
-                ),
+        FluentAvatar(
+          avatar: comment.avatar,
+          name: comment.nickname,
+          size: 36,
+          userId: comment.uid,
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -423,19 +496,35 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
             children: [
               Row(
                 children: [
-                  Text(
-                    mine ? AppLocalizations.of(context).wssCommentAuthorYou(comment.nickname) : comment.nickname,
-                    style: TextStyle(color: appTheme.textMainColor, fontSize: 13, fontWeight: FontWeight.bold),
+                  Flexible(
+                    child: Text(
+                      mine
+                          ? AppLocalizations.of(context)
+                              .wssCommentAuthorYou(comment.nickname)
+                          : comment.nickname,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppTokens.text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 5),
+                  NChatSubscriberBadgeForUser(uid: comment.uid, size: 12),
                   if (comment.createdAt != null) ...[
                     const SizedBox(width: 8),
                     Text(_relativeTime(comment.createdAt!),
-                        style: TextStyle(color: appTheme.textSubColor, fontSize: 11)),
+                        style: TextStyle(
+                            color: AppTokens.textSub, fontSize: 11)),
                   ],
                 ],
               ),
               const SizedBox(height: 2),
-              Text(comment.text, style: TextStyle(color: appTheme.textSubColor, fontSize: 14, height: 1.4)),
+              Text(comment.text,
+                  style: TextStyle(
+                      color: AppTokens.textSub, fontSize: 14, height: 1.4)),
             ],
           ),
         ),
@@ -443,15 +532,8 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
     );
   }
 
-  String _relativeTime(DateTime time) {
-    final loc = AppLocalizations.of(context);
-    final diff = DateTime.now().difference(time);
-    if (diff.inSeconds < 60) return loc.wssJustNow;
-    if (diff.inMinutes < 60) return loc.wssMinutesShort(diff.inMinutes);
-    if (diff.inHours < 24) return loc.wssHoursShort(diff.inHours);
-    if (diff.inDays < 7) return loc.wssDaysShort(diff.inDays);
-    return loc.wssWeeksShort((diff.inDays / 7).floor());
-  }
+  String _relativeTime(DateTime time) =>
+      relativeTimeLabel(AppLocalizations.of(context), time);
 
   Widget _input() {
     if (!_social.isReady) return const SizedBox.shrink();
@@ -462,15 +544,18 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
             controller: _controller,
             minLines: 1,
             maxLines: 4,
-            style: TextStyle(color: appTheme.textMainColor),
+            style: TextStyle(color: AppTokens.text),
             onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
             decoration: InputDecoration(
               hintText: AppLocalizations.of(context).wssCommentHint,
-              hintStyle: TextStyle(color: appTheme.textSubColor, fontSize: 14),
+              hintStyle: TextStyle(color: AppTokens.textSub, fontSize: 14),
               filled: true,
-              fillColor: appTheme.backgroundSubColor,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+              fillColor: AppTokens.layer,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none),
             ),
           ),
         ),
@@ -483,9 +568,10 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
               onPressed: enabled ? _send : null,
               icon: const Icon(Icons.send_rounded),
               style: IconButton.styleFrom(
-                backgroundColor: appTheme.accentColor,
-                foregroundColor: appTheme.onAccent,
-                disabledBackgroundColor: appTheme.accentColor.withValues(alpha: 0.3),
+                backgroundColor: AppTokens.accent,
+                foregroundColor: AppTokens.onAccent,
+                disabledBackgroundColor:
+                    AppTokens.accent.withValues(alpha: 0.3),
               ),
             );
           },

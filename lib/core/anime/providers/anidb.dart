@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:kumaanime/core/anime/providers/animeProvider.dart';
-import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:html/parser.dart' as html;
-import 'package:http/http.dart';
+import 'package:kumaanime/core/anime/providers/animeProvider.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
+import 'package:kumaanime/core/anime/providers/types.dart';
 
 class AniDB implements AnimeProvider {
   @override
@@ -11,46 +11,61 @@ class AniDB implements AnimeProvider {
 
   static const _baseUrl = "https://anidb.app";
   static const Map<String, String> _headers = {
-    "User-Agent": "Chrome",
+    "User-Agent": StreamResilience.defaultUserAgent,
   };
 
   @override
   Future<List<Map<String, String?>>> search(String query) async {
-    final res = await get(
-      Uri.parse('$_baseUrl/browse?q=$query'),
-      headers: _headers,
-    );
-
-    final document = html.parse(res.body);
-    final aTags = document.querySelectorAll(".anime-grid a");
-
-    final List<Map<String, String?>> results = [];
-
-    for (final tag in aTags) {
-      final id = tag.attributes['href']?.split('/').last;
-      final title = tag.querySelector('p')?.text;
-      final cover = tag.querySelector('img')?.attributes['src'];
-
-      if (id != null) {
-        results.add({
-          'name': title,
-          'alias': id,
-          'imageUrl': cover,
-        });
+    try {
+      final res = await StreamResilience.get(
+        '$_baseUrl/browse?q=${Uri.encodeQueryComponent(query)}',
+        headers: _headers,
+        timeout: const Duration(seconds: 8),
+        maxAttempts: 1,
+        preferDoh: false,
+      );
+      if (res.statusCode != 200 || !res.body.contains('anime-grid')) {
+        return [];
       }
-    }
+      final document = html.parse(res.body);
+      final aTags = document.querySelectorAll(".anime-grid a");
 
-    return results;
+      final List<Map<String, String?>> results = [];
+
+      for (final tag in aTags) {
+        final id = tag.attributes['href']?.split('/').last;
+        final title = tag.querySelector('p')?.text;
+        final cover = tag.querySelector('img')?.attributes['src'];
+
+        if (id != null) {
+          results.add({
+            'name': title,
+            'alias': id,
+            'imageUrl': cover,
+          });
+        }
+      }
+
+      return results;
+    } catch (_) {
+      return [];
+    }
   }
+
 
   @override
   Future<List<Map<String, dynamic>>> getAnimeEpisodeLink(String aliasId, {bool dub = false}) async {
     final id = aliasId.split('-').last;
 
-    final res = await get(
-      Uri.parse('$_baseUrl/api/frontend/anime/$id/episodes'),
+    final res = await StreamResilience.get(
+      '$_baseUrl/api/frontend/anime/$id/episodes',
       headers: _headers,
+      timeout: const Duration(seconds: 10),
+      maxAttempts: 1,
     );
+    if (res.statusCode != 200 || !res.body.trimLeft().startsWith('{')) {
+      return [];
+    }
 
     final List<Map<String, dynamic>> episodes = [];
     final json = jsonDecode(res.body);
@@ -84,10 +99,16 @@ class AniDB implements AnimeProvider {
     bool dub = false,
     String? metadata,
   }) async {
-    final res = await get(
-      Uri.parse('$_baseUrl/api/frontend/episode/$episodeId/languages'),
+    final res = await StreamResilience.get(
+      '$_baseUrl/api/frontend/episode/$episodeId/languages',
       headers: _headers,
+      timeout: const Duration(seconds: 10),
+      maxAttempts: 1,
     );
+    if (res.statusCode != 200 || !res.body.trimLeft().startsWith('{')) {
+      update([], true);
+      return;
+    }
 
     final json = jsonDecode(res.body);
 
@@ -100,7 +121,11 @@ class AniDB implements AnimeProvider {
       final embedUrl = stream['embed_url'];
       if (embedUrl == null) continue;
 
-      final resEmbed = await get(Uri.parse(embedUrl), headers: _headers);
+      final resEmbed = await StreamResilience.get(
+        embedUrl.toString(),
+        headers: _headers,
+        timeout: const Duration(seconds: 12),
+      );
       final document = html.parse(resEmbed.body);
       final scriptTags = document.querySelectorAll('body script');
 

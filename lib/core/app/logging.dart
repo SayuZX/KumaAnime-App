@@ -10,12 +10,16 @@ class Logs {
   static final app = Logbook("APP"); // Overall
   static final player = Logbook("PLAYER"); // Player related
   static final downloader = Logbook("DOWNLOADER"); // downloader service
+  static final subtitle = Logbook("SUBTITLE"); // subtitle search & parsing
+  static final messages = Logbook("MESSAGES"); // messaging system
 
   /// Writes all logs to disk
   static Future<void> writeAllLogs() async {
     await app.writeLog();
     await player.writeLog();
     await downloader.writeLog();
+    await subtitle.writeLog();
+    await messages.writeLog();
   }
 }
 

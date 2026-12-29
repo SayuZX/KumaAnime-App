@@ -1,12 +1,8 @@
-import 'dart:ui';
-
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
-
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/pages/info.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 
 class AnimeCardExtended extends StatelessWidget {
   final int id;
@@ -40,173 +36,68 @@ class AnimeCardExtended extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        color: appTheme.backgroundColor,
-      ),
-      clipBehavior: Clip.hardEdge,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          focusColor: appTheme.textSubColor,
-          onTap: () async {
-            if (!isAnime) return floatingSnackBar(loc.animeCardExtMangaNotSupported);
-            if (shouldNavigate)
-              Navigator.of(context)
-                  .push(
-                MaterialPageRoute(
-                  builder: (context) => Info(
-                    id: id,
-                  ),
-                ),
-              )
-                  .then((val) {
-                if (afterNavigation != null) afterNavigation?.call();
-              });
-          },
-          child: Container(
-            width: customWidth ?? 305,
-            height: 150,
-            color: surfaceColor,
-            child: Stack(
-              children: [
-                if (bannerImageUrl != null)
-                  ImageFiltered(
-                    imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-                    child: Opacity(
-                      opacity: 0.5,
-                      child: CachedNetworkImage(
-                        imageUrl: bannerImageUrl!,
-                        errorWidget: (context, url, error) {
-                          return Image.asset("lib/assets/images/broken_heart.png");
-                        },
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                      ),
-                    ),
-                  ),
-                Container(
-                  padding: EdgeInsets.all(8),
-                  child: Row(
-                    children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        clipBehavior: Clip.hardEdge,
-                        child: CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          fadeInDuration: Duration(milliseconds: 200),
-                          fadeInCurve: Curves.easeIn,
-                          width: 100,
-                          height: 130,
-                          errorWidget: (context, url, error) {
-                          return Image.asset("lib/assets/images/broken_heart.png");
-                        },
-                        ),
-                      ),
-                      Expanded(
-                        child: Container(
-                          padding: EdgeInsets.only(left: 15, top: 10),
-                          // width: 175,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                style: TextStyle(
-                                  color: appTheme.textMainColor,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 16,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 2,
-                              ),
-                              Container(
-                                margin: EdgeInsets.only(bottom: 15),
-                                child: Row(
-                                  // mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      width: 52,
-                                      padding: EdgeInsets.all(5),
-                                      decoration: BoxDecoration(
-                                          color: appTheme.accentColor.withValues(alpha: 0.8),
-                                          borderRadius: BorderRadius.circular(10)),
-                                      child: Row(
-                                        crossAxisAlignment: CrossAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.star,
-                                            color: appTheme.onAccent,
-                                            // (currentUserSettings?.darkMode ?? true) ? appTheme.backgroundColor : appTheme.textMainColor,
-                                            size: 15,
-                                          ),
-                                          Padding(
-                                            padding: const EdgeInsets.only(left: 3),
-                                            child: Text(
-                                              "$rating",
-                                              style: TextStyle(
-                                                color: appTheme.onAccent,
-                                                //  (currentUserSettings?.darkMode ?? true) ? appTheme.backgroundColor : appTheme.textMainColor,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 14,
-                                              ),
-                                              maxLines: 2,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    // if (totalEpisodes != null || watchedEpisodeCount != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 13, right: 13),
-                                      child: Text(
-                                        '•',
-                                        style: TextStyle(fontSize: 17, color: Theme.of(context).colorScheme.secondary),
-                                      ),
-                                    ),
-                                    Container(
-                                      child: Row(
-                                        children: [
-                                          Text(
-                                            "${watchedEpisodeCount ?? "~"} ",
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: Theme.of(context).colorScheme.primary,
-                                            ),
-                                          ),
-                                          Text(
-                                            "/ ${totalEpisodes ?? "??"}",
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: Theme.of(context).colorScheme.onSecondaryContainer,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    final surface = surfaceColor ?? palette.layer;
+    final progress = watchedEpisodeCount != null && (totalEpisodes ?? 0) > 0
+        ? (watchedEpisodeCount! / totalEpisodes!).clamp(0.0, 1.0)
+        : null;
+    void open() {
+      if (!isAnime) return AppNotification.warning(loc.animeCardExtMangaNotSupported);
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => Info(id: id)))
+          .then((_) => afterNavigation?.call());
+    }
+    return SizedBox(
+      width: customWidth ?? 305,
+      height: 150,
+      child: AppCard(
+        color: surface,
+        border: false,
+        onTap: shouldNavigate || !isAnime ? open : null,
+        child: LayoutBuilder(builder: (context, box) {
+          final width = (box.maxWidth * .32).clamp(60.0, 104.0);
+          return Stack(fit: StackFit.expand, children: [
+            if (bannerImageUrl?.isNotEmpty == true) ...[
+              FluentPoster(url: bannerImageUrl, width: box.maxWidth, radius: 0),
+              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                colors: [Colors.transparent, palette.layer],
+                stops: const [0, .25],
+              ))),
+            ],
+            Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              FluentPoster(url: imageUrl, width: width, radius: 0),
+              Expanded(child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: palette.typography.subtitle)),
+                  if (rating > 0 || totalEpisodes != null || watchedEpisodeCount != null)
+                    Row(children: [
+                      if (rating > 0) ...[
+                        Icon(Icons.star_rounded, size: 16, color: palette.accent),
+                        const SizedBox(width: 4),
+                        Text(rating.toStringAsFixed(1), style: palette.typography.caption),
+                        const SizedBox(width: 8),
+                      ],
+                      if (totalEpisodes != null || watchedEpisodeCount != null)
+                        Expanded(child: Text(
+                          watchedEpisodeCount == null
+                              ? loc.sidEpisodesCount('$totalEpisodes')
+                              : totalEpisodes == null
+                                  ? '${loc.episode} $watchedEpisodeCount'
+                                  : loc.homeEpisodeOf(watchedEpisodeCount!, totalEpisodes!),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: palette.typography.caption,
+                        )),
+                    ]),
+                  if (progress != null) ...[
+                    const SizedBox(height: 8),
+                    FluentProgressBar(value: progress),
+                  ],
+                ]),
+              )),
+            ]),
+          ]);
+        }),
       ),
     );
   }

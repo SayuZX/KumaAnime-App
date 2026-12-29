@@ -1,7 +1,8 @@
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
-import 'package:kumaanime/ui/theme/types.dart';
-// import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:kumaanime/core/ui/theme/app_colors.dart';
+
+const String appName = 'Nova';
 
 //saved anilist data
 UserModal? storedUserData;
@@ -12,7 +13,9 @@ SettingsModal? currentUserSettings;
 //user prefs
 UserPreferencesModal? userPreferences;
 
-//saved theme
-late KumaAnimeTheme appTheme;
+AppColors appTheme = AppColors.dark;
 
 late String animeOnsenToken;
+
+//low battery flag, kept updated by BatteryMonitorService
+bool isLowBattery = false;

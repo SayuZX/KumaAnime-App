@@ -1,22 +1,31 @@
 import 'dart:math';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
-import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 
 class ThemeTransition {
   static final boundaryKey = GlobalKey();
   static bool _running = false;
+  static int _request = 0;
 
   static Future<void> run(
-      BuildContext originContext, Future<void> Function() switchTheme) async {
-    final boundary = boundaryKey.currentContext?.findRenderObject()
-        as RenderRepaintBoundary?;
+    BuildContext originContext,
+    Future<void> Function() switchTheme,
+  ) async {
+    final request = ++_request;
+    final boundary =
+        boundaryKey.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
     final overlay = Overlay.maybeOf(originContext, rootOverlay: true);
-    if (_running || boundary == null || overlay == null || (currentUserSettings?.reduceMotion ?? false)) {
+    if (_running ||
+        boundary == null ||
+        overlay == null ||
+        AppAnimations.reduce ||
+        MediaQuery.disableAnimationsOf(originContext)) {
       await switchTheme();
       return;
     }
@@ -26,7 +35,10 @@ class ThemeTransition {
     double pixelRatio;
     try {
       screenSize = MediaQuery.of(originContext).size;
-      pixelRatio = min(View.of(originContext).devicePixelRatio, 1.5);
+      pixelRatio = min(
+        min(View.of(originContext).devicePixelRatio, 1.5),
+        sqrt(3000000 / (screenSize.width * screenSize.height)),
+      );
       final box = originContext.findRenderObject() as RenderBox?;
       origin = (box != null && box.attached)
           ? box.localToGlobal(box.size.center(Offset.zero))
@@ -45,6 +57,11 @@ class ThemeTransition {
       image = null;
     }
 
+    if (request != _request || !overlay.mounted) {
+      image?.dispose();
+      _running = false;
+      return;
+    }
     if (image == null) {
       _running = false;
       await switchTheme();
@@ -59,24 +76,23 @@ class ThemeTransition {
     ].reduce(max);
 
     final controller = AnimationController(
-        vsync: _TransitionTicker(),
-        duration: const Duration(milliseconds: 650));
-    final animation =
-        CurvedAnimation(parent: controller, curve: Curves.easeInOutCubic);
+      vsync: _TransitionTicker(),
+      duration: AppAnimations.slow,
+    );
+    final animation = controller.drive(
+      CurveTween(curve: Curves.easeInOutCubic),
+    );
 
     final capturedImage = image;
     final entry = OverlayEntry(
       builder: (context) => IgnorePointer(
-        child: AnimatedBuilder(
-          animation: animation,
-          builder: (context, _) => CustomPaint(
-            size: Size.infinite,
-            painter: _RevealPainter(
-              image: capturedImage,
-              progress: animation.value,
-              origin: origin,
-              maxRadius: maxRadius,
-            ),
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _RevealPainter(
+            image: capturedImage,
+            progress: animation,
+            origin: origin,
+            maxRadius: maxRadius,
           ),
         ),
       ),
@@ -90,6 +106,7 @@ class ThemeTransition {
       await controller.forward();
     } finally {
       entry.remove();
+      entry.dispose();
       controller.dispose();
       capturedImage.dispose();
       _running = false;
@@ -104,7 +121,7 @@ class _TransitionTicker extends TickerProvider {
 
 class _RevealPainter extends CustomPainter {
   final ui.Image image;
-  final double progress;
+  final Animation<double> progress;
   final Offset origin;
   final double maxRadius;
 
@@ -113,15 +130,16 @@ class _RevealPainter extends CustomPainter {
     required this.progress,
     required this.origin,
     required this.maxRadius,
-  });
+  }) : super(repaint: progress);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final radius = maxRadius * progress;
-    final screen = Path()..addRect(Offset.zero & size);
-    final hole = Path()
+    final radius = maxRadius * progress.value;
+    final mask = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
       ..addOval(Rect.fromCircle(center: origin, radius: radius));
-    canvas.clipPath(Path.combine(PathOperation.difference, screen, hole));
+    canvas.clipPath(mask);
     canvas.drawImageRect(
       image,
       Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
@@ -132,5 +150,8 @@ class _RevealPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RevealPainter old) =>
-      old.progress != progress || old.image != image || old.origin != origin;
+      old.progress != progress ||
+      old.image != image ||
+      old.origin != origin ||
+      old.maxRadius != maxRadius;
 }

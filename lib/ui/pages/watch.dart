@@ -1,52 +1,56 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:kumaanime/ui/android/pages/watch/androidWatchBody.dart';
+import 'package:kumaanime/ui/android/pages/watch/androidWatchQuotaPage.dart';
+import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
+
 import 'package:kumaanime/core/anime/downloader/downloadManager.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/audio/fx/audioFxService.dart';
+import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
 import 'package:kumaanime/core/commons/systemBars.dart';
-import 'package:kumaanime/core/data/animeSpecificPreference.dart';
 import 'package:kumaanime/core/data/resumeSession.dart';
-import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/features/player/controls/player_chrome_frame.dart';
+import 'package:kumaanime/features/player/services/watch_playback_policy.dart';
+import 'package:kumaanime/features/player/services/watch_progress.dart';
+import 'package:kumaanime/core/services/watchSessionTracker.dart';
+import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/bottomSheets/watchSocialSheet.dart';
 import 'package:kumaanime/ui/models/playerControllers/betterPlayer.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/ui/models/providers/appProvider.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/models/widgets/player/controls.dart';
 import 'package:kumaanime/ui/models/widgets/player/gestureOverlay.dart';
+import 'package:kumaanime/ui/models/widgets/player/watchGestureFeedback.dart';
 import 'package:kumaanime/ui/models/widgets/subtitles/subViewer.dart';
 import 'package:better_player/better_player.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:kumaanime/controllers/subtitle_controller.dart';
 import 'package:kumaanime/core/commons/enums.dart';
-import 'package:kumaanime/core/data/watching.dart';
+import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/ui/models/widgets/player/playerUtils.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
-import 'package:kumaanime/ui/models/providers/appProvider.dart';
+import 'package:kumaanime/ui/models/providers/audio_provider.dart';
+import 'package:kumaanime/ui/models/playerControllers/fvp.dart';
 import 'package:kumaanime/ui/models/playerControllers/videoController.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:kumaanime/core/database/handler/handler.dart';
 import 'package:kumaanime/ui/models/widgets/cards.dart';
-import 'package:kumaanime/ui/models/sources.dart';
 import 'package:kumaanime/core/database/types.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:collection/collection.dart';
-import 'package:kumaanime/core/commons/extractQuality.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 
 class Watch extends StatefulWidget {
   final VideoController controller;
   final bool localSource;
-  const Watch({
-    super.key,
-    required this.controller,
-    this.localSource = false,
-  });
+  const Watch({super.key, required this.controller, this.localSource = false});
 
   @override
   State<Watch> createState() => _WatchState();
@@ -55,62 +59,184 @@ class Watch extends StatefulWidget {
 class _WatchState extends State<Watch> with WidgetsBindingObserver {
   late VideoController controller;
   late final SubtitleController _subController;
-  VoidCallback? _dataProviderListener;
-  bool? _lastYoutubeLayout;
+  Future<void> _subtitleSettings = Future.value();
+  PlayerDataProvider? _playerDataProvider;
+  AudioProvider? _audioProvider;
+  PlayerProvider? _playerProvider;
+  AppProvider? _appProvider;
+  final _surfaceKey = GlobalKey();
+  bool? _appliedFullscreen;
+  bool _routeActive = false;
+  bool _brightnessChanged = false;
+  final _activePointers = <int>{};
+  int? _seekOriginMs;
+  final _feedback = WatchGestureFeedback();
 
   int? _countedEpIndex;
+  WatchSessionTracker? _sessionTracker;
+  int _loadGeneration = 0;
+  int? _retryIndex;
+  int _lastPositionMs = 0;
+  int _lastDurationMs = 0;
+  bool _wasPlaying = false;
+  final _focus = MediaAudioCoordinator.instance;
+  int _focusLosses = 0;
+  Future<void>? _startingVideo;
+  bool _countdownVisible = false;
+  int? _queuedEpisode;
+  bool _backgrounded = false;
+  bool _resumeOnForeground = false;
+  bool _finished = false;
+  bool _refreshedSources = false;
+  Timer? _bufferingTimer;
+  final _progress = WatchProgress();
+
+  bool _leavingPlayer = false;
+  bool _pipAutoEnterArmed = false;
 
   DatabaseInfo? _animeInfo;
-  int _currentPageIndex = 0;
-  bool _currentPageIndexInited = false;
+  int? _selectedPage;
+  List<List<int>>? _episodePages;
 
   Future<void> _fetchAnimeInfo() async {
     try {
-      final dp = context.read<PlayerDataProvider>();
-      final id = dp.showId;
-      if (id > 0) {
-        final handler = DatabaseHandler();
-        final info = await handler.getAnimeInfo(id);
-        if (mounted) {
-          setState(() {
-            _animeInfo = info;
-          });
-        }
-      }
+      final id = context.read<PlayerDataProvider>().showId;
+      if (id <= 0) return;
+      final info = await DatabaseHandler().getAnimeInfo(id);
+      if (mounted && !_leavingPlayer) setState(() => _animeInfo = info);
     } catch (_) {}
   }
 
   @override
   void initState() {
     super.initState();
-    setWatchMode();
     _fetchAnimeInfo();
 
     controller = widget.controller;
+    _focus.registerVideoPauser(_pauseForMusic, capture: _capturePlayback);
     _subController = SubtitleController();
     _subController.addListener(_onSubtitleError);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _leavingPlayer) return;
+      _initCallbacks();
       _initialize();
-      _initCallbacks(context);
     });
 
     WidgetsBinding.instance.addObserver(this);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final data = context.read<PlayerDataProvider>();
+    if (!identical(data, _playerDataProvider)) {
+      _episodePages = null;
+      _selectedPage = null;
+    }
+    _playerDataProvider = data;
+    _playerProvider = context.read<PlayerProvider>();
+    _appProvider = context.read<AppProvider>();
+    try {
+      _audioProvider = context.read<AudioProvider>();
+    } catch (_) {
+      _audioProvider = null;
+    }
+  }
+
   void _onSubtitleError() {
-    if (_subController.errorMessage != null && mounted) {
-      floatingSnackBar(_subController.errorMessage!);
+    if (_subController.errorMessage != null &&
+        mounted &&
+        !_leavingPlayer &&
+        _playerProvider?.state.showSubs == true) {
+      AppNotification.error(_subController.errorMessage!);
     }
   }
 
   void _loadExternalSubtitles() {
-    if (!widget.localSource && mounted) {
-      final dataProvider = context.read<PlayerDataProvider>();
-      final animeId = dataProvider.showId;
-      final epNum = dataProvider.epLinks[dataProvider.state.currentEpIndex].episodeNumber;
-      final defaultLang = dataProvider.subtitleSettings.defaultLanguage;
-      _subController.loadSubtitlesForEpisode(animeId, epNum, defaultLang);
+    if (widget.localSource || !mounted || _leavingPlayer) return;
+    final data = _playerDataProvider!;
+    final state = data.state;
+    final episode = data.epLinks.elementAtOrNull(state.currentEpIndex);
+    final stream = state.currentStream;
+    _subController.loadSubtitlesForEpisode(
+      data.showId,
+      episode?.episodeNumber ?? 1,
+      data.subtitleSettings.defaultLanguage,
+      streamSubtitleUrl: stream.subtitle,
+      streamSubtitleFormat: stream.subtitleFormat,
+      headers: stream.customHeaders,
+      title: data.showTitle,
+      altTitles: [
+        ...?_animeInfo?.title.values.whereType<String>(),
+        ...?_animeInfo?.synonyms.whereType<String>(),
+      ],
+      contentKind: data.contentKind,
+    );
+  }
+
+  Future<void> Function()? _capturePlayback() {
+    if (controller.isPlaying != true ||
+        _backgrounded ||
+        !_isPlayerReady ||
+        _finished ||
+        _leavingPlayer)
+      return null;
+    final generation = _loadGeneration;
+    final position = controller.position;
+    final losses = _focusLosses;
+    return () async {
+      if (!_current(generation) ||
+          _backgrounded ||
+          !_isPlayerReady ||
+          _focusLosses != losses + 1 ||
+          _finished ||
+          _hasPlaybackError ||
+          controller.isPlaying == true ||
+          _playerProvider?.changingQuality == true)
+        return;
+      if (position != null &&
+          ((controller.position ?? position) - position).abs() > 1000)
+        return;
+      await _playWithFocus(generation);
+    };
+  }
+
+  Future<void> _pauseForMusic() async {
+    if (!mounted || _leavingPlayer) return;
+    ++_focusLosses;
+    _resumeOnForeground = false;
+    final starting = _startingVideo;
+    if (starting != null) {
+      await controller.pause();
+      await starting;
+    }
+    if (mounted && !_leavingPlayer) await controller.pause();
+  }
+
+  Future<void> _playWithFocus(int generation) async {
+    if (!_current(generation) || _backgrounded || _queuedEpisode != null)
+      return;
+    if (!await _focus.claimForPlayback(_pauseForMusic)) return;
+    if (!_current(generation) ||
+        _backgrounded ||
+        _queuedEpisode != null ||
+        _focus.activeOwner != MediaAudioOwner.video)
+      return;
+    final starting = _startingVideo = controller.play();
+    try {
+      await starting;
+    } finally {
+      if (_startingVideo == starting) _startingVideo = null;
+    }
+  }
+
+  Future<void> _finishPlayback() async {
+    final generation = _loadGeneration;
+    await controller.pause();
+    if (_leavingPlayer ||
+        (_current(generation) && controller.isPlaying != true)) {
+      await _focus.finishPlayback(_pauseForMusic);
     }
   }
 
@@ -118,634 +244,1184 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
 
-    // only android and ios has the 'paused' state
-    if (state == (Platform.isWindows ? AppLifecycleState.inactive : AppLifecycleState.hidden) &&
-        (currentUserSettings?.enablePipOnMinimize ?? false)) {
-      // context.read<PlayerProvider>().setPip(true);
+    final inPip = _isInPip && Platform.isAndroid;
+
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (inPip || _backgrounded || _leavingPlayer) return;
+      _backgrounded = true;
+      _cancelInteractions();
+      _saveProgress();
+      _cancelBufferingTimeout();
+      if (controller.isPlaying == true ||
+          _startingVideo != null ||
+          (_playerProvider?.changingQuality == true && _wasPlaying)) {
+        _resumeOnForeground = true;
+        unawaited(controller.pause());
+      }
+      _pipAutoEnterArmed = false;
+      setPipAutoEnterEnabled(false);
+    } else if (state == AppLifecycleState.resumed && !_leavingPlayer) {
+      _backgrounded = false;
+      _restoreViewport();
+      if (_resumeOnForeground && _isPlayerReady) {
+        _resumeOnForeground = false;
+        unawaited(_playWithFocus(_loadGeneration));
+      }
+      _syncPipAutoEnter();
+      _scheduleHide();
     }
-    // else if (state == AppLifecycleState.resumed) {
-    // context.read<PlayerProvider>().setPip(false);
-    // setWatchMode();
-    // }
   }
 
-  final _channel = MethodChannel('kumaanime.app/utils');
+  bool get _isInPip => _playerProvider?.state.pip ?? false;
 
-  void _initCallbacks(BuildContext context) {
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == "onUserLeaveHint") {
-        if (currentUserSettings?.enablePipOnMinimize ?? false) {
-          context.read<PlayerProvider>().setPip(true);
+  void _syncPipAutoEnter() {
+    if (!Platform.isAndroid || !mounted) return;
+    final wanted =
+        (controller.isPlaying ?? false) &&
+        !_leavingPlayer &&
+        !_backgrounded &&
+        _isPlayerReady &&
+        _routeActive &&
+        (currentUserSettings?.enablePipOnMinimize ?? false);
+    if (wanted == _pipAutoEnterArmed) return;
+    _pipAutoEnterArmed = wanted;
+    setPipAutoEnterEnabled(wanted);
+  }
+
+  StreamSubscription<bool>? _pipSubscription;
+
+  void _initCallbacks() {
+    if (!Platform.isAndroid) return;
+    _pipSubscription = pipChanges.listen((inPip) async {
+      if (!mounted || _leavingPlayer) return;
+      _playerProvider?.syncPipState(inPip);
+      _cancelInteractions();
+      if (inPip) {
+        _appliedFullscreen = null;
+        _backgrounded = false;
+        if (_resumeOnForeground && _isPlayerReady) {
+          _resumeOnForeground = false;
+          await _playWithFocus(_loadGeneration);
         }
-      }
-    });
-  }
-
-  void setWatchMode() {
-    _lastYoutubeLayout = null;
-    SystemChrome.setPreferredOrientations(watchPreferredOrientations());
-  }
-
-  void _initialize() async {
-    /// Set black title bar
-    context.read<AppProvider>().setTitlebarColor(appTheme.backgroundColor);
-
-    final dataProvider = context.read<PlayerDataProvider>();
-
-    Logs.player.log("Initializing stream ${dataProvider.state.currentStream}");
-
-    dataProvider.initSubsettings();
-
-    int lastEpIndex = dataProvider.state.currentEpIndex;
-    _dataProviderListener = () {
-      if (dataProvider.state.currentEpIndex != lastEpIndex) {
-        lastEpIndex = dataProvider.state.currentEpIndex;
-        _loadExternalSubtitles();
-      }
-    };
-    dataProvider.addListener(_dataProviderListener!);
-    _loadExternalSubtitles();
-
-    if (!widget.localSource) {
-      await dataProvider.extractCurrentStreamQualities();
-
-      final q = dataProvider.getPreferredQualityStreamFromQualities();
-
-      dataProvider.updateCurrentQuality(q);
-
-      await controller.initiateVideo(dataProvider.state.currentStream.url,
-          headers: dataProvider.state.currentStream.customHeaders);
-
-      controller.setQuality(q);
-
-      // Fetch those skips
-      dataProvider.getSkipTimesForCurrentEpisode(videoDuration: (controller.duration ?? 0).toDouble());
-
-      if (dataProvider.state.audioTracks.isNotEmpty) {
-        // gamble on this setting :)
-        dataProvider.updateCurrentAudioTrack(dataProvider.state.audioTracks.first);
-        controller.setAudioTrack(dataProvider.state.currentAudioTrack);
       } else {
-        Logs.player.log("Couldnt find audio tracks for this stream");
-      }
-    } else {
-      await controller.initiateVideo(dataProvider.state.currentStream.url, offline: true);
-    }
-
-    final lastWatchPct = (dataProvider.lastWatchDuration ?? 0).clamp(0, 100);
-    final totalMs = controller.duration ?? 0;
-    final lastWatchDuration = totalMs <= 0 ? 0 : ((lastWatchPct / 100) * totalMs).toInt();
-
-    // await dataProvider.updateDiscordPresence();
-
-    // Seek to last watched part
-    await controller.seekTo(Duration(milliseconds: lastWatchDuration)); //percentage to value
-
-    if (mounted) context.read<PlayerProvider>().toggleSubs(action: dataProvider.state.currentStream.subtitle != null);
-
-    _triedStreamUrls.add(dataProvider.state.currentStream.url);
-
-    // Placed here for safety. placing it above might cause issues with custom controls functions
-    setState(() {
-      isInitiated = true;
-      _isPlayerReady = true;
-    });
-
-    controller.addListener(_listener);
-
-    if (controller is BetterPlayerWrapper) {
-      (controller as BetterPlayerWrapper).controller.addEventsListener((ev) {
-        if (ev.betterPlayerEventType == BetterPlayerEventType.exception) {
-          _handlePlaybackError(ev.parameters?["exception"]?.toString() ?? ev.parameters?.toString());
+        final state = WidgetsBinding.instance.lifecycleState;
+        if (state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused) {
+          didChangeAppLifecycleState(state!);
+          _resumeOnForeground = false;
+        } else {
+          _restoreViewport();
+          _scheduleHide();
         }
-      });
+      }
+      if (!mounted || _leavingPlayer) return;
+      unawaited(_playerProvider?.handleWakelock());
+      _syncPipAutoEnter();
+    });
+  }
+
+  bool _shouldBlockPlayback(WatchSessionStart start) =>
+      start != WatchSessionStart.started;
+
+  Future<void> _handleSessionDenied(WatchSessionStart start) async {
+    await controller.pause();
+    if (!mounted || _leavingPlayer) return;
+    _leavePlayer();
+    final loc = AppLocalizations.of(context);
+    final quotaExhausted =
+        start == WatchSessionStart.quotaExhausted ||
+        start == WatchSessionStart.deviceQuotaExhausted;
+    if (quotaExhausted) {
+      AppNotification.warning(loc.watchQuotaExhausted);
+    } else if (start == WatchSessionStart.earlyAccessRequired) {
+      AppNotification.warning(
+        'Konten ini memerlukan paket Early Access yang masih aktif.',
+      );
+    } else {
+      AppNotification.error(
+        '${loc.watchQuotaUnavailable}. ${loc.watchQuotaUnavailableBody}',
+      );
+    }
+    final navigator = Navigator.of(context);
+    if (quotaExhausted) {
+      await navigator.pushReplacement(
+        MaterialPageRoute(builder: (_) => const AndroidWatchQuotaPage()),
+      );
+      return;
+    }
+    if (start == WatchSessionStart.earlyAccessRequired &&
+        SubscriptionAccess.instance.state.value.visible) {
+      await navigator.pushReplacement(
+        MaterialPageRoute(builder: (_) => const AndroidSubscriptionPage()),
+      );
+      return;
+    }
+    navigator.pop();
+  }
+
+  Future<void> _claimEpisodeReward(int? positionMs, double speed) async {
+    final tracker = _sessionTracker;
+    if (tracker == null) return;
+
+    final reward = await tracker.completeSession(
+      finalPositionMs: positionMs,
+      speed: speed,
+    );
+
+    if (!reward.awarded) {
+      Logs.player.log('[WATCH] reward denied: ${reward.reason}');
+      return;
     }
 
-    // Since pip is only for android! (f* IOS)
-    if (Platform.isAndroid) {
-      try {
-        // quirky hack... but we gotta do what we gotta do
-        (controller as BetterPlayerWrapper).controller.addEventsListener((ev) {
-          if (ev.betterPlayerEventType == BetterPlayerEventType.pipStop) {
-            // The delay is required (cus its ignored without the delay for some reason)
-            Future.delayed(Duration(milliseconds: 250), () {
-              if (mounted) {
-                setWatchMode();
-                context.read<PlayerProvider>().handleWakelock();
-              }
-            });
-          }
-        });
-      } catch (e) {
-        Logs.player.log("PiP listener couldnt be added: ${e.toString()}");
+    SocialService.instance.applyServerEpisodeReward(
+      orbsAwarded: reward.orbsAwarded,
+      balance: reward.balance,
+    );
+  }
+
+  void _restoreViewport() {
+    if (isDesktop ||
+        !_routeActive ||
+        _isInPip ||
+        _backgrounded ||
+        _leavingPlayer)
+      return;
+    _appliedFullscreen = _playerProvider!.fullscreen;
+    applyWatchViewportMode(fullscreen: _appliedFullscreen!);
+  }
+
+  void _initialize() {
+    final dp = _playerDataProvider!;
+    final pp = _playerProvider!;
+    _appProvider?.setTitlebarColor(AppTokens.background);
+    if (controller is FvpWrapper) {
+      final audio = _audioProvider;
+      if (audio != null) {
+        audio.attachPlayer(controller as FvpWrapper);
+        audio.addListener(_syncVolume);
+        _syncVolume();
       }
     }
+    AudioFxService.instance.attachPlayer(controller);
+    AudioFxService.instance.autoSelectForContent(dp.contentKind);
+    _subtitleSettings = dp.initSubsettings().catchError((Object error) {
+      Logs.player.log('[PLAYER] Subtitle preferences unavailable: $error');
+    });
+    pp.bindPlayback(
+      offline: widget.localSource,
+      play: () => _playWithFocus(_loadGeneration),
+      changeEpisode: _changeEpisode,
+      changeServer: _changeServer,
+      retry: _retryPlayback,
+      onQualitySettled: _qualitySettled,
+    );
+    if (controller is BetterPlayerWrapper) {
+      (controller as BetterPlayerWrapper).onEvent = _onPlayerEvent;
+    }
+    controller.addListener(_listener);
+    final index = dp.state.currentEpIndex;
+    _progress.restore(dp, ResumeSession.notifier.value);
+    unawaited(_load(index, stream: dp.state.currentStream));
+  }
+
+  void _syncVolume() {
+    final audio = _audioProvider!;
+    if (mounted && !_leavingPlayer) {
+      _playerProvider!.syncVolume(audio.isMuted ? 0 : audio.volume);
+    }
+  }
+
+  void _onPlayerEvent(BetterPlayerEvent event) {
+    if (!mounted || _leavingPlayer) return;
+    if (event.betterPlayerEventType == BetterPlayerEventType.exception) {
+      _handlePlaybackError(
+        event.parameters?['exception']?.toString() ??
+            event.parameters?.toString(),
+      );
+    } else if (event.betterPlayerEventType == BetterPlayerEventType.finished) {
+      _onFinished();
+    }
+  }
+
+  bool _current(int generation) =>
+      mounted && !_leavingPlayer && generation == _loadGeneration;
+
+  Future<void> _changeEpisode(int index) async {
+    final dp = _playerDataProvider!;
+    if (widget.localSource || index < 0 || index >= dp.epLinks.length) return;
+    if (_loadingEpisode || _playerProvider!.changingQuality) {
+      _queuedEpisode = index == (_retryIndex ?? dp.state.currentEpIndex)
+          ? null
+          : index;
+      return;
+    }
+    if (index == dp.state.currentEpIndex && _isPlayerReady) return;
+    await _load(index);
+  }
+
+  bool _drainQueuedEpisode() {
+    final index = _queuedEpisode;
+    if (index == null || _leavingPlayer || !mounted) return false;
+    _queuedEpisode = null;
+    unawaited(_changeEpisode(index));
+    return true;
+  }
+
+  void _qualitySettled() {
+    if (!mounted || _leavingPlayer || _loadingEpisode) return;
+    if (!_drainQueuedEpisode()) _listener();
+  }
+
+  Future<void> _changeServer(VideoStream stream) async {
+    final dp = _playerDataProvider!;
+    if (widget.localSource || !dp.state.streams.contains(stream)) return;
+    await _load(dp.state.currentEpIndex, stream: stream);
+  }
+
+  Future<void> _retryPlayback() async {
+    final dp = _playerDataProvider!;
+    await _load(_retryIndex ?? dp.state.currentEpIndex, retry: true);
+  }
+
+  Future<void> _load(
+    int index, {
+    VideoStream? stream,
+    bool retry = false,
+    bool recovering = false,
+  }) async {
+    final dp = _playerDataProvider!;
+    final pp = _playerProvider!;
+    if (!mounted || _leavingPlayer || _loadingEpisode || pp.changingQuality)
+      return;
+    final gen = ++_loadGeneration;
+    final focusLosses = _focusLosses;
+    final previous = dp.state.currentStream;
+    final changedEpisode = dp.state.currentEpIndex != index;
+    final play =
+        changedEpisode ||
+        !_isPlayerReady ||
+        recovering ||
+        (controller.isPlaying ?? false) ||
+        _finished;
+    if (_isPlayerReady) _saveProgress();
+    if (changedEpisode) {
+      _lastPositionMs = 0;
+      _lastDurationMs = 0;
+      _countedEpIndex = null;
+      _sessionTracker?.dispose();
+      _sessionTracker = null;
+      _selectedPage = null;
+    }
+    if (!recovering) {
+      _triedStreamUrls.clear();
+      _refreshedSources = false;
+    }
+    _retryIndex = index;
+    _resumeOnForeground = false;
+    _cancelInteractions();
+    _cancelBufferingTimeout();
+    _finished = false;
+    if (_wasPlaying && !widget.localSource)
+      SocialService.instance.setActivity('watching', null);
+    _wasPlaying = false;
+    _countdownVisible = false;
+    _displayedDuration = null;
+    _displayedBuffer = null;
+    _isSkippingOpOrEd = false;
+    setState(() {
+      _loadingEpisode = true;
+      _isPlayerReady = false;
+      isInitiated = false;
+    });
+    pp.beginLoad(newEpisode: changedEpisode);
+    _syncPipAutoEnter();
+    _subController.clear();
+    try {
+      await controller.pause();
+      if (!_current(gen)) return;
+      unawaited(pp.handleWakelock());
+      var streams = dp.state.streams;
+      if (widget.localSource) {
+        stream = previous;
+      } else if (changedEpisode ||
+          (retry && index >= 0 && index < dp.epLinks.length)) {
+        final resolved = await dp.resolveStreams(index, refresh: retry);
+        if (!_current(gen) || _queuedEpisode != null) return;
+        if (resolved.isNotEmpty) {
+          streams = resolved;
+          stream = preferredEpisodeStream(streams, previous);
+        } else if (changedEpisode) {
+          AppNotification.error(AppLocalizations.of(context).langNoStream);
+          return;
+        } else {
+          stream = previous;
+        }
+        _refreshedSources =
+            retry ||
+            !dp.state.preloadStarted ||
+            index != dp.state.currentEpIndex + 1;
+      } else if (!recovering) {
+        stream ??= previous;
+      }
+
+      var prepared = false;
+      if (stream != null) {
+        prepared = await _prepareSource(gen, index, streams, stream);
+      }
+      if (!_current(gen)) return;
+      if (!prepared && !widget.localSource) {
+        prepared = await _tryFallbackStream(gen, index, streams);
+      }
+      if (!_current(gen) || !prepared || _queuedEpisode != null) return;
+
+      final duration = controller.duration ?? 0;
+      final percentage = await _progress.resumePercentage(
+        dp,
+        index,
+        enabled:
+            !widget.localSource &&
+            (currentUserSettings?.resumePlayback ?? true),
+      );
+      if (!_current(gen)) return;
+      dp.lastWatchDuration = percentage;
+      final position = _lastPositionMs > 0 && _lastPositionMs < duration
+          ? _lastPositionMs
+          : (percentage * duration / 100).round();
+      if (position > 0 && position < duration) {
+        await controller.seekTo(Duration(milliseconds: position));
+        if (!_current(gen)) return;
+      }
+      if (_queuedEpisode != null) return;
+      if (!widget.localSource && _sessionTracker == null) {
+        final tracker = WatchSessionTracker(
+          contentId: dp.contentId,
+          contentKind: dp.contentKind.name,
+          episodeIndex: index,
+          totalDurationMs: duration,
+        );
+        final start = await tracker.startServerSession();
+        if (!_current(gen)) {
+          tracker.dispose();
+          return;
+        }
+        if (_shouldBlockPlayback(start)) {
+          tracker.dispose();
+          await _handleSessionDenied(start);
+          return;
+        }
+        _sessionTracker = tracker;
+      }
+      if (!_current(gen) || _queuedEpisode != null) return;
+      _sessionTracker?.onProgressUpdate(
+        positionMs: position,
+        isPlaying: false,
+        speed: pp.state.speed,
+      );
+      if (play && !_backgrounded && focusLosses == _focusLosses) {
+        await _playWithFocus(gen);
+        if (!_current(gen)) return;
+        if (_backgrounded) await controller.pause();
+      }
+      if (!_current(gen)) return;
+      _resumeOnForeground =
+          play && _backgrounded && focusLosses == _focusLosses;
+      _retryIndex = null;
+      _isPlayerReady = true;
+      if (!widget.localSource) {
+        unawaited(
+          _subtitleSettings.then((_) {
+            if (_current(gen) && _isPlayerReady) _loadExternalSubtitles();
+          }),
+        );
+        unawaited(
+          dp.getSkipTimesForCurrentEpisode(videoDuration: duration.toDouble()),
+        );
+      }
+    } catch (error) {
+      if (!_current(gen)) return;
+      Logs.player.log(
+        '[PLAYER] Playback transition failed: ${error.runtimeType}',
+      );
+      AppNotification.error(AppLocalizations.of(context).watchPlaybackFailed);
+    } finally {
+      if (_current(gen)) {
+        setState(() {
+          _loadingEpisode = false;
+          isInitiated = true;
+        });
+        if (!_drainQueuedEpisode()) {
+          if (_isPlayerReady) {
+            _listener();
+          } else {
+            _failPlayback(pp);
+          }
+        }
+      }
+    }
+  }
+
+  Future<bool> _prepareSource(
+    int gen,
+    int index,
+    List<VideoStream> streams,
+    VideoStream stream,
+  ) async {
+    final dp = _playerDataProvider!;
+    final pp = _playerProvider!;
+    final provenance = dp.epLinks.elementAtOrNull(index)?.streamContext;
+    if (provenance != null && !stream.canBindTo(provenance)) return false;
+    if (!_triedStreamUrls.add(stream.url)) return false;
+    dp.selectSource(index, streams, stream);
+    try {
+      if (!widget.localSource) {
+        await dp.extractCurrentStreamQualities();
+        if (!_current(gen) || _queuedEpisode != null) return false;
+      }
+      await controller
+          .initiateVideo(
+            stream.url,
+            offline: widget.localSource,
+            headers: stream.customHeaders,
+          )
+          .timeout(const Duration(seconds: 25));
+      if (!_current(gen) || _queuedEpisode != null) return false;
+      if (!widget.localSource) {
+        final q = dp.getPreferredQualityStreamFromQualities();
+        await pp.setQuality(q, dataProvider: dp, initial: true);
+        if (!_current(gen)) return false;
+      }
+      if (controller is BetterPlayerWrapper)
+        await controller.setVolume(pp.state.volume);
+      if (!_current(gen)) return false;
+      if (pp.state.speed != 1) await controller.setSpeed(pp.state.speed);
+      if (!_current(gen)) return false;
+      return controller.isInitialized == true && !_hasPlaybackError;
+    } catch (error) {
+      Logs.player.log('[PLAYER] Stream failed: ${error.runtimeType}');
+      if (widget.localSource) rethrow;
+      return false;
+    }
+  }
+
+  bool get _hasPlaybackError {
+    final player = controller;
+    if (player is FvpWrapper) {
+      return player.controllerInitialized && player.controller.value.hasError;
+    }
+    return player is BetterPlayerWrapper &&
+        player.controller.videoPlayerController?.value.hasError == true;
   }
 
   void _listener() {
-    if (!mounted) return;
+    if (!mounted || _leavingPlayer || !_isPlayerReady || _loadingEpisode)
+      return;
 
-    final playerProvider = context.read<PlayerProvider>();
-    final dataProvider = context.read<PlayerDataProvider>();
-
-    if (playerProvider.state.controlsVisible) {
-      hideControlsOnTimeout(dataProvider, playerProvider);
+    final playerProvider = _playerProvider;
+    final dataProvider = _playerDataProvider;
+    if (playerProvider == null || dataProvider == null) return;
+    if (playerProvider.changingQuality) return;
+    if (_hasPlaybackError) {
+      final player = controller;
+      _handlePlaybackError(
+        player is FvpWrapper
+            ? player.controller.value.errorDescription
+            : (player as BetterPlayerWrapper)
+                  .controller
+                  .videoPlayerController
+                  ?.value
+                  .errorDescription,
+      );
+      return;
     }
-
-    final playState = (controller.isBuffering ?? false)
-        ? PlayerState.buffering
-        : (controller.isPlaying ?? false)
-            ? PlayerState.playing
-            : PlayerState.paused;
-
-    playerProvider.updatePlayState(playState);
-
-    final currentPositionInSeconds = (controller.position ?? 0) ~/ 1000;
-    final durationInSeconds = (controller.duration ?? 0) ~/ 1000;
-
-    final newState = dataProvider.state.copyWith(
-      currentTimeStamp: getFormattedTime(currentPositionInSeconds),
-      maxTimeStamp: getFormattedTime(durationInSeconds),
-      sliderValue: currentPositionInSeconds,
+    final isPlaying = controller.isPlaying ?? false;
+    if (isPlaying &&
+        (_backgrounded || _focus.activeOwner != MediaAudioOwner.video)) {
+      unawaited(controller.pause());
+      return;
+    }
+    final buffering = controller.isBuffering ?? false;
+    final duration = controller.duration ?? 0;
+    final position = controller.position ?? 0;
+    final advanced = position > _lastPositionMs;
+    if (duration > 0) {
+      _lastDurationMs = duration;
+      _lastPositionMs = position.clamp(0, duration);
+    }
+    final countdown =
+        Platform.isAndroid &&
+        autoNextCountdownSeconds(
+              dataProvider,
+              playerProvider,
+              duration,
+              position,
+            ) !=
+            null;
+    if ((countdown && !_countdownVisible) ||
+        (_wasPlaying && !isPlaying) ||
+        (isPlaying &&
+            buffering &&
+            playerProvider.state.playerState != PlayerState.buffering)) {
+      playerProvider.toggleControlsVisibility(action: true);
+    }
+    _countdownVisible = countdown;
+    _scheduleHide();
+    _trackBuffering(
+      active: buffering && isPlaying && !_backgrounded,
+      advanced: advanced,
+    );
+    playerProvider.updatePlayState(switch ((isPlaying, buffering)) {
+      (false, _) => PlayerState.paused,
+      (true, true) => PlayerState.buffering,
+      (true, false) => PlayerState.playing,
+    });
+    final currentPositionInSeconds = _lastPositionMs ~/ 1000;
+    final durationInSeconds = _lastDurationMs ~/ 1000;
+    final state = dataProvider.state;
+    final buffered = controller.buffered;
+    final durationChanged = _displayedDuration != durationInSeconds;
+    if (state.sliderValue != currentPositionInSeconds ||
+        durationChanged ||
+        _displayedBuffer != buffered) {
+      _displayedDuration = durationInSeconds;
+      _displayedBuffer = buffered;
+      dataProvider.update(
+        state.copyWith(
+          currentTimeStamp: getFormattedTime(currentPositionInSeconds),
+          maxTimeStamp: durationChanged
+              ? getFormattedTime(durationInSeconds)
+              : null,
+          sliderValue: currentPositionInSeconds,
+        ),
+      );
+    }
+    unawaited(playerProvider.handleWakelock());
+    _syncPipAutoEnter();
+    if (_wasPlaying && !isPlaying) _saveProgress();
+    if (_wasPlaying != isPlaying && !widget.localSource) {
+      SocialService.instance.setActivity(
+        'watching',
+        isPlaying ? _playerDataProvider?.showTitle : null,
+      );
+    }
+    _wasPlaying = isPlaying;
+    if (duration <= 0) return;
+    if (isPlaying && position < duration) _finished = false;
+    if (!widget.localSource &&
+        isPlaying &&
+        !buffering &&
+        _progress.checkpointDue(state.currentEpIndex, position)) {
+      _saveProgress();
+    }
+    if (!widget.localSource &&
+        position >= duration * WatchHistoryEntry.watchedFraction &&
+        !state.preloadStarted &&
+        (isPlaying || position >= duration)) {
+      _saveProgress();
+      unawaited(dataProvider.preloadNextEpisode());
+    }
+    final speed = playerProvider.state.speed;
+    _sessionTracker?.onProgressUpdate(
+      positionMs: _lastPositionMs,
+      isPlaying: isPlaying && !buffering,
+      speed: speed,
     );
 
-    // Update timestamps and slider position
-    dataProvider.update(newState);
-
-    playerProvider.handleWakelock(); // Yes, it handles wakelock state
-
-    if (!widget.localSource) {
-      final currentByTotal = (controller.position ?? 0) / (controller.duration ?? 0);
-      if (currentByTotal * 100 >= 75 && !dataProvider.state.preloadStarted && (controller.isPlaying ?? false)) {
-        dataProvider.preloadNextEpisode();
-        updateWatching(
-          dataProvider.showId,
-          dataProvider.showTitle,
-          dataProvider.state.currentEpIndex + 1,
-          dataProvider.altDatabases,
-        );
-      }
-    }
-
-    final watchedFraction =
-        (controller.duration ?? 0) > 0 ? (controller.position ?? 0) / (controller.duration ?? 1) : 0.0;
-    if (watchedFraction >= 0.5 && _countedEpIndex != dataProvider.state.currentEpIndex) {
+    if (_countedEpIndex != dataProvider.state.currentEpIndex &&
+        (_sessionTracker?.isLocallyEligible(threshold: 0.85) ?? false) &&
+        !(_sessionTracker?.isCompleted ?? true)) {
       _countedEpIndex = dataProvider.state.currentEpIndex;
-      SocialService.instance.recordEpisodeWatched();
+      unawaited(_claimEpisodeReward(controller.position, speed));
     }
 
-    final finalEpReached = dataProvider.state.currentEpIndex + 1 == dataProvider.epLinks.length;
-
-    //play the loaded episode if equal to duration
-    if (!finalEpReached &&
-        controller.duration != null &&
-        (controller.position ?? 0) / 1000 == (controller.duration ?? 0) / 1000) {
-      if (controller.isPlaying ?? false) {
-        controller.pause();
-      }
-      playerProvider.playPreloadedEpisode(dataProvider);
+    final player = controller;
+    if ((position >= duration && !isPlaying) ||
+        (player is FvpWrapper && player.controller.value.isCompleted)) {
+      _onFinished();
+      return;
     }
+    if (!isPlaying ||
+        buffering ||
+        _isSkippingOpOrEd ||
+        !(currentUserSettings?.autoOpEdSkip ?? false))
+      return;
+    final skip = autoSkipSeconds(
+      positionSeconds: currentPositionInSeconds,
+      durationMs: duration,
+      opening: state.opSkip,
+      ending: state.edSkip,
+    );
+    if (skip != null) unawaited(_skipSegment(playerProvider, skip));
+  }
 
-    if ((currentUserSettings?.autoOpEdSkip ?? false) && !_isSkippingOpOrEd) {
-      final isAtOp = dataProvider.state.opSkip != null &&
-          currentPositionInSeconds >= dataProvider.state.opSkip!.start &&
-          currentPositionInSeconds <= dataProvider.state.opSkip!.end;
+  void _cancelBufferingTimeout() {
+    _bufferingTimer?.cancel();
+    _bufferingTimer = null;
+  }
 
-      final isAtEd = dataProvider.state.edSkip != null &&
-          currentPositionInSeconds >= dataProvider.state.edSkip!.start &&
-          currentPositionInSeconds <= dataProvider.state.edSkip!.end - 1;
-
-      if (isAtOp) {
-        _isSkippingOpOrEd = true;
-        Logs.player
-            .log("Auto skipping OP from ${dataProvider.state.opSkip!.start}s to ${dataProvider.state.opSkip!.end}s");
-        playerProvider
-            .fastForward(dataProvider.state.opSkip!.end - currentPositionInSeconds + 1)
-            .then((_) => _isSkippingOpOrEd = false);
-      } else if (isAtEd) {
-        _isSkippingOpOrEd = true;
-        Logs.player
-            .log("Auto skipping ED from ${dataProvider.state.edSkip!.start}s to ${dataProvider.state.edSkip!.end}s");
-        playerProvider
-            .fastForward(dataProvider.state.edSkip!.end - currentPositionInSeconds)
-            .then((_) => _isSkippingOpOrEd = false);
+  void _trackBuffering({required bool active, required bool advanced}) {
+    if (!active || advanced) _cancelBufferingTimeout();
+    if (!active || _bufferingTimer != null) return;
+    _bufferingTimer = Timer(const Duration(seconds: 30), () {
+      _bufferingTimer = null;
+      if (controller.isBuffering == true && controller.isPlaying == true) {
+        _handlePlaybackError('Buffering timed out');
       }
+    });
+  }
+
+  Future<void> _skipSegment(PlayerProvider player, int seconds) async {
+    _isSkippingOpOrEd = true;
+    final generation = _loadGeneration;
+    try {
+      await player.fastForward(seconds);
+    } catch (error) {
+      Logs.player.log('[PLAYER] Skip failed: $error');
+    } finally {
+      if (_current(generation)) _isSkippingOpOrEd = false;
     }
   }
 
-  // Mutex to avoid multiple skips at once
+  int? _displayedDuration;
+  int? _displayedBuffer;
+
+  void _onFinished() {
+    if (_finished ||
+        !_isPlayerReady ||
+        _loadingEpisode ||
+        _leavingPlayer ||
+        _lastDurationMs <= 0)
+      return;
+    _finished = true;
+    _lastPositionMs = _lastDurationMs;
+    _saveProgress();
+    final dp = _playerDataProvider!;
+    final pp = _playerProvider!;
+    if (!_backgrounded && canAutoPlayNext(dp, pp)) {
+      unawaited(_changeEpisode(dp.state.currentEpIndex + 1));
+    } else {
+      unawaited(_finishPlayback());
+      pp.toggleControlsVisibility(action: true);
+    }
+  }
+
+  void _saveProgress() {
+    final data = _playerDataProvider;
+    if (data == null || widget.localSource || !_isPlayerReady) return;
+    _progress.save(data, _lastPositionMs, _lastDurationMs);
+  }
+
   bool _isSkippingOpOrEd = false;
 
   bool get isDesktop => Platform.isWindows || Platform.isLinux;
 
-  void hideControlsOnTimeout(PlayerDataProvider dp, PlayerProvider pp, {int timeoutSeconds = 5}) {
-    if (!_isPlayerReady || !(controller.isInitialized ?? false)) return;
-    if (_controlsTimer == null && (controller.isPlaying ?? false)) {
-      _controlsTimer = Timer(Duration(seconds: timeoutSeconds), () {
-        if (controller.isPlaying ?? false) {
-          pp.toggleControlsVisibility(action: false);
-        }
-        _controlsTimer = null;
-      });
+  bool get _canHide =>
+      mounted &&
+      !_leavingPlayer &&
+      _routeActive &&
+      !_backgrounded &&
+      _isPlayerReady &&
+      !_countdownVisible &&
+      _activePointers.isEmpty &&
+      controller.isPlaying == true &&
+      controller.isBuffering != true &&
+      _playerProvider!.state.controlsVisible;
+
+  void _scheduleHide({bool restart = false}) {
+    final canHide = _canHide;
+    if (restart || !canHide) {
+      _controlsTimer?.cancel();
+      _controlsTimer = null;
     }
+    if (!canHide || _controlsTimer != null) return;
+    _controlsTimer = Timer(Duration(seconds: isDesktop ? 3 : 5), () {
+      _controlsTimer = null;
+      if (_canHide) _playerProvider!.toggleControlsVisibility(action: false);
+    });
+  }
+
+  void _endPointer(PointerEvent event) {
+    _activePointers.remove(event.pointer);
+    _scheduleHide(restart: true);
+  }
+
+  void _cancelInteractions() {
+    _activePointers.clear();
+    _controlsTimer?.cancel();
+    _controlsTimer = null;
+    _seekOriginMs = null;
+    _feedback.reset();
+    _endHold();
+  }
+
+  void _endHold() {
+    if (!spedUp) return;
+    spedUp = false;
+    _playerProvider!.setSpeed(lastSpeed);
   }
 
   void _handlePlaybackError(String? message) {
-    if (!mounted || _handlingError || widget.localSource) return;
-    _handlingError = true;
+    if (!mounted ||
+        _leavingPlayer ||
+        !_isPlayerReady ||
+        _loadingEpisode ||
+        _playerProvider!.changingQuality)
+      return;
+    _cancelBufferingTimeout();
 
     final loc = AppLocalizations.of(context);
     final lower = (message ?? '').toLowerCase();
-    final is403 = lower.contains("403") || lower.contains("source error") || lower.contains("forbidden");
-    Logs.player.log("Playback error: $message");
-    floatingSnackBar(is403 ? loc.watchServerDenied403 : loc.watchPlaybackFailed);
+    final is403 =
+        lower.contains("403") ||
+        lower.contains("source error") ||
+        lower.contains("forbidden");
+    Logs.player.log(
+      is403 ? '[PLAYER] Source denied' : '[PLAYER] Playback failed',
+    );
+    AppNotification.error(
+      is403 ? loc.watchServerDenied403 : loc.watchPlaybackFailed,
+    );
 
-    _tryFallbackStream().whenComplete(() => _handlingError = false);
-  }
-
-  Future<void> _tryFallbackStream() async {
-    if (!mounted) return;
-    final loc = AppLocalizations.of(context);
-    final dataProvider = context.read<PlayerDataProvider>();
-    final candidates = dataProvider.state.streams.where((s) => !_triedStreamUrls.contains(s.url)).toList();
-
-    if (candidates.isEmpty) {
-      floatingSnackBar(loc.watchNoOtherServers);
+    if (widget.localSource) {
+      _controlsTimer?.cancel();
+      _controlsTimer = null;
+      setState(() => _isPlayerReady = false);
+      _failPlayback(_playerProvider!);
       return;
     }
-
-    final next = candidates.first;
-    _triedStreamUrls.add(next.url);
-    _isPlayerReady = false;
-    dataProvider.update(dataProvider.state.copyWith(currentStream: next));
-
-    try {
-      await controller.initiateVideo(next.url, headers: next.customHeaders);
-      if (!mounted) return;
-      setState(() => _isPlayerReady = true);
-      floatingSnackBar(loc.watchSwitchedToServer(next.server));
-    } catch (e) {
-      Logs.player.log("Fallback stream failed: $e");
-    }
+    unawaited(
+      _load(_playerDataProvider!.state.currentEpIndex, recovering: true),
+    );
   }
 
-  Timer? _controlsTimer = null;
+  void _failPlayback(PlayerProvider player) {
+    player.failPlayback();
+    unawaited(_finishPlayback());
+    unawaited(player.handleWakelock());
+  }
 
-  Timer? pointerHideTimer = null;
+  Future<bool> _tryFallbackStream(
+    int gen,
+    int index,
+    List<VideoStream> streams,
+  ) async {
+    final dp = _playerDataProvider!;
+    final loc = AppLocalizations.of(context);
+    while (_current(gen) && _queuedEpisode == null) {
+      for (final candidate in streams) {
+        if (!_current(gen) || _queuedEpisode != null) return false;
+        if (_triedStreamUrls.contains(candidate.url)) continue;
+        if (await _prepareSource(gen, index, streams, candidate)) {
+          if (!_current(gen)) return false;
+          AppNotification.info(loc.watchSwitchedToServer(candidate.server));
+          return true;
+        }
+      }
+      if (!_current(gen) ||
+          _queuedEpisode != null ||
+          _refreshedSources ||
+          index < 0 ||
+          index >= dp.epLinks.length)
+        break;
+      _refreshedSources = true;
+      streams = await dp.resolveStreams(index, refresh: true);
+    }
+    if (_current(gen) && _queuedEpisode == null) {
+      AppNotification.warning(loc.watchNoOtherServers);
+    }
+    return false;
+  }
+
+  Timer? _controlsTimer;
+
+  Timer? pointerHideTimer;
 
   // This is required to avoid *controller is not initiate error*
   bool isInitiated = false;
 
   bool _isPlayerReady = false;
-  bool _handlingError = false;
   final Set<String> _triedStreamUrls = {};
 
-  // Just a smol logic to handle taps since gesture dectector doesnt do the job with double taps
-  Timer? _tapTimer;
-  int lastTapTime = 0;
-  final int doubleTapThreshold = 300; // in ms
-  // bool _waitingForSecondTap = false;
-
-  bool _showRewindAnim = false;
-  bool _showForwardAnim = false;
-  Timer? _animTimer;
-
-  void _showFastForwardAnim(bool isForward) {
-    skipCount++;
-
-    _animTimer?.cancel();
-
-    setState(() {
-      if (isForward) {
-        _showForwardAnim = true;
-        _showRewindAnim = false;
-      } else {
-        _showRewindAnim = true;
-        _showForwardAnim = false;
-      }
-    });
-
-    _animTimer = Timer(Duration(milliseconds: 500), () {
-      if (mounted) {
-        setState(() {
-          _showRewindAnim = false;
-          _showForwardAnim = false;
-        });
-      }
-    });
-  }
-
-  // void _handleTap() {
-  //   // New Logic Baby!
-  //   if (_waitingForSecondTap) {
-  //     // event where the 2nd tap is detected
-  //     _waitingForSecondTap = false;
-  //     _tapTimer?.cancel();
-  //     _handleDoubleTap();
-  //     return;
-  //   }
-
-  //   _handleSingleTap();
-  //   _waitingForSecondTap = true;
-  //   _tapTimer = Timer(Duration(milliseconds: doubleTapThreshold), () {
-  //     // after threshold time, if no 2nd tap, treat it as succesful single tap
-  //     if (mounted) {
-  //       setState(() {
-  //         _waitingForSecondTap = false;
-  //       });
-  //     }
-  //   });
-
-  //   // if (_tapTimer != null && _tapTimer!.isActive) {
-  //   //   // Double tap
-  //   //   _tapTimer!.cancel();
-  //   //   _handleDoubleTap();
-  //   // } else {
-  //   //   // Single tap
-  //   //   _tapTimer = Timer(Duration(milliseconds: doubleTapThreshold), () {
-  //   //     _handleSingleTap();
-  //   //   });
-  //   // }
-  // }
-
   void _handleSingleTap() {
-    final playerProvider = context.read<PlayerProvider>();
+    final playerProvider = _playerProvider;
+    if (playerProvider == null || !_isPlayerReady) return;
     playerProvider.toggleControlsVisibility();
-    if (!playerProvider.state.controlsVisible) {
-      _controlsTimer?.cancel();
-      _controlsTimer = null;
-    }
+    _scheduleHide(restart: true);
   }
 
   void _handleDoubleTap() {
-    if (!isDesktop) return;
-    if (context.read<PlayerProvider>().state.pip) return;
-    final themeProvider = context.read<AppProvider>();
-    themeProvider.setFullScreen(!themeProvider.isFullScreen);
+    if (!isDesktop) {
+      _playerProvider?.togglePlayback();
+      return;
+    }
+    final playerProvider = _playerProvider;
+    final appProvider = _appProvider;
+    if (playerProvider == null ||
+        appProvider == null ||
+        playerProvider.state.pip)
+      return;
+    appProvider.setFullScreen(!appProvider.isFullScreen);
   }
 
   bool hidePointer = false;
 
-  // for tap gesures
-  bool lTapped = false, rTapped = false;
-
   bool spedUp = false;
 
-  int skipCount = 0;
-
-  // double? _lastSpeedChangeOffset = 0.0;
   double lastSpeed = 1.0;
-
-  double? _displayVolume;
-  double? _displayBrightness;
-  Timer? _indicatorTimer;
-
-  void _showIndicator({double? volume, double? brightness}) {
-    setState(() {
-      if (volume != null) _displayVolume = volume;
-      if (brightness != null) _displayBrightness = brightness;
-    });
-
-    _indicatorTimer?.cancel();
-    _indicatorTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        setState(() {
-          _displayVolume = null;
-          _displayBrightness = null;
-        });
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
-    final playerProvider = context.watch<PlayerProvider>();
-    final playerDataProvider = context.watch<PlayerDataProvider>();
+    final palette = context.appColors;
+    final playerProvider = context.read<PlayerProvider>();
+    final playerDataProvider = context.read<PlayerDataProvider>();
+    context.select<PlayerProvider, Object>(
+      (player) => (
+        player,
+        player.fullscreen,
+        player.state.pip,
+        player.state.controlsVisible,
+        player.state.showSubs,
+        player.state.playerState == PlayerState.buffering,
+        player.state.currentViewMode,
+        spedUp ? player.state.speed : null,
+      ),
+    );
+    // The desktop backend can replace its video controller during a quality change.
+    context.select<PlayerDataProvider, Object>((data) {
+      final backend = controller;
+      final video = backend is FvpWrapper ? backend.controller : null;
+      return (
+        data,
+        data.state.currentEpIndex,
+        data.state.controlsLocked,
+        data.state.currentStream,
+        data.state.currentQuality,
+        data.state.subsInited ? data.subtitleSettings : null,
+        _isPlayerReady && (backend.duration ?? 0) > 0,
+        video,
+        video?.value.size,
+      );
+    });
 
-    final youtubeLayout = _useYoutubeLayout(MediaQuery.orientationOf(context));
-    _applySystemUiForLayout(youtubeLayout);
+    final youtubeLayout = !isDesktop && !playerProvider.fullscreen && !_isInPip;
+    final active = ModalRoute.isCurrentOf(context) ?? true;
+    if (_routeActive != active ||
+        (!isDesktop &&
+            !_isInPip &&
+            active &&
+            _appliedFullscreen != playerProvider.fullscreen)) {
+      _routeActive = active;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _leavingPlayer) return;
+        if (_routeActive) {
+          _restoreViewport();
+        } else {
+          _appliedFullscreen = null;
+          _cancelInteractions();
+        }
+        _syncPipAutoEnter();
+        _scheduleHide(restart: true);
+      });
+    }
 
     return ChangeNotifierProvider<SubtitleController>.value(
       value: _subController,
       child: PopScope(
-        canPop: youtubeLayout || !Platform.isAndroid,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (!didPop) {
-          // back from fullscreen returns to the portrait player instead of leaving
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-          showSystemBars();
-          SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
-          return;
-        }
-        // save the last watched duration
-        if (isInitiated && (controller.duration ?? 0) > 0) {
-          final pos = (controller.position ?? 0).toDouble();
-          final dur = controller.duration!.toDouble();
-          double watchPercentage = (dur <= 0) ? 0.0 : (pos / dur);
-          watchPercentage = watchPercentage.clamp(0.0, 1.0);
-          await saveAnimeSpecificPreference(
-            playerDataProvider.showId.toString(),
-            AnimeSpecificPreference(
-              lastWatchDuration: {playerDataProvider.state.currentEpIndex + 1: watchPercentage * 100},
-            ),
-          );
-
-          if (watchPercentage >= 0.9 || widget.localSource) {
-            await ResumeSession.clear();
-          } else {
-            await ResumeSession.save({
-              'showId': playerDataProvider.showId,
-              'title': playerDataProvider.showTitle,
-              'cover': playerDataProvider.coverImageUrl,
-              'episodeIndex': playerDataProvider.state.currentEpIndex,
-              'episodeNumber': playerDataProvider.epLinks[playerDataProvider.state.currentEpIndex].episodeNumber,
-              'progress': watchPercentage,
-              'positionMs': pos.toInt(),
-              'durationMs': dur.toInt(),
-              'stream': playerDataProvider.state.currentStream.toMap(),
-              'epLinks': playerDataProvider.epLinks.map((e) => e.toMap()).toList(),
-              'selectedSource': playerDataProvider.selectedSource,
-              'preferDubs': playerDataProvider.preferDubs,
-            });
+        canPop: !playerProvider.fullscreen || isDesktop,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) {
+            playerProvider.setFullscreen(false);
+            return;
           }
-        }
-        await context.read<AppProvider>()
-          ..setFullScreen(false)
-          ..setTitlebarColor(null);
-        // playerDataProvider.clearDiscordPresence();
-      },
-      child: Scaffold(
-        backgroundColor: youtubeLayout ? appTheme.backgroundColor : Colors.black,
-        body: _layoutBody(
-          youtubeLayout,
-          playerDataProvider,
-          GestureOverlay(
-            isDesktop: isDesktop,
-            controlsLocked: playerDataProvider.state.controlsLocked,
-            enableHoldToSpeedUp: currentUserSettings?.enableHoldToSpeedUp ?? true,
-            getInitialBrightness: () => ScreenBrightness.instance.application,
-            getInitialVolume: () async => playerProvider.state.volume,
-            onBrightnessUpdate: (val) {
-              ScreenBrightness.instance.setApplicationScreenBrightness(val);
-              _showIndicator(brightness: val);
-            },
-            onDoubleTapCenter: _handleDoubleTap,
-            onDoubleTapLeft: () {
-              // desktop shouldnt be having double tap to skip functionality
-              if (playerDataProvider.state.controlsLocked || isDesktop) return;
-              if (currentUserSettings?.doubleTapToSkip ?? true) {
-                playerProvider.fastForward(-(currentUserSettings?.skipDuration ?? 10));
-                if (!_showRewindAnim) skipCount = 0;
-                _showFastForwardAnim(false);
-              }
-            },
-            onDoubleTapRight: () {
-              // desktop shouldnt be having double tap to skip functionality
-              if (playerDataProvider.state.controlsLocked || isDesktop) return;
-              if (currentUserSettings?.doubleTapToSkip ?? true) {
-                playerProvider.fastForward(currentUserSettings?.skipDuration ?? 10);
-                if (!_showForwardAnim) skipCount = 0;
-                _showFastForwardAnim(true);
-              }
-            },
-            onSingleTap: () => _handleSingleTap(),
-            onSpeedChange: (increase) {
-              final currSpeed = playerProvider.state.speed;
-              if (increase) {
-                playerProvider
-                    .setSpeed(playerProvider.playbackSpeeds.firstWhere((s) => s > currSpeed, orElse: () => currSpeed));
-              } else {
-                playerProvider.setSpeed(
-                    playerProvider.playbackSpeeds.lastWhere((s) => s < currSpeed && s >= 2, orElse: () => currSpeed));
-              }
-              print(increase);
-            },
-            onSpeedUpStart: () {
-              if (playerProvider.state.playerState == PlayerState.playing &&
-                  !isDesktop &&
-                  !playerDataProvider.state.controlsLocked) {
-                spedUp = true;
-                lastSpeed = playerProvider.state.speed;
-                // ensure atleast 2x speed on long press and max of 10x (max available speed)
-                playerProvider.setSpeed((lastSpeed * 2).clamp(2, playerProvider.playbackSpeeds.last));
-              }
-            },
-            onSpeedUpEnd: () {
-              if (!spedUp || isDesktop) return;
-              spedUp = false;
-              if (playerProvider.state.speed < 2) return;
-              // reset speed
-              playerProvider.setSpeed(lastSpeed);
-              print("Reduced speed to: ${playerProvider.state.speed}x");
-            },
-            onVerticalDragEnd: () {},
-            onVolumeUpdate: (val) {
-              playerProvider.updateVolume(val);
-              _showIndicator(volume: val);
-            },
-            onPointerHover: (event) {
-              // show controls on mouse movement
-              if (!playerProvider.state.controlsVisible) playerProvider.toggleControlsVisibility(action: true);
-              hideControlsOnTimeout(playerDataProvider, playerProvider, timeoutSeconds: 3);
+          _leavePlayer();
+        },
+        child: Scaffold(
+          backgroundColor: youtubeLayout ? palette.background : Colors.black,
+          body: _layoutBody(
+            youtubeLayout,
+            playerDataProvider,
+            Listener(
+              key: _surfaceKey,
+              onPointerDown: (event) {
+                _activePointers.add(event.pointer);
+                _scheduleHide();
+              },
+              onPointerUp: _endPointer,
+              onPointerCancel: _endPointer,
+              onPointerHover: isDesktop
+                  ? (_) => _onHover(playerProvider)
+                  : null,
+              child: MouseRegion(
+                cursor: playerProvider.state.controlsVisible || !hidePointer
+                    ? SystemMouseCursors.basic
+                    : SystemMouseCursors.none,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (_isPlayerReady) Player(controller),
+                    if (_isPlayerReady && playerProvider.state.showSubs)
+                      ListenableBuilder(
+                        listenable: _subController,
+                        builder: (context, _) {
+                          final currentStream =
+                              playerDataProvider.state.currentStream;
+                          final streamSub = currentStream.subtitle;
+                          final hasStreamSub =
+                              streamSub != null && streamSub.isNotEmpty;
+                          final hasParsedSub =
+                              _subController.parsedSubtitles.isNotEmpty;
 
-              // Hide the pointer when controls arent visible and mouse is unmoved for 3 seconds
-              // if (playerProvider.state.controlsVisible) return;
-              if (hidePointer) {
-                setState(() {
-                  hidePointer = false;
-                });
-              }
-              pointerHideTimer?.cancel();
-              pointerHideTimer = Timer(Duration(seconds: 3), () {
-                if (mounted && !hidePointer)
-                  setState(() {
-                    hidePointer = true;
-                    pointerHideTimer = null;
-                  });
-              });
-            },
-            child: MouseRegion(
-              cursor: playerProvider.state.controlsVisible || !hidePointer
-                  ? SystemMouseCursors.basic
-                  : SystemMouseCursors.none,
-              child: Stack(
-                children: [
-                  Player(controller),
-                  if (playerProvider.state.showSubs && _subController.parsedSubtitles.isNotEmpty)
-                    ListenableBuilder(
-                      listenable: _subController,
-                      builder: (context, _) {
-                        return SubViewer(
-                          controller: controller,
-                          subs: _subController.parsedSubtitles,
-                          isLoading: _subController.isLoading,
-                          settings: playerDataProvider.subtitleSettings,
-                        );
-                      },
-                    ),
-                  isInitiated
-                      ? AnimatedOpacity(
-                          duration: Duration(milliseconds: 150),
-                          opacity: playerProvider.state.controlsVisible ? 1 : 0,
-                          child: Stack(
-                            children: [
-                              IgnorePointer(ignoring: true, child: overlay()),
-                              IgnorePointer(ignoring: !playerProvider.state.controlsVisible, child: Controls()),
-                            ],
-                          ),
-                        )
-                      : (isDesktop)
+                          if (!hasStreamSub &&
+                              !hasParsedSub &&
+                              !_subController.isLoading) {
+                            return const SizedBox.shrink();
+                          }
+
+                          final settings = playerDataProvider.subtitleSettings;
+                          final chrome =
+                              !_isInPip &&
+                              playerProvider.state.controlsVisible &&
+                              !playerDataProvider.state.controlsLocked;
+                          final insets = MediaQuery.paddingOf(context);
+                          return SafeArea(
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                final clearance = chrome
+                                    ? PlayerChromeLayout.captionClearance(
+                                        box.biggest,
+                                        insets,
+                                      )
+                                    : 0.0;
+                                return SubViewer(
+                                  key: ObjectKey(currentStream),
+                                  controller: controller,
+                                  subtitleSource: hasParsedSub
+                                      ? null
+                                      : (hasStreamSub &&
+                                                !_subController.isLoading
+                                            ? streamSub
+                                            : null),
+                                  subs: hasParsedSub
+                                      ? _subController.parsedSubtitles
+                                      : null,
+                                  format: SubtitleFormat.fromName(
+                                    currentStream.subtitleFormat ??
+                                        SubtitleFormat.VTT.name,
+                                  ),
+                                  headers: currentStream.customHeaders,
+                                  isLoading: _subController.isLoading,
+                                  settings: settings.copyWith(
+                                    bottomMargin: settings.bottomMargin.clamp(
+                                      clearance.clamp(0.0, box.maxHeight * .4),
+                                      box.maxHeight * .4,
+                                    ),
+                                  ),
+                                  isOffline: widget.localSource,
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                    if (_isPlayerReady && (!_isInPip || isDesktop))
+                      _gestures(playerProvider, playerDataProvider),
+                    if (!Platform.isAndroid || !_isInPip) ...[
+                      isInitiated
+                          ? AnimatedOpacity(
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : AppAnimations.fast,
+                              opacity: playerProvider.state.controlsVisible
+                                  ? 1
+                                  : 0,
+                              child: Stack(
+                                children: [
+                                  const IgnorePointer(child: _ControlsScrim()),
+                                  IgnorePointer(
+                                    ignoring:
+                                        !playerProvider.state.controlsVisible,
+                                    child: TickerMode(
+                                      enabled:
+                                          playerProvider.state.controlsVisible,
+                                      child: const Controls(),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : (isDesktop)
                           ? Column(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.only(top: 10, left: 10),
+                                  padding: const EdgeInsets.only(
+                                    top: 10,
+                                    left: 10,
+                                  ),
                                   child: IconButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      icon: Icon(
-                                        Icons.arrow_back,
-                                        color: Colors.white,
-                                        size: 35,
-                                      )),
+                                    onPressed: () => Navigator.pop(context),
+                                    icon: const Icon(
+                                      Icons.arrow_back,
+                                      color: Colors.white,
+                                      size: 35,
+                                    ),
+                                  ),
                                 ),
-                                PlayerLoadingWidget(),
-                                SizedBox.shrink()
+                                const PlayerLoadingWidget(),
+                                const SizedBox.shrink(),
                               ],
                             )
-                          : Container(),
-                  _buildSpeedIndicator(),
-                  _skipIndicators(),
-                  _buildVolumeBrightnessIndicators(),
-                ],
+                          : SafeArea(
+                              child: Stack(
+                                children: [
+                                  Center(
+                                    child: AppLoading(
+                                      color: palette.accent,
+                                      size: 36,
+                                    ),
+                                  ),
+                                  Align(
+                                    alignment: Alignment.topLeft,
+                                    child: AppIconButton(
+                                      icon: AppIcons.arrowDown01,
+                                      color: AppTokens.overlayIcon,
+                                      tooltip: AppLocalizations.of(context)
+                                          .imGoBack,
+                                      onPressed: () =>
+                                          Navigator.maybePop(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                      if (playerProvider.state.playerState ==
+                              PlayerState.buffering &&
+                          isInitiated &&
+                          (!playerProvider.state.controlsVisible ||
+                              playerDataProvider.state.controlsLocked))
+                        IgnorePointer(
+                          child: Center(
+                            child: AppLoading(color: palette.accent, size: 36),
+                          ),
+                        ),
+                      WatchGestureIndicator(
+                        feedback: _feedback,
+                        heldSpeed: spedUp ? playerProvider.state.speed : null,
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 
-  bool _useYoutubeLayout(Orientation orientation) {
-    switch (currentUserSettings?.playerOrientation ?? 'auto') {
-      case 'landscape':
-        return false;
-      case 'portrait':
-        return true;
-      default:
-        return orientation == Orientation.portrait;
+  void _onHover(PlayerProvider player) {
+    player.toggleControlsVisibility(action: true);
+    _scheduleHide(restart: true);
+    if (hidePointer) setState(() => hidePointer = false);
+    pointerHideTimer?.cancel();
+    pointerHideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => hidePointer = true);
+    });
+  }
+
+  Future<double> _readBrightness() async {
+    try {
+      return await ScreenBrightness.instance.application;
+    } catch (error) {
+      Logs.player.log('[PLAYER] Brightness unavailable: $error');
+      return double.nan;
     }
   }
 
-  void _applySystemUiForLayout(bool youtube) {
-    if (youtube == _lastYoutubeLayout && isInitiated) return;
-    _lastYoutubeLayout = youtube;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      SystemChrome.setEnabledSystemUIMode(youtube ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
-      youtube ? showSystemBars() : hideSystemBars();
-    });
+  Future<void> _setBrightness(double value) async {
+    if (!value.isFinite) return;
+    _brightnessChanged = true;
+    _feedback.level(brightness: value);
+    try {
+      await ScreenBrightness.instance.setApplicationScreenBrightness(value);
+    } catch (error) {
+      Logs.player.log('[PLAYER] Brightness change failed: $error');
+    }
+  }
+
+  Widget _gestures(PlayerProvider player, PlayerDataProvider data) {
+    final settings = currentUserSettings;
+    final skip = settings?.skipDuration ?? 10;
+    final seek = !isDesktop && (settings?.doubleTapToSkip ?? true);
+    return GestureOverlay(
+      controlsLocked: data.state.controlsLocked,
+      enableHoldToSpeedUp:
+          !isDesktop && (settings?.enableHoldToSpeedUp ?? true),
+      enableLevels: !isDesktop && (settings?.enablePlayerGestures ?? false),
+      enableDoubleTap: isDesktop || seek,
+      enableSeek: !isDesktop && (controller.duration ?? 0) > 0,
+      getInitialBrightness: _readBrightness,
+      getInitialVolume: () async => player.state.volume,
+      onBrightnessUpdate: _setBrightness,
+      onVolumeUpdate: (value) {
+        player.updateVolume(value);
+        _feedback.level(volume: value);
+      },
+      onSingleTap: _handleSingleTap,
+      onDoubleTapCenter: _handleDoubleTap,
+      onDoubleTapLeft: () {
+        if (isDesktop) return _handleDoubleTap();
+        player.fastForward(-skip);
+        _feedback.skip(forward: false);
+      },
+      onDoubleTapRight: () {
+        if (isDesktop) return _handleDoubleTap();
+        player.fastForward(skip);
+        _feedback.skip(forward: true);
+      },
+      onSeekStart: () => _seekOriginMs = controller.position,
+      onSeekUpdate: (fraction) {
+        final origin = _seekOriginMs;
+        final duration = controller.duration ?? 0;
+        if (origin == null || duration <= 0) return;
+        final target = (origin + (fraction * duration.clamp(0, 120000)).round())
+            .clamp(0, duration - 1);
+        _feedback.seekMs = target;
+      },
+      onSeekEnd: () {
+        final target = _feedback.seekMs;
+        if (target != null) player.seekTo(Duration(milliseconds: target));
+        _seekOriginMs = null;
+        _feedback.seekMs = null;
+      },
+      onSeekCancel: () {
+        _seekOriginMs = null;
+        _feedback.seekMs = null;
+      },
+      onSpeedUpStart: () {
+        if (player.state.playerState != PlayerState.playing) return;
+        spedUp = true;
+        lastSpeed = player.state.speed;
+        player.setSpeed((lastSpeed * 2).clamp(2, player.playbackSpeeds.last));
+      },
+      onSpeedChange: (increase) {
+        if (!spedUp) return;
+        final speed = player.state.speed;
+        player.setSpeed(
+          increase
+              ? player.playbackSpeeds.firstWhere(
+                  (s) => s > speed,
+                  orElse: () => speed,
+                )
+              : player.playbackSpeeds.lastWhere(
+                  (s) => s < speed && s >= 2,
+                  orElse: () => speed,
+                ),
+        );
+      },
+      onSpeedUpEnd: _endHold,
+    );
   }
 
   double _minimizeDrag = 0;
@@ -753,33 +1429,56 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
 
   String _episodeSearchQuery = '';
 
-  Widget _layoutBody(bool youtube, PlayerDataProvider dataProvider, Widget player) {
-    final isFullScreen = context.watch<AppProvider>().isFullScreen;
-    if (isDesktop && !isFullScreen) {
+  Widget _layoutBody(
+    bool youtube,
+    PlayerDataProvider dataProvider,
+    Widget player,
+  ) {
+    final (isFullScreen, _) = context.select<AppProvider, (bool, int)>(
+      (app) => (app.isFullScreen, app.appearanceRevision),
+    );
+    if (isDesktop && !isFullScreen && !_isInPip) {
       return _buildDesktopLayout(dataProvider, player);
     }
 
-    if (!youtube) {
-      return Padding(
-        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-        child: player,
+    if (Platform.isAndroid) {
+      return AndroidWatchBody(
+        youtube: youtube,
+        dataProvider: dataProvider,
+        player: player,
+        onDownload: _downloadCurrent,
+        onChangeEpisode: _changeEpisode,
+        loadingEpisode: _loadingEpisode,
       );
     }
+
+    if (!youtube) return player;
     final screenHeight = MediaQuery.sizeOf(context).height;
     return AnimatedContainer(
-      duration: _minimizeDragging ? Duration.zero : const Duration(milliseconds: 380),
-      curve: Curves.easeOutBack,
+      duration: _minimizeDragging || AppAnimations.disabled(context)
+          ? Duration.zero
+          : AppAnimations.normal,
+      curve: AppAnimations.curve,
       transform: Matrix4.translationValues(0, _minimizeDrag, 0)
-        ..scaleByDouble(1 - (_minimizeDrag / screenHeight) * 0.12, 1 - (_minimizeDrag / screenHeight) * 0.12, 1, 1),
+        ..scaleByDouble(
+          1 - (_minimizeDrag / screenHeight) * 0.12,
+          1 - (_minimizeDrag / screenHeight) * 0.12,
+          1,
+          1,
+        ),
       transformAlignment: Alignment.topCenter,
       child: SafeArea(
         child: Column(
           children: [
             GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onVerticalDragStart: (details) => setState(() => _minimizeDragging = true),
+              onVerticalDragStart: (details) =>
+                  setState(() => _minimizeDragging = true),
               onVerticalDragUpdate: (details) {
-                setState(() => _minimizeDrag = (_minimizeDrag + details.delta.dy).clamp(0.0, screenHeight));
+                setState(
+                  () => _minimizeDrag = (_minimizeDrag + details.delta.dy)
+                      .clamp(0.0, screenHeight),
+                );
               },
               onVerticalDragEnd: (details) {
                 final fling = (details.primaryVelocity ?? 0) > 700;
@@ -798,7 +1497,12 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
               }),
               child: Container(
                 color: Colors.black,
-                child: ClipRect(child: AspectRatio(aspectRatio: 16 / 9, child: player)),
+                child: ClipRect(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: screenHeight * .5),
+                    child: AspectRatio(aspectRatio: 16 / 9, child: player),
+                  ),
+                ),
               ),
             ),
             Expanded(
@@ -815,9 +1519,11 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
   }
 
   void _downloadCurrent() {
-    final dp = context.read<PlayerDataProvider>();
+    final dp = _playerDataProvider;
+    if (dp == null) return;
     final stream = dp.state.currentStream;
-    final epNumStr = "EP ${(dp.state.currentEpIndex + 1).toString().padLeft(2, '0')}";
+    final epNumStr =
+        "EP ${(dp.state.currentEpIndex + 1).toString().padLeft(2, '0')}";
     DownloadManager().addDownloadTask(
       stream.url,
       "${dp.showTitle} $epNumStr",
@@ -828,644 +1534,423 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
       resolution: stream.quality,
       serverName: stream.server,
     );
-    floatingSnackBar(AppLocalizations.of(context).watchDownloadingEpisode);
-  }
-
-  Widget _buildVolumeBrightnessIndicators() {
-    if (_displayVolume == null && _displayBrightness == null) return const SizedBox.shrink();
-
-    final isVolume = _displayVolume != null;
-    final value = isVolume ? _displayVolume! : _displayBrightness!;
-    final icon = isVolume ? (value == 0 ? Icons.volume_off : Icons.volume_up) : Icons.light_mode;
-
-    return IgnorePointer(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          decoration: BoxDecoration(
-            color: appTheme.backgroundSubColor.withAlpha(220),
-            borderRadius: BorderRadius.circular(50),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: Colors.white, size: 28),
-              const SizedBox(width: 16),
-              Text(
-                "${(value * 100).toInt()}%",
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Align _buildSpeedIndicator() {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: Container(
-        width: 200,
-        alignment: Alignment.topCenter,
-        padding: EdgeInsets.only(top: 10),
-        child: IgnorePointer(
-          ignoring: true,
-          child: AnimatedOpacity(
-              opacity: spedUp ? 1 : 0,
-              duration: Duration(milliseconds: 100),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                _playbackSpeedIndicator(),
-                _playbackSpeedSlider(),
-              ])),
-        ),
-      ),
-    );
-  }
-
-  Widget _playbackSpeedSlider() {
-    final speed = context.read<PlayerProvider>().state.speed;
-    final playbackSpeeds = context.read<PlayerProvider>().playbackSpeeds;
-    final divisions = playbackSpeeds.where((e) => e >= 2).length - 1;
-    return SliderTheme(
-      data: SliderThemeData(
-        thumbShape: RoundSliderThumbShape(enabledThumbRadius: 5),
-        trackHeight: 4,
-        activeTrackColor: Colors.transparent,
-        inactiveTrackColor: Colors.transparent,
-        thumbColor: appTheme.accentColor,
-      ),
-      child: Slider(
-        value: speed.clamp(2, playbackSpeeds.last),
-        min: 2,
-        max: playbackSpeeds.last,
-        divisions: divisions > 0 ? divisions : null,
-        label: "${speed}x",
-        onChanged: (value) {
-          context.read<PlayerProvider>().setSpeed(value);
-        },
-      ),
-    );
-  }
-
-  Widget _playbackSpeedIndicator() {
-    return Container(
-      padding: EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: appTheme.backgroundSubColor.withAlpha(100),
-        borderRadius: BorderRadius.circular(100),
-      ),
-      child: Text(
-        "${context.read<PlayerProvider>().state.speed}x",
-        style: TextStyle(
-          fontSize: 14,
-        ),
-      ),
-    );
-  }
-
-  IgnorePointer _skipIndicators() {
-    return IgnorePointer(
-      ignoring: true,
-      child: Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 100),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              AnimatedOpacity(
-                duration: Duration(milliseconds: 400),
-                curve: Curves.easeInOut,
-                opacity: _showRewindAnim ? 1 : 0,
-                child: Container(
-                  padding: EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    // color: appTheme.backgroundSubColor.withAlpha(200),
-                    borderRadius: BorderRadius.circular(25),
-                  ),
-                  child: Text(
-                    "- ${(currentUserSettings?.skipDuration ?? 10) * skipCount}s",
-                    style: TextStyle(
-                      fontSize: 23,
-                    ),
-                  ),
-                ),
-              ),
-              AnimatedOpacity(
-                duration: Duration(milliseconds: 400),
-                opacity: _showForwardAnim ? 1 : 0,
-                curve: Curves.easeInOut,
-                child: Container(
-                  padding: EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    // color: appTheme.backgroundSubColor.withAlpha(200),
-                    borderRadius: BorderRadius.circular(25),
-                  ),
-                  child: Text(
-                    "+ ${(currentUserSettings?.skipDuration ?? 10) * skipCount}s",
-                    style: TextStyle(
-                      fontSize: 23,
-                    ),
-                  ),
-                ),
-              )
-            ],
-          ),
-        ),
-      ),
-    );
+    AppNotification.info(AppLocalizations.of(context).watchDownloadingEpisode);
   }
 
   bool _loadingEpisode = false;
 
-  Future<void> _changeEpisode(int index) async {
-    if (_loadingEpisode) return;
-    final dp = context.read<PlayerDataProvider>();
-    if (index < 0 || index >= dp.epLinks.length) return;
+  static const _pageSize = 24;
 
-    setState(() {
-      _loadingEpisode = true;
-    });
-
-    final epLink = dp.epLinks[index];
-    final List<VideoStream> resolvedStreams = [];
-
-    try {
-      await SourceManager.instance.getStreams(
-        dp.selectedSource,
-        epLink.episodeLink,
-        (streams, finished) async {
-          resolvedStreams.addAll(streams);
-          if (finished) {
-            if (resolvedStreams.isEmpty) {
-              floatingSnackBar("No streams found for this episode");
-              setState(() => _loadingEpisode = false);
-              return;
-            }
-
-            dp.update(dp.state.copyWith(
-              streams: resolvedStreams,
-              currentStream: resolvedStreams.first,
-              currentEpIndex: index,
-            ));
-
-            await dp.extractCurrentStreamQualities();
-            final q = dp.getPreferredQualityStreamFromQualities();
-            dp.updateCurrentQuality(q);
-
-            await controller.initiateVideo(resolvedStreams.first.url, headers: resolvedStreams.first.customHeaders);
-            controller.setQuality(q);
-            dp.getSkipTimesForCurrentEpisode(videoDuration: (controller.duration ?? 0).toDouble());
-
-            if (dp.state.audioTracks.isNotEmpty) {
-              dp.updateCurrentAudioTrack(dp.state.audioTracks.first);
-              controller.setAudioTrack(dp.state.currentAudioTrack);
-            }
-
-            setState(() {
-              _loadingEpisode = false;
-            });
-          }
-        },
-        dub: dp.preferDubs,
-      );
-    } catch (e) {
-      floatingSnackBar("Failed to load episode: $e");
-      setState(() {
-        _loadingEpisode = false;
-      });
+  List<List<int>> _visibleEpisodePages(PlayerDataProvider data) {
+    final pages = <List<int>>[];
+    for (var i = 0; i < data.epLinks.length; i++) {
+      if (data.preferDubs && data.epLinks[i].hasDub != true) continue;
+      if (pages.isEmpty || pages.last.length == _pageSize) pages.add(<int>[]);
+      pages.last.add(i);
     }
-  }
-
-  Future<void> _loadNewStream(VideoStream stream) async {
-    final dp = context.read<PlayerDataProvider>();
-    final currentPos = controller.position ?? 0;
-
-    dp.updateCurrentStream(stream);
-
-    setState(() {
-      _loadingEpisode = true;
-    });
-
-    try {
-      await dp.extractCurrentStreamQualities();
-      final q = dp.getPreferredQualityStreamFromQualities();
-      dp.updateCurrentQuality(q);
-
-      await controller.initiateVideo(stream.url, headers: stream.customHeaders);
-      controller.setQuality(q);
-
-      await controller.seekTo(Duration(milliseconds: currentPos));
-
-      if (dp.state.audioTracks.isNotEmpty) {
-        dp.updateCurrentAudioTrack(dp.state.audioTracks.first);
-        controller.setAudioTrack(dp.state.currentAudioTrack);
-      }
-    } catch (_) {
-      floatingSnackBar("Failed to load stream");
-    } finally {
-      if (mounted) {
-        setState(() {
-          _loadingEpisode = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _loadNewQuality(QualityStream quality) async {
-    final dp = context.read<PlayerDataProvider>();
-    dp.updateCurrentQuality(quality);
-    controller.setQuality(quality);
-    floatingSnackBar("Quality switched to ${quality.resolution}");
-  }
-
-  List<List<Map<String, dynamic>>> _getVisibleEpList(PlayerDataProvider dp) {
-    final list = <List<Map<String, dynamic>>>[];
-    final filteredList = <Map<String, dynamic>>[];
-    for (int i = 0; i < dp.epLinks.length; i++) {
-      final hasDub = dp.epLinks[i].hasDub ?? false;
-      if (!dp.preferDubs || hasDub) {
-        filteredList.add({'realIndex': i, 'epLink': dp.epLinks[i]});
-      }
-    }
-    for (int i = 0; i < filteredList.length; i += 24) {
-      int end = (i + 24 < filteredList.length) ? i + 24 : filteredList.length;
-      list.add(filteredList.sublist(i, end));
-    }
-    if (list.isEmpty) {
-      list.add([]);
-    }
-    return list;
+    return pages;
   }
 
   Widget _buildDesktopLayout(PlayerDataProvider dataProvider, Widget player) {
-    final isWatchedListNotEmpty = dataProvider.epLinks.isNotEmpty;
-    final visibleEpList = _getVisibleEpList(dataProvider);
-
-    if (!_currentPageIndexInited && visibleEpList.isNotEmpty) {
-      _currentPageIndex = (dataProvider.state.currentEpIndex ~/ 24).clamp(0, visibleEpList.length - 1);
-      _currentPageIndexInited = true;
+    final visibleEpList = _episodePages ??= _visibleEpisodePages(dataProvider);
+    if (visibleEpList.isNotEmpty) {
+      _selectedPage ??= (dataProvider.state.currentEpIndex ~/ _pageSize).clamp(
+        0,
+        visibleEpList.length - 1,
+      );
     }
-
-    // Filter episodes based on search query
-    final visibleEpisodes = (isWatchedListNotEmpty && visibleEpList.isNotEmpty) ? visibleEpList[_currentPageIndex] : [];
-    final filteredEpisodes = visibleEpisodes.where((ep) {
-      final epNum = ep['realIndex'] + 1;
-      return epNum.toString().contains(_episodeSearchQuery) ||
-          "Episode $epNum".toLowerCase().contains(_episodeSearchQuery.toLowerCase());
-    }).toList();
+    final visibleEpisodes = visibleEpList.isEmpty
+        ? const <int>[]
+        : visibleEpList[_selectedPage!];
+    final query = _episodeSearchQuery.toLowerCase();
+    final filteredEpisodes = query.isEmpty
+        ? visibleEpisodes
+        : visibleEpisodes
+              .where((index) => 'episode ${index + 1}'.contains(query))
+              .toList(growable: false);
 
     final cardScale = (currentUserSettings?.cardScale ?? 1.0).clamp(0.85, 1.15);
-    final layoutScale = (currentUserSettings?.playerLayoutScale ?? 1.0).clamp(0.8, 1.3);
-    final double cardBoxHeight = (Platform.isWindows || Platform.isLinux ? 220.0 : 170.0) * cardScale;
+    final layoutScale = (currentUserSettings?.playerLayoutScale ?? 1.0).clamp(
+      0.8,
+      1.3,
+    );
+    final double cardBoxHeight = 220.0 * cardScale;
     final double sidebarWidth = (360.0 * layoutScale).clamp(300.0, 440.0);
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final video = AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Stack(
         children: [
-          // Left Player + Description + Comments Column (Scrollable)
-          Expanded(
-            flex: 3,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: (MediaQuery.of(context).size.height * 0.52 * layoutScale).clamp(320.0, 540.0),
-                      ),
-                      child: AspectRatio(
-                        aspectRatio: 16 / 9,
-                        child: Stack(
-                          children: [
-                            player,
-                            if (_loadingEpisode)
-                              Container(
-                                color: Colors.black.withValues(alpha: 0.5),
-                                child: Center(
-                                  child: KumaAnimeLoading(color: appTheme.accentColor, size: 40),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  // Dropdowns (Resolusi + Stream Link)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: appTheme.backgroundSubColor.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: appTheme.backgroundSubColor,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<QualityStream>(
-                                isExpanded: true,
-                                value: dataProvider.state.qualities.firstWhereOrNull(
-                                  (q) => q.resolution == dataProvider.state.currentQuality.resolution,
-                                ),
-                                dropdownColor: appTheme.backgroundSubColor,
-                                hint: Text("Resolusi", style: TextStyle(color: appTheme.textSubColor, fontSize: 13)),
-                                items: dataProvider.state.qualities.map((q) {
-                                  return DropdownMenuItem<QualityStream>(
-                                    value: q,
-                                    child: Text(
-                                      q.resolution,
-                                      style: TextStyle(color: appTheme.textMainColor, fontSize: 13),
-                                    ),
-                                  );
-                                }).toList(),
-                                onChanged: (q) {
-                                  if (q != null) _loadNewQuality(q);
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: appTheme.backgroundSubColor,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<VideoStream>(
-                                isExpanded: true,
-                                value: dataProvider.state.streams.firstWhereOrNull(
-                                  (s) => s.url == dataProvider.state.currentStream.url,
-                                ),
-                                dropdownColor: appTheme.backgroundSubColor,
-                                hint: Text("Link Stream", style: TextStyle(color: appTheme.textSubColor, fontSize: 13)),
-                                items: dataProvider.state.streams.map((s) {
-                                  return DropdownMenuItem<VideoStream>(
-                                    value: s,
-                                    child: Text(
-                                      s.server,
-                                      style: TextStyle(color: appTheme.textMainColor, fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  );
-                                }).toList(),
-                                onChanged: (s) {
-                                  if (s != null) _loadNewStream(s);
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  // Watch Social Panel (Title, Description, Actions, Comments)
-                  Container(
-                    clipBehavior: Clip.hardEdge,
-                    decoration: BoxDecoration(
-                      color: appTheme.backgroundSubColor.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                    ),
-                    child: SizedBox(
-                      height: 480,
-                      child: WatchSocialPanel(
-                        animeId: dataProvider.showId,
-                        title: dataProvider.showTitle,
-                        onDownload: _downloadCurrent,
-                      ),
-                    ),
-                  ),
-                ],
+          player,
+          if (_loadingEpisode)
+            KumaShimmer(
+              child: Container(
+                color: Colors.black.withValues(alpha: 0.6),
+                child: Center(
+                  child: AppLoading(color: AppTokens.accent, size: 40),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 16),
-          // Right Sidebar Column (Episodes, Related, Recommendation)
-          SizedBox(
-            width: sidebarWidth,
+        ],
+      ),
+    );
+    final social = SizedBox(
+      height: 480,
+      child: WatchSocialPanel(
+        animeId: dataProvider.showId,
+        title: dataProvider.showTitle,
+        onDownload: _downloadCurrent,
+      ),
+    );
+    final info = _animeInfo;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        Widget buildEpisodeList() {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header & Controls
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Row(
+                  children: [
+                    if (visibleEpList.isNotEmpty)
+                      Expanded(
+                        flex: 3,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: AppTokens.background,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.1),
+                            ),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<int>(
+                              isExpanded: true,
+                              value: _selectedPage,
+                              dropdownColor: AppTokens.background,
+                              icon: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: AppTokens.textSub,
+                              ),
+                              items: List.generate(visibleEpList.length, (i) {
+                                final first = visibleEpList[i].first + 1;
+                                final last = visibleEpList[i].last + 1;
+                                return DropdownMenuItem<int>(
+                                  value: i,
+                                  child: Text(
+                                    "Ep $first - $last",
+                                    style: TextStyle(
+                                      color: AppTokens.text,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                );
+                              }),
+                              onChanged: (index) {
+                                if (index != null)
+                                  setState(() => _selectedPage = index);
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 4,
+                      child: TextField(
+                        onChanged: (val) =>
+                            setState(() => _episodeSearchQuery = val),
+                        style: TextStyle(color: AppTokens.text, fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: "Cari Episode...",
+                          hintStyle: TextStyle(
+                            color: AppTokens.textSub,
+                            fontSize: 13,
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            color: AppTokens.textSub,
+                            size: 18,
+                          ),
+                          filled: true,
+                          fillColor: AppTokens.background,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 0,
+                            horizontal: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.1),
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.1),
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: AppTokens.accent),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // List
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  itemCount: filteredEpisodes.length,
+                  itemBuilder: (context, index) {
+                    final ep = filteredEpisodes[index];
+                    final epNum = ep + 1;
+                    final isActive = ep == dataProvider.state.currentEpIndex;
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 4),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => _changeEpisode(ep),
+                          borderRadius: BorderRadius.circular(8),
+                          hoverColor: Colors.white.withValues(alpha: 0.05),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? AppTokens.accent.withValues(alpha: 0.15)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isActive
+                                    ? AppTokens.accent.withValues(alpha: 0.5)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isActive
+                                      ? Icons.play_circle_fill_rounded
+                                      : Icons.play_circle_outline_rounded,
+                                  color: isActive
+                                      ? AppTokens.accent
+                                      : AppTokens.textSub,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    "Episode $epNum",
+                                    style: TextStyle(
+                                      color: isActive
+                                          ? AppTokens.accent
+                                          : AppTokens.text,
+                                      fontSize: 14,
+                                      fontWeight: isActive
+                                          ? FontWeight.bold
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                if (isActive)
+                                  Icon(
+                                    Icons.equalizer_rounded,
+                                    color: AppTokens.accent,
+                                    size: 16,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        }
+
+        if (constraints.maxWidth < 900) {
+          return SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: appTheme.backgroundSubColor.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            if (visibleEpList.isNotEmpty)
-                              Expanded(
-                                flex: 3,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  decoration: BoxDecoration(
-                                    color: appTheme.backgroundSubColor,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<int>(
-                                      isExpanded: true,
-                                      value: _currentPageIndex.clamp(0, visibleEpList.length - 1),
-                                      dropdownColor: appTheme.backgroundSubColor,
-                                      items: List.generate(visibleEpList.length, (i) {
-                                        final first = visibleEpList[i].first['realIndex'] + 1;
-                                        final last = visibleEpList[i].last['realIndex'] + 1;
-                                        return DropdownMenuItem<int>(
-                                          value: i,
-                                          child: Text(
-                                            "Ep $first - $last",
-                                            style: TextStyle(color: appTheme.textMainColor, fontSize: 13, fontWeight: FontWeight.bold),
-                                          ),
-                                        );
-                                      }),
-                                      onChanged: (index) {
-                                        if (index != null) {
-                                          setState(() {
-                                            _currentPageIndex = index;
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 4,
-                              child: TextField(
-                                onChanged: (val) => setState(() => _episodeSearchQuery = val),
-                                style: TextStyle(color: appTheme.textMainColor, fontSize: 13),
-                                decoration: InputDecoration(
-                                  hintText: "Filter Episodes",
-                                  hintStyle: TextStyle(color: appTheme.textSubColor, fontSize: 13),
-                                  prefixIcon: Icon(Icons.search, color: appTheme.textSubColor, size: 16),
-                                  filled: true,
-                                  fillColor: appTheme.backgroundSubColor,
-                                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                video,
+                Container(
+                  color: AppTokens.layer,
+                  child: Column(
+                    children: [
+                      social,
+                      Container(
+                        height: 400,
+                        margin: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppTokens.layer.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.05),
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        Expanded(
-                          child: ListView.separated(
-                            itemCount: filteredEpisodes.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final ep = filteredEpisodes[index];
-                              final epNum = ep['realIndex'] + 1;
-                              final isActive = ep['realIndex'] == dataProvider.state.currentEpIndex;
+                        child: buildEpisodeList(),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
 
-                              return GestureDetector(
-                                onTap: () => _changeEpisode(ep['realIndex']),
-                                child: Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: isActive
-                                        ? appTheme.accentColor.withValues(alpha: 0.15)
-                                        : appTheme.backgroundSubColor.withValues(alpha: 0.4),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: isActive ? appTheme.accentColor : Colors.white.withValues(alpha: 0.04),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              "Episode $epNum",
-                                              style: TextStyle(
-                                                color: isActive ? appTheme.accentColor : appTheme.textMainColor,
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Left: Player & Info
+            Expanded(
+              flex: 7,
+              child: Container(
+                color: Colors.black,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      video,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 16,
+                        ),
+                        decoration: BoxDecoration(color: AppTokens.background),
+                        child: social,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // Right: Sidebar (Episodes & Recommendations)
+            Container(
+              width: sidebarWidth,
+              decoration: BoxDecoration(
+                color: AppTokens.layer,
+                border: Border(left: BorderSide(color: AppTokens.stroke)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Fluent Title
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.video_library_rounded,
+                          color: AppTokens.accent,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          "Daftar Episode",
+                          style: TextStyle(
+                            color: AppTokens.text,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-                if ((_animeInfo != null && _animeInfo!.related.isNotEmpty) || (_animeInfo != null && _animeInfo!.recommended.isNotEmpty)) ...[
-                  const SizedBox(height: 14),
-                  Expanded(
-                    flex: 2,
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: appTheme.backgroundSubColor.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                      ),
+
+                  // Episode List Panel
+                  Expanded(flex: 4, child: buildEpisodeList()),
+
+                  if (info != null &&
+                      (info.related.isNotEmpty ||
+                          info.recommended.isNotEmpty)) ...[
+                    Container(
+                      height: 1,
+                      color: Colors.white.withValues(alpha: 0.05),
+                    ),
+                    Expanded(
+                      flex: 3,
                       child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (_animeInfo != null && _animeInfo!.related.isNotEmpty) ...[
-                              _buildFluentHeader("RELATED"),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                height: cardBoxHeight,
-                                child: ListView.builder(
-                                  scrollDirection: Axis.horizontal,
-                                  itemCount: _animeInfo!.related.length,
-                                  itemBuilder: (context, index) {
-                                    final r = _animeInfo!.related[index];
-                                    return Cards.animeCard(
-                                      r.id,
-                                      r.title['english'] ?? r.title['romaji'] ?? '',
-                                      r.cover,
-                                      isMobile: true,
-                                      rating: r.rating,
-                                    );
-                                  },
-                                ),
+                            if (info.related.isNotEmpty)
+                              _recommendations(
+                                'TERKAIT',
+                                info.related,
+                                cardBoxHeight,
                               ),
-                            ],
-                            if (_animeInfo != null && _animeInfo!.recommended.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              _buildFluentHeader("RECOMMENDATION"),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                height: cardBoxHeight,
-                                child: ListView.builder(
-                                  scrollDirection: Axis.horizontal,
-                                  itemCount: _animeInfo!.recommended.length,
-                                  itemBuilder: (context, index) {
-                                    final r = _animeInfo!.recommended[index];
-                                    return Cards.animeCard(
-                                      r.id,
-                                      r.title['english'] ?? r.title['romaji'] ?? '',
-                                      r.cover,
-                                      isMobile: true,
-                                      rating: r.rating,
-                                    );
-                                  },
-                                ),
+                            if (info.recommended.isNotEmpty) ...[
+                              const SizedBox(height: 24),
+                              _recommendations(
+                                'REKOMENDASI',
+                                info.recommended,
+                                cardBoxHeight,
                               ),
                             ],
                           ],
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _recommendations(
+    String title,
+    List<DatabaseRelatedRecommendation> items,
+    double height,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildFluentHeader(title),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: height,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return Cards.animeCard(
+                item.id,
+                item.title['english'] ?? item.title['romaji'] ?? '',
+                item.cover,
+                isMobile: true,
+                rating: item.rating,
+              );
+            },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1477,14 +1962,14 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
           height: 14,
           margin: const EdgeInsets.only(right: 8),
           decoration: BoxDecoration(
-            color: appTheme.accentColor,
+            color: AppTokens.accent,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
         Text(
           title,
           style: TextStyle(
-            color: appTheme.textMainColor,
+            color: AppTokens.text,
             fontSize: 13,
             fontWeight: FontWeight.bold,
           ),
@@ -1493,54 +1978,88 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
     );
   }
 
-  Container overlay() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-            colors: [
-              Color.fromARGB(220, 0, 0, 0),
-              Colors.transparent,
-            ],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0.0, 0.7]),
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-            gradient: LinearGradient(
-                colors: [
-                  Color.fromARGB(220, 0, 0, 0),
-                  Colors.transparent,
-                ],
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                stops: [0.0, 0.7])),
-      ),
-    );
+  void _leavePlayer() {
+    if (_leavingPlayer) return;
+    _saveProgress();
+    _leavingPlayer = true;
+    _loadGeneration++;
+    _playerProvider?.unbindPlayback();
+    _controlsTimer?.cancel();
+    _cancelBufferingTimeout();
+    if (!isDesktop) restoreAppViewport();
+    if (_brightnessChanged) {
+      unawaited(
+        ScreenBrightness.instance.resetApplicationScreenBrightness().catchError(
+          (Object error) {
+            Logs.player.log('[PLAYER] Brightness reset failed: $error');
+          },
+        ),
+      );
+    }
+    _sessionTracker?.dispose();
+    _sessionTracker = null;
+    _pipAutoEnterArmed = false;
+    unawaited(setPipAutoEnterEnabled(false));
+    unawaited(_finishPlayback());
+    if (isDesktop && _appProvider?.isFullScreen == true) {
+      unawaited(_appProvider?.setFullScreen(false));
+    }
   }
 
   @override
   void dispose() {
+    if (!widget.localSource)
+      SocialService.instance.setActivity('watching', null);
+    _leavePlayer();
+    _focus.unregisterVideoPauser(_pauseForMusic);
     _subController.removeListener(_onSubtitleError);
     _subController.dispose();
-    if (_dataProviderListener != null) {
-      context.read<PlayerDataProvider>().removeListener(_dataProviderListener!);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _appProvider?.setTitlebarColor(null);
+    });
+    if (controller is FvpWrapper) {
+      _audioProvider?.removeListener(_syncVolume);
+      _audioProvider?.detachPlayer();
     }
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    showSystemBars();
-    SystemChrome.setPreferredOrientations(
-        [DeviceOrientation.portraitUp, DeviceOrientation.landscapeRight, DeviceOrientation.landscapeLeft]);
-    if (controller.duration != null && controller.duration! > 0) {
-      //store the exact percentage of watched
-      if (!widget.localSource) print("SAVED WATCH DURATION");
-    }
-
+    AudioFxService.instance.detachPlayer(controller);
+    unawaited(_pipSubscription?.cancel());
     controller.removeListener(_listener);
     controller.dispose();
-    _controlsTimer?.cancel();
-    _tapTimer?.cancel();
+    pointerHideTimer?.cancel();
+    _feedback.dispose();
 
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+}
+
+class _ControlsScrim extends StatelessWidget {
+  const _ControlsScrim();
+
+  @override
+  Widget build(BuildContext context) {
+    const colors = [Color.fromARGB(220, 0, 0, 0), Colors.transparent];
+    const stops = [0.0, 0.7];
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: colors,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: stops,
+        ),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: colors,
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: stops,
+          ),
+        ),
+        child: SizedBox.expand(),
+      ),
+    );
   }
 }

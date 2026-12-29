@@ -1,85 +1,57 @@
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/ui/models/widgets/backButton.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
-import 'package:kumaanime/ui/models/widgets/player/playerUtils.dart';
 import 'package:kumaanime/ui/pages/settingPages/playback.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 class TopControls extends StatelessWidget {
   const TopControls({
     super.key,
     required this.provider,
     required this.dataProvider,
-    required this.context,
   });
 
   final PlayerProvider provider;
   final PlayerDataProvider dataProvider;
-  final BuildContext context;
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final epTitle = provider.isOffline
         ? loc.tcEpisodeNumber(dataProvider.state.currentEpIndex + 1)
-        : dataProvider.epLinks[dataProvider.state.currentEpIndex].episodeTitle;
-    return Expanded(
-      child: Container(
+        : dataProvider.epLinks.elementAtOrNull(dataProvider.state.currentEpIndex)?.episodeTitle;
+    return Container(
         alignment: Alignment.topCenter,
         child: Container(
           height: 50,
           child: Row(
             children: [
               if (!dataProvider.state.controlsLocked)
-                KumaBackButton(
+                AppIconButton(
+                  icon: AppIcons.arrowDown01,
+                  tooltip: loc.imGoBack,
                   color: Colors.white,
-                  size: 25,
-                  onTap: () {
-                    Navigator.pop(context);
+                  onPressed: () {
+                    if (provider.fullscreen) {
+                      provider.setFullscreen(false);
+                    } else {
+                      Navigator.maybePop(context);
+                    }
                   },
                 ),
               Expanded(
                 child: dataProvider.state.controlsLocked
                     ? Container()
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.only(left: 20, top: 5),
-                            alignment: Alignment.topLeft,
-                            child: Text(
-                                (epTitle == null || epTitle.isEmpty)
-                                    ? loc.tcEpisodeNumber(dataProvider.state.currentEpIndex + 1)
-                                    : epTitle,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                )),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.only(left: 20),
-                            alignment: Alignment.topLeft,
-                            child: Text(
-                              "${dataProvider.showTitle}",
-                              style: TextStyle(
-                                color: Color.fromARGB(255, 190, 190, 190),
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                    : Text(
+                        epTitle == null || epTitle.isEmpty ? dataProvider.showTitle : epTitle,
+                        style: const TextStyle(color: Colors.white, fontSize: 17),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
               ),
-              if (kDebugMode && !dataProvider.state.controlsLocked)
+              if (kDebugMode && !dataProvider.state.controlsLocked && MediaQuery.sizeOf(context).width >= 420 && provider.fullscreen)
                 IconButton(
                   onPressed: () {
                     showDialog(
@@ -87,7 +59,7 @@ class TopControls extends StatelessWidget {
                       builder: (BuildContext context) => AlertDialog(
                         backgroundColor: Colors.black,
                         contentTextStyle: TextStyle(color: Colors.white),
-                        title: Text("VideoStream info", style: TextStyle(color: appTheme.accentColor)),
+                        title: Text("VideoStream info", style: TextStyle(color: context.appColors.accent)),
                         content: Text(
                           "Resolution: ${dataProvider.state.currentQuality.resolution}"
                           "\nProvider: ${dataProvider.state.preferredServer}"
@@ -113,10 +85,8 @@ class TopControls extends StatelessWidget {
                             builder: (context) => PlaybackSetting(
                                   fromWatchPage: true,
                                 ))).then((val) {
+                      if (!context.mounted) return;
                       dataProvider.initSubsettings();
-                      // Restore View state (subtitle screen may change the view type)
-                      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                      SystemChrome.setPreferredOrientations(watchPreferredOrientations());
                     });
                   },
                   tooltip: loc.tcPlayerSettings,
@@ -137,7 +107,6 @@ class TopControls extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 

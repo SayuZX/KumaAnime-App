@@ -38,12 +38,12 @@ class ProviderManager {
     return res.statusCode == 200 ? res.body : null;
   }
 
-  /// Yeah, fetch the repo.
   Future<List<ProviderDetails>> fetchProvidersRepo() async {
-    final availableProviders = await get(Uri.parse(_indexUrl));
-    final List<dynamic> jsoned = jsonDecode(availableProviders.body) as List<dynamic>;
-    final List<Map<String, dynamic>> mapped = jsoned.map((e) => Map.from(e as Map).cast<String, dynamic>()).toList();
-    final classed = mapped.map((e) => ProviderDetails.fromMap(e)).toList();
-    return classed;
+    final response = await get(Uri.parse(_indexUrl));
+    final entries = jsonDecode(response.body) as List<dynamic>;
+    return [
+      for (final entry in entries)
+        ProviderDetails.fromMap(entry as Map<String, dynamic>),
+    ];
   }
 }

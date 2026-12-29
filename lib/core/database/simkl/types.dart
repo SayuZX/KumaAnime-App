@@ -65,6 +65,7 @@ class SimklInfo extends DatabaseInfo {
   final Map<String, String?> title;
   final Map<String, String?> aired;
   final String type;
+  final String? format;
   final String duration;
   final String cover;
   final double rating;
@@ -86,6 +87,7 @@ class SimklInfo extends DatabaseInfo {
     required this.title,
     required this.aired,
     required this.type,
+    this.format,
     required this.duration,
     required this.cover,
     required this.rating,

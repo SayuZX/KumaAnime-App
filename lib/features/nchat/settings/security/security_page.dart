@@ -1,0 +1,453 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:firebase_auth/firebase_auth.dart'
+    show TotpMultiFactorInfo, FirebaseAuthException;
+import 'package:kumaanime/core/monetization/remoteFlags.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../navigation/components.dart';
+import '../navigation/setting_anchor.dart';
+import 'device_protection.dart';
+import 'devices_page.dart';
+import 'session_client.dart';
+import 'verification.dart';
+import 'totp.dart';
+
+class NChatSecurityPage extends StatefulWidget {
+  const NChatSecurityPage({super.key});
+  @override
+  State<NChatSecurityPage> createState() => _NChatSecurityPageState();
+}
+
+class _NChatSecurityPageState extends State<NChatSecurityPage> {
+  final _client = NChatSessionClient.instance;
+  final _guard = DeviceProtection.instance;
+  final _settings = NChatSettings.instance;
+  late final _uid = _client.owner;
+  bool _busy = false;
+  late Future<bool> _enrolled = _hasAuthenticator();
+  Future<bool> _hasAuthenticator() async {
+    final user = _client.user;
+    if (user == null || !_guard.supported) return false;
+    return (await user.multiFactor.getEnrolledFactors())
+        .whereType<TotpMultiFactorInfo>()
+        .isNotEmpty;
+  }
+
+  Future<void> _authenticator(String uid, AppLocalizations loc) async {
+    final user = _client.user!;
+    await user.reload();
+    if (!mounted || _client.owner != uid) return;
+    final current = _client.user!;
+    final factors = (await current.multiFactor.getEnrolledFactors())
+        .whereType<TotpMultiFactorInfo>()
+        .toList();
+    if (!mounted || _client.owner != uid) return;
+    final adding = factors.isEmpty;
+    if (adding &&
+        !RemoteFlags.instance.getBool(RemoteFlagKeys.authenticatorEnrollment))
+      throw FirebaseAuthException(code: 'operation-not-allowed');
+    if (adding && !current.emailVerified)
+      throw FirebaseAuthException(code: 'unverified-email');
+    final title = adding ? loc.nsAuthenticatorAdd : loc.ncRemoveAuthenticator;
+    final factorId = factors.length <= 1
+        ? factors.firstOrNull?.uid
+        : await AppBottomSheet.choose<String>(
+            context,
+            title: title,
+            selected: factors.first.uid,
+            choices: {
+              for (final (i, f) in factors.indexed)
+                f.uid: f.displayName ?? '${loc.nsAuthenticator} ${i + 1}',
+            },
+          );
+    if (!mounted || _client.owner != uid || (!adding && factorId == null))
+      return;
+    if (!await AppDialog.confirm(
+          context,
+          title: title,
+          body: adding ? loc.nsAuthenticatorConfirm : loc.nsAuthenticatorRemove,
+          confirmLabel: loc.ahVerify,
+          cancelLabel: loc.ncCancel,
+          danger: !adding,
+        ) ||
+        !mounted ||
+        _client.owner != uid)
+      return;
+    if (!await verifyIdentity(context, uid, title) ||
+        !mounted ||
+        _client.owner != uid)
+      return;
+    if (adding) {
+      if (!await enrollAuthenticator(context, _client.user!)) return;
+    } else {
+      await _client.user!.multiFactor.unenroll(factorUid: factorId!);
+    }
+    if (!mounted || _client.owner != uid) return;
+    setState(() => _enrolled = _hasAuthenticator());
+    AppNotification.success(
+      adding ? loc.nsAuthenticatorEnabled : loc.nsAuthenticatorRemoved,
+    );
+    await _client.user!.getIdToken(true);
+    await _client.refresh();
+  }
+
+  Future<void> _run(
+    Future<void> Function(String, AppLocalizations) task,
+  ) async {
+    if (_busy || _uid == null || _uid != _client.owner) return;
+    final loc = AppLocalizations.of(context);
+    setState(() => _busy = true);
+    try {
+      await task(_uid, loc);
+    } on Exception catch (e) {
+      if (mounted) AppNotification.error(securityError(loc, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reset(String uid, AppLocalizations loc) async {
+    final email = _client.user!.email!;
+    final auth = context.read<AuthProvider>();
+    if (!await AppDialog.confirm(
+          context,
+          title: loc.ahRecovery,
+          body: loc.ahRecoveryBody(email),
+          confirmLabel: loc.ahEmailLink,
+          cancelLabel: loc.ncCancel,
+        ) ||
+        !mounted ||
+        uid != _client.owner)
+      return;
+    if (await auth.sendPasswordReset(email)) {
+      AppNotification.success(loc.loginResetSent);
+    } else {
+      AppNotification.error(loc.loginErrorGeneric);
+    }
+  }
+
+  Future<void> _verifyEmail(String uid, AppLocalizations loc) async {
+    final user = _client.user!;
+    await user.reload();
+    if (!mounted || uid != _client.owner) return;
+    if (_client.user!.emailVerified) {
+      AppNotification.success(loc.ahVerified);
+      return;
+    }
+    if (!await AppDialog.confirm(
+          context,
+          title: loc.ahVerifyEmail,
+          body: user.email,
+          confirmLabel: loc.ahEmailLink,
+          cancelLabel: loc.ncCancel,
+        ) ||
+        !mounted ||
+        uid != _client.owner)
+      return;
+    await user.sendEmailVerification();
+    AppNotification.success(loc.ahCheckEmail);
+  }
+
+  Future<void> _export(String uid, AppLocalizations loc) async {
+    if (!await AppDialog.confirm(
+          context,
+          title: loc.ahExport,
+          body: loc.ahExportBody,
+          confirmLabel: loc.ahExport,
+          cancelLabel: loc.ncCancel,
+        ) ||
+        !mounted)
+      return;
+    if (!await verifyIdentity(context, uid, loc.ahExport) || !mounted) return;
+    final data = await _client.request(uid, 'export');
+    if (!mounted || uid != _client.owner) return;
+    final origin = MediaQuery.sizeOf(context).center(Offset.zero);
+    final bytes = Uint8List.fromList(
+      utf8.encode(const JsonEncoder.withIndent('  ').convert(data)),
+    );
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile.fromData(bytes, mimeType: 'application/json')],
+        fileNameOverrides: const ['NChat-account.json'],
+        sharePositionOrigin: Rect.fromCenter(
+          center: origin,
+          width: 1,
+          height: 1,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(String uid, AppLocalizations loc) async {
+    final auth = context.read<AuthProvider>();
+    final confirm = await AppDialog.confirmWithOption(
+      context,
+      title: loc.ncDeleteAccount,
+      body: loc.ahDeleteBody(_client.user!.email!),
+      danger: true,
+      optionLabel: loc.ahPermanent,
+      confirmLabel: loc.ncDeleteAccount,
+      cancelLabel: loc.ncCancel,
+    );
+    if (!mounted || !confirm.confirmed) return;
+    if (!confirm.option) {
+      AppNotification.warning(loc.ahPermanent);
+      return;
+    }
+    if (!await verifyIdentity(context, uid, loc.ncDeleteAccount) || !mounted)
+      return;
+    final result = await _client.request(uid, 'delete', {'confirm': true});
+    if (result['deleted'] != true || _client.owner != uid) return;
+    await auth.logout();
+    AppNotification.success(loc.ahDeleted);
+    if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  Future<void> _lock(String title, LockPolicy next) => _run((uid, loc) async {
+    if (!await AppDialog.confirm(
+          context,
+          title: title,
+          body: loc.ahLockBody,
+          confirmLabel: loc.ncSave,
+          cancelLabel: loc.ncCancel,
+        ) ||
+        !mounted ||
+        _client.owner != uid)
+      return;
+    if (!await _guard.verify(loc.ahVerifyDevice) ||
+        !mounted ||
+        _client.owner != uid) {
+      if (mounted) AppNotification.error(loc.ahVerifyDeviceError);
+      return;
+    }
+    if ((next.app || next.chat) && !_settings.flag('hidePreview')) {
+      if (_settings.owner != uid ||
+          !await _settings.update({'hidePreview': true})) {
+        AppNotification.error(loc.nchatAccountSaveFailed);
+        return;
+      }
+    }
+    await _guard.save(uid, next);
+    await _client.refresh();
+    if (mounted) AppNotification.success(loc.nchatAccountSaved);
+  });
+
+  Future<void> _timer(AppLocalizations loc) async {
+    final delay = await AppBottomSheet.choose(
+      context,
+      title: loc.ahAutoLock,
+      choices: {for (final d in LockPolicy.delays) d: loc.ahMinutes(d)},
+      selected: _guard.policy.delay,
+    );
+    if (delay != null && mounted && delay != _guard.policy.delay)
+      await _lock(loc.ahAutoLock, _guard.policy.copyWith(delay: delay));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final user = _client.user;
+    if (user == null || _uid != user.uid)
+      return HubScaffold(
+        title: loc.ncSecurity,
+        children: [Text(loc.ahSignInAgain)],
+      );
+    final password =
+        user.email != null &&
+        user.providerData.any((info) => info.providerId == 'password');
+    Widget toggle(
+      String id,
+      String label,
+      bool value,
+      ValueChanged<bool>? onChanged, {
+      String? detail,
+    }) => SettingsAnchor(
+      id: id,
+      child: SwitchListTile.adaptive(
+        value: value,
+        onChanged: onChanged,
+        title: Text(label, style: AppTypography.body),
+        subtitle: detail == null
+            ? null
+            : Text(detail, style: AppTypography.caption),
+      ),
+    );
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _settings,
+        _guard,
+        RemoteFlags.instance.revision,
+      ]),
+      builder: (context, _) {
+        final p = _guard.policy;
+        return HubScaffold(
+          title: loc.ncSecurity,
+          busy: _busy,
+          children: [
+            HubSection(
+              title: loc.ncHowYouSignIn,
+              children: [
+                if (password) ...[
+                  SettingsAnchor(
+                    id: 'password',
+                    child: HubRow(
+                      title: loc.ahPassword,
+                      icon: AppIcons.squareLockPassword,
+                      onTap: () => _run((uid, l) async {
+                        if (await verifyIdentity(
+                          context,
+                          uid,
+                          l.ahPassword,
+                          passwordChange: true,
+                        ))
+                          AppNotification.success(l.nchatAccountSaved);
+                      }),
+                    ),
+                  ),
+                  SettingsAnchor(
+                    id: 'email',
+                    child: HubRow(
+                      title: loc.ahRecoveryEmail,
+                      icon: AppIcons.mailAtSign01,
+                      detail: user.email,
+                      attention: user.emailVerified ? null : loc.ahVerifyEmail,
+                      onTap: user.emailVerified
+                          ? null
+                          : () => _run(_verifyEmail),
+                    ),
+                  ),
+                  if (_guard.supported)
+                    FutureBuilder<bool>(
+                      future: _enrolled,
+                      builder: (context, state) {
+                        if (state.hasError)
+                          return HubRow(
+                            icon: AppIcons.shieldKey,
+                            title: loc.nsTwoFactor,
+                            detail: loc.retry,
+                            onTap: () =>
+                                setState(() => _enrolled = _hasAuthenticator()),
+                          );
+                        if (!state.hasData ||
+                            state.data != true &&
+                                !RemoteFlags.instance.getBool(
+                                  RemoteFlagKeys.authenticatorEnrollment,
+                                ))
+                          return const SizedBox.shrink();
+                        return SettingsAnchor(
+                          id: 'authenticator',
+                          child: HubRow(
+                            title: loc.nsTwoFactor,
+                            icon: AppIcons.shieldKey,
+                            detail: state.data == true
+                                ? loc.ncRemoveAuthenticator
+                                : loc.nsAuthenticatorAdd,
+                            onTap: () => _run(_authenticator),
+                          ),
+                        );
+                      },
+                    ),
+                  SettingsAnchor(
+                    id: 'recovery',
+                    child: HubRow(
+                      title: loc.ahRecovery,
+                      icon: AppIcons.mailOpen01,
+                      onTap: () => _run(_reset),
+                    ),
+                  ),
+                ],
+                HubRow(
+                  icon: AppIcons.smartPhone01,
+                  title: loc.ahDevices,
+                  detail: loc.ahSessions,
+                  onTap: () =>
+                      NChatRoutes.push(context, const NChatDevicesPage()),
+                ),
+              ],
+            ),
+            HubSection(
+              title: loc.ahDeviceSecurity,
+              footer: _guard.supported ? loc.ahLockBody : null,
+              children: [
+                if (_guard.supported) ...[
+                  toggle(
+                    'appLock',
+                    loc.ahAppLock,
+                    p.app,
+                    (v) => _lock(loc.ahAppLock, p.copyWith(app: v)),
+                    detail: loc.ahBio,
+                  ),
+                  toggle(
+                    'chatLock',
+                    loc.ahChatLock,
+                    p.chat,
+                    (v) => _lock(loc.ahChatLock, p.copyWith(chat: v)),
+                  ),
+                  if (_guard.protected)
+                    HubRow(
+                      icon: AppIcons.timer01,
+                      title: loc.ahAutoLock,
+                      detail: loc.ahMinutes(p.delay),
+                      onTap: () => _timer(loc),
+                    ),
+                  toggle(
+                    'recents',
+                    loc.ahHideRecents,
+                    p.recents,
+                    (v) => _lock(loc.ahHideRecents, p.copyWith(recents: v)),
+                    detail: Platform.isAndroid ? loc.ahSecureScreen : null,
+                  ),
+                ],
+                toggle(
+                  'hidePreview',
+                  loc.nsHidePreview,
+                  _guard.protected || _settings.flag('hidePreview'),
+                  _guard.protected
+                      ? null
+                      : (v) => _run((uid, l) async {
+                          if (!await _settings.update({'hidePreview': v}))
+                            AppNotification.error(l.nchatAccountSaveFailed);
+                        }),
+                ),
+              ],
+            ),
+            if (password)
+              HubSection(
+                title: loc.ncAccountManagement,
+                children: [
+                  SettingsAnchor(
+                    id: 'export',
+                    child: HubRow(
+                      icon: AppIcons.download01,
+                      title: loc.ahExport,
+                      onTap: () => _run(_export),
+                    ),
+                  ),
+                  SettingsAnchor(
+                    id: 'delete',
+                    child: HubRow(
+                      icon: AppIcons.delete02,
+                      title: loc.ncDeleteAccount,
+                      danger: true,
+                      onTap: () => _run(_delete),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

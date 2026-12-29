@@ -6,6 +6,7 @@ enum HiveKey {
   theme,
   watching,
   animeSpecificPreference,
+  watchCount,
 
   @deprecated
   token,

@@ -1,32 +1,95 @@
-import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 class ImageCompressor {
   static const int maxBytes = 2 * 1024 * 1024;
 
-  static Future<String?> compressToBase64(String path, {int maxBytes = 120000}) async {
-    for (final dimension in [512, 384, 256]) {
-      for (final quality in [80, 65, 50]) {
-        final data = await FlutterImageCompress.compressWithFile(
-          path,
-          quality: quality,
-          minWidth: dimension,
-          minHeight: dimension,
-          format: CompressFormat.jpeg,
-        );
-        if (data != null && data.length <= maxBytes) return base64Encode(data);
-      }
+  static const maxSourceBytes = 20 * 1024 * 1024;
+
+  static Future<ui.Image> decodeProfileImage(Uint8List bytes) async {
+    if (bytes.isEmpty || bytes.length >= maxSourceBytes) {
+      throw const FormatException('invalid_size');
     }
-    final data = await FlutterImageCompress.compressWithFile(
-      path,
-      quality: 40,
-      minWidth: 200,
-      minHeight: 200,
-      format: CompressFormat.jpeg,
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    try {
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      try {
+        final width = descriptor.width;
+        final height = descriptor.height;
+        if (math.min(width, height) < 64 || width * height > 64000000) {
+          throw const FormatException('invalid_dimensions');
+        }
+        final codec = await descriptor.instantiateCodec(
+          targetWidth: width >= height ? math.min(width, 2560) : null,
+          targetHeight: height > width ? math.min(height, 2560) : null,
+        );
+        try {
+          return (await codec.getNextFrame()).image;
+        } finally {
+          codec.dispose();
+        }
+      } finally {
+        descriptor.dispose();
+      }
+    } finally {
+      buffer.dispose();
+    }
+  }
+
+  static Future<Uint8List> cropProfileImage(
+    ui.Image image,
+    ui.Rect source, {
+    required bool banner,
+  }) async {
+    final ratio = banner ? 3 : 1;
+    final mobile = Platform.isAndroid || Platform.isIOS;
+    final maxWidth = mobile ? (banner ? 1536 : 768) : (banner ? 1152 : 640);
+    final width = math.min(source.width.floor(), maxWidth);
+    final height = (width / ratio).round();
+    if (height < 32) throw const FormatException('crop_too_small');
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawColor(const ui.Color(0xff000000), ui.BlendMode.src);
+    canvas.drawImageRect(
+      image,
+      source,
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      ui.Paint()
+        ..filterQuality = source.width == width && source.height == height
+            ? ui.FilterQuality.none
+            : ui.FilterQuality.medium,
     );
-    return data != null ? base64Encode(data) : null;
+    final picture = recorder.endRecording();
+    final ui.Image cropped;
+    try {
+      cropped = await picture.toImage(width, height);
+    } finally {
+      picture.dispose();
+    }
+    final ByteData? png;
+    try {
+      png = await cropped.toByteData(format: ui.ImageByteFormat.png);
+    } finally {
+      cropped.dispose();
+    }
+    if (png == null) throw const FormatException('image_encoding_failed');
+    final bytes = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+    final data = mobile
+        ? await FlutterImageCompress.compressWithList(
+            bytes,
+            minWidth: width,
+            minHeight: height,
+            quality: 88,
+          )
+        : bytes;
+    if (data.isEmpty || data.length >= maxBytes) {
+      throw const FormatException('invalid_size');
+    }
+    return data;
   }
 
   static Future<Uint8List?> compressUnder2MB(String path) async {

@@ -1,47 +1,78 @@
 import 'dart:convert';
 
 import 'package:kumaanime/core/anime/providers/animeProvider.dart';
+import 'package:kumaanime/core/anime/providers/streamResilience.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums.dart';
 import 'package:kumaanime/core/data/misc.dart';
-import 'package:http/http.dart';
 
 class AnimeOnsen extends AnimeProvider {
+  static String? _cachedToken;
+
+  String get _activeToken {
+    if (_cachedToken != null && _cachedToken!.isNotEmpty) return _cachedToken!;
+    try {
+      if (animeOnsenToken.isNotEmpty) {
+        _cachedToken = animeOnsenToken;
+        return animeOnsenToken;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  Future<void> _ensureToken() async {
+    if (_activeToken.isNotEmpty) return;
+    try {
+      await checkAndUpdateToken();
+    } catch (_) {
+      try {
+        final token = await getToken();
+        final value = token['token']?.toString() ?? '';
+        if (value.isNotEmpty) {
+          _cachedToken = value;
+          animeOnsenToken = value;
+        }
+      } catch (_) {}
+    }
+  }
+
   Future<void> checkAndUpdateToken() async {
     final Map<dynamic, dynamic> currentToken = await getMiscVal("animeOnsenToken") ?? {};
     final currentTime = DateTime.now().millisecondsSinceEpoch / 1000;
 
     //get the new token if the old one is expired
     if ((currentToken.isNotEmpty && (currentToken['expiration'] < (currentTime + 3600))) || currentToken.isEmpty) {
-      print("[PROVIDER] Generating new animeonsen token");
       final token = await getToken();
       final modifiedMap = {
         'token': token['token'],
         'expiration': token['expiration'] + currentTime,
       };
       await storeMiscVal("animeOnsenToken", modifiedMap);
-      animeOnsenToken = token['token'];
-      print("[PROVIDER] AO Token Saved!");
+      _cachedToken = token['token']?.toString();
+      animeOnsenToken = _cachedToken ?? '';
     } else {
-      //just save the current token in a variable
-      animeOnsenToken = currentToken['token'];
+      _cachedToken = currentToken['token']?.toString();
+      animeOnsenToken = _cachedToken ?? '';
     }
   }
 
   Future<Map<String, dynamic>> getToken() async {
-    final url = "https://auth.animeonsen.xyz/oauth/token";
+    const url = "https://auth.animeonsen.xyz/oauth/token";
 
-    //thanks aniyomi extensions!
     final body = {
       "client_id": "f296be26-28b5-4358-b5a1-6259575e23b7",
       "client_secret": "349038c4157d0480784753841217270c3c5b35f4281eaee029de21cb04084235",
       "grant_type": "client_credentials"
     };
-    final res = await post(Uri.parse(url), body: body);
+    final res = await StreamResilience.post(
+      url,
+      body: body,
+      timeout: const Duration(seconds: 12),
+    );
 
     if (res.statusCode != 200) {
-      throw new Exception("Exception: couldnt generate AO token");
+      throw Exception("Exception: couldnt generate AO token (${res.statusCode})");
     }
 
     final Map<String, dynamic> jsoned = jsonDecode(res.body);
@@ -50,12 +81,23 @@ class AnimeOnsen extends AnimeProvider {
 
   @override
   Future<List<Map<String, dynamic>>> getAnimeEpisodeLink(String aliasId, {bool dub = false}) async {
+    await _ensureToken();
     final baseUrl = 'https://api.animeonsen.xyz/v4/content/${aliasId}/episodes';
     final apiHeader = {
-      "Authorization": "Bearer $animeOnsenToken",
+      "Authorization": "Bearer $_activeToken",
+      "Accept": "application/json",
     };
-    final res = await get(Uri.parse(baseUrl), headers: apiHeader);
-    final Map<String, dynamic> jsoned = jsonDecode(res.body);
+    final res = await StreamResilience.get(
+      baseUrl,
+      headers: apiHeader,
+      timeout: const Duration(seconds: 12),
+    );
+    if (res.statusCode != 200 || StreamResilience.isBlockedResponse(res.statusCode, res.body, url: baseUrl)) {
+      return [];
+    }
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map<String, dynamic>) return [];
+    final Map<String, dynamic> jsoned = decoded;
 
     List<Map<String, dynamic>> episodes = [];
 
@@ -96,18 +138,25 @@ class AnimeOnsen extends AnimeProvider {
 
   @override
   Future<List<Map<String, String?>>> search(String query) async {
+    await _ensureToken();
     query = query.replaceAll("-", "");
-    final baseUrl = "https://api.animeonsen.xyz/v4/search/$query";
+    final baseUrl = "https://api.animeonsen.xyz/v4/search/${Uri.encodeComponent(query)}";
 
     final headers = {
-      "Authorization": "Bearer $animeOnsenToken",
-      //   "Content-Type": "application/json",
+      "Authorization": "Bearer $_activeToken",
+      "Accept": "application/json",
     };
 
-    final res = await get(Uri.parse(baseUrl), headers: headers);
+    final res = await StreamResilience.get(
+      baseUrl,
+      headers: headers,
+      timeout: const Duration(seconds: 12),
+    );
+    if (res.statusCode != 200 || StreamResilience.isBlockedResponse(res.statusCode, res.body, url: baseUrl)) {
+      return [];
+    }
 
-    final List<Map<String, String>> searchResults = [];
-
+    final List<Map<String, String?>> searchResults = [];
     final jsoned = jsonDecode(res.body);
 
     final results = jsoned is Map ? jsoned['result'] : null;

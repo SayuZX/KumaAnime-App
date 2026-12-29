@@ -1,15 +1,16 @@
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/animeSpecificPreference.dart';
-import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/sources.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ManualSearchSheet extends StatefulWidget {
   final String searchString;
   final String source;
-  final String anilistId;
-  const ManualSearchSheet({super.key, required this.searchString, required this.source, required this.anilistId});
+  const ManualSearchSheet({
+    super.key,
+    required this.searchString,
+    required this.source,
+  });
 
   @override
   State<ManualSearchSheet> createState() => _ManualSearchSheetState();
@@ -35,12 +36,12 @@ class _ManualSearchSheetState extends State<ManualSearchSheet> {
         searching = true;
       });
     try {
-      final res = await SourceManager.instance.searchInSource(widget.source, searchTerm);
+      final res = await SourceManager.instance
+          .searchInSource(widget.source, searchTerm);
       for (final item in res) {
         searchResults.add(
           GestureDetector(
             onTap: () {
-              saveAnimeSpecificPreference(widget.anilistId, AnimeSpecificPreference(manualSearchQuery: item['name'] ?? searchTerm));
               Navigator.of(context).pop(item);
             },
             child: Container(
@@ -52,7 +53,8 @@ class _ManualSearchSheetState extends State<ManualSearchSheet> {
                     width: 100,
                     margin: EdgeInsets.only(bottom: 5),
                     clipBehavior: Clip.hardEdge,
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
+                    decoration:
+                        BoxDecoration(borderRadius: BorderRadius.circular(20)),
                     child: Image.network(
                       item['imageUrl'] ?? '',
                       fit: BoxFit.cover,
@@ -63,7 +65,7 @@ class _ManualSearchSheetState extends State<ManualSearchSheet> {
                   Text(
                     item['name'] ?? item['alias'] ?? '',
                     style: TextStyle(
-                      color: appTheme.textMainColor,
+                      color: AppTokens.text,
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
                       overflow: TextOverflow.ellipsis,
@@ -88,9 +90,14 @@ class _ManualSearchSheetState extends State<ManualSearchSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     return Container(
-      padding: EdgeInsets.only(right: 15, left: 15, top: 10, bottom: MediaQuery.of(context).padding.bottom),
+      padding: EdgeInsets.only(
+          right: 15,
+          left: 15,
+          top: 10,
+          bottom: MediaQuery.of(context).padding.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -101,24 +108,28 @@ class _ManualSearchSheetState extends State<ManualSearchSheet> {
               onSubmitted: (val) => search(val),
               controller: searchBarController,
               focusNode: searchBarFocusNode,
-              style: TextStyle(color: appTheme.textMainColor, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                  color: palette.text, fontWeight: FontWeight.bold),
               autocorrect: false,
               decoration: InputDecoration(
-                contentPadding: EdgeInsets.only(top: 5, bottom: 5, left: 15, right: 20),
+                contentPadding:
+                    EdgeInsets.only(top: 5, bottom: 5, left: 15, right: 20),
                 labelText: loc.msSearchLabel,
                 labelStyle: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: searchBarFocusNode.hasFocus ? appTheme.accentColor : appTheme.textMainColor),
+                    color: searchBarFocusNode.hasFocus
+                        ? palette.accent
+                        : palette.text),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(15),
                   borderSide: BorderSide(
-                    color: appTheme.accentColor,
+                    color: palette.accent,
                   ),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(15),
                   borderSide: BorderSide(
-                    color: appTheme.textMainColor,
+                    color: palette.text,
                   ),
                 ),
               ),
@@ -133,29 +144,33 @@ class _ManualSearchSheetState extends State<ManualSearchSheet> {
               ),
               child: searching
                   ? Center(
-                      child: CircularProgressIndicator(
-                        color: appTheme.accentColor,
-                      ),
+                      child: AppLoading(),
                     )
                   : searchResults.isEmpty
                       ? Center(
                           child: Text(
                             loc.msNoResults,
                             style: TextStyle(
-                              color: appTheme.textMainColor,
+                              color: palette.text,
                               fontWeight: FontWeight.bold,
                               fontSize: 18,
                             ),
                           ),
                         )
                       : GridView.builder(
-                          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 130, mainAxisSpacing: 15, crossAxisSpacing: 15, mainAxisExtent: 190),
+                          gridDelegate:
+                              SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 130,
+                                  mainAxisSpacing: 15,
+                                  crossAxisSpacing: 15,
+                                  mainAxisExtent: 190),
                           itemCount: searchResults.length,
                           shrinkWrap: true,
                           padding: EdgeInsets.only(left: 5, right: 5, top: 10),
                           itemBuilder: (context, index) {
-                            return MouseRegion(cursor: SystemMouseCursors.click, child: searchResults[index]);
+                            return MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: searchResults[index]);
                           },
                         ),
             ),

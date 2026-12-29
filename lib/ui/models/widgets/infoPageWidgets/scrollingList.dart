@@ -1,109 +1,79 @@
 import 'dart:io';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/database/types.dart';
-import 'package:kumaanime/ui/models/widgets/cards.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/ui/android/kit/androidCards.dart' show pickTitle;
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/ui/models/widgets/cards.dart';
 
 class ScrollingList {
-  static SizedBox character(
-      BuildContext context, int splitWidth, ScrollController controller, List<Map<String, dynamic>> list) {
-    final size = MediaQuery.sizeOf(context);
-    return SizedBox(
-      width: size.width / (size.width > splitWidth ? 1.75 : 1.3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 20, bottom: 20),
-                child: Text(
-                  AppLocalizations.of(context).slCharacters,
-                  style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
-                ),
-              ),
-              scrollButtons(controller),
-            ],
-          ),
-          Container(
-            height: 250,
-            width: size.width / (size.width > splitWidth ? 1.75 : 1.3),
-            child: ListView.builder(
-              itemCount: list.length,
-              scrollDirection: Axis.horizontal,
-              controller: controller,
-              itemBuilder: (context, index) {
-                final it = list[index];
-                return Cards.characterCard(it['name'], it['role'], it['image']);
-              },
-            ),
-          ),
-        ],
-      ),
-    );
+  static SizedBox character(BuildContext context, int splitWidth,
+      ScrollController controller, List<Map<String, dynamic>> list) {
+    return _rail(context, AppLocalizations.of(context).slCharacters, controller, list.length,
+        (context, index) {
+      final item = list[index];
+      return SizedBox(width: 132, child: Cards.characterCard(
+          item['name'] ?? '', item['role'] ?? '', item['image'] ?? ''));
+    });
   }
 
-  static SizedBox animeCards(
-      BuildContext context, int splitWidth, ScrollController controller, String title, List<DatabaseRelatedRecommendation> list) {
-    final size = MediaQuery.sizeOf(context);
+  static SizedBox animeCards(BuildContext context, int splitWidth,
+      ScrollController controller, String title, List<DatabaseRelatedRecommendation> list) {
+    return _rail(context, title, controller, list.length, (context, index) {
+      final item = list[index];
+      return Cards.animeCard(item.id, pickTitle(item.title), item.cover,
+          isAnime: item.type.toLowerCase() == 'anime', isMobile: !Platform.isWindows,
+          rating: item.rating, subText: item.relationType);
+    });
+  }
+
+  static SizedBox _rail(BuildContext context, String title, ScrollController controller,
+      int count, IndexedWidgetBuilder builder) {
     return SizedBox(
-      width: size.width / (size.width > splitWidth ? 1.75 : 1.3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 40, bottom: 20),
-            child: Row(
-              mainAxisSize: MainAxisSize.max,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
-                ),
-                scrollButtons(controller),
-              ],
-            ),
+      width: double.infinity,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(child: Text(title, style: AppTypography.subtitle)),
+          scrollButtons(controller),
+        ]),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 210 + MediaQuery.textScalerOf(context).scale(64),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            controller: controller,
+            itemCount: count,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: builder,
           ),
-          Container(
-            height: 265,
-            // width: size.width / (size.width > 1800 ? 1.75 : 1.3),
-            child: ListView.builder(
-              controller: controller,
-              itemCount: list.length,
-              scrollDirection: Axis.horizontal,
-              itemBuilder: (context, index) {
-                final it = list[index];
-                return Cards.animeCard(it.id, it.title['english'] ?? it.title['romaji']!, it.cover,
-                    isMobile: !Platform.isWindows, rating: it.rating, subText: it.relationType);
-              },
-            ),
-          ),
-        ],
-      ),
+        ),
+      ]),
     );
   }
 
   static Row scrollButtons(ScrollController controller) {
-    final scrollOffset = 500;
-    return Row(
-      spacing: 15,
-      children: [
-        OutlinedButton(
+    return Row(children: [
+      for (final direction in const [-1, 1])
+        Builder(builder: (context) {
+          final loc = AppLocalizations.of(context);
+          return IconButton(
+            tooltip: direction < 0 ? loc.wsPreviousPage : loc.wsNextPage,
+            icon: Icon(direction < 0 ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                color: AppTokens.text),
             onPressed: () {
-              controller.animateTo(controller.offset - scrollOffset,
-                  duration: Duration(milliseconds: 200), curve: Curves.easeInOut);
+              final position = controller.position;
+              final target = (position.pixels + direction * position.viewportDimension * .8)
+                  .clamp(position.minScrollExtent, position.maxScrollExtent);
+              if (AppAnimations.normal == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
+                controller.jumpTo(target);
+              } else {
+                controller.animateTo(target, duration: AppAnimations.normal, curve: AppAnimations.curve);
+              }
             },
-            child: Icon(Icons.arrow_back_ios_new_rounded)),
-        OutlinedButton(
-            onPressed: () {
-              controller.animateTo(controller.offset + scrollOffset,
-                  duration: Duration(milliseconds: 200), curve: Curves.easeInOut);
-            },
-            child: Icon(Icons.arrow_forward_ios_rounded)),
-      ],
-    );
+          );
+        }),
+    ]);
   }
 }

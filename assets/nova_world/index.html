@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file: 'wasm-unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src data: blob:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="theme-color" content="#10293d" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <title>Nova World</title>
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <canvas id="view" aria-label="Dunia Nova, kamera orang ketiga" tabindex="0"></canvas>
+    <div id="vignette"></div>
+    <div id="labels" aria-hidden="true"></div>
+    <div id="arrival" role="status" hidden><span></span><strong></strong></div>
+    <main id="hud" hidden>
+      <div class="trail">
+        <button id="map" data-menu="map" aria-label="Peta dunia (M)">
+          <canvas id="mini"></canvas><b aria-hidden="true">N</b>
+        </button>
+        <div id="place">
+          <span id="place-name"></span>
+          <span id="safe" hidden aria-label="Zona aman"></span>
+          <div class="weather"><span id="sky"></span><time id="time"></time></div>
+        </div>
+        <button id="quest" data-menu="quests">
+          <span class="beacon"><i></i></span>
+          <span class="job">
+            <small id="category"></small><strong id="objective"></strong><span id="detail"></span>
+          </span>
+        </button>
+        <button id="session" data-menu="session" hidden></button>
+      </div>
+      <nav id="quick" aria-label="Pintasan"></nav>
+      <div id="squad" role="group" aria-label="Ganti karakter"></div>
+      <button id="profile" data-menu="profile">
+        <span id="level"></span>
+        <span class="vitals">
+          <span class="bar stamina"><i></i></span>
+          <span class="bar hp"><i></i></span><span id="life"></span>
+        </span>
+      </button>
+      <div id="boss" hidden>
+        <strong></strong>
+        <div class="bar"><i></i></div>
+      </div>
+      <div id="stick" role="group" aria-label="Joystick gerak"><span><i></i></span></div>
+      <div id="actions" role="group" aria-label="Aksi"></div>
+      <button id="interact" data-key="use" hidden></button>
+      <div id="event" hidden></div>
+      <div id="pickup" role="status" hidden></div>
+      <div id="combo" hidden></div>
+    </main>
+    <dialog id="menu" aria-labelledby="title">
+      <div class="drawer">
+        <header>
+          <button id="return" aria-label="Kembali"></button>
+          <h1 id="title"></h1>
+          <span class="wallet"></span><button id="close" aria-label="Tutup"></button>
+        </header>
+        <nav id="tabs" aria-label="Kategori"></nav>
+        <section id="content"></section>
+      </div>
+    </dialog>
+    <aside role="status" aria-live="polite" id="notice" hidden></aside>
+    <div id="loading">
+      <div class="constellation"><i></i><b></b></div>
+      <h1>Nova World</h1>
+      <span id="status" role="status">Membuka atlas…</span><progress value="5" max="100"></progress>
+      <button id="retry" class="primary" hidden>Muat ulang</button>
+    </div>
+  </body>
+</html>

@@ -1,10 +1,21 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
+import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
+import 'package:kumaanime/core/monetization/monetizationBackend.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart'
+    show novaMemberCall;
+import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
-import 'package:kumaanime/core/social/imageCompressor.dart';
+import 'package:kumaanime/core/social/profile_effect.dart';
+import 'package:kumaanime/core/social/userFields.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/features/avatar_decoration/models/decoration_model.dart'
+    show DecorationSlot, activeDecorationId;
 
 class SocialComment {
   final String id;
@@ -23,7 +34,7 @@ class SocialComment {
     this.createdAt,
   });
 
-  factory SocialComment.fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+  factory SocialComment.fromDoc(NovaRow doc) {
     final data = doc.data();
     return SocialComment(
       id: doc.id,
@@ -59,37 +70,370 @@ class SocialComment {
   }
 }
 
+enum LeaderboardMetric { activity, seniority }
+
+class LeaderboardEntry {
+  final String uid;
+  final String nickname;
+  final String username;
+  final String avatar;
+  final String badge;
+  final String role;
+  final bool verified;
+  final int level;
+  final String clanTag;
+  final int episodesWatched;
+  final DateTime? createdAt;
+  final bool isCurrentUser;
+
+  LeaderboardEntry({
+    required this.uid,
+    required this.nickname,
+    this.username = '',
+    required this.avatar,
+    this.badge = '',
+    this.role = '',
+    this.verified = false,
+    this.level = 0,
+    this.clanTag = '',
+    required this.episodesWatched,
+    required this.createdAt,
+    required this.isCurrentUser,
+  });
+}
+
+class ProfileConnection {
+  final String type;
+  final String label;
+  final bool verified;
+  final String url;
+
+  ProfileConnection({
+    required this.type,
+    required this.label,
+    this.verified = false,
+    this.url = '',
+  });
+
+  factory ProfileConnection.fromMap(Map<dynamic, dynamic> map) =>
+      ProfileConnection(
+        type: (map['type'] ?? map['platform'] ?? '').toString(),
+        label: (map['label'] ?? map['handle'] ?? '').toString(),
+        verified: map['verified'] == true,
+        url: (map['url'] ?? '').toString(),
+      );
+
+  Map<String, dynamic> toMap() => {
+    'type': type,
+    'label': label,
+    'verified': verified,
+    'url': url,
+  };
+}
+
+enum FriendAction { send, accept, decline, cancel, remove, block, unblock }
+
+enum FriendDiscovery { search, suggest, mutual }
+
+class FriendEntry {
+  const FriendEntry({
+    required this.uid,
+    this.nickname = '',
+    this.avatar = '',
+    this.username = '',
+    this.status = '',
+    this.knownBy = '',
+    this.since,
+  });
+
+  final String uid;
+  final String nickname;
+  final String avatar;
+  final String username;
+  final String status;
+  final String knownBy;
+  final DateTime? since;
+
+  factory FriendEntry.fromMap(String uid, Map data) => FriendEntry(
+    uid: uid,
+    nickname: UserRead.nameOf(data, uid),
+    avatar: UserRead.avatarOf(data),
+    username: UserRead.str(data, UserFields.username),
+    status: UserRead.str(data, 'status'),
+    knownBy: UserRead.str(data, 'knownBy'),
+    since: data['since'] is Timestamp
+        ? (data['since'] as Timestamp).toDate()
+        : null,
+  );
+}
+
+typedef FriendPage = ({List<FriendEntry> items, Map<String, dynamic>? next});
+typedef FriendWindow = ({List<FriendEntry> items, bool cached});
+
+class _MountedProfile extends ValueNotifier<UserProfile?> {
+  _MountedProfile(this.uid, super.value);
+
+  final String uid;
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) SocialService.instance._publicProfiles.remove(uid);
+  }
+}
+
+enum ProfileSaveFailure { conflict, usernameTaken, disconnected, locked }
+
 class SocialService {
-  SocialService._();
+  SocialService._() {
+    profileNotifier.addListener(() {
+      final currentUid = _uid;
+      if (currentUid != null) {
+        _profileCache.remove(currentUid);
+        _publicProfiles[currentUid]?.value = profileNotifier.value;
+      }
+      _syncActivity();
+    });
+  }
 
   static final SocialService instance = SocialService._();
 
   static const String _nicknameKey = 'socialNickname';
   static const String _avatarKey = 'socialAvatar';
   static const String _localUidKey = 'socialLocalUid';
+  static const String _profileKey = 'socialProfile';
+  static const String _pendingSyncKey = 'socialProfilePendingSync';
 
+  int _identityRevision = 0;
+  bool _anonymous = true;
   bool _ready = false;
-  bool _useFirebase = false;
+  bool _useNova = false;
+  bool _pendingProfile = false;
+  Timestamp? _profileUpdatedAt;
   String? _uid;
-  String _nickname = "";
-  String _avatar = "";
+  UserProfile _profile = UserProfile();
   DateTime? _createdAt;
+  DateTime? _usernameChangedAt;
   int _episodesWatched = 0;
   Set<String> _grantedBadges = {};
+  int _orbs = 0;
+  StreamSubscription<NovaSnapshot>? _userSub;
+  String _subscriberRole = '';
+  DateTime? _subscriptionActiveUntil;
+  bool _subscriptionLifetime = false;
+  Set<String> _subscriptionBadgeIds = {};
+  List<ProfileConnection> _connections = [];
+  Set<String> _ownedCosmetics = {};
 
-  final Map<String, StreamController<List<SocialComment>>> _commentControllers = {};
+  final profileNotifier = ValueNotifier<UserProfile>(UserProfile());
+  Map<String, dynamic> _account = const {};
+  Map<String, dynamic> get accountDocument => {
+    ..._profile.toMap(),
+    for (final key in const [
+      'roles',
+      'verified',
+      'createdAt',
+      'level',
+      'xp',
+      'clanId',
+      'clanTag',
+      'online',
+      'onlineUntil',
+      'lastSeen',
+      'nchatPrefs',
+      'connections',
+      'liveActivity',
+      'subscriberRole',
+      'subscriptionBadgeIds',
+      'subscriptionLifetime',
+      'subscriptionActiveUntil',
+      'socialRevision',
+      'nchatJoinedAt',
+      'joinedAt',
+    ])
+      if (_account.containsKey(key)) key: _account[key],
+  };
+  final _activity = <String, String>{};
+  final _published = <String, String>{};
+  Timer? _heartbeat;
+  Future<void> _publishing = Future.value();
+
+  void setActivity(String kind, String? title) {
+    if (!_ready || !_useNova || _anonymous) return;
+    if (title == null || title.trim().isEmpty) {
+      if (_activity.remove(kind) == null) return;
+    } else {
+      if (_activity[kind] == title) return;
+      _activity[kind] = title;
+    }
+    _syncActivity();
+  }
+
+  void _syncActivity({bool renew = false}) {
+    if (!_ready || !_useNova || _anonymous || _uid == null) return;
+    if (_activity.isEmpty && _published.isEmpty && _heartbeat == null) return;
+    final revision = _identityRevision;
+    final owner = _uid!;
+    final active = _profile.shareActivity
+        ? _activity
+        : const <String, String>{};
+    if (active.isEmpty) {
+      _heartbeat?.cancel();
+      _heartbeat = null;
+    } else {
+      _heartbeat ??= Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => _syncActivity(renew: true),
+      );
+    }
+    if (_published.isEmpty && active.isEmpty) return;
+    for (final kind in {...active.keys, ..._published.keys}) {
+      final title = active[kind];
+      if (!renew && _published[kind] == title) continue;
+      if (title == null) {
+        _published.remove(kind);
+      } else {
+        _published[kind] = title;
+      }
+      _publishing = _publishing.then((_) async {
+        if (revision != _identityRevision || _published[kind] != title) return;
+        try {
+          await callAsMember(owner, 'socialProfile', {
+            'uid': owner,
+            'action': 'activity',
+            'kind': kind,
+            'title': title == null
+                ? ''
+                : String.fromCharCodes(title.runes.take(256)),
+          });
+        } on Exception catch (error) {
+          Logs.app.log('[SOCIAL] activity unavailable: ${error.runtimeType}');
+        }
+      });
+    }
+  }
+
+  final _publicProfiles = <String, _MountedProfile>{};
+  final _profileCache = <String, ({UserProfile? profile, DateTime loaded})>{};
+  final _profilesLoading = <String>{};
+
+  static bool validProfileUid(String id) =>
+      id.isNotEmpty && id.trim() == id && !id.contains('/');
+
+  void _cacheProfile(String uid, UserProfile? profile, DateTime loaded) {
+    _profileCache.remove(uid);
+    if (_profileCache.length >= 256) {
+      _profileCache.remove(_profileCache.keys.first);
+    }
+    _profileCache[uid] = (profile: profile, loaded: loaded);
+  }
+
+  /// Shared memory only. Lists/services hydrate once, never an avatar build.
+  ValueListenable<UserProfile?> cachedProfileListenable(String targetUid) {
+    return _publicProfiles.putIfAbsent(
+      targetUid,
+      () => _MountedProfile(
+        targetUid,
+        targetUid == _uid
+            ? profileNotifier.value
+            : _profileCache[targetUid]?.profile,
+      ),
+    );
+  }
+
+  UserProfile? rememberUserProfile(
+    String targetUid,
+    Map<dynamic, dynamic> data,
+  ) {
+    if (!validProfileUid(targetUid) || data.isEmpty) return null;
+    if (targetUid == _uid) return profileNotifier.value;
+    final profile = UserProfile.fromMap(data);
+    _cacheProfile(targetUid, profile, DateTime.now());
+    _publicProfiles[targetUid]?.value = profile;
+    return profile;
+  }
+
+  Future<void> hydrateUserProfiles(Iterable<String> userIds) async {
+    if (!_useNova) return;
+    final now = DateTime.now();
+    final revision = _identityRevision;
+    final missing = userIds.toSet().where((id) {
+      if (!validProfileUid(id) || id == _uid || _profilesLoading.contains(id)) {
+        return false;
+      }
+      final loaded = _profileCache[id]?.loaded;
+      return loaded == null ||
+          now.difference(loaded) > const Duration(minutes: 5);
+    }).toList();
+    _profilesLoading.addAll(missing);
+    try {
+      for (var start = 0; start < missing.length; start += 10) {
+        if (revision != _identityRevision) return;
+        final end = start + 10 < missing.length ? start + 10 : missing.length;
+        final ids = missing.sublist(start, end);
+        final snapshot = await _db
+            .collection('users')
+            .where(NovaField.documentId, whereIn: ids)
+            .get();
+        if (revision != _identityRevision) return;
+        for (final doc in snapshot.docs) {
+          final loaded = _profileCache[doc.id]?.loaded;
+          if (loaded == null || loaded.isBefore(now))
+            rememberUserProfile(doc.id, doc.data());
+        }
+        for (final id in ids) {
+          if (_profileCache[id]?.loaded.isBefore(now) ?? true) {
+            _cacheProfile(id, null, now);
+            _publicProfiles[id]?.value = null;
+          }
+        }
+      }
+    } catch (error) {
+      Logs.app.log('[SOCIAL] public profile hydration failed: $error');
+    } finally {
+      if (revision == _identityRevision) _profilesLoading.removeAll(missing);
+    }
+  }
+
+  final Map<String, StreamController<List<SocialComment>>> _commentControllers =
+      {};
   final Map<String, StreamController<Map<String, int>>> _countsControllers = {};
 
   bool get isReady => _ready;
+  bool get isOnline => _useNova;
   String? get uid => _uid;
-  String get nickname => _nickname.isNotEmpty ? _nickname : _defaultNickname();
-  String get avatar => _avatar;
+  UserProfile get profile => _profile;
+  String get nickname => _profile.resolvedName.isNotEmpty
+      ? _profile.resolvedName
+      : _defaultNickname();
+  String get avatar => _profile.avatarUrl;
+  String get username => _profile.username;
   DateTime? get accountCreatedAt => _createdAt;
+  DateTime? get usernameChangedAt => _usernameChangedAt;
+  Duration get usernameCooldownLeft =>
+      UsernamePolicy.cooldownRemaining(_usernameChangedAt);
+  int get usernameCooldownDaysLeft =>
+      UsernamePolicy.cooldownDaysLeft(_usernameChangedAt);
+  bool get canChangeUsername => usernameCooldownLeft == Duration.zero;
   int get episodesWatched => _episodesWatched;
   Set<String> get grantedBadges => _grantedBadges;
-  int get accountAgeDays => _createdAt == null ? 0 : DateTime.now().difference(_createdAt!).inDays;
+  bool get hasActiveSubscription =>
+      _useNova &&
+      !_anonymous &&
+      (_subscriptionLifetime ||
+          (_subscriptionActiveUntil?.isAfter(DateTime.now()) ?? false));
+  String get subscriberRole => hasActiveSubscription ? _subscriberRole : '';
+  Set<String> get subscriptionBadgeIds => hasActiveSubscription
+      ? Set.unmodifiable(_subscriptionBadgeIds)
+      : const {};
+  int get orbsBalance => _orbs;
+  List<ProfileConnection> get connections => List.unmodifiable(_connections);
+  Set<String> get ownedCosmetics => Set.unmodifiable(_ownedCosmetics);
+  bool ownsCosmetic(String id) => _ownedCosmetics.contains(id);
+  int get accountAgeDays =>
+      _createdAt == null ? 0 : DateTime.now().difference(_createdAt!).inDays;
 
-  FirebaseFirestore get _db => FirebaseFirestore.instance;
+  NovaStore get _db => NovaStore.instance;
 
   String _defaultNickname() {
     final u = _uid ?? '0000';
@@ -97,21 +441,85 @@ class SocialService {
   }
 
   Future<void> init() async {
-    _ready = true;
+    final revision = ++_identityRevision;
+    final previous = _userSub;
+    _userSub = null;
+    final user =
+        FirebaseBootstrap.initialized && FirebaseBootstrap.supportsMobile
+        ? FirebaseAuth.instance.currentUser
+        : null;
+    _profilesLoading.clear();
+    _account = const {};
+    _activity.clear();
+    _published.clear();
+    _heartbeat?.cancel();
+    _heartbeat = null;
+    if (_uid != user?.uid || _anonymous != user?.isAnonymous) {
+      _profileCache.clear();
+      for (final profile in _publicProfiles.values.toList(growable: false)) {
+        profile.value = null;
+      }
+    }
+    _ready = false;
+    _useNova = user != null;
+    _pendingProfile = false;
+    _profileUpdatedAt = null;
+    _uid = user?.uid;
+    _anonymous = user?.isAnonymous ?? true;
+    _subscriberRole = '';
+    _subscriptionActiveUntil = null;
+    _subscriptionLifetime = false;
+    _subscriptionBadgeIds = {};
+    _ownedCosmetics = {};
+    _grantedBadges = {};
+    _connections = [];
+    _orbs = _episodesWatched = 0;
+    _createdAt = _usernameChangedAt = null;
+    _profile = UserProfile();
+    profileNotifier.value = _profile.copy();
+    await previous?.cancel();
+    if (revision != _identityRevision) return;
     try {
-      final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        _uid = user.uid;
-        _useFirebase = true;
-        await _migrateIfNecessary();
-        await _loadProfile();
+        await _loadProfile(revision, user.uid);
+        if (revision != _identityRevision) return;
+        _userSub = _db
+            .collection('users')
+            .doc(user.uid)
+            .snapshots(serverOnly: true)
+            .listen(
+              (snap) {
+                if (revision != _identityRevision ||
+                    FirebaseAuth.instance.currentUser?.uid != user.uid) {
+                  return;
+                }
+                final data = snap.data();
+                if (data == null) return;
+                final updated = data[UserFields.updatedAt];
+                final changed = updated != _profileUpdatedAt;
+                _applyAccount(data);
+                if (changed && !_pendingProfile) {
+                  unawaited(_cacheAccount(revision, user.uid));
+                }
+                profileNotifier.value = _profile.copy();
+              },
+              onError: (Object err) {
+                Logs.app.log('[SOCIAL] subscriber stream failed: $err');
+              },
+            );
       } else {
-        await _loadLocalProfile();
+        await _loadLocalProfile(revision);
       }
     } catch (err) {
-      _useFirebase = false;
-      await _loadLocalProfile();
-      Logs.app.log("[SOCIAL] Firebase unavailable, using local social mode: ${err.toString()}");
+      if (revision != _identityRevision) return;
+      _useNova = false;
+      await _loadLocalProfile(revision);
+      Logs.app.log('[SOCIAL] Nova unavailable, using local social mode: $err');
+    } finally {
+      if (revision == _identityRevision) {
+        _ready = true;
+        profileNotifier.value = _profile.copy();
+      }
     }
   }
 
@@ -120,111 +528,726 @@ class SocialService {
     return Hive.isBoxOpen(name) ? Hive.box(name) : await Hive.openBox(name);
   }
 
-  Future<void> _loadLocalProfile() async {
+  Future<void> _loadLocalProfile(int revision) async {
     final box = await _box();
     var storedUid = box.get(_localUidKey) as String?;
     if (storedUid == null || storedUid.isEmpty) {
       storedUid = "local_${DateTime.now().millisecondsSinceEpoch}";
       await box.put(_localUidKey, storedUid);
     }
+    if (revision != _identityRevision) return;
     _uid = storedUid;
-    _nickname = (box.get(_nicknameKey) as String?) ?? "";
-    _avatar = (box.get(_avatarKey) as String?) ?? "";
+    _profile = _readLocalProfile(box);
+    profileNotifier.value = _profile.copy();
     _createdAt ??= DateTime.now();
   }
 
-  Future<void> _migrateIfNecessary() async {
-    if (_uid == null || !_useFirebase) return;
-    try {
-      final oldRef = _db.collection('social_users').doc(_uid);
-      final newRef = _db.collection('users').doc(_uid);
-      final oldSnap = await oldRef.get();
-      final newSnap = await newRef.get();
-
-      if (oldSnap.exists && !newSnap.exists) {
-        final data = oldSnap.data()!;
-        data['role'] = 'guest';
-        await newRef.set(data, SetOptions(merge: true));
-      }
-    } catch (_) {}
+  UserProfile _readLocalProfile(Box box) {
+    final stored = box.get(_profileKey);
+    if (stored is Map) return UserProfile.fromMap(stored);
+    final name = (box.get(_nicknameKey) as String?) ?? "";
+    return UserProfile(
+      displayName: name,
+      nickname: name,
+      avatarUrl: (box.get(_avatarKey) as String?) ?? "",
+    );
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _writeLocalProfile(Box box, UserProfile p, String? owner) {
+    if (owner != null) return box.put('$_profileKey:$owner', p.toMap());
+    return box.putAll({
+      _profileKey: p.toMap(),
+      _nicknameKey: p.nickname,
+      _avatarKey: p.avatar,
+    });
+  }
+
+  void _applyAccount(Map<String, dynamic> data) {
+    _account = data;
+    final updated = data[UserFields.updatedAt];
+    _profileUpdatedAt = updated is Timestamp ? updated : null;
+    if (!_pendingProfile) _profile = UserProfile.fromMap(data);
+    _createdAt =
+        (data[UserFields.createdAt] as Timestamp?)?.toDate() ??
+        FirebaseAuth.instance.currentUser?.metadata.creationTime;
+    _usernameChangedAt = (data[UserFields.usernameChangedAt] as Timestamp?)
+        ?.toDate();
+    _episodesWatched = UserRead.integer(data, 'episodesWatched');
+    _orbs = UserRead.integer(data, 'orbs');
+    _subscriberRole = UserRead.str(data, 'subscriberRole');
+    _subscriptionActiveUntil = (data['subscriptionActiveUntil'] as Timestamp?)
+        ?.toDate();
+    _subscriptionLifetime = data['subscriptionLifetime'] == true;
+    _subscriptionBadgeIds = UserRead.strList(data, [
+      'subscriptionBadgeIds',
+    ]).toSet();
+    _ownedCosmetics = UserRead.strList(data, ['ownedCosmetics']).toSet();
+    _grantedBadges = UserRead.strList(data, [UserFields.badges]).toSet();
+    _connections =
+        (data['connections'] as List?)
+            ?.whereType<Map>()
+            .map(ProfileConnection.fromMap)
+            .toList() ??
+        [];
+  }
+
+  Future<void> _cacheAccount(int revision, String owner) async {
     try {
       final box = await _box();
-      _nickname = (box.get(_nicknameKey) as String?) ?? "";
-      _avatar = (box.get(_avatarKey) as String?) ?? "";
-      if (_useFirebase && _uid != null) {
-        final ref = _db.collection('users').doc(_uid);
+      if (revision != _identityRevision || _pendingProfile) return;
+      await _writeLocalProfile(box, _profile, owner);
+    } on HiveError catch (error) {
+      Logs.app.log('[SOCIAL] profile cache failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _loadProfile(int revision, String uid) async {
+    try {
+      final box = await _box();
+      if (revision != _identityRevision) return;
+      final cached = box.get('$_profileKey:$uid');
+      if (cached is Map) _profile = UserProfile.fromMap(cached);
+      final pendingKey = '$_pendingSyncKey:$uid';
+      final pendingSync = cached is Map && box.get(pendingKey) == true;
+      _pendingProfile = pendingSync;
+      final legacyPending =
+          pendingSync && !cached.containsKey(UserFields.profileEffect);
+
+      if (_useNova && _uid == uid) {
+        final ref = _db.collection('users').doc(uid);
+
+        if (pendingSync) {
+          try {
+            final edits = _profile.toEditableMap();
+            for (final key in [
+              UserFields.showStatus,
+              UserFields.showSocialLinks,
+              UserFields.shareActivity,
+              UserFields.socialLinks,
+            ]) {
+              if (!cached.containsKey(key)) edits.remove(key);
+            }
+            if (legacyPending) edits.remove(UserFields.profileEffect);
+            await ref.set({
+              ...edits,
+              UserFields.updatedAt: NovaField.serverTimestamp(),
+            }, merge: true);
+            await box.put(pendingKey, false);
+            if (revision != _identityRevision) return;
+            _pendingProfile = false;
+            Logs.app.log('[SOCIAL] pushed pending profile changes');
+          } catch (err) {
+            Logs.app.log('[SOCIAL] pending sync failed: $err');
+          }
+        }
+
         final snap = await ref.get();
+        if (revision != _identityRevision) return;
         final data = snap.data();
         if (data != null) {
-          final remoteName = (data['nickname'] ?? '').toString();
-          final remoteAvatar = (data['avatar'] ?? '').toString();
-          if (remoteName.isNotEmpty) _nickname = remoteName;
-          if (remoteAvatar.isNotEmpty) _avatar = remoteAvatar;
-          _episodesWatched = (data['episodesWatched'] ?? 0) as int;
-          _createdAt = (data['createdAt'] as Timestamp?)?.toDate();
-          final badges = data['badges'];
-          if (badges is List) _grantedBadges = badges.map((e) => e.toString()).toSet();
-          await box.put(_nicknameKey, _nickname);
-          await box.put(_avatarKey, _avatar);
+          _applyAccount(data);
+          if (_pendingProfile && legacyPending) {
+            _profile.profileEffect = ProfileEffectSettings.fromMap(
+              data[UserFields.profileEffect],
+            );
+          }
+          if (!_pendingProfile || legacyPending) {
+            await _writeLocalProfile(box, _profile, uid);
+            if (revision != _identityRevision) return;
+          }
         }
-        if (_createdAt == null) {
-          _createdAt = FirebaseAuth.instance.currentUser?.metadata.creationTime ?? DateTime.now();
-          await ref.set({'createdAt': Timestamp.fromDate(_createdAt!)}, SetOptions(merge: true));
-        }
+
+        _createdAt ??= FirebaseAuth.instance.currentUser?.metadata.creationTime;
       }
     } catch (err) {
-      Logs.app.log("[SOCIAL] profile load failed: ${err.toString()}");
-      await _loadLocalProfile();
-    }
-  }
-
-  Future<void> recordEpisodeWatched() async {
-    _episodesWatched += 1;
-    if (_useFirebase && _uid != null) {
-      try {
-        await _db.collection('users').doc(_uid).set(
-          {'episodesWatched': FieldValue.increment(1)},
-          SetOptions(merge: true),
-        );
-      } catch (err) {
-        Logs.app.log("[SOCIAL] record episode failed: ${err.toString()}");
+      if (revision != _identityRevision) return;
+      Logs.app.log('[SOCIAL] profile load failed: $err');
+      if (!_anonymous && FirebaseAuth.instance.currentUser?.uid == uid) {
+        try {
+          final state = await MonetizationBackend.instance.call('orbs.balance');
+          final balance = state['balance'];
+          if (revision == _identityRevision && balance is num)
+            _orbs = balance.toInt();
+        } catch (serverError) {
+          Logs.app.log('[SOCIAL] server orbs fallback failed: $serverError');
+        }
       }
     }
   }
 
-  Future<void> saveProfile({required String nickname, required String avatar}) async {
-    _nickname = nickname.trim();
-    _avatar = avatar.trim();
-    final box = await _box();
-    await box.put(_nicknameKey, _nickname);
-    await box.put(_avatarKey, _avatar);
+  void applyServerEpisodeReward({required int orbsAwarded, int? balance}) {
+    _episodesWatched += 1;
+    _orbs = balance ?? (_orbs + orbsAwarded);
+    profileNotifier.value = _profile.copy();
+  }
 
-    if (_useFirebase && _uid != null) {
-      try {
-        await _db.collection('users').doc(_uid).set({
-          'nickname': _nickname,
-          'avatar': _avatar,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (_) {}
+  Future<UserProfile> profileForEditing() async {
+    final draft = _profile.copy();
+    final owner = _uid;
+    if (_useNova &&
+        owner != null &&
+        (!draft.showStatus || !draft.showSocialLinks)) {
+      final snap = await _db
+          .collection('users')
+          .doc(owner)
+          .collection('private')
+          .doc('profile')
+          .get(serverOnly: true);
+      if (_uid != owner) throw StateError('account_changed');
+      draft.restorePrivate(snap.data() ?? const {});
+    }
+    return draft;
+  }
+
+  Future<bool> saveUserProfile(
+    UserProfile updated, {
+    bool usernameChanged = false,
+    UserProfile? original,
+    Map<DecorationSlot, ({String before, String after})> selections = const {},
+    Set<ProfileConnection> removedConnections = const {},
+    ValueChanged<ProfileSaveFailure>? onFailure,
+  }) async {
+    final revision = _identityRevision;
+    final owner = _useNova ? _uid : null;
+    final base = original ?? _profile;
+    final next = updated.copy();
+    if (updated.nickname != base.nickname &&
+        updated.displayName == base.displayName) {
+      next.displayName = updated.nickname;
+    } else if (updated.displayName != base.displayName) {
+      next.nickname = updated.displayName;
+    }
+    final patch = next.publicChangesSince(base);
+    final privatePatch = next.privateChangesSince(base);
+    if (owner == null) {
+      if (selections.isNotEmpty || removedConnections.isNotEmpty) return false;
+      final box = await _box();
+      if (revision != _identityRevision) return false;
+      await _writeLocalProfile(box, next, null);
+      if (revision != _identityRevision) return false;
+      _profile = next;
+      profileNotifier.value = next.copy();
+      return true;
+    }
+    final rename = patch.containsKey(UserFields.username);
+    if (rename &&
+        (!usernameChanged ||
+            !UsernamePolicy.validateFormat(next.username).ok ||
+            next.username != UsernamePolicy.normalize(next.username) ||
+            (base.username.isNotEmpty && !canChangeUsername)))
+      return false;
+    if (patch.isEmpty &&
+        privatePatch.isEmpty &&
+        selections.isEmpty &&
+        removedConnections.isEmpty)
+      return true;
+
+    final ref = _db.collection('users').doc(owner);
+    try {
+      final saved = await _db.runTransaction((tx) async {
+        final current = (await tx.get(ref)).data();
+        if (current == null || revision != _identityRevision) {
+          throw StateError('account_changed');
+        }
+        final remote = UserProfile.fromMap(current);
+        if (selections.isNotEmpty) {
+          final snapshot = await tx.get(
+            _db.collection('avatar_decorations').doc(owner),
+          );
+          final slots = snapshot.data();
+          for (final entry in selections.entries) {
+            final (key, expiry) = switch (entry.key) {
+              DecorationSlot.avatar => ('id', 'validUntil'),
+              DecorationSlot.effect => ('effectId', 'effectValidUntil'),
+              DecorationSlot.nameplate => (
+                'nameplateId',
+                'nameplateValidUntil',
+              ),
+            };
+            final until = slots?[expiry] as Timestamp?;
+            final previous =
+                slots == null &&
+                    entry.key == DecorationSlot.avatar &&
+                    remote.avatarDecorationId == 'wraith'
+                ? 'wraith'
+                : until != null && !until.toDate().isAfter(DateTime.now())
+                ? 'none'
+                : activeDecorationId(slots?[key] as String? ?? 'none');
+            if (previous != entry.value.before &&
+                previous != entry.value.after) {
+              throw StateError('cosmetic_changed');
+            }
+          }
+        }
+        final conflict = remote.publicChangesSince(base);
+        if (patch.keys.any(conflict.containsKey))
+          throw StateError('profile_changed');
+        if (privatePatch.isNotEmpty) {
+          final private = await tx.get(
+            ref.collection('private').doc('profile'),
+          );
+          remote.restorePrivate(private.data() ?? const {});
+          if (privatePatch.keys.any(
+            remote.privateChangesSince(base).containsKey,
+          )) {
+            throw StateError('private_profile_changed');
+          }
+        }
+        final changesStatus =
+            patch.containsKey(UserFields.customStatus) ||
+            privatePatch.containsKey(UserFields.customStatus);
+        final changesLinks =
+            patch.containsKey(UserFields.socialLinks) ||
+            privatePatch.containsKey(UserFields.socialLinks);
+        if ((changesStatus &&
+                UserRead.flag(current, UserFields.showStatus, true) !=
+                    base.showStatus) ||
+            (changesLinks &&
+                UserRead.flag(current, UserFields.showSocialLinks, true) !=
+                    base.showSocialLinks)) {
+          throw StateError('privacy_changed');
+        }
+        if (rename) {
+          final previous = UsernamePolicy.normalize(
+            UserRead.str(current, UserFields.username),
+          );
+          if (previous != UsernamePolicy.normalize(base.username)) {
+            throw StateError('username_changed');
+          }
+          final index = _db.collection(UsernameIndex.collection);
+          final claim = index.doc(next.username);
+          final reserved = await tx.get(claim);
+          if (reserved.exists && reserved.data()?[UserFields.uid] != owner) {
+            throw StateError('username_taken');
+          }
+          if (previous != next.username &&
+              UsernamePolicy.validateFormat(previous).ok) {
+            final old = index.doc(previous);
+            if ((await tx.get(old)).data()?[UserFields.uid] == owner)
+              tx.delete(old);
+          }
+          if (!reserved.exists) {
+            tx.set(claim, {
+              ...UsernameIndex.reservation(owner, next.username),
+              UserFields.createdAt: NovaField.serverTimestamp(),
+            });
+          }
+        }
+        if (privatePatch.isNotEmpty) {
+          tx.set(
+            ref.collection('private').doc('profile'),
+            privatePatch,
+            merge: true,
+          );
+        }
+        List<ProfileConnection>? connections;
+        if (removedConnections.isNotEmpty) {
+          connections = (current['connections'] as List? ?? const [])
+              .whereType<Map>()
+              .map(ProfileConnection.fromMap)
+              .toList();
+          for (final removed in removedConnections) {
+            final index = connections.indexWhere(
+              (row) =>
+                  row.type == removed.type &&
+                  row.label == removed.label &&
+                  row.verified == removed.verified &&
+                  row.url == removed.url,
+            );
+            if (index < 0) throw StateError('connection_changed');
+            connections.removeAt(index);
+          }
+        }
+        tx.update(ref, {
+          ...patch,
+          if (removedConnections.isNotEmpty)
+            'removeProfileConnections': [
+              for (final connection in removedConnections) connection.toMap(),
+            ],
+          if (selections.isNotEmpty)
+            'profileSelections': {
+              for (final entry in selections.entries)
+                entry.key.name: entry.value.after,
+            },
+          if (rename) UserFields.usernameChangedAt: NovaField.serverTimestamp(),
+          UserFields.updatedAt: NovaField.serverTimestamp(),
+          UserFields.lastActive: NovaField.serverTimestamp(),
+        });
+        return (
+          profile: UserProfile.fromMap({...current, ...patch}),
+          connections: connections,
+        );
+      });
+      if (revision != _identityRevision) return false;
+      if (rename) _usernameChangedAt = DateTime.now();
+      _pendingProfile = false;
+      _profile = saved.profile;
+      _account = {..._account, ...patch};
+      if (saved.connections case final connections?) {
+        _connections = connections;
+        _account['connections'] = [
+          for (final connection in connections) connection.toMap(),
+        ];
+      }
+      if (!_profile.shareActivity) _account.remove('liveActivity');
+      profileNotifier.value = _profile.copy();
+    } on StateError catch (error) {
+      if (error.message == 'username_taken') {
+        onFailure?.call(ProfileSaveFailure.usernameTaken);
+      } else if (error.message.endsWith('_changed')) {
+        onFailure?.call(ProfileSaveFailure.conflict);
+      } else {
+        rethrow;
+      }
+      return false;
+    } on FirebaseException catch (error) {
+      final reason = switch (error.code) {
+        'aborted' => ProfileSaveFailure.conflict,
+        'already-exists' when rename => ProfileSaveFailure.usernameTaken,
+        'unavailable' || 'deadline-exceeded' => ProfileSaveFailure.disconnected,
+        'permission-denied' when error.message == 'decoration_locked' =>
+          ProfileSaveFailure.locked,
+        _ => null,
+      };
+      if (reason != null) onFailure?.call(reason);
+      Logs.app.log('[SOCIAL] profile save failed: ${error.code}');
+      return false;
+    } on Exception catch (error) {
+      Logs.app.log('[SOCIAL] profile save failed: ${error.runtimeType}');
+      return false;
+    }
+    try {
+      final box = await _box();
+      if (revision != _identityRevision) return false;
+      await box.putAll({
+        '$_profileKey:$owner': _profile.toMap(),
+        '$_pendingSyncKey:$owner': false,
+      });
+    } catch (error) {
+      Logs.app.log('[SOCIAL] profile cache failed: ${error.runtimeType}');
+    }
+    return revision == _identityRevision;
+  }
+
+  Stream<Map<String, dynamic>?> watchProfileDocument(String targetUid) {
+    final revision = _identityRevision;
+    if (!validProfileUid(targetUid)) return Stream.value(null);
+    if (targetUid == _uid) {
+      return Stream.multi((sink) {
+        void publish() {
+          sink.add(revision == _identityRevision ? accountDocument : null);
+        }
+
+        profileNotifier.addListener(publish);
+        sink.onCancel = () => profileNotifier.removeListener(publish);
+        publish();
+      });
+    }
+    if (!_useNova) return Stream.value(null);
+    return _db
+        .collection('users')
+        .doc(targetUid)
+        .snapshots(serverOnly: true)
+        .map((snap) {
+          if (revision != _identityRevision) return null;
+          final data = snap.data();
+          if (data == null) {
+            _profileCache.remove(targetUid);
+            _publicProfiles[targetUid]?.value = null;
+          } else {
+            rememberUserProfile(targetUid, data);
+          }
+          return data;
+        });
+  }
+
+  Stream<UserProfile?> watchUserProfile(String targetUid) =>
+      watchProfileDocument(targetUid)
+          .map((data) => data == null ? null : UserProfile.fromMap(data));
+
+  Future<List<LeaderboardEntry>> fetchLeaderboard(
+    LeaderboardMetric metric, {
+    int limit = 50,
+  }) async {
+    if (!_useNova) return const [];
+    try {
+      NovaQuery query = _db.collection('users');
+      if (metric == LeaderboardMetric.activity) {
+        query = query
+            .where('episodesWatched', isGreaterThan: 0)
+            .orderBy('episodesWatched', descending: true);
+      } else {
+        query = query.orderBy('createdAt', descending: false);
+      }
+      final snap = await query.limit(limit).get();
+      return snap.docs.map((doc) {
+        final data = doc.data();
+        rememberUserProfile(doc.id, data);
+        final short = doc.id.length < 4 ? doc.id.length : 4;
+        final name = UserRead.nameOf(
+          data,
+          "Otaku-${doc.id.substring(0, short)}",
+        );
+        return LeaderboardEntry(
+          uid: doc.id,
+          nickname: name,
+          username: UserRead.str(data, UserFields.username),
+          avatar: UserRead.avatarOf(data),
+          badge: UserRead.str(data, UserFields.badge),
+          role: UserRead.str(data, UserFields.role),
+          verified:
+              UserRead.str(data, UserFields.status).toLowerCase() ==
+              UserDefaults.statusVerified.toLowerCase(),
+          level: UserRead.integer(data, 'level'),
+          clanTag: UserRead.str(data, 'clanId').isEmpty
+              ? ''
+              : UserRead.str(data, 'clanTag'),
+          episodesWatched: UserRead.integer(data, 'episodesWatched'),
+          createdAt: (data[UserFields.createdAt] as Timestamp?)?.toDate(),
+          isCurrentUser: doc.id == _uid,
+        );
+      }).toList();
+    } catch (err) {
+      Logs.app.log("[SOCIAL] leaderboard fetch failed: ${err.toString()}");
+      return const [];
     }
   }
 
-  Future<String?> uploadAvatar(String path) async {
-    final base64Image = await ImageCompressor.compressToBase64(path);
-    if (base64Image == null) return null;
-    final avatarStr = "data:image/jpeg;base64,$base64Image";
-    await saveProfile(nickname: nickname, avatar: avatarStr);
-    return avatarStr;
+  Future<String> getNote(String targetUid) async {
+    final box = await _box();
+    return (box.get('note_$targetUid') as String?) ?? '';
   }
 
-  DocumentReference<Map<String, dynamic>> _animeDoc(String key) => _db.collection('anime_social').doc(key);
+  Future<void> setNote(String targetUid, String note) async {
+    final box = await _box();
+    await box.put('note_$targetUid', note);
+  }
+
+  Future<bool> unlockCosmetic(String id) async {
+    final revision = _identityRevision;
+    if (_ownedCosmetics.contains(id)) return true;
+    if (!_useNova || _uid == null) return false;
+    try {
+      final result = await MonetizationBackend.instance.call(
+        'orbs.unlockCosmetic',
+        {'id': id},
+      );
+      if (revision != _identityRevision) return false;
+      final balance = result['balance'];
+      if (balance is num) _orbs = balance.toInt();
+      _ownedCosmetics = {..._ownedCosmetics, id};
+      profileNotifier.value = _profile.copy();
+      return true;
+    } catch (err) {
+      Logs.app.log('[SOCIAL] unlock cosmetic failed: $err');
+      return false;
+    }
+  }
+
+  Future<bool> adjustOrbs(int delta) async {
+    // No client-authorized balance adjustment exists.
+    return false;
+  }
+
+  String? get memberUid {
+    if (!_useNova || _anonymous) return null;
+    final user = FirebaseAuth.instance.currentUser;
+    return user != null && !user.isAnonymous && user.uid == _uid
+        ? user.uid
+        : null;
+  }
+
+  Future<int?> friendCount() async {
+    final owner = memberUid;
+    if (owner == null) return null;
+    final result = await _db
+        .collection('users')
+        .doc(owner)
+        .collection('friends')
+        .where('status', isEqualTo: 'accepted')
+        .count();
+    return owner == memberUid ? result : null;
+  }
+
+  Stream<FriendWindow> watchFriends({
+    required String status,
+    required int limit,
+  }) {
+    final owner = memberUid;
+    const empty = (items: <FriendEntry>[], cached: false);
+    if (owner == null) return Stream.value(empty);
+    final user = _db.collection('users').doc(owner);
+    final query = status == 'blocked'
+        ? user.collection('blocks').orderBy('createdAt', descending: true)
+        : user
+              .collection('friends')
+              .where('status', isEqualTo: status)
+              .orderBy('since', descending: true);
+    return query.limit(limit).snapshots().map((snap) {
+      if (owner != memberUid) return empty;
+      return (
+        items: [
+          for (final doc in snap.docs)
+            if (doc.id != owner)
+              status == 'blocked'
+                  ? FriendEntry(uid: doc.id, status: status)
+                  : FriendEntry.fromMap(doc.id, doc.data()),
+        ],
+        cached: snap.fromCache,
+      );
+    });
+  }
+
+  Stream<String> watchFriendStatus(String peer) {
+    final owner = memberUid;
+    if (owner == null || owner == peer || !validProfileUid(peer)) {
+      return Stream.value('unavailable');
+    }
+    final users = _db.collection('users');
+    final me = users.doc(owner);
+    late StreamController<String> output;
+    final subscriptions = <StreamSubscription>[];
+    Timer? initialTimeout;
+    String? status;
+    bool? blocked, unavailable;
+    void emit() {
+      if (owner != memberUid ||
+          status == null ||
+          blocked == null ||
+          unavailable == null)
+        return;
+      initialTimeout?.cancel();
+      output.add(
+        blocked!
+            ? 'blocked'
+            : unavailable!
+            ? 'unavailable'
+            : status!,
+      );
+    }
+
+    output = StreamController<String>(
+      onListen: () {
+        initialTimeout = Timer(const Duration(seconds: 8), () {
+          output.addError(TimeoutException('friend_status_unavailable'));
+        });
+        subscriptions.add(
+          me.collection('friends').doc(peer).snapshots(serverOnly: true).listen(
+            (doc) {
+              status = UserRead.str(doc.data() ?? const {}, 'status');
+              emit();
+            },
+            onError: output.addError,
+          ),
+        );
+        subscriptions.add(
+          me.collection('blocks').doc(peer).snapshots(serverOnly: true).listen((
+            doc,
+          ) {
+            blocked = doc.exists;
+            emit();
+          }, onError: output.addError),
+        );
+        subscriptions.add(
+          users
+              .doc(peer)
+              .collection('blocks')
+              .doc(owner)
+              .snapshots(serverOnly: true)
+              .listen((doc) {
+                unavailable = doc.exists;
+                emit();
+              }, onError: output.addError),
+        );
+      },
+      onCancel: () async {
+        initialTimeout?.cancel();
+        await Future.wait([
+          for (final subscription in subscriptions) subscription.cancel(),
+        ]);
+      },
+    );
+    return output.stream.distinct();
+  }
+
+  Future<Map<String, dynamic>> callAsMember(
+    String owner,
+    String name,
+    Map<String, dynamic> data,
+  ) async {
+    if (memberUid != owner) throw const FormatException('account_changed');
+    const timeout = Duration(seconds: 20);
+    final result = await novaMemberCall(name, timeout, {
+      ...data,
+      'owner': owner,
+    });
+    if (memberUid != owner) throw const FormatException('account_changed');
+    return result;
+  }
+
+  Future<void> changeFriendship(
+    String owner,
+    String peer,
+    FriendAction action,
+  ) async {
+    if (owner == peer || !validProfileUid(peer))
+      throw ArgumentError.value(peer);
+    await callAsMember(owner, 'friendshipChange', {
+      'peer': peer,
+      'action': action.name,
+    });
+  }
+
+  Future<FriendPage> discoverFriends({
+    required String owner,
+    required FriendDiscovery mode,
+    String? peer,
+    String? query,
+    Map<String, dynamic>? after,
+  }) async {
+    final result = await callAsMember(owner, 'friendshipDiscover', {
+      'mode': mode.name,
+      if (peer != null) 'peer': peer,
+      if (query != null) 'query': query,
+      if (after != null) 'after': after,
+    });
+    final next = result['next'] as Map?;
+    return (
+      items: [
+        for (final data in (result['items'] as List).cast<Map>())
+          FriendEntry.fromMap(data['uid'] as String, data),
+      ],
+      next: next == null ? null : Map<String, dynamic>.from(next),
+    );
+  }
+
+  Future<List<String>> recentFriendSearches(
+    String owner, {
+    String? add,
+    bool clear = false,
+  }) async {
+    final box = await _box();
+    if (owner != memberUid) return const [];
+    final key = 'friendSearches:$owner';
+    if (clear) {
+      await box.delete(key);
+      return const [];
+    }
+    final recent =
+        (box.get(key) as List?)?.whereType<String>().toList() ?? <String>[];
+    if (add != null && add.isNotEmpty && add.length <= 129) {
+      recent.remove(add);
+      recent.insert(0, add);
+      if (recent.length > 6) recent.length = 6;
+      await box.put(key, recent);
+    }
+    return recent;
+  }
+
+  NovaDocument _animeDoc(String key) => _db.collection('anime_social').doc(key);
 
   Stream<Map<String, int>> watchCounts(String key) {
-    if (_useFirebase) {
+    if (_useNova) {
       try {
         return _animeDoc(key).snapshots().map((snap) {
           final data = snap.data() ?? {};
@@ -254,7 +1277,7 @@ class SocialService {
   }
 
   Future<int> getMyVote(String key) async {
-    if (_useFirebase && _uid != null) {
+    if (_useNova && _uid != null) {
       try {
         final snap = await _animeDoc(key).collection('votes').doc(_uid).get();
         return (snap.data()?['value'] ?? 0) as int;
@@ -265,36 +1288,26 @@ class SocialService {
   }
 
   Future<int> setVote(String key, int value) async {
-    if (_useFirebase && _uid != null) {
-      try {
-        final animeRef = _animeDoc(key);
-        final voteRef = animeRef.collection('votes').doc(_uid);
-        int applied = value;
-        await _db.runTransaction((tx) async {
-          final voteSnap = await tx.get(voteRef);
-          final prev = (voteSnap.data()?['value'] ?? 0) as int;
-          if (prev == value) applied = 0;
-
-          int likeDelta = 0;
-          int dislikeDelta = 0;
-          if (prev == 1) likeDelta -= 1;
-          if (prev == -1) dislikeDelta -= 1;
-          if (applied == 1) likeDelta += 1;
-          if (applied == -1) dislikeDelta += 1;
-
-          tx.set(
-            animeRef,
-            {'likes': FieldValue.increment(likeDelta), 'dislikes': FieldValue.increment(dislikeDelta)},
-            SetOptions(merge: true),
-          );
-          if (applied == 0) {
-            tx.delete(voteRef);
-          } else {
-            tx.set(voteRef, {'value': applied});
-          }
-        });
+    if (_useNova && _uid != null) {
+      final animeRef = _animeDoc(key);
+      final voteRef = animeRef.collection('votes').doc(_uid);
+      return _db.runTransaction((tx) async {
+        final voteSnap = await tx.get(voteRef);
+        final prev = (voteSnap.data()?['value'] ?? 0) as int;
+        final applied = prev == value ? 0 : value;
+        int delta(int side) =>
+            (applied == side ? 1 : 0) - (prev == side ? 1 : 0);
+        tx.set(animeRef, {
+          'likes': NovaField.increment(delta(1)),
+          'dislikes': NovaField.increment(delta(-1)),
+        }, merge: true);
+        if (applied == 0) {
+          tx.delete(voteRef);
+        } else {
+          tx.set(voteRef, {'value': applied});
+        }
         return applied;
-      } catch (_) {}
+      });
     }
 
     final box = await _box();
@@ -322,18 +1335,25 @@ class SocialService {
   }
 
   Stream<List<SocialComment>> watchComments(String key) {
-    if (_useFirebase) {
+    if (_useNova) {
       try {
         return _animeDoc(key)
             .collection('comments')
             .orderBy('createdAt', descending: true)
             .limit(200)
             .snapshots()
-            .map((snap) => snap.docs.map(SocialComment.fromDoc).toList());
+            .map((snap) {
+              final comments = snap.docs.map(SocialComment.fromDoc).toList();
+              unawaited(
+                hydrateUserProfiles(comments.map((comment) => comment.uid)),
+              );
+              return comments;
+            });
       } catch (_) {}
     }
 
-    _commentControllers[key] ??= StreamController<List<SocialComment>>.broadcast();
+    _commentControllers[key] ??=
+        StreamController<List<SocialComment>>.broadcast();
     Future.microtask(() async {
       final comments = await _getLocalComments(key);
       if (!_commentControllers[key]!.isClosed) {
@@ -348,36 +1368,44 @@ class SocialService {
     final rawList = box.get("social_comments_$key") as List?;
     if (rawList == null) return [];
     return rawList
-        .map((e) => SocialComment.fromMap(Map<String, dynamic>.from(e as Map), (e['id'] ?? '').toString()))
+        .map(
+          (e) => SocialComment.fromMap(
+            Map<String, dynamic>.from(e as Map),
+            (e['id'] ?? '').toString(),
+          ),
+        )
         .toList()
-      ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+      ..sort(
+        (a, b) =>
+            (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)),
+      );
   }
 
   Future<void> addComment(String key, String text) async {
     if (text.trim().isEmpty) return;
 
-    if (_useFirebase && _uid != null) {
-      try {
-        await _animeDoc(key).collection('comments').add({
-          'uid': _uid,
-          'nickname': nickname,
-          'avatar': _avatar.startsWith('data:') ? '' : _avatar,
-          'text': text.trim(),
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        return;
-      } catch (_) {}
+    if (_useNova && _uid != null) {
+      await _animeDoc(key).collection('comments').add({
+        'uid': _uid,
+        'nickname': nickname,
+        'avatar': avatar.startsWith('data:') ? '' : avatar,
+        'text': text.trim(),
+        'createdAt': NovaField.serverTimestamp(),
+      });
+      return;
     }
 
     final box = await _box();
     final rawList = (box.get("social_comments_$key") as List?) ?? [];
-    final newList = List<Map<String, dynamic>>.from(rawList.map((e) => Map<String, dynamic>.from(e as Map)));
+    final newList = List<Map<String, dynamic>>.from(
+      rawList.map((e) => Map<String, dynamic>.from(e as Map)),
+    );
 
     final newComment = SocialComment(
       id: "comment_${DateTime.now().millisecondsSinceEpoch}",
       uid: _uid ?? "local",
       nickname: nickname,
-      avatar: _avatar.startsWith('data:') ? '' : _avatar,
+      avatar: avatar.startsWith('data:') ? '' : avatar,
       text: text.trim(),
       createdAt: DateTime.now(),
     );
@@ -386,10 +1414,15 @@ class SocialService {
     await box.put("social_comments_$key", newList);
 
     if (_commentControllers.containsKey(key)) {
-      final comments = newList
-          .map((e) => SocialComment.fromMap(e, (e['id'] ?? '').toString()))
-          .toList()
-        ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+      final comments =
+          newList
+              .map((e) => SocialComment.fromMap(e, (e['id'] ?? '').toString()))
+              .toList()
+            ..sort(
+              (a, b) => (b.createdAt ?? DateTime(0)).compareTo(
+                a.createdAt ?? DateTime(0),
+              ),
+            );
       _commentControllers[key]!.add(comments);
     }
   }

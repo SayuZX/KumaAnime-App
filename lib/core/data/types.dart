@@ -14,8 +14,7 @@ class SettingsModal {
 
   final bool? enableMegaSkip;
 
-
-  /// Error display errors as snackbars [defaults to false]
+  /// Show detailed errors as in-app notifications (defaults to false).
   final bool? showErrors;
 
   /// Enable pre-release update notifications [defaults to false]
@@ -27,7 +26,7 @@ class SettingsModal {
   /// Preferred quality for the player [defaults to 720p]
   final String? preferredQuality; // 1080p | 720p |480p | 360p as string
 
-  /// The trasparency of the homescreen navbar 
+  /// The trasparency of the homescreen navbar
   final double? navbarTranslucency; //value from 0 to 1
 
   /// Enable faster downloads using increased batch size [defaults to false]
@@ -38,6 +37,8 @@ class SettingsModal {
 
   /// App's dark mode state [defaults to true]
   final bool? darkMode;
+
+  final String? themeMode;
 
   /// Use material you theming (just the pallette) [defaults to false]
   final bool? materialTheme;
@@ -57,7 +58,7 @@ class SettingsModal {
   /// Download items one by one instead of parallel downloads [defaults to false]
   final bool? useQueuedDownloads;
 
-  /// Use frameless window (Windows only, not used rn) 
+  /// Use frameless window (Windows only, not used rn)
   final bool? useFramelessWindow;
 
   /// Enable double tap to skip in player (Not available for desktops) [defaults to true]
@@ -88,9 +89,14 @@ class SettingsModal {
   final String? locale;
 
   final int? accentColorValue;
+  final String? accentTheme;
+  final double? filmGridScale;
+  final int? filmGridColumns;
   final String? fontFamily;
   final double? textScale;
   final bool? reduceMotion;
+  final double? animationIntensity;
+  final bool? autoReduceOnLowBattery;
   final String? listLayout;
   final String? seekbarStyle;
   final double? cardScale;
@@ -134,6 +140,7 @@ class SettingsModal {
     this.fasterDownloads,
     this.preferredProvider,
     this.darkMode,
+    this.themeMode,
     this.materialTheme,
     this.isDev,
     this.downloadPath,
@@ -151,9 +158,14 @@ class SettingsModal {
     this.useOldNavbar,
     this.locale,
     this.accentColorValue,
+    this.accentTheme,
+    this.filmGridScale,
+    this.filmGridColumns,
     this.fontFamily,
     this.textScale,
     this.reduceMotion,
+    this.animationIntensity,
+    this.autoReduceOnLowBattery,
     this.listLayout,
     this.seekbarStyle,
     this.cardScale,
@@ -199,9 +211,11 @@ class SettingsModal {
       fasterDownloads: map['fasterDownloads'] ?? false,
       preferredProvider: map['preferredProvider'] ?? null,
       darkMode: map['darkMode'] ?? true,
+      themeMode: map['themeMode'],
       materialTheme: map['materialTheme'] ?? false,
       isDev: map['isDev'] ?? false,
-      downloadPath: map['downloadPath'], // No default value since we can assign them at runtime according to OS
+      downloadPath: map[
+          'downloadPath'], // No default value since we can assign them at runtime according to OS
       database: DatabaseFromString.getDb(map['database'] ?? "anilist"),
       enableSuperSpeeds: map['enableSuperSpeeds'] ?? false,
       useQueuedDownloads: map['useQueuedDownloads'] ?? false,
@@ -216,9 +230,15 @@ class SettingsModal {
       useOldNavbar: map['useOldNavbar'] ?? false,
       locale: map['locale'] ?? 'en',
       accentColorValue: map['accentColorValue'],
+      accentTheme: map['accentTheme'],
+      filmGridScale: (map['filmGridScale'] as num?)?.toDouble() ?? 1.0,
+      filmGridColumns: map['filmGridColumns'] ?? 2,
       fontFamily: map['fontFamily'] ?? 'NotoSans',
       textScale: (map['textScale'] as num?)?.toDouble() ?? 1.0,
       reduceMotion: map['reduceMotion'] ?? false,
+      animationIntensity:
+          (map['animationIntensity'] as num?)?.toDouble() ?? 1.0,
+      autoReduceOnLowBattery: map['autoReduceOnLowBattery'] ?? true,
       listLayout: map['listLayout'] ?? 'grid',
       seekbarStyle: map['seekbarStyle'] ?? 'standard',
       cardScale: (map['cardScale'] as num?)?.toDouble() ?? 1.0,
@@ -236,7 +256,9 @@ class SettingsModal {
       maxCacheSizeMb: map['maxCacheSizeMb'] ?? 512,
       autoClearCacheOnExit: map['autoClearCacheOnExit'] ?? false,
       showAdultContent: map['showAdultContent'] ?? false,
-      blockedGenres: (map['blockedGenres'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      blockedGenres:
+          (map['blockedGenres'] as List?)?.map((e) => e.toString()).toList() ??
+              [],
       highContrast: map['highContrast'] ?? false,
       touchTargetScale: (map['touchTargetScale'] as num?)?.toDouble() ?? 1.0,
       hapticFeedback: map['hapticFeedback'] ?? true,
@@ -271,6 +293,7 @@ class SettingsModal {
       'fasterDownloads': fasterDownloads,
       'preferredProvider': preferredProvider,
       'darkMode': darkMode,
+      'themeMode': themeMode,
       'materialTheme': materialTheme,
       'isDev': isDev,
       'downloadPath': downloadPath,
@@ -288,9 +311,14 @@ class SettingsModal {
       'useOldNavbar': useOldNavbar,
       'locale': locale,
       'accentColorValue': accentColorValue,
+      'accentTheme': accentTheme,
+      'filmGridScale': filmGridScale,
+      'filmGridColumns': filmGridColumns,
       'fontFamily': fontFamily,
       'textScale': textScale,
       'reduceMotion': reduceMotion,
+      'animationIntensity': animationIntensity,
+      'autoReduceOnLowBattery': autoReduceOnLowBattery,
       'listLayout': listLayout,
       'seekbarStyle': seekbarStyle,
       'cardScale': cardScale,
@@ -335,8 +363,9 @@ class UserPreferencesModal {
   factory UserPreferencesModal.fromMap(Map<dynamic, dynamic> map) {
     return UserPreferencesModal(
       episodesViewMode: getViewModeEnum(map['episodesViewMode'] ?? 0),
-      subtitleSettings:
-          map['subtitleSettings'] != null ? SubtitleSettings.fromMap(map['subtitleSettings']) : SubtitleSettings(),
+      subtitleSettings: map['subtitleSettings'] != null
+          ? SubtitleSettings.fromMap(map['subtitleSettings'])
+          : const SubtitleSettings(),
       preferDubs: map['preferDubs'] ?? false,
       searchPageListMode: map['searchPageListMode'] ?? false,
     );
@@ -347,90 +376,95 @@ class UserPreferencesModal {
       episodesViewMode: EpisodeViewModes.list,
       preferDubs: false,
       searchPageListMode: false,
-      subtitleSettings: SubtitleSettings(),
+      subtitleSettings: const SubtitleSettings(),
     );
   }
 
   Map<dynamic, dynamic> toMap() {
     return {
-      'episodesViewMode': episodesViewMode != null ? getViewModeIndex(episodesViewMode!) : null,
+      'episodesViewMode':
+          episodesViewMode != null ? getViewModeIndex(episodesViewMode!) : null,
       'subtitleSettings': subtitleSettings?.toMap(),
       'preferDubs': preferDubs,
       'searchPageListMode': searchPageListMode,
     };
   }
 
+  // The persisted order predates the enum's declaration order.
+  static const _viewModes = [
+    EpisodeViewModes.list,
+    EpisodeViewModes.grid,
+    EpisodeViewModes.tile,
+  ];
+
   static EpisodeViewModes getViewModeEnum(int modeIndex) {
-    switch (modeIndex) {
-      case 0:
-        return EpisodeViewModes.list;
-      case 1:
-        return EpisodeViewModes.grid;
-      case 2:
-        return EpisodeViewModes.tile;
-      default:
-        throw Exception("Unknown index for episode view mode enum");
+    if (modeIndex < 0 || modeIndex >= _viewModes.length) {
+      throw Exception('Unknown index for episode view mode enum');
     }
+    return _viewModes[modeIndex];
   }
 
-  static int getViewModeIndex(EpisodeViewModes mode) {
-    switch (mode) {
-      case EpisodeViewModes.tile:
-        return 2;
-      case EpisodeViewModes.grid:
-        return 1;
-      case EpisodeViewModes.list:
-        return 0;
-    }
-  }
+  static int getViewModeIndex(EpisodeViewModes mode) => _viewModes.indexOf(mode);
 }
 
 class AnimeSpecificPreference {
-  final Map? lastWatchDuration;
   final String? manualSearchQuery;
   final String? preferredProvider;
+  final String? sourceAnimeId;
+  final String? sourceAnimeTitle;
+  final String? sourceAnimeProvider;
 
   AnimeSpecificPreference({
-    this.lastWatchDuration,
     this.manualSearchQuery,
     this.preferredProvider,
+    this.sourceAnimeId,
+    this.sourceAnimeTitle,
+    this.sourceAnimeProvider,
   });
 
   @override
   String toString() =>
-      'AnimeSpecificPreference(lastWatchDuration: $lastWatchDuration, manualSearchQuery: $manualSearchQuery, preferredProvider: $preferredProvider)';
+      'AnimeSpecificPreference(manualSearchQuery: $manualSearchQuery, preferredProvider: $preferredProvider, sourceAnimeId: $sourceAnimeId, sourceAnimeTitle: $sourceAnimeTitle, sourceAnimeProvider: $sourceAnimeProvider)';
 
   AnimeSpecificPreference copyWith({
-    Map? lastWatchDuration,
     String? manualSearchQuery,
     String? preferredProvider,
+    String? sourceAnimeId,
+    String? sourceAnimeTitle,
+    String? sourceAnimeProvider,
   }) {
     return AnimeSpecificPreference(
-      lastWatchDuration: lastWatchDuration ?? this.lastWatchDuration,
       manualSearchQuery: manualSearchQuery ?? this.manualSearchQuery,
       preferredProvider: preferredProvider ?? this.preferredProvider,
+      sourceAnimeId: sourceAnimeId ?? this.sourceAnimeId,
+      sourceAnimeTitle: sourceAnimeTitle ?? this.sourceAnimeTitle,
+      sourceAnimeProvider: sourceAnimeProvider ?? this.sourceAnimeProvider,
     );
   }
 
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
-      'lastWatchDuration': lastWatchDuration,
       'manualSearchQuery': manualSearchQuery,
       'preferredProvider': preferredProvider,
+      'sourceAnimeId': sourceAnimeId,
+      'sourceAnimeTitle': sourceAnimeTitle,
+      'sourceAnimeProvider': sourceAnimeProvider,
     };
   }
 
   factory AnimeSpecificPreference.fromMap(Map<String, dynamic> map) {
     return AnimeSpecificPreference(
-      lastWatchDuration:
-          map['lastWatchDuration'] != null ? Map.from(map['lastWatchDuration'] as Map<dynamic, dynamic>) : null,
-      manualSearchQuery: map['manualSearchQuery'] != null ? map['manualSearchQuery'] as String : null,
-      preferredProvider: map['preferredProvider'] != null ? map['preferredProvider'] as String : null,
+      manualSearchQuery: map['manualSearchQuery'] as String?,
+      preferredProvider: map['preferredProvider'] as String?,
+      sourceAnimeId: map['sourceAnimeId'] as String?,
+      sourceAnimeTitle: map['sourceAnimeTitle'] as String?,
+      sourceAnimeProvider: map['sourceAnimeProvider'] as String?,
     );
   }
 
   String toJson() => json.encode(toMap());
 
   factory AnimeSpecificPreference.fromJson(String source) =>
-      AnimeSpecificPreference.fromMap(json.decode(source) as Map<String, dynamic>);
+      AnimeSpecificPreference.fromMap(
+          json.decode(source) as Map<String, dynamic>);
 }

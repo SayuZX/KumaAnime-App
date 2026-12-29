@@ -1,31 +1,202 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/services.dart';
+import 'package:kumaanime/core/app/batteryMonitorService.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/data/theme.dart';
-import 'package:kumaanime/ui/theme/themes.dart';
-import 'package:kumaanime/ui/theme/types.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/core/data/settings.dart';
+import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/ui/theme/app_theme.dart';
+import 'package:kumaanime/core/ui/theme/app_theme_mode.dart';
+import 'package:kumaanime/core/ui/theme/theme_presets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
-// Handles app wide settings (themes, plugin sources etc..)
-class AppProvider with ChangeNotifier {
-  KumaAnimeTheme _theme = appTheme;
+class AppProvider with ChangeNotifier, WidgetsBindingObserver {
+  AppProvider({ThemePreset preset = ThemePreset.nova}) : _preset = preset {
+    WidgetsBinding.instance.addObserver(this);
+    BatteryMonitorService.instance.start();
+    BatteryMonitorService.instance.addListener(justRefresh);
+    _resolveAppearance();
+  }
 
-  bool _isDark = currentUserSettings?.darkMode ?? false;
+  ThemePreset _preset;
+  ThemePreset get preset => _preset;
+  AppThemeMode get mode => AppThemeMode.fromSettings(currentUserSettings);
+  Brightness get _platform =>
+      WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  bool get isDark => appTheme.isDark;
+  bool get dynamicColors => currentUserSettings?.materialTheme == true;
+  String get fontFamily => currentUserSettings?.fontFamily ?? 'NotoSans';
+  int _appearanceRevision = 0;
+  int get appearanceRevision => _appearanceRevision;
+  late ThemeData _materialTheme;
+  ThemeData get materialTheme => _materialTheme;
+  ColorScheme? _dynamicLight;
+  ColorScheme? _dynamicDark;
+  bool _requestedDynamic = false;
+  bool _disposed = false;
 
-  KumaAnimeTheme get theme => _theme;
+  @override
+  void dispose() {
+    _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    BatteryMonitorService.instance.removeListener(justRefresh);
+    super.dispose();
+  }
 
-  bool get isDark => _isDark;
+  @override
+  void didChangePlatformBrightness() {
+    if (mode != AppThemeMode.system || _platform == appTheme.scheme.brightness)
+      return;
+    _applyAppearance();
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() => justRefresh();
+
+  void _resolveAppearance() {
+    if (currentUserSettings?.materialTheme == true && !_requestedDynamic) {
+      _requestedDynamic = true;
+      unawaited(_loadDynamicColors());
+    }
+    appTheme = _preset.resolve(
+      currentUserSettings,
+      _platform,
+      dynamicLight: _dynamicLight,
+      dynamicDark: _dynamicDark,
+    );
+    _materialTheme = AppTheme.build(appTheme);
+  }
+
+  Future<void> _loadDynamicColors() async {
+    try {
+      final palette = await DynamicColorPlugin.getCorePalette();
+      if (palette != null) {
+        _dynamicLight = palette.toColorScheme();
+        _dynamicDark = palette.toColorScheme(brightness: Brightness.dark);
+      } else {
+        final seed = await DynamicColorPlugin.getAccentColor();
+        if (seed == null) return;
+        _dynamicLight = ColorScheme.fromSeed(seedColor: seed);
+        _dynamicDark = ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: Brightness.dark,
+        );
+      }
+    } on PlatformException {
+      _requestedDynamic = false;
+      return;
+    }
+    if (currentUserSettings?.materialTheme == true) _applyAppearance();
+  }
+
+  void _applyAppearance() {
+    if (_disposed) return;
+    _resolveAppearance();
+    _appearanceRevision++;
+    notifyListeners();
+  }
+
+  Future<void> applyThemeMode(
+    AppThemeMode next, {
+    bool blackInSystem = false,
+  }) async {
+    await Settings().writeSettings(
+      next.preference(_platform, blackInSystem: blackInSystem),
+    );
+    _applyAppearance();
+  }
+
+  Future<void> setDynamicColors(bool enabled) async {
+    await Settings().writeSettings(SettingsModal(materialTheme: enabled));
+    _applyAppearance();
+  }
+
+  static const _accentKeys = ['accentColorValue', 'accentTheme'];
+
+  Future<void> applyTheme(ThemePreset preset) async {
+    await Settings().writeSettings(
+      SettingsModal(materialTheme: false),
+      reset: _accentKeys,
+      themeId: preset.id,
+    );
+    _preset = preset;
+    _applyAppearance();
+  }
+
+  Future<void> applyAccentTheme(String id) async {
+    await Settings().writeSettings(
+      SettingsModal(accentTheme: id, materialTheme: false),
+      reset: _accentKeys,
+    );
+    _applyAppearance();
+  }
+
+  Future<void> applyAccentColor(int argb) async {
+    await Settings().writeSettings(
+      SettingsModal(accentColorValue: argb, materialTheme: false),
+      reset: _accentKeys,
+    );
+    _applyAppearance();
+  }
+
+  Future<void> resetAppearance() async {
+    await Settings().writeSettings(
+      AppThemeMode.dark.preference(_platform),
+      themeId: ThemePreset.nova.id,
+      reset: const [
+        ..._accentKeys,
+        'materialTheme',
+        'fontFamily',
+        'textScale',
+        'reduceMotion',
+        'animationIntensity',
+        'autoReduceOnLowBattery',
+        'listLayout',
+        'cardScale',
+        'heroBlur',
+        'filmGridScale',
+        'filmGridColumns',
+        'navbarTranslucency',
+        'useOldNavbar',
+        'nativeTitle',
+      ],
+    );
+    _preset = ThemePreset.nova;
+    _applyAppearance();
+  }
+
+  Future<void> updateAppearance(SettingsModal change) async {
+    await Settings().writeSettings(change);
+    if (_disposed) return;
+    if (change.fontFamily != null ||
+        change.reduceMotion != null ||
+        change.animationIntensity != null ||
+        change.autoReduceOnLowBattery != null) {
+      _materialTheme = AppTheme.build(appTheme);
+    }
+    _appearanceRevision++;
+    notifyListeners();
+  }
+
+  void justRefresh() {
+    if (_disposed) return;
+    _materialTheme = AppTheme.build(appTheme);
+    _appearanceRevision++;
+    notifyListeners();
+  }
 
   bool _isFullScreen = false;
 
   bool get isFullScreen => _isFullScreen;
 
-  String _windowTitle = "Kuma Anime";
+  String _windowTitle = appName;
 
   String get windowTitle => _windowTitle;
 
-  Color? _titleBarColor = null;
+  Color? _titleBarColor;
 
   Color? get titleBarColor => _titleBarColor;
 
@@ -49,64 +220,10 @@ class AppProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  Color _accentFor(Color fallback) {
-    final value = currentUserSettings?.accentColorValue;
-    return value != null ? Color(value) : fallback;
-  }
-
-  set theme(KumaAnimeTheme selectedTheme) {
-    _theme = selectedTheme;
-
-    final dark = currentUserSettings?.darkMode ?? true;
-    final accent = _accentFor(selectedTheme.accentColor);
-
-    appTheme = dark ? darkThemeFor(accent, selectedTheme.onAccent) : lightThemeFor(accent, selectedTheme.onAccent);
-
-    if (dark && (currentUserSettings?.amoledBackground ?? false)) appTheme.backgroundColor = Colors.black;
-
-    notifyListeners();
-  }
-
-  set isDark(bool dark) {
-    _isDark = dark;
-  }
-
   /// Set the title bar color (only works on windows)
   /// If null, default system color is used
   void setTitlebarColor(Color? color) {
     _titleBarColor = color;
-    notifyListeners();
-  }
-
-  void applyTheme(KumaAnimeTheme t) {
-    theme = t;
-  }
-
-  Future<void> applyThemeMode(bool dark) async {
-    isDark = dark;
-    final themeId = await getTheme();
-    final theme = availableThemes.firstWhere((thm) => thm.id == themeId, orElse: () => availableThemes[0]);
-
-    if (dark) {
-      appTheme = darkThemeFor(_accentFor(theme.theme.accentColor), theme.theme.onAccent);
-      if (currentUserSettings?.amoledBackground ?? false) appTheme.backgroundColor = Colors.black;
-    } else {
-      final accent = Color.alphaBlend(Colors.black.withValues(alpha: 0.16), theme.lightVariant.accentColor);
-      appTheme = lightThemeFor(accent, theme.lightVariant.onAccent);
-      appTheme.accentColor = _accentFor(accent);
-    }
-
-    notifyListeners();
-  }
-
-  /// Refresh the root Widget tree
-  void justRefresh() {
-    notifyListeners();
-  }
-
-  void applyAccentColor(int? argb) {
-    if (argb == null) return;
-    appTheme.accentColor = Color(argb);
     notifyListeners();
   }
 

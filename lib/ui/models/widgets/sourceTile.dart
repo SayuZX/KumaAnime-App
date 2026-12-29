@@ -1,6 +1,6 @@
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SourceTile extends StatefulWidget {
   final VideoStream source;
@@ -19,6 +19,7 @@ class _SourceTileState extends State<SourceTile> {
   bool hovered = false;
   @override
   Widget build(BuildContext context) {
+    final palette = context.appColors;
     return Padding(
       padding: EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -36,10 +37,10 @@ class _SourceTileState extends State<SourceTile> {
           duration: Duration(milliseconds: 100),
           padding: EdgeInsets.symmetric(vertical: 14, horizontal: 20),
           decoration: BoxDecoration(
-            color: hovered ? appTheme.backgroundSubColor.withAlpha(242) : appTheme.backgroundSubColor,
+            color: hovered ? palette.layerAlt : palette.layer,
             borderRadius: BorderRadius.circular(15),
             border: Border.all(
-              color: hovered ? appTheme.accentColor.withAlpha(178) : Colors.transparent,
+              color: hovered ? palette.accent.withAlpha(178) : Colors.transparent,
               width: 1.5,
             ),
             boxShadow: [
@@ -52,7 +53,7 @@ class _SourceTileState extends State<SourceTile> {
           ),
           child: Row(
             children: [
-              Icon(Icons.video_library_rounded, color: appTheme.accentColor, size: 24),
+              Icon(Icons.video_library_rounded, color: palette.accent, size: 24),
               SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -63,7 +64,7 @@ class _SourceTileState extends State<SourceTile> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: appTheme.textMainColor,
+                        color: palette.text,
                       ),
                     ),
                     SizedBox(height: 4),
@@ -71,13 +72,13 @@ class _SourceTileState extends State<SourceTile> {
                       "${widget.source.quality} ${widget.source.backup ? '• Backup' : ''}",
                       style: TextStyle(
                         fontSize: 14,
-                        color: appTheme.textSubColor,
+                        color: palette.textSub,
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: appTheme.textSubColor),
+              Icon(Icons.chevron_right, color: palette.textSub),
             ],
           ),
         ),

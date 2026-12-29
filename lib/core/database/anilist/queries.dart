@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/data/secureStorage.dart';
 import 'package:kumaanime/core/database/anilist/anilist.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
+import 'package:kumaanime/core/database/jikan/jikan.dart';
 import 'package:kumaanime/core/commons/enums.dart';
 
 class AnilistQueries {
@@ -92,6 +93,7 @@ class AnilistQueries {
             description
             source
             type
+            format
             episodes
             status
             nextAiringEpisode {
@@ -182,6 +184,7 @@ class AnilistQueries {
       mediaListEntry {
         id
         status
+        progress
       }
     }
   }
@@ -208,7 +211,12 @@ class AnilistQueries {
   }
 }''';
     final String? token = await getSecureVal(SecureStorageKey.anilistToken);
-    final res = await Anilist().fetchQuery(query, null, token: token);
+    late final dynamic res;
+    try {
+      res = await Anilist().fetchQuery(query, null, token: token);
+    } on AnilistApiException {
+      return Jikan().getRecommendedAnimes();
+    }
     final recommendations = res['Page']['recommendations'];
     List<AnilistRecommendations> recommendationList = [];
     for (final item in recommendations) {

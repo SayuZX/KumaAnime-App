@@ -4,45 +4,92 @@ import 'dart:io';
 import 'package:kumaanime/core/app/values.dart';
 import 'package:app_links/app_links.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
-import 'package:desktop_webview_window/desktop_webview_window.dart';
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-// import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'package:kumaanime/core/app/desktopStorageMigration.dart';
+import 'package:kumaanime/core/app/emojiFontService.dart';
+import 'package:kumaanime/core/app/runtimeKeys.dart';
+import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/core/messages/callService.dart';
+import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
+import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
+import 'package:kumaanime/features/content/tracking/tracking.dart'
+    show ContentTracking;
+import 'package:kumaanime/features/content/downloads/downloads.dart'
+    show ContentDownloads;
+import 'package:kumaanime/features/content/browse/browse.dart'
+    show NovaContentDetailPage;
+import 'package:kumaanime/features/nchat/calls/widgets/call_session_host.dart';
+import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/media/media_session.dart';
+import 'package:kumaanime/features/nchat/profile/profile.dart';
+import 'package:kumaanime/features/nchat/quests/quests.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/settings/security/protection.dart';
+import 'package:kumaanime/features/nchat/settings/security/totp.dart';
+import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
+import 'package:kumaanime/core/messages/nchatAccountService.dart';
+import 'package:kumaanime/core/messages/nchatPrefsService.dart';
+import 'package:kumaanime/core/messages/nchatService.dart';
+import 'package:kumaanime/core/social/clanModels.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidClanInvitePage.dart';
+import 'package:kumaanime/features/nchat/nchat.dart' show openSpaceLink;
+import 'package:kumaanime/core/messages/messageNotifier.dart';
+import 'package:kumaanime/core/messages/callModels.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidCallPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidIncomingCallPage.dart';
+import 'package:kumaanime/features/requests/requests.dart' show RequestNotifier;
 import 'package:kumaanime/core/auth/repositories/auth_repository_impl.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
-import 'package:kumaanime/core/auth/services/auth0_service.dart';
 
 import 'package:kumaanime/core/anime/providers/animeonsen.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/app/version.dart';
+import 'package:kumaanime/core/data/downloadHistory.dart';
+import 'package:kumaanime/core/data/resumeSession.dart';
 import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/data/settings.dart';
 import 'package:kumaanime/core/data/theme.dart';
 import 'package:kumaanime/core/security/securityInit.dart';
+import 'package:kumaanime/core/monetization/referralService.dart';
+import 'package:kumaanime/core/monetization/remoteFlags.dart';
+import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/notification.dart';
 import 'package:kumaanime/ui/models/widgets/kumaSecureWidget.dart';
 import 'package:kumaanime/ui/models/widgets/themeTransition.dart';
+import 'package:kumaanime/core/audio/fx/audioFxService.dart';
+import 'package:kumaanime/core/notifications/newsNotificationService.dart';
+import 'package:kumaanime/core/notifications/pushNotificationService.dart';
+import 'package:kumaanime/core/services/watchQuotaService.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
 import 'package:kumaanime/ui/models/providers/audio_provider.dart';
 import 'package:kumaanime/ui/models/providers/mainNavProvider.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/ui/android/pages/account/friendRequestListener.dart';
 import 'package:kumaanime/ui/models/sources.dart';
 import 'package:kumaanime/ui/models/widgets/appWrapper.dart';
 import 'package:kumaanime/ui/pages/info.dart';
+import 'package:kumaanime/ui/models/playerControllers/fvp.dart';
 import 'package:kumaanime/ui/pages/mainNav.dart';
-import 'package:kumaanime/ui/theme/lime.dart';
-import 'package:kumaanime/ui/theme/themes.dart';
-import 'package:kumaanime/ui/theme/types.dart';
+import 'package:kumaanime/ui/android/shell/androidShell.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/settings/controllers/settings_cache_policy.dart';
+import 'package:kumaanime/features/startup/startup.dart';
+import 'package:kumaanime/core/music/musicController.dart';
 import 'package:fvp/fvp.dart' as fvp;
 
 class _HttpOverrides extends HttpOverrides {
@@ -53,52 +100,218 @@ class _HttpOverrides extends HttpOverrides {
   }
 }
 
+final _notifications = NotificationRouter(KumaAnime.navigatorKey);
+
+void _applyEdgeToEdge() {
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: false,
+    ),
+  );
+}
+
 void main(List<String> args) async {
-  try {
-    if (runWebViewTitleBarWidget(args)) {
-      return;
-    }
+  final startupWatch = Stopwatch()..start();
+  WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isIOS) await NotificationController.bindAppleActions();
+  if (Platform.isAndroid || Platform.isIOS) {
+    FirebaseMessaging.onBackgroundMessage(kumaBackgroundMessageHandler);
+  }
 
-    WidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = _HttpOverrides();
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    Logs.app.log("[ERROR] ${details.exceptionAsString()}");
+  };
+  WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
+    Logs.app.log("[ERROR] ${error.toString()}");
+    return true;
+  };
+  _applyEdgeToEdge();
 
-    // Initialize security layer first
+  runApp(
+    _StartupBootstrap(
+      startupWatch: startupWatch,
+      warm: Platform.isAndroid && args.contains('--nova-warm'),
+    ),
+  );
+}
+
+class _StartupBootstrap extends StatefulWidget {
+  const _StartupBootstrap({required this.startupWatch, required this.warm});
+
+  final Stopwatch startupWatch;
+  final bool warm;
+
+  @override
+  State<_StartupBootstrap> createState() => _StartupBootstrapState();
+}
+
+class _StartupBootstrapState extends State<_StartupBootstrap> {
+  static const _startupTimeout = Duration(seconds: 15);
+
+  final _revealed = Completer<void>();
+  bool _ready = false;
+  ThemePreset? _initialPreset;
+  Object? _error;
+  bool _retrying = false;
+  int _attempt = 0;
+  AuthProvider? _authProvider;
+  (String?, bool)? _identity;
+  int _revision = 0;
+
+  void _sessionChanged() {
+    final auth = _authProvider;
+    if (auth == null || auth.isRestoring) return;
+    final next = (auth.user?.uid, auth.isAnonymous);
+    if (next == _identity) return;
+    _identity = next;
+    final revision = ++_revision;
+    MessageNotifier.instance.stop();
+    RequestNotifier.instance.stop();
+    CallService.instance.stop();
+    NChatService.instance.reset();
+    MediaSession.instance.detach();
+    NChatSettings.instance.detach();
+    unawaited(_restartAccountServices(revision));
+  }
+
+  Future<void> _restartAccountServices(int revision) async {
     try {
-      await SecurityInit.initialize();
-      Logs.app.log('[STARTUP] Security layer initialized');
-    } catch (e) {
-      Logs.app.log('[STARTUP] Security initialization failed: $e');
-      if (!kDebugMode) {
-        // In release mode, exit if security init fails
-        throw Exception('Security initialization failed');
+      await SocialService.instance.init();
+      if (!mounted || revision != _revision) return;
+      await _restoreNChat();
+      if (!mounted || revision != _revision) return;
+      MediaSession.instance.start(KumaAnime.navigatorKey,_revealed.future);
+      AndroidShell.shellKey.currentState?.refreshNChatNav();
+      _notifications.start();
+      await CallService.instance.start();
+    } on Exception catch (error) {
+      Logs.app.log('[SESSION] Account services failed: ${error.runtimeType}');
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _initialize();
+  }
+
+  @override
+  void dispose() {
+    _revision++;
+    MediaSession.instance.detach();
+    _authProvider?.removeListener(_sessionChanged);
+    _authProvider?.dispose();
+    RequestNotifier.instance.stop();
+    super.dispose();
+  }
+
+  Future<void> _initialize() async {
+    if (_retrying) return;
+    final attempt = ++_attempt;
+    if (_error != null) setState(() => _retrying = true);
+
+    try {
+      // This must finish before any dependency opens its own storage path.
+      // Keep it outside the timeout: timing out a copy does not cancel it.
+      if (Platform.isWindows || Platform.isLinux) {
+        await DesktopStorageMigration.initialize();
+      }
+      await _initializeCriticalPath(attempt).timeout(_startupTimeout);
+      if (!mounted || attempt != _attempt) return;
+      setState(() {
+        _ready = true;
+        _error = null;
+        _retrying = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Logs.app.log(
+          '[STARTUP] First app frame rendered in '
+          '${widget.startupWatch.elapsedMilliseconds}ms',
+        );
+        if (!mounted) return;
+        unawaited(
+          _initBackgroundServices(_authProvider, _revealed.future, () {
+            if (!mounted || _authProvider == null) return;
+            _identity = (_authProvider!.user?.uid, _authProvider!.isAnonymous);
+            _authProvider!.addListener(_sessionChanged);
+          }),
+        );
+      });
+    } catch (error, stack) {
+      Logs.app.log('[STARTUP] Critical initialization failed: $error');
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'Nova startup',
+        ),
+      );
+      if (!mounted || attempt != _attempt) return;
+      // A timeout does not cancel the work. Invalidate late completions now,
+      // rather than letting them update the retry screen or the next session.
+      _attempt++;
+      setState(() {
+        _error = error;
+        _retrying = false;
+      });
+    }
+  }
+
+  Future<void> _loadPreferences(int attempt) async {
+    await Hive.initFlutter(!Platform.isAndroid ? 'kumaanime' : null);
+    if (!mounted || attempt != _attempt) return;
+    await Hive.openBox(HiveBox.kumaanime.boxName);
+    if (!mounted || attempt != _attempt) return;
+    await NChatPrefsService.instance.load();
+    final preset = await loadAndAssignSettings(
+      isCurrent: () => mounted && attempt == _attempt,
+    );
+    if (!mounted || attempt != _attempt) return;
+    SettingsCachePolicy.start();
+    setState(() => _initialPreset = preset);
+  }
+
+  Future<void> _initializeCriticalPath(int attempt) async {
+    final securityReady = await SecurityInit.initialize();
+    Logs.app.log('[STARTUP] Security verification: $securityReady');
+
+    // The local preference read starts the settle independently of the
+    // package-info channel. Only the reveal needs every dependency ready.
+    await Future.wait([AppVersion.init(), _loadPreferences(attempt)]);
+    if (!mounted || attempt != _attempt) return;
+    if (Platform.isAndroid) {
+      final firebaseReady = await FirebaseBootstrap.ensureInitialized();
+      if (!mounted || attempt != _attempt) return;
+      if (firebaseReady) {
+        _authProvider?.dispose();
+        _authProvider = AuthProvider(
+          AuthRepositoryImpl(
+            UserRepository(),
+            verifySecondFactor: (resolver) async {
+              final context =
+                  KumaAnime.navigatorKey.currentState?.overlay?.context;
+              return context == null
+                  ? null
+                  : resolveAuthenticator(context, resolver);
+            },
+          ),
+        );
       }
     }
 
-    // Initialise app version instance
-    await AppVersion.init();
-
-    await Hive.initFlutter(!Platform.isAndroid ? 'kumaanime' : null);
-
-    await loadAndAssignSettings();
-
-    AuthProvider? authProvider;
-    if (Platform.isAndroid) {
-      await Firebase.initializeApp();
-
-      final userRepository = UserRepository();
-      final auth0Service = Auth0Service();
-      final authRepository = AuthRepositoryImpl(auth0Service, userRepository);
-      authProvider = AuthProvider(authRepository);
-      await authProvider.initialize();
-    }
-
-    await SocialService.instance.init();
-
     if (!Platform.isAndroid) {
-      fvp.registerWith(options: {
-        'platforms': ['windows', 'linux', 'macos'],
-        'video.decoders': ['MFT:d3d=11', 'D3D11', 'DXVA', 'CUDA', 'FFmpeg', 'dav1d'],
-        'audio.decoders': ['FFmpeg', 'dav1d', 'auto'],
-      });
+      fvp.registerWith(
+        options: {
+          'platforms': ['windows', 'linux', 'macos'],
+          'video.decoders': FvpWrapper.hardwareDecoders,
+        },
+      );
     }
 
     if (Platform.isWindows || Platform.isLinux) {
@@ -107,131 +320,208 @@ void main(List<String> args) async {
         TitleBarStyle.hidden,
         windowButtonVisibility: false,
       );
-
-      // No frameless for now!
-      // if (currentUserSettings?.useFramelessWindow ?? true) await windowManager.setAsFrameless();
-
       await windowManager.setResizable(true);
+    }
+
+    Logs.app.log(
+      '[STARTUP] Critical path ready in '
+      '${widget.startupWatch.elapsedMilliseconds}ms',
+    );
+  }
+
+  void _onRevealed() {
+    _revealed.complete();
+    final overlay = KumaAnime.navigatorKey.currentState?.overlay;
+    if (overlay != null) unawaited(showLaunchPrompts(overlay.context));
+  }
+
+  Color? _openingBackground(BuildContext context) {
+    if (AppThemeMode.fromSettings(currentUserSettings) != AppThemeMode.system) {
+      return appTheme.background;
+    }
+    if (currentUserSettings?.amoledBackground == true &&
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark) {
+      return NovaPalette.amoled.background;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preset = _initialPreset;
+    if (_error == null) {
+      return NovaOpening(
+        ready: _ready,
+        onRevealed: _onRevealed,
+        preferencesReady: preset != null,
+        reduceMotion: widget.warm || _attempt > 1 || AppAnimations.reduce,
+        background: preset == null ? null : _openingBackground(context),
+        child: !_ready
+            ? const SizedBox.expand()
+            : MultiProvider(
+                providers: [
+                  ChangeNotifierProvider(
+                    create: (context) => AppProvider(preset: preset!),
+                  ),
+                  ChangeNotifierProvider(
+                    lazy: false,
+                    create: (_) {
+                      unawaited(DownloadHistory.initBox());
+                      unawaited(ResumeSession.load());
+                      return MainNavProvider()..init();
+                    },
+                  ),
+                  ChangeNotifierProvider(create: (context) => AudioProvider()),
+                  ChangeNotifierProvider(
+                    create: (context) => MusicController(),
+                  ),
+                  ChangeNotifierProvider.value(value: AudioFxService.instance),
+                  if (_authProvider != null)
+                    ChangeNotifierProvider.value(value: _authProvider!),
+                ],
+                child: const KumaSecureWidget(child: KumaAnime()),
+              ),
+      );
+    }
+
+    final platform = MediaQuery.platformBrightnessOf(context);
+    final locale = currentUserSettings?.locale;
+    return StartupFailure(
+      colors:
+          preset?.resolve(currentUserSettings, platform) ??
+          (platform == Brightness.dark ? AppColors.dark : AppColors.light),
+      locale: locale == null ? null : Locale(locale),
+      timedOut: _error is TimeoutException,
+      retrying: _retrying,
+      onRetry: _initialize,
+    );
+  }
+}
+
+Future<void> _initBackgroundServices(
+  AuthProvider? authProvider,
+  Future<void> revealed,
+  VoidCallback onRestored,
+) async {
+  final bgWatch = Stopwatch()..start();
+  try {
+    // Non-blocking asset and font loading
+    unawaited(EmojiFontService.instance.load());
+
+    await RuntimeKeys.load();
+    unawaited(AudioFxService.instance.init());
+
+    final firebaseReady = await FirebaseBootstrap.ensureInitialized();
+    if (Platform.isAndroid && firebaseReady) {
+      if (authProvider != null) {
+        await authProvider.initialize();
+        Logs.app.log(
+          "[STARTUP] Auth restored (guest: ${authProvider.isAnonymous})",
+        );
+      }
+    } else if (firebaseReady) {
+      await FirebaseBootstrap.ensureSignedIn();
+    }
+
+    onRestored();
+    unawaited(WatchQuotaService.instance.init());
+    unawaited(NewsNotificationService.instance.syncSubscription());
+    await SocialService.instance.init();
+    await _restoreNChat();
+    NChatUsage.instance.start();
+    NChatDownloads.instance.start();
+    MediaSession.instance.start(KumaAnime.navigatorKey,revealed);
+    ContentTracking.instance.start();
+    ContentDownloads.instance.start();
+    AndroidShell.shellKey.currentState?.refreshNChatNav();
+    // The OS may present a permission sheet as soon as notifications start.
+    await revealed;
+    await NotificationService().init();
+
+    _notifications.start();
+
+    if (FirebaseBootstrap.supportsMobile && firebaseReady) {
+      CallService.instance.onPresent = (controller) {
+        final incoming =
+            !controller.isCaller && controller.phase == CallPhase.ringing;
+        KumaAnime.navigatorKey.currentState?.push(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (context) => NChatLockGate(
+              child: incoming
+                  ? AndroidIncomingCallPage(call: controller)
+                  : AndroidCallPage(controller: controller),
+            ),
+          ),
+        );
+      };
+      unawaited(
+        CallService.instance.start().then((_) {
+          final pendingCall = CallService.pendingNotificationAction;
+          if (pendingCall == null) return;
+          CallService.pendingNotificationAction = null;
+          unawaited(
+            CallService.instance.handleNotificationAction(
+              pendingCall['action'] ?? '',
+              pendingCall,
+            ),
+          );
+        }),
+      );
+    }
+
+    if (firebaseReady && (Platform.isAndroid || Platform.isIOS)) {
+      await PushNotificationService.instance.start(onOpen: _notifications.open);
+    }
+
+    if (firebaseReady) {
+      await RemoteFlags.instance.init();
+      SubscriptionAccess.instance.start();
+      ReferralService.instance.start();
     }
 
     AnimeOnsen().checkAndUpdateToken();
 
-    await NotificationService().init();
-
-    /// Load sources. we adding inbuilt sources till migrated
     final sm = SourceManager.instance;
-
     sm
       ..addSources(sm.inbuiltSources)
       ..loadProviders(clearBeforeLoading: false);
 
-    HttpOverrides.global = _HttpOverrides();
-
-    // await dotenv.load(fileName: ".env");
-
-    // if (currentUserSettings?.enableDiscordPresence ?? false) {
-    //   await FlutterDiscordRPC.initialize("1362858832266657812");
-    // }
-
-    FlutterError.onError = (details) {
-      FlutterError.presentError(details);
-      Logs.app.log("[ERROR] ${details.exceptionAsString()}");
-    };
-
-    WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
-      Logs.app.log("[ERROR] ${error.toString()}");
-      return true;
-    };
-
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarContrastEnforced: false,
-    ));
-
-    runApp(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(create: (context) => AppProvider()),
-          ChangeNotifierProvider(create: (context) => AudioProvider()),
-          if (authProvider != null)
-            ChangeNotifierProvider.value(value: authProvider),
-        ],
-        child: const KumaSecureWidget(child: KumaAnime()),
-      ),
+    Logs.app.log(
+      '[STARTUP] Background services ready in ${bgWatch.elapsedMilliseconds}ms',
     );
   } catch (err) {
-    // These are critical errors, so we force log them
-    Logs.app.log(err.toString(), addToBuffer: true);
-    Logs.app.log("state: Crashed", addToBuffer: true);
-    await Logs.writeAllLogs();
-
-    print("[CRASH] logged the error to logs folder");
-    rethrow;
+    Logs.app.log('[STARTUP] Background service initialization error: $err');
   }
 }
 
-Future<void> loadAndAssignSettings() async {
-  await Settings().getSettings().then((settings) => {
-        currentUserSettings = settings,
-        Logs.app.log("[STARTUP] Loaded user settings"),
-      });
+Future<void> _restoreNChat() async {
+  await Future.wait([
+    NChatAccountService.instance.load(),
+    ChatService.instance.loadPrefs(),
+  ]);
+  unawaited(RoomDelivery.instance.resume());
+}
 
-  await UserPreferences.getUserPreferences().then((pref) {
-    userPreferences = pref;
-    Logs.app.log("[STARTUP] Loaded user preferences");
-  });
-
-  //load and apply theme
-  await getTheme().then((themeId) {
-    // ignore the themeid limit checks for debug mode
-    if ((themeId > availableThemes.length && !kDebugMode) || themeId < 1) {
-      Logs.app.log(
-          "[STARTUP] Failed to apply theme with ID $themeId, Applying default theme");
-      showToast("Failed to apply theme. Using default theme");
-      setTheme(01);
-      themeId = 01;
-    }
-
-    final darkMode = currentUserSettings!.darkMode!;
-
-    ThemeItem? theme = availableThemes
-        .where((theme) => theme.id == themeId)
-        .toList()
-        .firstOrNull;
-
-    if (theme == null) {
-      // Set default theme incase of any corruptions/issues n stuff
-      theme = LimeZest();
-      Logs.app.log(
-          "[STARTUP] Failed to apply theme with ID $themeId, Applying default theme");
-    }
-
-    if (darkMode) {
-      appTheme = darkThemeFor(theme.theme.accentColor, theme.theme.onAccent);
-      if (currentUserSettings!.amoledBackground ?? false) {
-        appTheme.backgroundColor = Colors.black;
-      }
-    } else {
-      final accent = Color.alphaBlend(
-          Colors.black.withValues(alpha: 0.16), theme.lightVariant.accentColor);
-      appTheme = lightThemeFor(accent, theme.lightVariant.onAccent);
-    }
-
-    final accentOverride = currentUserSettings?.accentColorValue;
-    if (accentOverride != null) appTheme.accentColor = Color(accentOverride);
-
-    Logs.app.log("[STARTUP] Loaded theme of ID $themeId (${theme.name})");
-  });
+Future<ThemePreset> loadAndAssignSettings({bool Function()? isCurrent}) async {
+  final (settings, preferences, preset) = await (
+    Settings().getSettings(),
+    UserPreferences.getUserPreferences(),
+    getTheme(),
+  ).wait;
+  if (isCurrent != null && !isCurrent()) return preset;
+  currentUserSettings = settings;
+  userPreferences = preferences;
+  appTheme = preset.resolve(
+    settings,
+    WidgetsBinding.instance.platformDispatcher.platformBrightness,
+  );
+  Logs.app.log('[STARTUP] Loaded settings and theme ${preset.label}');
+  return preset;
 }
 
 class KumaAnime extends StatefulWidget {
   const KumaAnime({super.key});
-
-  static final GlobalKey<ScaffoldMessengerState> snackbarKey =
-      GlobalKey<ScaffoldMessengerState>();
 
   static final navigatorKey = GlobalKey<NavigatorState>();
   @override
@@ -240,66 +530,65 @@ class KumaAnime extends StatefulWidget {
 
 class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
   StreamSubscription<Uri>? _sub;
-  late AppLinks _appLinks;
+  String? _openingSpace;
 
   @override
   void initState() {
-    listenDeepLinkCall();
+    super.initState();
+    _listenDeepLinks();
 
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       AwesomeNotifications().setListeners(
         onActionReceivedMethod: NotificationController.onActionReceivedMethod,
-        onNotificationCreatedMethod:
-            NotificationController.onNotificationCreatedMethod,
-        onNotificationDisplayedMethod:
-            NotificationController.onNotificationDisplayedMethod,
-        onDismissActionReceivedMethod:
-            NotificationController.onDismissActionReceivedMethod,
       );
     }
 
-    // Monitor security status in production
     if (Platform.isAndroid && !kDebugMode) {
-      _initSecurityMonitoring();
+      SecurityInit.verified.addListener(_verificationChanged);
     }
 
     WidgetsBinding.instance.addObserver(this);
     _applyEdgeToEdge();
-
-    // if (currentUserSettings?.enableDiscordPresence ?? false)
-    // FlutterDiscordRPC.instance.connect(autoRetry: true, retryDelay: Duration(seconds: 10));
-
-    super.initState();
   }
 
-  void _initSecurityMonitoring() {
-    try {
-      SecurityInit.verified.addListener(() {
-        if (!SecurityInit.isVerified) {
-          Logs.app.log('[SECURITY] Security verification failed');
-          // Optionally show warning to user
-          floatingSnackBar(
-              'Security check failed. Some features may be restricted.');
-        }
-      });
-    } catch (e) {
-      Logs.app.log('[SECURITY] Failed to initialize security monitoring: $e');
-    }
+  void _verificationChanged() {
+    if (SecurityInit.isVerified) return;
+    Logs.app.log('[SECURITY] Security verification failed');
+    AppNotification.warning(
+      'Security check failed. Some features may be restricted.',
+    );
   }
 
-  void _applyEdgeToEdge() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarContrastEnforced: false,
-    ));
+  void _refreshAuthProfile() {
+    if (!Platform.isAndroid) return;
+    final auth = KumaAnime.navigatorKey.currentContext?.read<AuthProvider?>();
+    if (auth == null || auth.isAnonymous) return;
+    auth.reloadProfile();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _applyEdgeToEdge();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _applyEdgeToEdge();
+        MessageNotifier.instance.start();
+        final push = PushNotificationService.instance;
+        unawaited(push.flushPendingOpen());
+        unawaited(push.refreshRegistration());
+        _refreshAuthProfile();
+        NChatSettings.instance.resume();
+        if (ChatService.instance.available)
+          unawaited(RoomDelivery.instance.resume());
+      case AppLifecycleState.paused ||
+          AppLifecycleState.hidden ||
+          AppLifecycleState.detached:
+        MessageNotifier.instance.stop();
+        if (state == AppLifecycleState.detached &&
+            FirebaseBootstrap.supportsMobile)
+          CallService.instance.stop();
+      case AppLifecycleState.inactive:
+        break;
+    }
     super.didChangeAppLifecycleState(state);
   }
 
@@ -307,198 +596,217 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
-
-    // Cleanup security manager
-    try {
-      if (Platform.isAndroid) {
-        // SecurityManager cleanup if needed
-      }
-    } catch (e) {
-      Logs.app.log('[DISPOSE] Security cleanup failed: $e');
-    }
-
-    // if (currentUserSettings?.enableDiscordPresence ?? false) {
-    //   FlutterDiscordRPC.instance.clearActivity();
-    //   FlutterDiscordRPC.instance.disconnect();
-    //   FlutterDiscordRPC.instance.dispose();
-    // }
+    if (Platform.isAndroid && !kDebugMode)
+      SecurityInit.verified.removeListener(_verificationChanged);
     super.dispose();
   }
 
-  void listenDeepLinkCall() {
-    _appLinks = AppLinks();
-    _sub = _appLinks.uriLinkStream.listen((uri) {
-      if (uri.scheme == "kumaanime") {
-        Logs.app.log("Invoked DeepLink uri: ${uri.toString()}");
-        String host = uri.host;
-        switch (host) {
-          case "info":
-            {
-              final id = int.tryParse(uri.queryParameters['id'] ?? "nothing");
-              if (id != null) {
-                KumaAnime.navigatorKey.currentState?.push(
-                      MaterialPageRoute(
-                        builder: (context) => AppWrapper(
-                          firstPage: Info(id: id),
-                        ),
-                      ),
-                    ) ??
-                    Logs.app.log('[DEEPLINK] Navigation failed for id: $id');
-                break;
-              }
-            }
-          default:
-            floatingSnackBar("BAD-DEEPLINK: Host $host not recognized!");
-        }
-      }
-    });
+  Future<void> _listenDeepLinks() async {
+    final links = AppLinks();
+    _sub = links.uriLinkStream.listen(_handleDeepLink);
+    try {
+      final uri = await links.getInitialLink();
+      if (mounted && uri != null) _handleDeepLink(uri);
+    } on PlatformException catch (error) {
+      Logs.app.log('[DEEPLINK] Initial link unavailable: ${error.code}');
+    } on MissingPluginException {
+      return;
+    }
   }
 
-  // This widget is the root of *my* application.
-  @override
-  Widget build(BuildContext context) {
-    return DynamicColorBuilder(
-      builder: (lightScheme, darkScheme) {
-        late KumaAnimeTheme scheme;
-
-        //just checks for dark mode and sets the appTheme variable with suitable theme
-        if (currentUserSettings?.darkMode ?? true) {
-          scheme = KumaAnimeTheme(
-            accentColor: darkScheme?.primary ?? appTheme.accentColor,
-            backgroundColor: (currentUserSettings?.amoledBackground ?? false)
-                ? Colors.black
-                : darkScheme?.surface ?? appTheme.backgroundColor,
-            backgroundSubColor:
-                darkScheme?.secondaryContainer ?? appTheme.backgroundSubColor,
-            textMainColor: darkScheme?.onSurface ?? appTheme.textMainColor,
-            textSubColor: darkScheme?.onSurfaceVariant ?? appTheme.textSubColor,
-            modalSheetBackgroundColor:
-                darkScheme?.surface ?? appTheme.modalSheetBackgroundColor,
-            onAccent: darkScheme?.onPrimary ?? appTheme.onAccent,
-          );
-        } else {
-          scheme = KumaAnimeTheme(
-            accentColor: lightScheme?.primary ?? appTheme.accentColor,
-            backgroundColor: lightScheme?.surface ?? appTheme.accentColor,
-            backgroundSubColor:
-                lightScheme?.secondaryContainer ?? appTheme.backgroundSubColor,
-            textMainColor: lightScheme?.onSurface ?? appTheme.textMainColor,
-            textSubColor:
-                lightScheme?.onSurfaceVariant ?? appTheme.textSubColor,
-            modalSheetBackgroundColor:
-                lightScheme?.surface ?? appTheme.modalSheetBackgroundColor,
-            onAccent: lightScheme?.onPrimary ?? appTheme.onAccent,
-          );
-        }
-
-        if (currentUserSettings?.materialTheme ?? false) {
-          appTheme = scheme;
-          // print("[THEME] Applying Material You Theme");
-        } else {
-          // lmao we can make it follow material theme XD
-          // final t = ThemeData.from(
-          //   colorScheme: ColorScheme.fromSeed(
-          //       seedColor: appTheme.accentColor,
-          //       brightness: (currentUserSettings?.darkMode ?? true) ? Brightness.dark : Brightness.light),
-          // ).colorScheme;
-          // appTheme = KumaAnimeTheme(
-          //   accentColor: t.primary,
-          //   backgroundColor: t.surface,
-          //   backgroundSubColor: t.secondaryContainer,
-          //   textMainColor: t.onSurface,
-          //   textSubColor: t.outline,
-          //   modalSheetBackgroundColor: t.surface,
-          //   onAccent: t.onPrimary,
-          // );
-        }
-
-        final themeProvider = Provider.of<AppProvider>(context);
-
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness:
-                themeProvider.isDark ? Brightness.light : Brightness.dark,
-            statusBarBrightness:
-                themeProvider.isDark ? Brightness.dark : Brightness.light,
-            systemNavigationBarColor: Colors.transparent,
-            systemNavigationBarContrastEnforced: false,
-            systemNavigationBarIconBrightness:
-                themeProvider.isDark ? Brightness.light : Brightness.dark,
-          ),
-          child: MaterialApp(
-            title: 'Kuma Anime',
-            navigatorKey: KumaAnime.navigatorKey,
-            scaffoldMessengerKey: KumaAnime.snackbarKey,
-            locale: Locale(currentUserSettings?.locale ?? 'en'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            theme: ThemeData(
-                useMaterial3: true,
-                brightness:
-                    themeProvider.isDark ? Brightness.dark : Brightness.light,
-                fontFamily: currentUserSettings?.fontFamily ?? "NotoSans",
-                textTheme: Theme.of(context).textTheme.apply(
-                    bodyColor: appTheme.textMainColor,
-                    fontFamily: currentUserSettings?.fontFamily ?? "NotoSans"),
-                scaffoldBackgroundColor: appTheme.backgroundColor,
-                bottomSheetTheme: BottomSheetThemeData(
-                    backgroundColor: appTheme.modalSheetBackgroundColor),
-                colorScheme: ColorScheme.fromSeed(
-                  brightness:
-                      themeProvider.isDark ? Brightness.dark : Brightness.light,
-                  seedColor: (currentUserSettings?.materialTheme ?? false)
-                      ? scheme.accentColor
-                      : appTheme.accentColor,
-                ),
-                pageTransitionsTheme:
-                    (currentUserSettings?.reduceMotion ?? false)
-                        ? const PageTransitionsTheme(builders: {
-                            TargetPlatform.android: _NoTransitionsBuilder(),
-                            TargetPlatform.iOS: _NoTransitionsBuilder(),
-                            TargetPlatform.windows: _NoTransitionsBuilder(),
-                            TargetPlatform.linux: _NoTransitionsBuilder(),
-                            TargetPlatform.macOS: _NoTransitionsBuilder(),
-                          })
-                        : null,
-                iconTheme: IconThemeData(color: appTheme.textMainColor)),
-            builder: (context, child) {
-              final scale =
-                  (currentUserSettings?.textScale ?? 1.0).clamp(0.8, 1.4);
-              return MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(scale)),
-                child: RepaintBoundary(
-                  key: ThemeTransition.boundaryKey,
-                  child: child!,
-                ),
-              );
-            },
-            home: ChangeNotifierProvider(
-              create: (context) => MainNavProvider(),
-              child: Platform.isWindows || Platform.isLinux
-                  ? AppWrapper(firstPage: MainNavigator())
-                  : MainNavigator(),
+  void _handleDeepLink(Uri uri) {
+    if (uri.scheme == 'https' &&
+        uri.host == 'n.chat' &&
+        uri.pathSegments.length == 2 &&
+        uri.pathSegments.first == 'content' &&
+        !uri.hasPort &&
+        uri.userInfo.isEmpty) {
+      final id = uri.pathSegments.last;
+      if (RegExp(r'^[a-z0-9_-]+:[^\x00-\x1f]{1,512}$').hasMatch(id)) {
+        final nav = KumaAnime.navigatorKey.currentState;
+        if (nav != null)
+          unawaited(
+            nav.push<void>(
+              MaterialPageRoute(builder: (_) => NovaContentDetailPage(id: id)),
             ),
-            debugShowCheckedModeBanner: false,
+          );
+      }
+      return;
+    }
+    final isProfile =
+        uri.scheme == 'https' &&
+        uri.host == 'n.chat' &&
+        uri.pathSegments.firstOrNull == 'profile';
+    if (isProfile || CallRooms.isLink(uri)) {
+      unawaited(_openSocialLink(uri, isProfile));
+      return;
+    }
+    if (uri.scheme == 'https' && uri.host == 'n.chat') {
+      if (uri.pathSegments.firstOrNull == 'settings') {
+        final nav = KumaAnime.navigatorKey.currentState;
+        if (nav != null)
+          unawaited(
+            nav.push<void>(
+              MaterialPageRoute(
+                builder: (_) => AndroidMessagesPage(
+                  onBack: () => nav.maybePop(),
+                  workspaceBuilder: (_, _) =>
+                      AndroidNChatSettingsPage(initialLink: uri),
+                ),
+              ),
+            ),
+          );
+        return;
+      }
+      unawaited(_openInvite(uri.toString()));
+      return;
+    }
+    if (uri.scheme != "kumaanime") return;
+    switch (uri.host) {
+      case 'info':
+        final id = int.tryParse(uri.queryParameters['id'] ?? '');
+        if (id == null) return;
+        final navigator = KumaAnime.navigatorKey.currentState;
+        if (navigator == null) {
+          Logs.app.log('[DEEPLINK] Navigation failed for id: $id');
+          return;
+        }
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) => AppWrapper(firstPage: Info(id: id)),
+            ),
           ),
         );
-      },
-    );
+      case 'ref':
+        final code =
+            uri.queryParameters['code'] ?? uri.pathSegments.firstOrNull ?? '';
+        ReferralService.instance.rememberPendingCode(code).then((_) {
+          final ctx = KumaAnime.navigatorKey.currentContext;
+          if (mounted &&
+              ctx != null &&
+              ReferralService.normalizeCode(code) != null) {
+            AppNotification.success(AppLocalizations.of(ctx).orbsCodeSaved);
+          }
+        });
+      case 'chat' || 'join':
+        unawaited(_openInvite(uri.toString()));
+      case 'clan':
+        final token = ClanInvite.parseToken(
+          uri.queryParameters['invite'] ?? '',
+        );
+        final ctx = KumaAnime.navigatorKey.currentContext;
+        if (token == null || ctx == null || !FirebaseBootstrap.supportsMobile)
+          return;
+        AndroidClanInvitePage.open(ctx, token);
+      default:
+        AppNotification.warning(
+          'BAD-DEEPLINK: Host ${uri.host} not recognized!',
+        );
+    }
   }
-}
 
-class _NoTransitionsBuilder extends PageTransitionsBuilder {
-  const _NoTransitionsBuilder();
+  Future<void> _openSocialLink(Uri uri, bool profile) async {
+    if (!FirebaseBootstrap.supportsMobile || _openingSpace == uri.toString())
+      return;
+    _openingSpace = uri.toString();
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final ctx = KumaAnime.navigatorKey.currentContext;
+      if (!mounted || ctx == null || _openingSpace != uri.toString()) return;
+      if (profile) {
+        await openNovaProfileLink(ctx, uri);
+      } else {
+        await CallRooms.openLink(ctx, uri);
+      }
+    } finally {
+      if (_openingSpace == uri.toString()) _openingSpace = null;
+    }
+  }
+
+  Future<void> _openInvite(String invite) async {
+    if (_openingSpace == invite || !FirebaseBootstrap.supportsMobile) return;
+    _openingSpace = invite;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final ctx = KumaAnime.navigatorKey.currentContext;
+      if (mounted && ctx != null && _openingSpace == invite)
+        await openSpaceLink(ctx, invite);
+    } finally {
+      if (_openingSpace == invite) _openingSpace = null;
+    }
+  }
 
   @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return child;
+  Widget build(BuildContext context) {
+    context.select<AppProvider, int>((provider) => provider.appearanceRevision);
+    final themeProvider = context.read<AppProvider>();
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: themeProvider.isDark
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarBrightness: themeProvider.isDark
+            ? Brightness.dark
+            : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+        systemNavigationBarIconBrightness: themeProvider.isDark
+            ? Brightness.light
+            : Brightness.dark,
+      ),
+      child: MaterialApp(
+        title: appName,
+        navigatorKey: KumaAnime.navigatorKey,
+        locale: Locale(currentUserSettings?.locale ?? 'en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        theme: themeProvider.materialTheme,
+        themeAnimationDuration: Duration.zero,
+        builder: (context, child) {
+          final scale = (currentUserSettings?.textScale ?? 1.0).clamp(0.8, 1.4);
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(
+              disableAnimations:
+                  AppAnimations.reduce || media.disableAnimations,
+              textScaler: scale == 1.0
+                  ? media.textScaler
+                  : TextScaler.linear(media.textScaler.scale(16) / 16 * scale),
+            ),
+            child: RepaintBoundary(
+              key: ThemeTransition.boundaryKey,
+              child: MaterialUiCompatibilityBridge(
+                child: NChatProtection(
+                  child: AppNotificationHost(
+                    child: NovaEventScope(
+                      child: QuestCompletionListener(
+                        child: FriendRequestListener(
+                          navigatorKey: KumaAnime.navigatorKey,
+                          child: CallSessionHost(
+                            navigatorKey: KumaAnime.navigatorKey,
+                            child: child!,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+        home: Platform.isAndroid
+            ? AndroidShell(key: AndroidShell.shellKey)
+            : Platform.isWindows || Platform.isLinux
+            ? AppWrapper(firstPage: const MainNavigator())
+            : const MainNavigator(),
+        debugShowCheckedModeBanner: false,
+      ),
+    );
   }
 }

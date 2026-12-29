@@ -4,8 +4,23 @@
 	<dict>
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
+		<key>FlutterDeepLinkingEnabled</key>
+		<false/>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleURLSchemes</key>
+				<array><string>$(NOVA_DRIVE_REVERSED_CLIENT_ID)</string></array>
+			</dict>
+			<dict>
+				<key>CFBundleURLSchemes</key>
+				<array><string>kumaanime</string></array>
+			</dict>
+		</array>
+		<key>GIDClientID</key>
+		<string>$(NOVA_DRIVE_CLIENT_ID)</string>
 		<key>CFBundleDisplayName</key>
-		<string>Kuma Anime</string>
+		<string>Nova</string>
 		<key>CFBundleExecutable</key>
 		<string>$(EXECUTABLE_NAME)</string>
 		<key>CFBundleIdentifier</key>
@@ -13,7 +28,7 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>kumaanime</string>
+		<string>Nova</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -24,6 +39,28 @@
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>audio</string>
+			<string>remote-notification</string>
+		</array>
+		<key>NSUserActivityTypes</key>
+		<array>
+			<string>INSendMessageIntent</string>
+			<string>INStartCallIntent</string>
+		</array>
+		<key>NSFaceIDUsageDescription</key>
+		<string>Unlock Nova and protected chats.</string>
+		<key>NSCameraUsageDescription</key>
+		<string>Nova uses the camera for video calls and to capture photos and videos for chat.</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Nova uses your location only when you choose to share it in chat.</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>Nova uses the microphone for voice messages, calls, and recorded videos.</string>
+		<key>NSPhotoLibraryAddUsageDescription</key>
+		<string>Save photos and videos from NChat to your library when you choose to.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Nova uses your photo library so you can select media to share in chat.</string>
 		<key>UILaunchStoryboardName</key>
 		<string>LaunchScreen</string>
 		<key>UIMainStoryboardFile</key>

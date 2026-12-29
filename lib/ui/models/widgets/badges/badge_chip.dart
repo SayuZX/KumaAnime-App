@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../core/auth/models/user_badge.dart';
 
 class BadgeChip extends StatelessWidget {
@@ -13,8 +13,8 @@ class BadgeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: badge.displayLabel,
+    return Semantics(
+      label: badge.displayLabel,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(

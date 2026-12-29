@@ -1,12 +1,11 @@
-import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/ui/models/providers/infoProvider.dart';
-import 'package:kumaanime/ui/models/widgets/infoPageWidgets/commonInfo.dart';
 import 'package:kumaanime/ui/models/widgets/infoPageWidgets/continueBoxes.dart';
 import 'package:kumaanime/ui/models/widgets/infoPageWidgets/episodeGrid.dart';
 import 'package:kumaanime/ui/models/widgets/infoPageWidgets/sourceBoxes.dart';
-import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:kumaanime/ui/models/widgets/skeletons/skeletons.dart';
 
 class WatchSection extends StatelessWidget {
   final InfoProvider provider;
@@ -16,463 +15,108 @@ class WatchSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(top: 30, left: 15),
-          child: Column(
-            children: [
-              CommonInfo(
-                provider: provider,
-                splitWidth: splitWidth,
-              ),
-              if (size.width < splitWidth)
-                Container(
-                  width: size.width / 2,
-                  constraints: BoxConstraints(maxWidth: 650),
-                  margin: EdgeInsets.only(top: 50),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 1,
-                        child: SourceBodyWidget(provider: provider),
-                      ),
-                      SizedBox(width: 16),
-                      Expanded(
-                        flex: 1,
-                        child: ContinueWatchingBodyBox(
-                          provider: provider,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              buildEpisodesContainer(context),
-            ],
-          ),
-        ),
-        if (size.width >= splitWidth)
-          Expanded(
-            child: Container(
-              padding: EdgeInsets.only(top: 30, right: size.width / 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  SourceSideWidget(
-                    provider: provider,
-                  ),
-                  ContinueWatchingSideBox(
-                    provider: provider,
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
+    final sources = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SourceSideWidget(provider: provider),
+      ContinueWatchingSideBox(provider: provider),
+    ]);
+    final episodes = buildEpisodesContainer(context);
+    if (size.width >= splitWidth) {
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: episodes),
+        const SizedBox(width: 24),
+        SizedBox(width: 320, child: sources),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SourceBodyWidget(provider: provider),
+      const SizedBox(height: 24),
+      episodes,
+    ]);
   }
 
   Widget buildEpisodesContainer(BuildContext context) {
+    final palette = context.appColors;
     final loc = AppLocalizations.of(context);
-    return Container(
-      margin: EdgeInsets.symmetric(vertical: 20).copyWith(top: 50),
-      height: (size.height / 1.75),
-      constraints: BoxConstraints(
-        minHeight: 600,
-      ),
-      width: size.width / (size.width > splitWidth ? 1.75 : 1.3),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: appTheme.backgroundSubColor,
-      ),
-      child: provider.foundName == null
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  KumaAnimeLoading(color: appTheme.accentColor, size: 40),
-                  SizedBox(height: 16),
-                  Text(
-                    loc.wsLoadingEpisodes,
-                    style: TextStyle(
-                      color: appTheme.textMainColor.withAlpha(204),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+    final pages = provider.visibleEpList;
+    final index = provider.currentPageIndex;
+    final ready = provider.foundName != null && !provider.epSearcherror;
+    final empty = !ready || index < 0 || index >= pages.length || pages[index].isEmpty;
+    final modes = [loc.wsListView, loc.wsGridView, loc.wsCompactGrid];
+    const icons = [Icons.view_list_rounded, Icons.grid_view_rounded, Icons.grid_on_rounded];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(loc.wsEpisodes, style: palette.typography.title),
+      const SizedBox(height: 12),
+      if (ready)
+        Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (!empty && pages.length > 1)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: loc.wsPreviousPage,
+                icon: const Icon(Icons.chevron_left_rounded),
+                onPressed: index == 0 ? null : () => provider.currentPageIndex = index - 1,
               ),
-            )
-          : Column(
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        appTheme.accentColor.withAlpha(50),
-                        appTheme.accentColor.withAlpha(15),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(20),
-                      topRight: Radius.circular(20),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.video_library_rounded,
-                            size: 18,
-                            color: appTheme.accentColor,
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            loc.wsEpisodes,
-                            style: TextStyle(
-                              color: appTheme.textMainColor,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: appTheme.accentColor.withAlpha(70),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.playlist_play_rounded,
-                          color: appTheme.accentColor,
-                          size: 22,
-                        ),
-                      ),
-                    ],
-                  ),
+              PopupMenuButton<int>(
+                tooltip: loc.wsSelectEpisodeRange,
+                color: palette.sheet,
+                initialValue: index,
+                onSelected: (i) => provider.currentPageIndex = i,
+                itemBuilder: (context) => [
+                  for (var i = 0; i < pages.length; i++)
+                    PopupMenuItem(value: i, child: Text(_range(i), style: palette.typography.body)),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_range(index), style: palette.typography.bodyStrong),
+                    Icon(Icons.expand_more, color: palette.textSub),
+                  ]),
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (provider.visibleEpList.isNotEmpty)
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: appTheme.textMainColor.withAlpha(15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: IconButton(
-                                  style: IconButton.styleFrom(
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                                  onPressed: () {
-                                    if (provider.currentPageIndex == 0) return;
-                                    provider.currentPageIndex -= 1;
-                                  },
-                                  icon: Icon(
-                                    Icons.arrow_back_ios_rounded,
-                                    color: appTheme.textMainColor,
-                                    size: 16,
-                                  ),
-                                  tooltip: loc.wsPreviousPage,
-                                ),
-                              ),
-                              SizedBox(width: 10),
-                              GestureDetector(
-                                onTap: () {
-                                  showDialog(
-                                    context: context,
-                                    useRootNavigator: false,
-                                    builder: (ctx) => Dialog(
-                                      backgroundColor: appTheme.backgroundColor,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Container(
-                                        width: size.width / 3,
-                                        height: size.height / 2,
-                                        alignment: Alignment.center,
-                                        padding: EdgeInsets.all(24),
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Padding(
-                                              padding: const EdgeInsets.only(left: 8, bottom: 16),
-                                              child: Text(
-                                                loc.wsSelectEpisodeRange,
-                                                style: TextStyle(
-                                                  color: appTheme.textMainColor,
-                                                  fontSize: 18,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: GridView(
-                                                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                                                  maxCrossAxisExtent: 100,
-                                                  mainAxisExtent: 75,
-                                                  mainAxisSpacing: 16,
-                                                  crossAxisSpacing: 16,
-                                                ),
-                                                children: List.generate(
-                                                  provider.visibleEpList.length,
-                                                  (ind) => GestureDetector(
-                                                    onTap: () {
-                                                      provider.currentPageIndex = ind;
-                                                      Navigator.of(ctx).pop();
-                                                    },
-                                                    child: Container(
-                                                      padding: EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 10,
-                                                      ),
-                                                      decoration: BoxDecoration(
-                                                        color: provider.currentPageIndex == ind
-                                                            ? appTheme.accentColor
-                                                            : appTheme.backgroundSubColor,
-                                                        borderRadius: BorderRadius.circular(14),
-                                                        border: Border.all(
-                                                          color: provider.currentPageIndex == ind
-                                                              ? appTheme.accentColor
-                                                              : appTheme.textMainColor.withAlpha(60),
-                                                          width: 1,
-                                                        ),
-                                                        boxShadow: provider.currentPageIndex == ind
-                                                            ? [
-                                                                BoxShadow(
-                                                                  color: appTheme.accentColor.withAlpha(70),
-                                                                  blurRadius: 8,
-                                                                  offset: Offset(0, 2),
-                                                                ),
-                                                              ]
-                                                            : null,
-                                                      ),
-                                                      alignment: Alignment.center,
-                                                      child: Text(
-                                                        "${provider.visibleEpList[ind].first['realIndex'] + 1} - ${provider.visibleEpList[ind].last['realIndex'] + 1}",
-                                                        style: TextStyle(
-                                                          color: provider.currentPageIndex == ind
-                                                              ? appTheme.onAccent
-                                                              : appTheme.textMainColor,
-                                                          fontWeight: FontWeight.w600,
-                                                          fontSize: 15,
-                                                          ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                                child: Container(
-                                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: appTheme.accentColor,
-                                    borderRadius: BorderRadius.circular(12),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: appTheme.accentColor.withAlpha(70),
-                                        blurRadius: 8,
-                                        offset: Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Text(
-                                        "${(provider.visibleEpList[provider.currentPageIndex].firstOrNull?['realIndex'] ?? 0) + 1} - ${(provider.visibleEpList[provider.currentPageIndex].lastOrNull?['realIndex'] ?? 0) + 1}",
-                                        style: TextStyle(
-                                          color: appTheme.onAccent,
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 15,
-                                          ),
-                                      ),
-                                      SizedBox(width: 6),
-                                      Icon(
-                                        Icons.arrow_drop_down,
-                                        color: appTheme.onAccent,
-                                        size: 20,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 10),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: appTheme.textMainColor.withAlpha(15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: IconButton(
-                                  style: IconButton.styleFrom(
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                                  onPressed: () {
-                                    if (provider.currentPageIndex >= provider.visibleEpList.length - 1) return;
-                                    provider.currentPageIndex += 1;
-                                  },
-                                  icon: Icon(
-                                    Icons.arrow_forward_ios_rounded,
-                                    color: appTheme.textMainColor,
-                                    size: 16,
-                                  ),
-                                  tooltip: loc.wsNextPage,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        Expanded(
-                          child: SizedBox(),
-                        ),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: appTheme.textMainColor.withAlpha(15),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                        margin: EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          children: [
-                            _buildSubDubButton(false, loc),
-                            _buildSubDubButton(true, loc),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: appTheme.textMainColor.withAlpha(15),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                        child: Row(
-                          children: [
-                            _buildViewModeButton(0, Icons.view_list, loc),
-                            _buildViewModeButton(1, Icons.grid_view_sharp, loc),
-                            _buildViewModeButton(2, Icons.grid_on_sharp, loc),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              IconButton(
+                tooltip: loc.wsNextPage,
+                icon: const Icon(Icons.chevron_right_rounded),
+                onPressed: index + 1 >= pages.length ? null : () => provider.currentPageIndex = index + 1,
+              ),
+            ]),
+          Wrap(spacing: 8, children: [
+            for (final dub in const [false, true])
+              Tooltip(
+                message: dub ? loc.wsPreferDubs : loc.wsPreferSubs,
+                child: FluentChip(
+                  label: dub ? loc.wsDub : loc.wsSub,
+                  selected: provider.preferDubs == dub,
+                  onTap: () => provider.preferDubs = dub,
                 ),
-                Expanded(
-                  child: provider.visibleEpList.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.video_library_rounded,
-                                size: 48,
-                                color: appTheme.textMainColor.withAlpha(100),
-                              ),
-                              SizedBox(height: 16),
-                              Text(
-                                loc.wsNoEpisodesFound,
-                                style: TextStyle(
-                                  color: appTheme.textMainColor.withAlpha(204),
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                loc.wsTryChangingSource,
-                                style: TextStyle(
-                                  color: appTheme.textMainColor.withAlpha(153),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.normal,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          child: InfoPageEpisodeGrid(provider: provider, size: size),
-                        ),
+              ),
+          ]),
+          Wrap(children: [
+            for (var mode = 0; mode < icons.length; mode++)
+              IconButton(
+                tooltip: modes[mode],
+                isSelected: provider.viewMode == mode,
+                style: IconButton.styleFrom(
+                  backgroundColor: provider.viewMode == mode ? palette.accent : Colors.transparent,
+                  foregroundColor: provider.viewMode == mode ? palette.onAccent : palette.textSub,
                 ),
-              ],
-            ),
-    );
+                icon: Icon(icons[mode], size: 20),
+                onPressed: () => provider.viewMode = mode,
+              ),
+          ]),
+        ]),
+      const SizedBox(height: 16),
+      if (!ready && !provider.epSearcherror)
+        const SizedBox(height: 400, child: EpisodeGridSkeleton())
+      else if (empty) ...[
+        Text(loc.wsNoEpisodesFound, style: palette.typography.bodyStrong),
+        const SizedBox(height: 4),
+        Text(loc.wsTryChangingSource, style: palette.typography.bodySub),
+      ] else
+        InfoPageEpisodeGrid(provider: provider, size: size),
+    ]);
   }
 
-  Widget _buildSubDubButton(bool isDub, AppLocalizations loc) {
-    // provider.viewMode;
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-      decoration: BoxDecoration(
-        color: provider.preferDubs == isDub ? appTheme.accentColor : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: IconButton(
-          onPressed: () {
-            provider.preferDubs = isDub;
-          },
-          style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-          icon: Text(
-            isDub ? loc.wsDub : loc.wsSub,
-            style: TextStyle(color: provider.preferDubs == isDub ? appTheme.onAccent : null, fontWeight: FontWeight.bold),
-          ),
-          padding: EdgeInsets.all(8),
-          constraints: BoxConstraints(
-            minWidth: 36,
-            minHeight: 36,
-          ),
-          tooltip: isDub ? loc.wsPreferDubs : loc.wsPreferSubs),
-    );
-  }
-
-  Widget _buildViewModeButton(int mode, IconData icon, AppLocalizations loc) {
-    // provider.viewMode;
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-      decoration: BoxDecoration(
-        color: provider.viewMode == mode ? appTheme.accentColor : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: IconButton(
-        onPressed: () {
-          provider.viewMode = mode;
-        },
-        style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-        icon: Icon(
-          icon,
-          color: provider.viewMode == mode ? appTheme.onAccent : appTheme.textMainColor,
-          size: 18,
-        ),
-        padding: EdgeInsets.all(8),
-        constraints: BoxConstraints(
-          minWidth: 36,
-          minHeight: 36,
-        ),
-        tooltip: mode == 0
-            ? loc.wsListView
-            : mode == 1
-                ? loc.wsGridView
-                : loc.wsCompactGrid,
-      ),
-    );
+  String _range(int index) {
+    final page = provider.visibleEpList[index];
+    return '${page.first['realIndex'] + 1}–${page.last['realIndex'] + 1}';
   }
 }

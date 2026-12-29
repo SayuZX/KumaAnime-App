@@ -1,6 +1,11 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:collection/collection.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/core/commons/titleNormalizer.dart';
 
 import 'package:kumaanime/core/anime/providers/providerDetails.dart';
+import 'package:kumaanime/core/anime/providers/sourceMatch.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
@@ -9,17 +14,29 @@ import 'package:kumaanime/core/commons/utils.dart';
 import 'package:kumaanime/core/data/animeSpecificPreference.dart';
 import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/data/types.dart';
-import 'package:kumaanime/core/data/watching.dart';
+import 'package:kumaanime/core/data/watch_history.dart';
+import 'package:kumaanime/ui/models/providers/historyDetails.dart';
 import 'package:kumaanime/core/database/anilist/login.dart';
 import 'package:kumaanime/core/database/database.dart';
 import 'package:kumaanime/core/database/handler/handler.dart';
 import 'package:kumaanime/core/database/types.dart';
-import 'package:kumaanime/ui/models/snackBar.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/models/sources.dart';
 
 class InfoProvider extends ChangeNotifier {
-  int id;
-  InfoProvider(int id) : this.id = id;
+  final int id;
+  InfoProvider(this.id, {WatchHistory? history})
+    : _history = history ?? WatchHistory.instance;
+
+  final WatchHistory _history;
+  int _historyRequest = 0;
+  bool _disposed = false;
+  int _trackerProgress = 0;
+  int get trackerProgress => _trackerProgress;
+  int? _resumeIndex;
+  int get nextEpisode => epLinks.isEmpty
+      ? 0
+      : (_resumeIndex ?? watched).clamp(0, epLinks.length - 1);
 
   late DatabaseInfo _data;
 
@@ -30,6 +47,9 @@ class InfoProvider extends ChangeNotifier {
 
   String? _foundName;
   String? _manualSearchQuery;
+  String? _sourceAnimeId;
+  String? _sourceAnimeTitle;
+  String? _sourceAnimeProvider;
 
   MediaStatus? _mediaListStatus;
 
@@ -45,8 +65,10 @@ class InfoProvider extends ChangeNotifier {
 
   // Index of episode selected
   int? _selectedEpisodeToLoadStreams;
+  int _episodeLoadGeneration = 0;
+  Future<void> _preferenceWrites = Future<void>.value();
 
-  Map? _lastWatchedDurationMap = {};
+  Map<int, double> _lastWatchedDurationMap = const {};
 
   bool _started = false;
   bool _epSearcherror = false;
@@ -65,7 +87,9 @@ class InfoProvider extends ChangeNotifier {
   bool get infoPage => _infoPage;
   bool get preferDubs => _preferDubs;
 
-  Map? get lastWatchedDurationMap => _lastWatchedDurationMap;
+  Map<int, double> get lastWatchedDurationMap => _lastWatchedDurationMap;
+  double episodeFraction(int number) =>
+      (_lastWatchedDurationMap[number] ?? 0) / 100;
 
   int get watched => _watched;
   int get viewMode => _viewMode;
@@ -84,6 +108,7 @@ class InfoProvider extends ChangeNotifier {
 
   /// The name found from the search in the source
   String? get foundName => _foundName;
+  String? get sourceAnimeId => _sourceAnimeId;
 
   /// Currently selected source
   ProviderDetails get selectedSource => _selectedSource;
@@ -98,11 +123,22 @@ class InfoProvider extends ChangeNotifier {
   set selectedSource(ProviderDetails val) {
     _selectedSource = val;
     if (aspProvider != val.identifier) {
-      saveAnimeSpecificPreference(id.toString(), AnimeSpecificPreference(preferredProvider: val.identifier));
+      _queuePreferenceSave(
+        AnimeSpecificPreference(preferredProvider: val.identifier),
+      );
+      aspProvider = val.identifier;
     }
     // we just using this condition for validation (too lazy to add a field for it)
     sourceManager.useInbuiltProviders = selectedSource.version == "0.0.0.0";
     notifyListeners();
+  }
+
+  void _queuePreferenceSave(AnimeSpecificPreference preference) {
+    _preferenceWrites = _preferenceWrites
+        .then((_) => saveAnimeSpecificPreference(id.toString(), preference))
+        .catchError((Object err) {
+          Logs.app.log('[INFO] preference save failed: $err');
+        });
   }
 
   set viewMode(int newIndex) {
@@ -137,83 +173,100 @@ class InfoProvider extends ChangeNotifier {
 
   set preferDubs(bool val) {
     _preferDubs = val;
-    UserPreferences.saveUserPreferences(
-      UserPreferencesModal(
-        preferDubs: val,
-      ),
-    );
+    UserPreferences.saveUserPreferences(UserPreferencesModal(preferDubs: val));
     paginate(epLinks);
     notifyListeners();
   }
 
-  /// Called in the init state
-  void init() async {
-    if (_initCalled) throw Exception("The initialization was already done");
+  Future<void> init({WatchHistoryEntry? history}) async {
+    if (_initCalled) throw StateError('The initialization was already done');
     _initCalled = true;
-
-    // Load manualsearch query and last watch
+    _history.revision.addListener(getWatched);
+    unawaited(getWatched());
     final asp = await getAnimeSpecificPreference(id.toString());
-    _lastWatchedDurationMap = asp?.lastWatchDuration ?? {};
+    if (_disposed) return;
     _manualSearchQuery = asp?.manualSearchQuery;
+    _sourceAnimeId = asp?.sourceAnimeId;
+    _sourceAnimeTitle = asp?.sourceAnimeTitle;
+    _sourceAnimeProvider = asp?.sourceAnimeProvider;
 
     aspProvider = asp?.preferredProvider;
 
     // Set up sources.
     final sources = sourceManager.sources;
     final matchedSource = sources
-        .where((e) => e.identifier == (asp?.preferredProvider ?? currentUserSettings?.preferredProvider))
+        .where(
+          (e) =>
+              e.identifier ==
+              (asp?.preferredProvider ??
+                  currentUserSettings?.preferredProvider),
+        )
         .firstOrNull; // pick provider from last selected provider or default one
-    selectedSource =
-        matchedSource != null ? matchedSource : (sources.isEmpty ? sourceManager.inbuiltSources[0] : sources[0]);
+    selectedSource = matchedSource != null
+        ? matchedSource
+        : (sources.isEmpty ? sourceManager.inbuiltSources[0] : sources[0]);
 
-    await _getInfo(id);
-
+    if (history != null) {
+      _data = HistoryDetails(history);
+      _dataLoaded = true;
+      unawaited(_getInfo(id));
+    } else {
+      await _getInfo(id);
+    }
+    if (_disposed || !_dataLoaded) return;
     await loadPreferences();
+    if (!_disposed) await getEpisodes();
+  }
 
-    // load em concurrently (fixes the delay in loading the progress)
-    getWatched();
-    getEpisodes();
+  @override
+  void dispose() {
+    _disposed = true;
+    ++_historyRequest;
+    ++_episodeLoadGeneration;
+    _history.revision.removeListener(getWatched);
+    super.dispose();
   }
 
   /// Fetch preferences
   Future<void> loadPreferences() async {
     final preferences = await UserPreferences.getUserPreferences();
-    _viewMode = UserPreferencesModal.getViewModeIndex(preferences.episodesViewMode ?? EpisodeViewModes.tile);
+    _viewMode = UserPreferencesModal.getViewModeIndex(
+      preferences.episodesViewMode ?? EpisodeViewModes.tile,
+    );
     _preferDubs = preferences.preferDubs ?? false;
 
-    //load TV stuff
-    if (await isTv()) {
-      // _watchInfoButtonFocusNode.requestFocus();
-    }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
-  Future<void> getWatched({bool refreshLastWatchDuration = false}) async {
+  Future<void> getWatched() async {
+    final request = ++_historyRequest;
+    final key = WatchHistory.catalogKey(id);
     try {
-      if (await AniListLogin().isAnilistLoggedIn()) if (_mediaListStatus == null) {
-        _watched = 0;
-        _started = false;
-      }
-      final item = await getAnimeWatchProgress(id, _mediaListStatus);
-      _watched = item == -1 ? 0 : item;
-      _started = item != -1;
-
-      final supposedPageIndex = watched ~/ 25; //index increases when the episodes are >24
-
-      _currentPageIndex = supposedPageIndex >= visibleEpList.length ? visibleEpList.length - 1 : supposedPageIndex;
-
-      if (refreshLastWatchDuration) {
-        _lastWatchedDurationMap = (await getAnimeSpecificPreference(id.toString()))?.lastWatchDuration;
-      }
-    } catch (err) {
-      floatingSnackBar("Couldn't fetch watch progress.");
-      Logs.app.log(err.toString());
-      if (currentUserSettings?.showErrors ?? false) {
-        floatingSnackBar(err.toString(), waitForPreviousToFinish: true);
-      }
+      final (entry, percentages) = await (
+        _history.find(key),
+        _history.percentages(key),
+      ).wait;
+      if (_disposed || request != _historyRequest) return;
+      final previous = _resumeIndex ?? _watched;
+      _started = entry != null;
+      _watched = entry?.watched ?? 0;
+      _resumeIndex = entry != null && entry.canResume
+          ? entry.episode! - 1
+          : null;
+      _lastWatchedDurationMap = percentages;
+      if (previous != (_resumeIndex ?? _watched) && epLinks.isNotEmpty)
+        paginate(epLinks);
+      notifyListeners();
+    } catch (error) {
+      if (_disposed || request != _historyRequest) return;
+      AppNotification.error("Couldn't fetch watch progress.");
+      Logs.app.log('[INFO] Reading local history failed: $error');
     }
+  }
 
-    notifyListeners();
+  Future<void> removeHistory() async {
+    final entry = await _history.find(WatchHistory.catalogKey(id));
+    if (entry != null) await _history.remove(entry);
   }
 
   Future<void> _getInfo(int id) async {
@@ -221,155 +274,267 @@ class InfoProvider extends ChangeNotifier {
     Future<List<AlternateDatabaseId>>? simklFuture;
 
     try {
-      if (currentUserSettings?.database == Databases.anilist && await AniListLogin().isAnilistLoggedIn()) {
-        _loggedIn = true;
-        //fetch ids from simkl and save em
+      if (currentUserSettings?.database == Databases.anilist &&
+          await AniListLogin().isAnilistLoggedIn()) {
+        if (_disposed) return;
+        // Only the external tracker uses alternate account bindings.
         simklFuture = () async {
           try {
-            final res = await DatabaseHandler(database: Databases.simkl).search("https://anilist.co/anime/$id");
+            final res = await DatabaseHandler(database: Databases.simkl)
+                .search("https://anilist.co/anime/$id");
             if (res.isEmpty) return <AlternateDatabaseId>[];
-            final info = await DatabaseHandler(database: Databases.simkl).getAnimeInfo(res[0].id);
+            final info = await DatabaseHandler(database: Databases.simkl)
+                .getAnimeInfo(res[0].id);
             return info.alternateDatabases;
           } catch (err) {
             Logs.app.log("[INFO] couldnt fetch simkl data. ${err.toString()}");
             if (currentUserSettings?.showErrors ?? false) {
-              floatingSnackBar("Couldnt fetch simkl data");
+              AppNotification.error("Couldnt fetch simkl data");
             }
             return <AlternateDatabaseId>[];
           }
         }();
       }
 
-      final futures = await Future.wait([DatabaseHandler().getAnimeInfo(id), if (simklFuture != null) simklFuture]);
+      final futures = await Future.wait([
+        DatabaseHandler().getAnimeInfo(id),
+        if (simklFuture != null) simklFuture,
+      ]);
 
+      if (_disposed) return;
       final info = futures[0] as DatabaseInfo;
+      _loggedIn = simklFuture != null;
       s.addAll(info.alternateDatabases);
-      s.addAll(futures.length > 1 ? futures[1] as List<AlternateDatabaseId> : <AlternateDatabaseId>[]);
+      s.addAll(
+        futures.length > 1
+            ? futures[1] as List<AlternateDatabaseId>
+            : <AlternateDatabaseId>[],
+      );
       _altDatabases = s.toList();
       _dataLoaded = true;
       _data = info;
       _mediaListStatus = assignItemEnum(data.mediaListStatus);
+      _trackerProgress = data.mediaListProgress ?? 0;
       notifyListeners();
     } catch (err) {
-      Logs.app.log(err.toString());
-      if (currentUserSettings!.showErrors != null && currentUserSettings!.showErrors!) floatingSnackBar(err.toString());
+      Logs.app.log('[INFO] Catalog metadata failed: $err');
+      if (_disposed || _dataLoaded) return;
+      if (currentUserSettings?.showErrors == true)
+        AppNotification.error(err.toString());
       _infoLoadError = true;
       notifyListeners();
-      rethrow;
     }
   }
 
-  // cleaned, refactored and pretty good ig
   void paginate(List<EpisodeDetails> links) {
+    const pageSize = 24;
     _epLinks = links;
-    _visibleEpList.clear();
+    _visibleEpList = [[]];
+    _currentPageIndex = 0;
+    final target = nextEpisode;
+    for (final (index, episode) in links.indexed) {
+      if (_preferDubs && episode.hasDub != true) continue;
+      if (_visibleEpList.last.length == pageSize) _visibleEpList.add([]);
+      if (index == target) _currentPageIndex = _visibleEpList.length - 1;
+      _visibleEpList.last.add({'realIndex': index, 'epLink': episode});
+    }
+  }
 
-    final filteredList = <Map<String, dynamic>>[];
-    int? watchedProgressIndex; // js a variable to track the last watched episode in filtered list
+  Future<_EpisodeResolution?> _searchEpisodesIn(
+    ProviderDetails source,
+    List<String> queries,
+  ) async {
+    sourceManager.useInbuiltProviders = source.version == "0.0.0.0";
 
-    // filter the list if dubs are available and user needs dubs (works for subs too)
-    for (int i = 0; i < _epLinks.length; i++) {
-      final hasDub = links[i].hasDub ?? false;
-      if (!_preferDubs || hasDub) {
-        if (watched == i) watchedProgressIndex = filteredList.length;
-        filteredList.add({'realIndex': i, 'epLink': links[i]});
+    if (_sourceAnimeProvider == source.identifier &&
+        (_sourceAnimeId?.isNotEmpty ?? false)) {
+      try {
+        final links = await sourceManager.getAnimeEpisodes(
+          source.identifier,
+          _sourceAnimeId!,
+          dub: _preferDubs,
+        );
+        if (links.isNotEmpty) {
+          return _EpisodeResolution(
+            links: links,
+            animeId: _sourceAnimeId!,
+            title: _sourceAnimeTitle ?? _manualSearchQuery,
+          );
+        }
+      } catch (err) {
+        Logs.app.log(
+          '[INFO] stored binding ${source.identifier}:$_sourceAnimeId failed: $err',
+        );
       }
     }
 
-    // Paginate to sections of 24 stuff
-    for (int i = 0; i < filteredList.length; i += 24) {
-      int end = (i + 24 < filteredList.length) ? i + 24 : filteredList.length;
-      _visibleEpList.add(filteredList.sublist(i, end));
+    final batches = <List<Map<String, String?>>>[];
+    for (final query in queries.take(5)) {
+      final results = await sourceManager.searchInSource(
+        source.identifier,
+        query,
+      );
+      if (results.isNotEmpty) batches.add(results);
     }
+    final results = SourceSearchMatcher.mergeResults(batches);
+    final match = SourceSearchMatcher.confidentMatch(results, queries);
+    final alias = match?.result['alias']?.trim();
+    if (alias == null || alias.isEmpty) return null;
 
-    if (_visibleEpList.isEmpty) {
-      // to avoid errors ofcourse
-      _visibleEpList.add([]);
-      _currentPageIndex = 0;
-    } else {
-      _currentPageIndex = watchedProgressIndex != null ? (watchedProgressIndex ~/ 24) : 0;
-    }
-
-    // _currentPageIndex = _currentPageIndex >= _visibleEpList.length ? _visibleEpList.length-1 : _currentPageIndex;
+    final links = await sourceManager.getAnimeEpisodes(
+      source.identifier,
+      alias,
+      dub: _preferDubs,
+    );
+    if (links.isEmpty) return null;
+    return _EpisodeResolution(
+      links: links,
+      animeId: alias,
+      title: match?.result['name'],
+    );
   }
 
-  Future<List<EpisodeDetails>?> _searchEpisodesIn(ProviderDetails source, String query) async {
+  Future<void> _rememberResolution(
+    ProviderDetails source,
+    _EpisodeResolution resolution, {
+    String? manualSearchQuery,
+  }) async {
+    _sourceAnimeId = resolution.animeId;
+    _sourceAnimeTitle = resolution.title;
+    _sourceAnimeProvider = source.identifier;
+    _foundName = resolution.title;
+    if (manualSearchQuery != null) _manualSearchQuery = manualSearchQuery;
+    _queuePreferenceSave(
+      AnimeSpecificPreference(
+        manualSearchQuery: manualSearchQuery,
+        preferredProvider: source.identifier,
+        sourceAnimeId: resolution.animeId,
+        sourceAnimeTitle: resolution.title,
+        sourceAnimeProvider: source.identifier,
+      ),
+    );
+    await _preferenceWrites;
+  }
+
+  Future<bool> useSourceSearchResult(Map<String, String?> result) async {
+    final alias = result['alias']?.trim() ?? '';
+    final title = result['name']?.trim() ?? '';
+    if (alias.isEmpty) return false;
+
+    final generation = ++_episodeLoadGeneration;
+    final source = selectedSource;
     sourceManager.useInbuiltProviders = source.version == "0.0.0.0";
-    final sr = await sourceManager.searchInSource(source.identifier, query);
-    if (sr.isEmpty) return null;
-    List<Map<String, String?>> match = sr.where((e) => e['name'] == query).toList();
-    if (match.isEmpty) match = sr;
-    final links = await sourceManager.getAnimeEpisodes(source.identifier, match[0]['alias']!);
-    if (links.isEmpty) return null;
-    _foundName = match[0]['name'];
-    return links;
+    try {
+      final links = await sourceManager.getAnimeEpisodes(
+        source.identifier,
+        alias,
+        dub: _preferDubs,
+      );
+      if (generation != _episodeLoadGeneration || links.isEmpty) return false;
+      final resolution = _EpisodeResolution(
+        links: links,
+        animeId: alias,
+        title: title.isEmpty ? alias : title,
+      );
+      await _rememberResolution(
+        source,
+        resolution,
+        manualSearchQuery: resolution.title,
+      );
+      if (generation != _episodeLoadGeneration) return false;
+      _epSearcherror = false;
+      paginate(links);
+      notifyListeners();
+      return true;
+    } catch (err) {
+      Logs.app.log('[INFO] manual source binding failed: $err');
+      if (generation == _episodeLoadGeneration) {
+        _epSearcherror = true;
+        notifyListeners();
+      }
+      return false;
+    }
   }
 
   Future<void> getEpisodes() async {
+    final generation = ++_episodeLoadGeneration;
     _foundName = null;
     _epSearcherror = false;
     notifyListeners();
 
-    final primaryTitle = _manualSearchQuery ?? data.title['english'] ?? data.title['romaji'] ?? '';
-    final romaji = data.title['romaji'] ?? '';
-    final queries = <String>[
-      primaryTitle,
-      if (_manualSearchQuery == null && romaji.isNotEmpty && romaji != primaryTitle) romaji,
-    ];
+    final queries = TitleNormalizer.candidateTitles(
+      title: data.title,
+      synonyms: data.synonyms.map((value) => value?.toString()).toList(),
+      fallback: _manualSearchQuery,
+    );
+    if (_manualSearchQuery?.trim().isNotEmpty ?? false) {
+      queries
+        ..removeWhere(
+          (query) =>
+              query.toLowerCase() == _manualSearchQuery!.trim().toLowerCase(),
+        )
+        ..insert(0, _manualSearchQuery!.trim());
+    }
 
     final seen = <String>{};
-    final candidates = <ProviderDetails>[selectedSource, ...sourceManager.sources, ...sourceManager.inbuiltSources]
-        .where((s) => seen.add(s.identifier))
-        .toList();
+    final candidates = <ProviderDetails>[
+      selectedSource,
+      ...sourceManager.sources,
+      ...sourceManager.inbuiltSources,
+    ].where((s) => seen.add(s.identifier)).toList();
 
     for (final source in candidates) {
-      for (final query in queries) {
-        if (query.trim().isEmpty) continue;
-        try {
-          final links = await _searchEpisodesIn(source, query);
-          if (links == null) continue;
-          if (selectedSource.identifier != source.identifier) selectedSource = source;
-          paginate(links);
-          notifyListeners();
-          return;
-        } catch (err) {
-          Logs.app.log("[INFO] source ${source.identifier} failed for \"$query\": ${err.toString()}");
-        }
+      if (generation != _episodeLoadGeneration) return;
+      try {
+        final resolution = await _searchEpisodesIn(source, queries);
+        if (resolution == null) continue;
+        if (generation != _episodeLoadGeneration) return;
+        if (selectedSource.identifier != source.identifier)
+          selectedSource = source;
+        await _rememberResolution(source, resolution);
+        if (generation != _episodeLoadGeneration) return;
+        paginate(resolution.links);
+        notifyListeners();
+        return;
+      } catch (err) {
+        Logs.app.log(
+          '[INFO] source ${source.identifier} failed: ${err.toString()}',
+        );
       }
     }
 
+    if (generation != _episodeLoadGeneration) return;
     _epSearcherror = true;
     notifyListeners();
     if (currentUserSettings?.showErrors ?? false) {
-      floatingSnackBar("No source returned episodes for this title.");
+      AppNotification.warning("No source returned episodes for this title.");
     }
   }
 
-  void clearLastWatchDuration() async {
-    _lastWatchedDurationMap = {};
-    await saveAnimeSpecificPreference(
-        id.toString(), AnimeSpecificPreference(lastWatchDuration: _lastWatchedDurationMap));
-    notifyListeners();
-  }
-
-  static IconData getTrackerIcon(MediaStatus? mediaListStatus) {
-    switch (mediaListStatus?.name) {
-      case "CURRENT":
-        return Icons.movie_outlined;
-      case "PLANNING":
-        return Icons.calendar_month_outlined;
-      case "COMPLETED":
-        return Icons.done_all_rounded;
-      case "DROPPED":
-        return Icons.close_rounded;
-      default:
-        return Icons.add_rounded;
-    }
-  }
+  static IconData getTrackerIcon(MediaStatus? status) => switch (status) {
+    MediaStatus.CURRENT => Icons.movie_outlined,
+    MediaStatus.PLANNING => Icons.calendar_month_outlined,
+    MediaStatus.COMPLETED => Icons.done_all_rounded,
+    MediaStatus.DROPPED => Icons.close_rounded,
+    _ => Icons.add_rounded,
+  };
 
   void refreshListStatus(String? status, int progress) {
+    if (_disposed) return;
     _mediaListStatus = assignItemEnum(status);
-    _watched = progress;
+    _trackerProgress = progress;
     notifyListeners();
   }
+}
+
+class _EpisodeResolution {
+  final List<EpisodeDetails> links;
+  final String animeId;
+  final String? title;
+
+  const _EpisodeResolution({
+    required this.links,
+    required this.animeId,
+    required this.title,
+  });
 }

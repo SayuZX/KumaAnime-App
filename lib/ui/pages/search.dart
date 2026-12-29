@@ -1,354 +1,631 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/database/handler/handler.dart';
 import 'package:kumaanime/core/database/types.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/kit/androidCards.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
+import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/models/widgets/cards.dart';
-import 'package:kumaanime/ui/models/widgets/cards/animeCardExtended.dart';
-import 'package:kumaanime/ui/models/widgets/loader.dart';
+import 'package:kumaanime/core/data/watch_history.dart';
+import 'package:kumaanime/ui/models/widgets/cards/historyPoster.dart';
+import 'package:kumaanime/ui/pages/genres.dart';
+import 'package:kumaanime/ui/pages/info.dart';
 
 class Search extends StatefulWidget {
   final bool isTab;
   final TextEditingController? externalController;
+  final bool _android;
 
-  const Search({
-    super.key,
-    this.isTab = false,
-    this.externalController,
-  });
+  const Search({super.key, this.isTab = false, this.externalController})
+    : _android = false;
+
+  const Search.android({super.key})
+    : _android = true,
+      isTab = false,
+      externalController = null;
 
   @override
   State<Search> createState() => _SearchState();
 }
 
 class _SearchState extends State<Search> {
-  List<DatabaseSearchResult> results = [];
-  List<DatabaseSearchResult> exactMatches = [];
-  late TextEditingController _controller;
-  final TextEditingController textEditingController = TextEditingController();
-  bool _searching = false;
-  Timer? debounce;
-  final db = DatabaseHandler();
-
-  bool exactMatch = false;
-  bool verticalCards = false;
+  TextEditingController? _local;
+  TextEditingController get _controller =>
+      widget.externalController ?? (_local ??= TextEditingController());
+  final _list = ValueNotifier<bool>(
+    currentUserSettings?.listLayout == 'list' ||
+        (userPreferences?.searchPageListMode ?? false),
+  );
 
   @override
-  void initState() {
-    super.initState();
-    verticalCards = (currentUserSettings?.listLayout == 'list') || (userPreferences?.searchPageListMode ?? false);
-    _controller = widget.externalController ?? textEditingController;
-    _controller.addListener(_onSearchChanged);
-    if (_controller.text.isNotEmpty) {
-      _searching = true;
-      addCards(_controller.text);
-    }
+  void dispose() {
+    _local?.dispose();
+    _list.dispose();
+    super.dispose();
   }
 
-  void _onSearchChanged() {
-    final query = _controller.text;
-    if (debounce?.isActive ?? false) debounce?.cancel();
-    debounce = Timer(const Duration(milliseconds: 300), () async {
-      if (query.isEmpty) {
-        if (mounted) {
-          setState(() {
-            results = [];
-            exactMatches = [];
-            _searching = false;
-          });
-        }
-        return;
-      }
-      if (mounted) {
-        setState(() {
-          _searching = true;
-        });
-      }
-      await addCards(query);
-    });
-  }
-
-  Future<void> addCards(String query) async {
-    final searchResults = await db.search(query);
-    if (!mounted) return;
-
-    List<DatabaseSearchResult> tempResults = [];
-    List<DatabaseSearchResult> tempExact = [];
-
-    if (searchResults.isNotEmpty) {
-      for (var ele in searchResults) {
-        final String title = ele.title['english'] ?? ele.title['romaji'] ?? '';
-        tempResults.add(ele);
-        if (query.toLowerCase() == title.toLowerCase()) {
-          tempExact.add(ele);
-        }
-      }
-    }
-
-    setState(() {
-      results = tempResults;
-      exactMatches = tempExact;
-      _searching = false;
-    });
-  }
-
-  bool get compactCards => (currentUserSettings?.listLayout ?? 'grid') == 'compact';
-  final nativeTitle = currentUserSettings?.nativeTitle ?? false;
+  Widget _layoutButton(AppLocalizations loc) => ValueListenableBuilder<bool>(
+    valueListenable: _list,
+    builder: (context, list, _) => AppIconButton(
+      icon: list ? AppIcons.grid : AppIcons.listView,
+      tooltip: list ? loc.wsGridView : loc.wsListView,
+      size: 48,
+      tonal: true,
+      onPressed: () {
+        _list.value = !list;
+        UserPreferences.saveUserPreferences(
+          UserPreferencesModal(searchPageListMode: !list),
+        );
+      },
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final bottomPad = MediaQuery.of(context).padding.bottom + 100;
-
-    return Scaffold(
-      backgroundColor: appTheme.backgroundColor,
-      body: GestureDetector(
+    final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
+    final field = widget.externalController == null
+        ? AppSearchField(
+            controller: _controller,
+            hint: loc.searchHint,
+            autofocus: !widget.isTab,
+            margin: EdgeInsets.zero,
+          )
+        : null;
+    final content = SafeArea(
+      top: !widget.isTab,
+      bottom: false,
+      child: GestureDetector(
         onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-        child: ListView(
-          padding: EdgeInsets.only(
-            top: widget.isTab ? 16 : MediaQuery.of(context).padding.top + 16,
-            bottom: bottomPad,
-          ),
+        child: Column(
           children: [
-            // Header (only on mobile / non-tab view)
-            if (!widget.isTab)
+            if (field != null)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: EdgeInsets.fromLTRB(
+                  widget.isTab ? gutter : gutter - 12,
+                  8,
+                  gutter,
+                  4,
+                ),
                 child: Row(
                   children: [
-                    IconButton(
-                      icon: const Icon(HugeIcons.strokeRoundedArrowLeft01, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      loc.searchTitle,
-                      style: TextStyle(
-                        color: appTheme.textMainColor,
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
+                    if (!widget.isTab)
+                      AppIconButton(
+                        icon: AppIcons.arrowLeft01,
+                        tooltip: loc.stateGoBack,
+                        size: 48,
+                        onPressed: () => Navigator.of(context).maybePop(),
                       ),
+                    Expanded(
+                      child: widget.isTab
+                          ? field
+                          : HeroMode(
+                              enabled:
+                                  !AppAnimations.reduce &&
+                                  !MediaQuery.disableAnimationsOf(context),
+                              child: Hero(
+                                tag: 'nova-search',
+                                transitionOnUserGestures: true,
+                                child: Material(
+                                  type: MaterialType.transparency,
+                                  child: field,
+                                ),
+                              ),
+                            ),
                     ),
+                    const SizedBox(width: AppSpacing.sm),
+                    _layoutButton(loc),
                   ],
                 ),
               ),
-
-            // Search Bar (only if not using external controller)
-            if (widget.externalController == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Container(
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: appTheme.backgroundSubColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                  ),
-                  child: TextField(
-                    controller: _controller,
-                    cursorColor: appTheme.accentColor,
-                    style: TextStyle(color: appTheme.textMainColor),
-                    decoration: InputDecoration(
-                      hintText: loc.searchHint,
-                      hintStyle: TextStyle(color: appTheme.textSubColor.withValues(alpha: 0.6)),
-                      prefixIcon: Icon(
-                        HugeIcons.strokeRoundedSearch01,
-                        color: appTheme.accentColor,
-                        size: 20,
-                      ),
-                      suffixIcon: _controller.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, color: Colors.white54, size: 20),
-                              onPressed: () {
-                                _controller.clear();
-                              },
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Sleek Options Chips (Fluent-style)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Row(
-                children: [
-                  _fluentFilterChip(
-                    label: loc.searchExactMatch,
-                    selected: exactMatch,
-                    icon: HugeIcons.strokeRoundedCheckmarkCircle01,
-                    onSelected: (val) {
-                      setState(() {
-                        exactMatch = val;
-                      });
-                    },
-                  ),
-                  const SizedBox(width: 12),
-                  _fluentFilterChip(
-                    label: loc.searchListView,
-                    selected: verticalCards,
-                    icon: HugeIcons.strokeRoundedDashboardSquare01,
-                    onSelected: (val) {
-                      setState(() {
-                        verticalCards = val;
-                        UserPreferences.saveUserPreferences(
-                          UserPreferencesModal(searchPageListMode: val),
-                        );
-                      });
-                    },
-                  ),
-                ],
+            Expanded(
+              child: _Results(
+                controller: _controller,
+                android: widget._android,
+                list: _list,
+                layoutButton: widget.externalController == null
+                    ? null
+                    : _layoutButton(loc),
               ),
             ),
-
-            const SizedBox(height: 16),
-
-            // Search Results or Loading
-            _searching
-                ? Padding(
-                    padding: const EdgeInsets.only(top: 80),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        KumaAnimeLoading(color: appTheme.accentColor, size: 40),
-                        const SizedBox(height: 16),
-                        Text(
-                          loc.searchSearching,
-                          style: TextStyle(
-                            color: appTheme.accentColor,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        )
-                      ],
-                    ),
-                  )
-                : _searchResultsWidget(),
           ],
         ),
       ),
     );
+    return Scaffold(body: content);
   }
+}
 
-  Widget _fluentFilterChip({
-    required String label,
-    required bool selected,
-    required IconData icon,
-    required ValueChanged<bool> onSelected,
-  }) {
-    return FilterChip(
-      showCheckmark: false,
-      avatar: Icon(
-        icon,
-        size: 16,
-        color: selected ? appTheme.onAccent : appTheme.textSubColor,
-      ),
-      label: Text(
-        label,
-        style: TextStyle(
-          color: selected ? appTheme.onAccent : appTheme.textMainColor,
-          fontWeight: FontWeight.bold,
-          fontSize: 13,
-        ),
-      ),
-      selected: selected,
-      selectedColor: appTheme.accentColor,
-      backgroundColor: appTheme.backgroundSubColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: selected ? appTheme.accentColor : Colors.white.withValues(alpha: 0.08),
-        ),
-      ),
-      onSelected: onSelected,
-    );
-  }
+class _Results extends StatefulWidget {
+  const _Results({
+    required this.controller,
+    required this.android,
+    required this.list,
+    this.layoutButton,
+  });
 
-  Widget _searchResultsWidget() {
-    final listToDisplay = exactMatch ? exactMatches : results;
+  final TextEditingController controller;
+  final bool android;
+  final ValueNotifier<bool> list;
+  final Widget? layoutButton;
 
-    if (listToDisplay.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 100),
-        child: Column(
-          children: [
-            Image.asset('lib/assets/images/ghost.png', height: 100),
-            const SizedBox(height: 16),
-            Text(
-              _controller.text.isEmpty ? "Type something to search..." : "No results found",
-              style: TextStyle(color: appTheme.textSubColor, fontSize: 14),
-            ),
-          ],
-        ),
-      );
+  @override
+  State<_Results> createState() => _ResultsState();
+}
+
+enum _Phase { idle, loading, ready, error }
+
+class _ResultsState extends State<_Results> {
+  final _db = DatabaseHandler();
+  Timer? _debounce;
+  int _generation = 0;
+  String _query = '';
+  _Phase _phase = _Phase.idle;
+  List<DatabaseSearchResult> _matches = const [];
+  List<DatabaseSearchResult> _others = const [];
+  bool _exact = false;
+  List<WatchHistoryEntry> _recent = const [];
+
+  Future<void> _reloadRecent() async {
+    final history = WatchHistory.instance;
+    final revision = history.revision.value;
+    try {
+      final recent = await history.recent();
+      if (!mounted || revision != history.revision.value) return;
+      setState(() => _recent = recent);
+    } on Exception catch (error) {
+      Logs.app.log('[SEARCH] Local history unavailable: $error');
     }
+  }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: verticalCards ? 450.0 : (compactCards ? 120.0 : 180.0),
-          mainAxisExtent: verticalCards
-              ? 150.0
-              : Platform.isAndroid
-                  ? (compactCards ? 165.0 : 220.0)
-                  : 260.0,
-          crossAxisSpacing: verticalCards ? 10.0 : 10.0,
-          mainAxisSpacing: 15.0,
-        ),
-        itemCount: listToDisplay.length,
-        itemBuilder: (context, index) {
-          final it = listToDisplay[index];
-          final image = it.cover;
-          final String title = it.title['english'] ?? it.title['romaji'] ?? '';
-          final id = it.id;
+  @override
+  void initState() {
+    super.initState();
+    WatchHistory.instance.revision.addListener(_reloadRecent);
+    _reloadRecent();
+    widget.controller.addListener(_changed);
+    _query = widget.controller.text.trim();
+    if (_query.isNotEmpty) {
+      _phase = _Phase.loading;
+      _search();
+    }
+  }
 
-          if (verticalCards) {
-            return AnimeCardExtended(
-              id: id,
-              title: nativeTitle ? it.title['native'] ?? title : title,
-              imageUrl: image,
-              rating: it.rating ?? 0,
-              customWidth: 450,
-              totalEpisodes: it.totalEpisodes,
-              surfaceColor: appTheme.backgroundSubColor.withValues(alpha: 0.5),
-            );
-          } else {
-            return Center(
-              child: Cards.animeCard(
-                id,
-                nativeTitle ? it.title['native'] ?? title : title,
-                image,
-                rating: it.rating,
-                isAnime: true,
-                isMobile: Platform.isAndroid,
-              ),
-            );
-          }
-        },
-      ),
-    );
+  @override
+  void didUpdateWidget(_Results oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_changed);
+      widget.controller.addListener(_changed);
+      _changed();
+    }
   }
 
   @override
   void dispose() {
-    _controller.removeListener(_onSearchChanged);
-    textEditingController.dispose();
-    debounce?.cancel();
+    _debounce?.cancel();
+    WatchHistory.instance.revision.removeListener(_reloadRecent);
+    widget.controller.removeListener(_changed);
     super.dispose();
+  }
+
+  void _changed() {
+    final query = widget.controller.text.trim();
+    if (query == _query) return;
+    _query = query;
+    _debounce?.cancel();
+    _generation++;
+    final next = query.isEmpty ? _Phase.idle : _Phase.loading;
+    setState(() => _phase = next);
+    if (query.isNotEmpty) {
+      _debounce = Timer(const Duration(milliseconds: 300), _search);
+    } else {
+      _matches = _others = const [];
+      _exact = false;
+    }
+  }
+
+  Future<void> _search() async {
+    final generation = ++_generation;
+    final query = _query;
+    if (_phase != _Phase.loading) setState(() => _phase = _Phase.loading);
+    try {
+      final results = await _db.search(query);
+      if (!mounted || generation != _generation) return;
+      final normalized = query.toLowerCase();
+      final matches = <DatabaseSearchResult>[];
+      final others = <DatabaseSearchResult>[];
+      for (final item in results) {
+        final exact = item.title.values.any(
+          (t) => t?.trim().toLowerCase() == normalized,
+        );
+        (exact ? matches : others).add(item);
+      }
+      setState(() {
+        _matches = matches;
+        _others = others;
+        _phase = _Phase.ready;
+      });
+    } catch (_) {
+      if (mounted && generation == _generation)
+        setState(() => _phase = _Phase.error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
+    final count = _matches.length + (_exact ? 0 : _others.length);
+    return Column(
+      children: [
+        if (_phase != _Phase.idle || widget.layoutButton != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      switch (_phase) {
+                        _Phase.loading => loc.searchSearching,
+                        _Phase.ready => '${loc.genresResults}  ·  $count',
+                        _ => loc.searchTitle,
+                      },
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.appColors.typography.bodyStrong,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  flex: 2,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: FluentChip(
+                      label: loc.searchExactMatch,
+                      icon: _exact
+                          ? AppIcons.checkmarkCircle01
+                          : AppIcons.filter,
+                      selected: _exact,
+                      onTap: () => setState(() => _exact = !_exact),
+                    ),
+                  ),
+                ),
+                if (widget.layoutButton != null) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  widget.layoutButton!,
+                ],
+              ],
+            ),
+          ),
+        if (_phase != _Phase.idle)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: _historyChips(loc, suggestions: false),
+          ),
+        Expanded(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: widget.list,
+            builder: (context, list, _) => AppSwap(
+              child: switch (_phase) {
+                _Phase.idle => _suggestions(loc, gutter),
+                _Phase.error => AndroidStateView.error(
+                  key: const ValueKey('error'),
+                  compact: true,
+                  scrollable: true,
+                  onAction: _search,
+                ),
+                _Phase.ready when count == 0 => AndroidStateView(
+                  key: const ValueKey('empty'),
+                  kind: AndroidStateKind.noResults,
+                  compact: true,
+                  scrollable: true,
+                  actionLabel: _exact && _others.isNotEmpty
+                      ? loc.homeViewAll
+                      : loc.stgClear,
+                  onAction: () async {
+                    if (_exact && _others.isNotEmpty) {
+                      setState(() => _exact = false);
+                    } else {
+                      widget.controller.clear();
+                    }
+                  },
+                ),
+                _ => _catalog(loc, list, gutter),
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _suggestions(AppLocalizations loc, double gutter) {
+    return ListView(
+      key: const ValueKey('suggestions'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 32),
+      children: [
+        Text(loc.homeSearchHint, style: AppTypography.title),
+        const SizedBox(height: AppSpacing.md),
+        AppAnimatedCard(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          onTap: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            if (widget.android) {
+              AndroidRoutes.push(context, const GenresPage());
+            } else {
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const GenresPage()));
+            }
+          },
+          child: Row(
+            children: [
+              AppIcon(
+                AppIcons.filterHorizontal,
+                size: AppIconSize.lg,
+                color: AppTokens.accent,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(loc.genresTitle, style: AppTypography.bodyStrong),
+                    Text(loc.genresTabAdvanced, style: AppTypography.caption),
+                  ],
+                ),
+              ),
+              AppIcon(
+                AppIcons.arrowRight01,
+                size: AppIconSize.md,
+                color: AppTokens.textSub,
+              ),
+            ],
+          ),
+        ),
+        _historyChips(loc, suggestions: true),
+      ],
+    );
+  }
+
+  Widget _historyChips(AppLocalizations loc, {required bool suggestions}) {
+    final history = _recent;
+    if (history.isEmpty) return const SizedBox.shrink();
+    final query = _query.toLowerCase();
+    final visible = suggestions
+        ? history
+        : history.where((item) {
+            final title = item.title.toLowerCase();
+            return _exact ? title == query : title.contains(query);
+          });
+    final chips = [
+      for (final item in visible.take(6))
+        FluentChip(
+          label: item.title,
+          icon: AppIcons.clock01,
+          onTap: () {
+            if (!suggestions && (item.id > 0 || item.sourceKey != null)) {
+              openHistoryItem(context, item);
+              return;
+            }
+            widget.controller.value = TextEditingValue(
+              text: item.title,
+              selection: TextSelection.collapsed(offset: item.title.length),
+            );
+          },
+        ),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    if (!suggestions) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          spacing: AppSpacing.sm,
+          children: [
+            Text(loc.libHistory, style: AppTypography.bodySub),
+            ...chips,
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: AppSpacing.lg),
+        Text(loc.libHistory, style: AppTypography.bodySub),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: chips,
+        ),
+      ],
+    );
+  }
+
+  Widget _catalog(AppLocalizations loc, bool list, double gutter) {
+    final loading = _phase == _Phase.loading;
+    final matches = _matches;
+    final others = _others;
+    final count = loading ? 12 : matches.length + (_exact ? 0 : others.length);
+    final grid = list
+        ? SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 580,
+            mainAxisExtent: 40 + MediaQuery.textScalerOf(context).scale(14) * 6,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          )
+        : CatalogGrid(
+            context,
+            compact: currentUserSettings?.listLayout == 'compact',
+          );
+    final view = GridView.builder(
+      padding: EdgeInsets.fromLTRB(
+        gutter,
+        4,
+        gutter,
+        MediaQuery.paddingOf(context).bottom + 32,
+      ),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      gridDelegate: grid,
+      itemCount: count,
+      itemBuilder: (context, index) {
+        if (loading)
+          return list ? const ShimmerBox() : const CatalogPosterSkeleton();
+        final exact = index < matches.length;
+        final item = exact ? matches[index] : others[index - matches.length];
+        final title = pickTitle(item.title);
+        final episodes = item.totalEpisodes == null
+            ? null
+            : loc.sidEpisodesCount('${item.totalEpisodes}');
+        final badge = exact ? loc.searchExactMatch : null;
+        if (list)
+          return _ResultTile(
+            item: item,
+            title: title,
+            episodes: episodes,
+            exact: exact,
+            android: widget.android,
+          );
+        if (widget.android) {
+          return AndroidPosterCard(
+            id: item.id,
+            title: title,
+            cover: item.cover,
+            rating: item.rating,
+            subText: episodes,
+            badgeText: badge,
+          );
+        }
+        return Cards.animeCard(
+          item.id,
+          title,
+          item.cover,
+          rating: item.rating,
+          subText: episodes,
+          badge: badge,
+        );
+      },
+    );
+    return KeyedSubtree(
+      key: ValueKey((loading, list, _exact)),
+      child: loading ? KumaShimmer(child: view) : view,
+    );
+  }
+}
+
+class _ResultTile extends StatelessWidget {
+  const _ResultTile({
+    required this.item,
+    required this.title,
+    required this.episodes,
+    required this.exact,
+    required this.android,
+  });
+  final DatabaseSearchResult item;
+  final String title;
+  final String? episodes;
+  final bool exact;
+  final bool android;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appColors;
+    final native = item.title['native'];
+    return AppAnimatedCard(
+      selected: exact,
+      onTap: () {
+        if (android) {
+          AndroidRoutes.push(context, Info(id: item.id));
+        } else {
+          Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => Info(id: item.id)));
+        }
+      },
+      padding: const EdgeInsets.all(10),
+      child: Row(
+        children: [
+          FluentPoster(
+            url: item.cover,
+            width: 68,
+            height: 102,
+            radius: AppRadius.md,
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: palette.typography.bodyStrong,
+                ),
+                if (native != null && native.isNotEmpty && native != title)
+                  Text(
+                    native,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: palette.typography.caption,
+                  ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    if ((item.rating ?? 0) > 0) ...[
+                      AppIcon(
+                        AppIcons.star,
+                        size: AppIconSize.sm,
+                        color: palette.warning,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Flexible(
+                        child: Text(
+                          item.rating!.toStringAsFixed(1),
+                          maxLines: 1,
+                          style: palette.typography.caption,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
+                    if (episodes != null)
+                      Flexible(
+                        flex: 2,
+                        child: Text(
+                          episodes!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: palette.typography.caption,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Semantics(
+            label: exact ? AppLocalizations.of(context).searchExactMatch : null,
+            child: AppIcon(
+              exact ? AppIcons.checkmarkCircle01 : AppIcons.arrowRight01,
+              size: AppIconSize.md,
+              color: exact ? palette.accent : palette.textSub,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

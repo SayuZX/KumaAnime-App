@@ -15,7 +15,6 @@ import 'package:kumaanime/core/data/downloadHistory.dart';
 
 enum _DownloadType { stream, video, image, mock }
 
-/// Manages the downloads, Isolates, Queueing
 class Downloader {
   final DownloaderHelper _helper = DownloaderHelper();
 
@@ -27,24 +26,18 @@ class Downloader {
 
   static final Map<int, ReceivePort> _receivePorts = {};
 
-  /// Ports to send command to isolates
   static final Map<int, SendPort> _isolatePorts = {};
 
-  /// The max concurrent downloads count
   static const int MAX_DOWNLOADS_COUNT = 5;
 
-  /// The max batch size per stream (for segments)
   static int MAX_STREAM_BATCH_SIZE = 5;
 
-  /// Count of Refetching failed segments
   static int MAX_RETRY_ATTEMPTS = 10;
 
-  /// Map which stores the last progress update of each download
-  /// Used for throttling the download progress notification
   final Map<int, int> _lastProgressUpdate = {};
 
   DownloadItem _getDownloadItem(int id) {
-    final item = DownloadManager.downloadingItems.firstWhereOrNull((it) => it.id == id);
+    final item = _maybeGetDownloadItem(id);
     if (item != null) return item;
     throw Exception("Couldnt find an item with given id!");
   }
@@ -52,24 +45,18 @@ class Downloader {
   DownloadItem? _maybeGetDownloadItem(int id) => DownloadManager.downloadingItems.firstWhereOrNull((it) => it.id == id);
 
   Future<void> startDownload(DownloadItem item) async {
-    // add the item to queue and wait for it to be processed
     DownloadManager.enqueue(item);
 
     _processQueue();
   }
 
-  // The heart of this class
   Future<void> _processQueue() async {
     final isFull = DownloadManager.downloadsCount.value >= MAX_DOWNLOADS_COUNT;
 
-    if (isFull) return; // ignore download request if batch is full
-
+    if (isFull) return;
     if (currentUserSettings?.useQueuedDownloads ?? false) {
-      // Pick next queued item and dont do anything if none left!
       final item = DownloadManager.downloadingItems.firstWhereOrNull((it) => it.status == DownloadStatus.queued);
       if (item == null) return;
-
-      // Dont download if active item is present
       if (DownloadManager.downloadingItems.any((it) => it.status == DownloadStatus.downloading)) return;
       // item.status = DownloadStatus.downloading; // this is set using message from isolate
       await _fireUpIsolate(item);
@@ -119,19 +106,12 @@ class Downloader {
   }
 
   Future<void> _cleanUp(int id, {bool dequeue = true}) async {
-    // Close and remove isolate entry
-    _isolates[id]?.kill(priority: Isolate.immediate); // NUKE THAT F-
-    _isolates.remove(id);
-
-    // remove the entry of send port (why am i commenting like this...)
+    _isolates.remove(id)?.kill(priority: Isolate.immediate);
     _isolatePorts.remove(id);
-
-    // Close and remove port entry
-    _receivePorts[id]?.close();
-    _receivePorts.remove(id);
-
-    // Remove it from existence (list)
-    if (dequeue) DownloadManager.dequeue(id);
+    _receivePorts.remove(id)?.close();
+    if (!dequeue) return;
+    _lastProgressUpdate.remove(id);
+    DownloadManager.dequeue(id);
   }
 
   Future<void> _endTask(int id) async {
@@ -144,9 +124,7 @@ class Downloader {
 
   Future<void> requestCancellation(int id) async {
     _isolatePorts[id]?.send('cancel');
-    // hmm thinking of doing this, but since cancellation is requested
-    // and not really cancelled, should it be set as cancelled? (nvm lets wing it)
-    DownloadManager.downloadingItems.firstWhereOrNull((it) => it.id == id)?.status = DownloadStatus.cancelled;
+    _maybeGetDownloadItem(id)?.status = DownloadStatus.cancelled;
   }
 
   Future<void> requestPause(int id) async {
