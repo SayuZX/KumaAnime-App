@@ -59,6 +59,91 @@ test('visibility is recalculated on friend, mutual, selected, deny and block cha
   await set(write('anna',4,{neverAllow:[],alwaysAllow:['bruno'],bioPrivacy:'nobody'}));assert.equal((await view()).bio,'Bio');
   await db.doc('users/anna/blocks/bruno').set({createdAt:Timestamp.now()});assert.equal((await view()).bio,undefined);
 });
+test('privacy changes are committed before the next viewer read, including presence and last seen', async t => {
+  const {db,get,set} = await fixture(t);
+  const seen = Timestamp.fromMillis(Math.floor(Date.now() / 1000) * 1000 - 123);
+  await db.doc('users/anna').update({online:true,lastSeen:seen,customStatus:'Watching',socialLinks:['https://example.org']});
+  const view = async viewer => (await get('users/anna', viewer)).data;
+  await set(write('anna',1,{lastSeenPrivacy:'nobody',activityPrivacy:'nobody',connectionsPrivacy:'nobody'}));
+  const active = await view('bruno');
+  assert.equal(active.online,true);
+  assert.equal(active.lastSeen,undefined);
+  assert.equal(active.customStatus,undefined);
+  assert.equal(active.socialLinks,undefined);
+  assert.ok(active.onlineUntil?.$time);
+  assert.notDeepEqual(active.onlineUntil.$time,[seen.seconds + 100,seen.nanoseconds]);
+  await set(write('anna',2,{onlinePrivacy:'nobody',lastSeenPrivacy:'selected',selected:['bruno']}));
+  const bruno = await view('bruno');
+  assert.equal(bruno.online,undefined);
+  assert.equal(bruno.onlineUntil,undefined);
+  assert.deepEqual(bruno.lastSeen.$time,[seen.seconds,seen.nanoseconds]);
+  assert.equal((await view('cora')).lastSeen,undefined);
+  await set(write('anna',3,{onlinePrivacy:null,lastSeenPrivacy:null,showLastSeen:false}));
+  assert.equal((await view('bruno')).lastSeen,undefined);
+  assert.ok((await view('anna')).lastSeen);
+  await set(write('anna',4,{showLastSeen:null,showOnline:false}));
+  const offline = await view('bruno');
+  assert.equal(offline.online,undefined);
+  assert.ok(offline.lastSeen);
+});
+
+test('bubble and wallpaper edits accept portable settings but reject nested local paths without overwriting the theme', async t => {
+  const {get,set} = await fixture(t);
+  const appearance = JSON.stringify({v:1,values:{'dark.wallpaper':'gradient',separate:true,style:'rounded',padding:15}});
+  const appearanceLibrary = JSON.stringify({v:1,themes:{Night:appearance},palette:[0xff123456]});
+  await set(write('anna',1,{appearance,appearanceLibrary,bubbleRadius:24,wallpaper:'gallery'}));
+  for (const values of [{galleryPath:'private.jpg'},{'dark.galleryDarkPath':'private.jpg'},{style:{path:'private.jpg'}}]) {
+    const invalid = JSON.stringify({v:1,values});
+    await assert.rejects(set(write('anna',2,{appearance:invalid})),{code:'invalid-argument'});
+    await assert.rejects(set(write('anna',2,{appearanceLibrary:JSON.stringify({v:1,themes:{Night:invalid},palette:[]})})),{code:'invalid-argument'});
+  }
+  assert.deepEqual((await get(doc('anna'))).data.values,{appearance,appearanceLibrary,bubbleRadius:24,wallpaper:'gallery'});
+});
+
+test('stale devices cannot broadcast typing, recording or read receipts after opt-out; room overrides do not affect siblings', async t => {
+  const {db,get,set} = await fixture(t);
+  const now = {$op:'now'};
+  const stamp = Timestamp.fromMillis(Date.now() - 500);
+  for (const id of ['reader','other']) await db.doc(`chats/${id}`).set({
+    kind:'direct',participants:['anna','bruno'],lastMessageAt:stamp,unread:{anna:1},
+  });
+  const update = id => ({op:'update',path:`chats/${id}`,data:{
+    'typing.anna':now,'recording.anna':now,'lastRead.anna':now,'lastDelivered.anna':now,'unread.anna':0,
+  }});
+  await commitData(db,actor('anna'),{writes:[update('reader'),write('anna',1,{typing:false,sendReadReceipts:false})]});
+  const view = async id => (await get(`chats/${id}`,'bruno')).data;
+  const hidden = await view('reader');
+  for (const key of ['typing','recording','lastRead','readThrough']) assert.equal(hidden[key]?.anna,undefined);
+  assert.ok(hidden.lastDelivered.anna);
+  const internal = await db.doc('chats/reader').get();
+  assert.equal(internal.get('unread.anna'),0);
+  assert.ok(internal.get('readThrough.anna').isEqual(stamp));
+  await set(write('anna',1,{typing:true},'room_reader'));
+  await set(update('reader'));
+  await set(update('other'));
+  assert.ok((await view('reader')).typing.anna);
+  assert.equal((await view('other')).typing?.anna,undefined);
+  await set(write('anna',2,{sendReadReceipts:true}));
+  await set(update('reader'));
+  assert.ok((await view('reader')).lastRead.anna);
+});
+
+test('message permissions control new direct chat creation for a specific contact', async t => {
+  const {get,set} = await fixture(t);
+  function start(uid) {
+    return set({op:'set',path:`chats/anna_${uid}`,data:{
+      participants:['anna',uid],kind:'direct',lastMessage:'',lastMessageType:'',lastSenderId:'',
+      lastMessageAt:{$op:'now'},unread:{anna:0,[uid]:0},pinnedMessageIds:[],hiddenFor:[],
+    }},uid);
+  }
+  await set(write('anna',1,{messagePrivacy:'nobody'}));
+  await assert.rejects(start('bruno'),{code:'permission-denied'});
+  await set(write('anna',2,{messagePrivacy:'selected',selected:['bruno']}));
+  await start('bruno');
+  assert.deepEqual((await get('chats/anna_bruno','bruno')).data.participants,['anna','bruno']);
+  await assert.rejects(start('cora'),{code:'permission-denied'});
+});
+
 test('expired media, hidden author and old signalling are not disclosed by history',async t=>{
   const {db,get,set}=await fixture(t);
   await db.doc('chats/history').set({participants:['anna','bruno'],kind:'direct'});

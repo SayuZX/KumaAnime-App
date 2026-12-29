@@ -18,6 +18,29 @@ const choices = {
   notificationTone:new Set(['default','ringtone','alarm']),vibrationPattern:new Set(['default','short','double']),
 };
 const unique = (values,n,fn=segment) => list(values,n) && new Set(values).size===values.length && values.every(fn);
+const wallpaperFields = new Set(['wallpaper','start','end','art','parallax','blur','brightness','dim','saturation','pattern','direction','x','y','zoom']);
+const appearanceFields = new Set(['accent','background','incomingColor','outgoingColor','incomingEnd','outgoingEnd','text','timestamp','receipt',
+  'reply','reaction','border','mode','font','navigation','icons','fontSize','bubbleRadius','avatar','density','messageDensity','intensity','padding',
+  'spacing','opacity','borderWidth','shadow','dynamicAccent','tail','group','gradient','compactLinks','separate','style']);
+function theme(value) {
+  if (typeof value !== 'string' || Buffer.byteLength(value) > 4096) return false;
+  const data = JSON.parse(value);
+  if (!exact(data, ['v','values']) || data.v !== 1 || !map(data.values) || !Object.keys(data.values).length) return false;
+  return Object.entries(data.values).every(([name, item]) => {
+    const key = name.startsWith('dark.') ? name.slice(5) : name;
+    if (!wallpaperFields.has(key) && !appearanceFields.has(name)) return false;
+    if (key === 'wallpaper') return choices.wallpaper.has(item);
+    if (key === 'art') return item === '' || (text(item,320) && item.startsWith('https://'));
+    return typeof item === 'boolean' || Number.isSafeInteger(item) || text(item,64);
+  });
+}
+function themeLibrary(value) {
+  if (typeof value !== 'string' || Buffer.byteLength(value) > 32768) return false;
+  const data = JSON.parse(value);
+  return exact(data, ['v','themes','palette']) && data.v === 1 && map(data.themes) &&
+    list(data.palette,16) && data.palette.every(color => integer(color,0xff000000,0xffffffff)) &&
+    Object.entries(data.themes).every(([name, code]) => text(name,40) && name.trim() && theme(code));
+}
 const keys = new Set(['pinned','favorites','archived','unreadMarks','hiddenCategories','folderTypes','acceptedRequests']);
 function check(key,value) {
   if (flags.has(key)) return typeof value==='boolean';
@@ -28,8 +51,8 @@ function check(key,value) {
   switch(key){
     case 'appearance': case 'appearanceLibrary': {
       if (value==='')return true;
-      if (typeof value!=='string' || Buffer.byteLength(value)>(key==='appearance'?4096:32768))return false;
-      try{const parsed=JSON.parse(value);return map(parsed)||Array.isArray(parsed);}catch{return false;}
+      try { return key === 'appearance' ? theme(value) : themeLibrary(value); }
+      catch (error) { if (error instanceof SyntaxError) return false; throw error; }
     }
     case 'savedMessages': return unique(value,5000, id=>typeof id==='string' && id.split('/').length===2 && id.split('/').every(segment));
     case 'folders':return list(value,128) && value.every(f=>exact(f,['id','name','color','emoji','conversationIds','excludedConversationIds']) &&

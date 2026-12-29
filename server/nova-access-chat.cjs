@@ -44,7 +44,26 @@ function receipt(value, previous) {
   }
   return time;
 }
-function state(ctx, write) {
+async function chatPreference(ctx, room, key) {
+  const base = `users/${ctx.uid}/nchatSettings`;
+  async function values(scope) {
+    const path = `${base}/${scope}`;
+    // Settings writes are authorized and expanded before room updates in the same commit.
+    return (ctx.writes.get(path)?.data ?? await ctx.data(path))?.values;
+  }
+  if (key === 'typing') {
+    const override = (await values(`room_${room}`))?.typing;
+    if (override !== undefined) return override;
+  }
+  const account = await values('account');
+  if (account?.[key] !== undefined) return account[key];
+  if (key === 'sendReadReceipts') {
+    const prefs = ctx.chatPrefs ?? (await ctx.profile())?.nchatPrefs;
+    return prefs?.sendReadReceipts !== false;
+  }
+  return true;
+}
+async function state(ctx, write) {
   const {uid} = ctx;
   const {before, data} = write;
   for (const [key, value] of Object.entries(data)) {
@@ -58,10 +77,15 @@ function state(ctx, write) {
         break;
       case `recording.${uid}`: case `typing.${uid}`:
         allow(!member(before.mutedMembers, uid));
-        data[key] = transform(value, 'delete') ? FieldValue.delete() : serverTime(value);
+        data[key] = transform(value, 'delete') || !await chatPreference(ctx, write.keys[1], 'typing')
+          ? FieldValue.delete() : serverTime(value);
         break;
       case `lastRead.${uid}`: case `lastDelivered.${uid}`: case `clearedAt.${uid}`:
-        data[key] = receipt(value, before[key.split('.')[0]]?.[uid]);
+        if (key === `lastRead.${uid}` && !await chatPreference(ctx, write.keys[1], 'sendReadReceipts')) {
+          data[key] = FieldValue.delete();
+        } else {
+          data[key] = receipt(value, before[key.split('.')[0]]?.[uid]);
+        }
         break;
       case 'hiddenFor': data[key] = hide(value, uid); break;
       default: allow(false);
@@ -160,7 +184,9 @@ async function supportPreview(ctx, write) {
   const message = ctx.messages.get(path);
   if (!message) {
     allow(exact(data, [`unread.${uid}`, `lastRead.${uid}`]) && data[`unread.${uid}`] === 0);
-    data[`lastRead.${uid}`] = serverTime(data[`lastRead.${uid}`], true);
+    data[`lastRead.${uid}`] = await chatPreference(ctx, write.keys[1], 'sendReadReceipts')
+      ? serverTime(data[`lastRead.${uid}`], true) : FieldValue.delete();
+    if (before.lastMessageAt instanceof Timestamp) data[`readThrough.${uid}`] = before.lastMessageAt;
     if (before.unread?.[uid] > 0) ctx.notifications.push(path);
     return;
   }
