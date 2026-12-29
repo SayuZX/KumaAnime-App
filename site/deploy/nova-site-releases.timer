@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the Nova website release manifest every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=20s
+
+[Install]
+WantedBy=timers.target
