@@ -13,6 +13,7 @@ export 'cards/catalog_grid.dart';
 export '../theme/nova_palette.dart';
 export 'feedback/app_helper_text.dart';
 export 'feedback/nova_feedback.dart';
+export 'feedback/nova_error_state.dart';
 export 'feedback/app_loading.dart';
 export 'feedback/shimmer.dart';
 export 'surfaces/nova_glass.dart';

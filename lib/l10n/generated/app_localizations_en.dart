@@ -319,6 +319,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn’t recover this file. Check your connection or try another recovery option.';
 
   @override
+  String get nsUsageResetFailed =>
+      'Couldn’t reset data usage. Your previous totals are still shown.';
+
+  @override
+  String get nsStorageLoadFailed => 'Couldn’t check storage on this device.';
+
+  @override
+  String get nsMediaChangeFailed =>
+      'Couldn’t update all files. Check the list and try again.';
+
+  @override
   String get nstoreNoOriginals => 'No local media here yet.';
 
   @override
@@ -630,6 +641,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String musicMinutesShort(int count) {
     return '${count}m';
   }
+
+  @override
+  String get roomDraftReadFailed =>
+      'Couldn’t open the saved draft. Reopen this chat to try again.';
+
+  @override
+  String get roomCameraUnavailable =>
+      'Couldn’t open the camera. Check camera access or choose a photo from your gallery.';
 
   @override
   String get roomDraftFailed =>
@@ -2516,6 +2535,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nsAutoGif => 'Play GIFs automatically';
 
   @override
+  String get nsAnimateStickers => 'Play animated stickers';
+
+  @override
   String get nsLinkPreview => 'Show link previews';
 
   @override
@@ -2745,6 +2767,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nsNoContacts => 'No contacts found';
 
   @override
+  String get nsContactsFailed => 'Couldn’t load contacts.';
+
+  @override
+  String get nsRecentFailed =>
+      'Couldn’t update recent settings on this device.';
+
+  @override
   String get nsAvatarPrivacy => 'Profile photo';
 
   @override
@@ -2890,6 +2919,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get nsOfflinePending =>
       'Changes saved on this device. Waiting to sync.';
+
+  @override
+  String get nsSettingsSyncFailed =>
+      'Couldn’t refresh settings. Showing the last saved values.';
 
   @override
   String get nsOfflineFailed =>
@@ -3157,7 +3190,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ahDeviceScope =>
-      'This list covers NChat sessions. Sign-ins in the same second are grouped together. Revoking a session ends its NChat access, not its access to other Nova services.';
+      'Revoking a device ends its chat access. Sessions expire after 30 days of inactivity.';
+
+  @override
+  String get ahExpiredSession => 'Session expired';
+
+  @override
+  String get ahActiveSession => 'Active';
+
+  @override
+  String get ahDeviceLoadFailed =>
+      'Couldn\'t refresh connected devices. Check your connection and try again.';
+
+  @override
+  String get novaAccessDenied =>
+      'You don’t have access to this item. Check which account you’re using.';
+
+  @override
+  String get novaRequestTimeout =>
+      'The request timed out. Check your connection and try again.';
+
+  @override
+  String get novaMissingEndpoint =>
+      'This feature isn’t available on this server. Check for an update.';
+
+  @override
+  String get novaInvalidResponse =>
+      'Nova couldn\'t read the response. Refresh to get the latest data.';
+
+  @override
+  String get novaValidationFailed =>
+      'Check the details you entered and try again.';
+
+  @override
+  String get novaResourceMissing =>
+      'This item is no longer available. Refresh the list.';
+
+  @override
+  String get novaServiceUnavailable =>
+      'The service is temporarily unavailable. Try again later.';
+
+  @override
+  String get novaRefreshFailed => 'Couldn\'t refresh this page. Try again.';
+
+  @override
+  String get novaClipboardFailed =>
+      'Couldn\'t copy to the clipboard. Try again.';
 
   @override
   String get ahLogin => 'Signed in';
@@ -6708,7 +6786,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ntfNewEpisodeAlertsDesc =>
-      'Notify when followed anime get new episodes';
+      'Notify me when a title I follow has a new release.';
+
+  @override
+  String get ntfNewsFailed => 'Couldn’t update the news subscription.';
+
+  @override
+  String get ntfThisDevice => 'On this device';
 
   @override
   String get ntfAnimeNews => 'Anime news';
@@ -7212,6 +7296,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get logSaveTooltip => 'Save logs';
+
+  @override
+  String get nsLogSaveFailed =>
+      'Couldn’t save logs. Check access to your Downloads folder.';
+
+  @override
+  String get nsLogCopyFailed => 'Couldn’t copy logs to the clipboard.';
+
+  @override
+  String get nsAboutFailed => 'Couldn’t read app or device information.';
 
   @override
   String get logSavedToDownloads => 'Logs saved to your downloads folder!';
@@ -9309,6 +9403,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ncEmojiFontRestart => 'Restart the app to apply everywhere';
 
   @override
+  String get nsEmojiFailed =>
+      'Couldn’t change the emoji font. Check the file and available storage.';
+
+  @override
   String get msgPickFromGallery => 'Choose from gallery';
 
   @override
@@ -9810,7 +9908,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileNoteHint => 'Add a private note...';
 
   @override
+  String get profileNoteSave => 'Save to my account';
+
+  @override
   String get profileBoardEmpty => 'No badges yet.';
+
+  @override
+  String get profileMemberMonth => '1 month member';
+
+  @override
+  String get profileMemberYear => '1 year member';
 
   @override
   String get profileWishlistEmpty => 'Your wishlist is empty.';

@@ -662,6 +662,24 @@ abstract class AppLocalizations {
   /// **'Couldn’t recover this file. Check your connection or try another recovery option.'**
   String get nstoreRecoverFailed;
 
+  /// No description provided for @nsUsageResetFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t reset data usage. Your previous totals are still shown.'**
+  String get nsUsageResetFailed;
+
+  /// No description provided for @nsStorageLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t check storage on this device.'**
+  String get nsStorageLoadFailed;
+
+  /// No description provided for @nsMediaChangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t update all files. Check the list and try again.'**
+  String get nsMediaChangeFailed;
+
   /// No description provided for @nstoreNoOriginals.
   ///
   /// In en, this message translates to:
@@ -1237,6 +1255,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count}m'**
   String musicMinutesShort(int count);
+
+  /// No description provided for @roomDraftReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open the saved draft. Reopen this chat to try again.'**
+  String get roomDraftReadFailed;
+
+  /// No description provided for @roomCameraUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open the camera. Check camera access or choose a photo from your gallery.'**
+  String get roomCameraUnavailable;
 
   /// No description provided for @roomDraftFailed.
   ///
@@ -4502,6 +4532,12 @@ abstract class AppLocalizations {
   /// **'Play GIFs automatically'**
   String get nsAutoGif;
 
+  /// No description provided for @nsAnimateStickers.
+  ///
+  /// In en, this message translates to:
+  /// **'Play animated stickers'**
+  String get nsAnimateStickers;
+
   /// No description provided for @nsLinkPreview.
   ///
   /// In en, this message translates to:
@@ -4904,6 +4940,18 @@ abstract class AppLocalizations {
   /// **'No contacts found'**
   String get nsNoContacts;
 
+  /// No description provided for @nsContactsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load contacts.'**
+  String get nsContactsFailed;
+
+  /// No description provided for @nsRecentFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t update recent settings on this device.'**
+  String get nsRecentFailed;
+
   /// No description provided for @nsAvatarPrivacy.
   ///
   /// In en, this message translates to:
@@ -5185,6 +5233,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Changes saved on this device. Waiting to sync.'**
   String get nsOfflinePending;
+
+  /// No description provided for @nsSettingsSyncFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t refresh settings. Showing the last saved values.'**
+  String get nsSettingsSyncFailed;
 
   /// No description provided for @nsOfflineFailed.
   ///
@@ -5687,8 +5741,80 @@ abstract class AppLocalizations {
   /// No description provided for @ahDeviceScope.
   ///
   /// In en, this message translates to:
-  /// **'This list covers NChat sessions. Sign-ins in the same second are grouped together. Revoking a session ends its NChat access, not its access to other Nova services.'**
+  /// **'Revoking a device ends its chat access. Sessions expire after 30 days of inactivity.'**
   String get ahDeviceScope;
+
+  /// No description provided for @ahExpiredSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Session expired'**
+  String get ahExpiredSession;
+
+  /// No description provided for @ahActiveSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get ahActiveSession;
+
+  /// No description provided for @ahDeviceLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t refresh connected devices. Check your connection and try again.'**
+  String get ahDeviceLoadFailed;
+
+  /// No description provided for @novaAccessDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'You don’t have access to this item. Check which account you’re using.'**
+  String get novaAccessDenied;
+
+  /// No description provided for @novaRequestTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'The request timed out. Check your connection and try again.'**
+  String get novaRequestTimeout;
+
+  /// No description provided for @novaMissingEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'This feature isn’t available on this server. Check for an update.'**
+  String get novaMissingEndpoint;
+
+  /// No description provided for @novaInvalidResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova couldn\'t read the response. Refresh to get the latest data.'**
+  String get novaInvalidResponse;
+
+  /// No description provided for @novaValidationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the details you entered and try again.'**
+  String get novaValidationFailed;
+
+  /// No description provided for @novaResourceMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This item is no longer available. Refresh the list.'**
+  String get novaResourceMissing;
+
+  /// No description provided for @novaServiceUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The service is temporarily unavailable. Try again later.'**
+  String get novaServiceUnavailable;
+
+  /// No description provided for @novaRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t refresh this page. Try again.'**
+  String get novaRefreshFailed;
+
+  /// No description provided for @novaClipboardFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t copy to the clipboard. Try again.'**
+  String get novaClipboardFailed;
 
   /// No description provided for @ahLogin.
   ///
@@ -12143,8 +12269,20 @@ abstract class AppLocalizations {
   /// No description provided for @ntfNewEpisodeAlertsDesc.
   ///
   /// In en, this message translates to:
-  /// **'Notify when followed anime get new episodes'**
+  /// **'Notify me when a title I follow has a new release.'**
   String get ntfNewEpisodeAlertsDesc;
+
+  /// No description provided for @ntfNewsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t update the news subscription.'**
+  String get ntfNewsFailed;
+
+  /// No description provided for @ntfThisDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On this device'**
+  String get ntfThisDevice;
 
   /// No description provided for @ntfAnimeNews.
   ///
@@ -13063,6 +13201,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save logs'**
   String get logSaveTooltip;
+
+  /// No description provided for @nsLogSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save logs. Check access to your Downloads folder.'**
+  String get nsLogSaveFailed;
+
+  /// No description provided for @nsLogCopyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t copy logs to the clipboard.'**
+  String get nsLogCopyFailed;
+
+  /// No description provided for @nsAboutFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t read app or device information.'**
+  String get nsAboutFailed;
 
   /// No description provided for @logSavedToDownloads.
   ///
@@ -16940,6 +17096,12 @@ abstract class AppLocalizations {
   /// **'Restart the app to apply everywhere'**
   String get ncEmojiFontRestart;
 
+  /// No description provided for @nsEmojiFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t change the emoji font. Check the file and available storage.'**
+  String get nsEmojiFailed;
+
   /// No description provided for @msgPickFromGallery.
   ///
   /// In en, this message translates to:
@@ -17876,11 +18038,29 @@ abstract class AppLocalizations {
   /// **'Add a private note...'**
   String get profileNoteHint;
 
+  /// No description provided for @profileNoteSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to my account'**
+  String get profileNoteSave;
+
   /// No description provided for @profileBoardEmpty.
   ///
   /// In en, this message translates to:
   /// **'No badges yet.'**
   String get profileBoardEmpty;
+
+  /// No description provided for @profileMemberMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'1 month member'**
+  String get profileMemberMonth;
+
+  /// No description provided for @profileMemberYear.
+  ///
+  /// In en, this message translates to:
+  /// **'1 year member'**
+  String get profileMemberYear;
 
   /// No description provided for @profileWishlistEmpty.
   ///

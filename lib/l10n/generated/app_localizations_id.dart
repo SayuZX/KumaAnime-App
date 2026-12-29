@@ -319,6 +319,18 @@ class AppLocalizationsId extends AppLocalizations {
       'Berkas tidak dapat dipulihkan. Periksa koneksi atau coba cara pemulihan lain.';
 
   @override
+  String get nsUsageResetFailed =>
+      'Penggunaan data gagal disetel ulang. Total sebelumnya masih ditampilkan.';
+
+  @override
+  String get nsStorageLoadFailed =>
+      'Penyimpanan di perangkat ini gagal diperiksa.';
+
+  @override
+  String get nsMediaChangeFailed =>
+      'Sebagian berkas gagal diperbarui. Periksa daftar lalu coba lagi.';
+
+  @override
   String get nstoreNoOriginals => 'Belum ada media lokal di sini.';
 
   @override
@@ -624,6 +636,14 @@ class AppLocalizationsId extends AppLocalizations {
   String musicMinutesShort(int count) {
     return '$count mnt';
   }
+
+  @override
+  String get roomDraftReadFailed =>
+      'Draf tersimpan tidak bisa dibuka. Buka kembali obrolan ini untuk mencoba lagi.';
+
+  @override
+  String get roomCameraUnavailable =>
+      'Kamera tidak bisa dibuka. Periksa izin kamera atau pilih foto dari galeri.';
 
   @override
   String get roomDraftFailed =>
@@ -2441,6 +2461,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get nsAutoGif => 'Putar GIF otomatis';
 
   @override
+  String get nsAnimateStickers => 'Putar animasi stiker';
+
+  @override
   String get nsLinkPreview => 'Tampilkan pratinjau tautan';
 
   @override
@@ -2658,6 +2681,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get nsNoContacts => 'Kontak tidak ditemukan';
 
   @override
+  String get nsContactsFailed => 'Kontak gagal dimuat.';
+
+  @override
+  String get nsRecentFailed =>
+      'Pengaturan terbaru di perangkat ini gagal diperbarui.';
+
+  @override
   String get nsAvatarPrivacy => 'Foto profil';
 
   @override
@@ -2803,6 +2833,10 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get nsOfflinePending =>
       'Perubahan tersimpan di perangkat. Menunggu sinkronisasi.';
+
+  @override
+  String get nsSettingsSyncFailed =>
+      'Pengaturan gagal diperbarui. Menampilkan pengaturan terakhir yang tersimpan.';
 
   @override
   String get nsOfflineFailed =>
@@ -3072,7 +3106,51 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get ahDeviceScope =>
-      'Daftar ini mencakup sesi NChat. Login pada detik yang sama dikelompokkan. Pencabutan sesi mengakhiri akses NChat, bukan akses ke layanan Nova lainnya.';
+      'Mencabut sesi perangkat akan mengakhiri aksesnya ke chat. Sesi berakhir setelah 30 hari tanpa aktivitas.';
+
+  @override
+  String get ahExpiredSession => 'Sesi berakhir';
+
+  @override
+  String get ahActiveSession => 'Aktif';
+
+  @override
+  String get ahDeviceLoadFailed =>
+      'Daftar perangkat terhubung gagal dimuat ulang. Periksa koneksi dan coba lagi.';
+
+  @override
+  String get novaAccessDenied =>
+      'Kamu tidak memiliki akses ke item ini. Periksa akun yang sedang digunakan.';
+
+  @override
+  String get novaRequestTimeout =>
+      'Waktu permintaan habis. Periksa koneksi dan coba lagi.';
+
+  @override
+  String get novaMissingEndpoint =>
+      'Fitur ini belum tersedia di server. Periksa pembaruan aplikasi.';
+
+  @override
+  String get novaInvalidResponse =>
+      'Nova tidak bisa membaca respons server. Muat ulang untuk mendapatkan data terbaru.';
+
+  @override
+  String get novaValidationFailed =>
+      'Periksa data yang dimasukkan dan coba lagi.';
+
+  @override
+  String get novaResourceMissing =>
+      'Item ini sudah tidak tersedia. Muat ulang daftar.';
+
+  @override
+  String get novaServiceUnavailable =>
+      'Layanan sedang tidak tersedia. Coba lagi nanti.';
+
+  @override
+  String get novaRefreshFailed => 'Halaman gagal dimuat ulang. Coba lagi.';
+
+  @override
+  String get novaClipboardFailed => 'Gagal menyalin ke papan klip. Coba lagi.';
 
   @override
   String get ahLogin => 'Login';
@@ -6617,7 +6695,13 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get ntfNewEpisodeAlertsDesc =>
-      'Beri tahu saat anime yang diikuti punya episode baru';
+      'Beri tahu saat ada rilis baru dari judul yang saya ikuti.';
+
+  @override
+  String get ntfNewsFailed => 'Langganan berita gagal diperbarui.';
+
+  @override
+  String get ntfThisDevice => 'Di perangkat ini';
 
   @override
   String get ntfAnimeNews => 'Berita anime';
@@ -7120,6 +7204,16 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get logSaveTooltip => 'Simpan log';
+
+  @override
+  String get nsLogSaveFailed =>
+      'Log gagal disimpan. Periksa akses ke folder Unduhan.';
+
+  @override
+  String get nsLogCopyFailed => 'Log gagal disalin ke papan klip.';
+
+  @override
+  String get nsAboutFailed => 'Informasi aplikasi atau perangkat gagal dibaca.';
 
   @override
   String get logSavedToDownloads => 'Log disimpan ke folder unduhan kamu!';
@@ -9221,6 +9315,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Mulai ulang aplikasi agar berlaku menyeluruh';
 
   @override
+  String get nsEmojiFailed =>
+      'Font emoji gagal diubah. Periksa berkas dan ruang penyimpanan yang tersedia.';
+
+  @override
   String get msgPickFromGallery => 'Pilih dari galeri';
 
   @override
@@ -9723,7 +9821,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get profileNoteHint => 'Tambahkan catatan pribadi...';
 
   @override
+  String get profileNoteSave => 'Simpan ke akun saya';
+
+  @override
   String get profileBoardEmpty => 'Belum ada badge.';
+
+  @override
+  String get profileMemberMonth => 'Member 1 Bulan';
+
+  @override
+  String get profileMemberYear => 'Member 1 Tahun';
 
   @override
   String get profileWishlistEmpty => 'Wishlist kamu kosong.';
