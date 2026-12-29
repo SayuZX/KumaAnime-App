@@ -3,6 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:hive/hive.dart';
+import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+
+import 'admin_usage.dart';
+
+import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/content/downloads/downloads.dart'
@@ -13,6 +19,11 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../backup/backup.dart';
+import '../../chat_info/widgets/media/media_index.dart' show mediaName;
+import '../../media/coordinator.dart';
+import '../../media/local_media.dart';
+import '../../media/reference.dart';
 import '../controllers/settings.dart';
 import '../navigation/setting_anchor.dart';
 import 'cache.dart';
@@ -20,9 +31,12 @@ import 'controls.dart';
 import 'downloads.dart';
 import 'inventory.dart';
 import 'media_policy.dart';
+import 'originals_index.dart';
 
 export 'controls.dart' show NovaStorageIndicator;
 
+part 'originals.dart';
+part 'originals_actions.dart';
 part 'storage_lists.dart';
 part 'storage_overview.dart';
 
@@ -45,6 +59,7 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
     super.initState();
     if (_owner != null) _report = StorageReport.load(_owner, widget.room);
     _manager.addListener(_changed);
+    LocalMedia.changes.addListener(_changed);
   }
 
   @override
@@ -56,6 +71,7 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
   @override
   void dispose() {
     _manager.removeListener(_changed);
+    LocalMedia.changes.removeListener(_changed);
     _refresh?.cancel();
     super.dispose();
   }
@@ -230,6 +246,27 @@ class _NChatStorageViewState extends State<NChatStorageView> {
     }
   }
 
+  Widget _destination(_View mode, {String? value}) {
+    final report = widget.report;
+    return SettingsAnchor(
+      id: 'storage${mode.name[0].toUpperCase()}${mode.name.substring(1)}',
+      child: NChatSettingsRow(
+        icon: mode.icon,
+        label: mode.title(AppLocalizations.of(context)),
+        value: value,
+        onTap: _clearing != null
+            ? null
+            : () async {
+                await NChatRoutes.push<void>(
+                  context,
+                  _StorageList(mode, report),
+                );
+                if (mounted) widget.onRefresh();
+              },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
@@ -246,6 +283,21 @@ class _NChatStorageViewState extends State<NChatStorageView> {
       child: UsageBody(
         children: [
           _StorageSummary(report: report, removable: removable),
+          if (report.originals case final index?)
+            UsageSection(loc.nstoreManage, [
+              _destination(
+                _View.originals,
+                value: formatTraffic(context, index.total),
+              ),
+              for (final kind in OriginalKind.values)
+                if (index.bytes[kind] case final amount?)
+                  _CategoryTile(
+                    label: kind.title(loc),
+                    amount: amount,
+                    color: kind.color(colors),
+                  ),
+              _destination(_View.missing, value: '${index.missing.length}'),
+            ], note: loc.nstoreOriginalsHint),
           if (room == null) const NovaDownloadStorageTile(),
           UsageSection(loc.nstoreLocal, [
             for (final c in CacheCategory.values)
@@ -292,6 +344,12 @@ class _NChatStorageViewState extends State<NChatStorageView> {
           UsageSection(
             loc.nstoreProtected,
             [
+              if ((report.originals?.stagingBytes ?? 0) > 0)
+                _CategoryTile(
+                  label: '${loc.nstoreTemp} · ${loc.nstoreMedia}',
+                  amount: report.originals!.stagingBytes,
+                  color: CacheCategory.temporary.color(colors),
+                ),
               for (final c in CacheCategory.values)
                 if (!c.removable)
                   _CategoryTile(
@@ -309,25 +367,30 @@ class _NChatStorageViewState extends State<NChatStorageView> {
             note: loc.nstoreStorageScope,
             dividerIndent: _CategoryTile.textInset,
           ),
-          UsageSection(loc.nstoreManage, [
-            for (final mode in _View.values)
-              if (room == null || mode != _View.rooms)
-                SettingsAnchor(
-                  id: 'storage${mode.name[0].toUpperCase()}${mode.name.substring(1)}',
-                  child: NChatSettingsRow(
-                    icon: mode.icon,
-                    label: mode.title(loc),
-                    onTap: _clearing != null
-                        ? null
-                        : () async {
-                            await NChatRoutes.push<void>(
-                              context,
-                              _StorageList(mode, report),
-                            );
-                            if (mounted) widget.onRefresh();
-                          },
-                  ),
+          UsageSection(loc.nstoreStorage, [
+            if (room == null) _destination(_View.rooms),
+            _destination(_View.largest),
+            _destination(_View.recent),
+            _destination(_View.duplicates),
+            _destination(_View.transfers),
+            _destination(_View.history),
+            if (room == null &&
+                report.uid == storageOwner &&
+                const {
+                  'admin',
+                  'administrator',
+                  'developer',
+                  'owner',
+                  'founder',
+                }.contains(SocialService.instance.profile.role.toLowerCase()))
+              NChatSettingsRow(
+                icon: AppIcons.dashboardSquare01,
+                label: loc.nxServer,
+                onTap: () => NChatRoutes.push<void>(
+                  context,
+                  MediaUsagePage(owner: report.uid),
                 ),
+              ),
           ]),
           ListenableBuilder(
             listenable: NChatSettings.instance,

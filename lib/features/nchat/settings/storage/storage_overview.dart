@@ -30,6 +30,11 @@ extension _CacheLabel on CacheCategory {
   };
 }
 
+extension _OriginalLabel on OriginalKind {
+  String title(AppLocalizations l) => category?.title(l) ?? l.nstoreFiles;
+  Color color(AppColors colors) => category?.color(colors) ?? colors.secondary;
+}
+
 class _StorageSummary extends StatelessWidget {
   const _StorageSummary({required this.report, required this.removable});
   final StorageReport report;
@@ -44,9 +49,23 @@ class _StorageSummary extends StatelessWidget {
         report.names[report.room] ??
         (report.room == null ? loc.nstoreTotalStorage : loc.nstoreChatStorage);
     final available = report.available;
+    final totals = {...report.bytes};
+    final originals = report.originals;
+    if (originals != null) {
+      totals[CacheCategory.temporary] =
+          (totals[CacheCategory.temporary] ?? 0) + originals.stagingBytes;
+      for (final entry in originals.bytes.entries) {
+        final category = entry.key.category;
+        if (category != null) {
+          totals[category] = (totals[category] ?? 0) + entry.value;
+        }
+      }
+    }
     final categories = [
       for (final c in CacheCategory.values)
-        if ((report.bytes[c] ?? 0) > 0) c,
+        if ((totals[c] ?? 0) > 0) (totals[c]!, c.color(colors), c.title(loc)),
+      if (originals?.bytes[OriginalKind.files] case final other?)
+        (other, OriginalKind.files.color(colors), loc.nstoreFiles),
     ];
     return AppSurface(
       border: false,
@@ -78,13 +97,13 @@ class _StorageSummary extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           NovaStorageIndicator(
             parts: [
-              for (final c in categories) (report.bytes[c]!, c.color(colors)),
+              for (final (bytes, color, _) in categories) (bytes, color),
             ],
           ),
           if (categories.length == 1) ...[
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '100% · ${categories.single.title(loc)}',
+              '100% · ${categories.single.$3}',
               style: text.caption.copyWith(fontFeatures: _figures),
             ),
           ],

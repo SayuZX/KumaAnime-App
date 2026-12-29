@@ -1,6 +1,8 @@
 part of 'storage_page.dart';
 
 enum _View {
+  originals(AppIcons.folder01),
+  missing(AppIcons.cloudServer),
   rooms(AppIcons.bubbleChat),
   largest(AppIcons.chartBarLine),
   recent(AppIcons.clock01),
@@ -11,6 +13,8 @@ enum _View {
   const _View(this.icon);
   final Object icon;
   String title(AppLocalizations l) => switch (this) {
+    originals => l.nstoreOriginals,
+    missing => l.nstoreMissing,
     rooms => l.nstoreRooms,
     largest => l.nstoreLargest,
     recent => l.nstoreRecent,
@@ -31,8 +35,29 @@ class _StorageList extends StatefulWidget {
 class _StorageListState extends State<_StorageList> {
   final _downloads = NChatDownloads.instance;
   late StorageReport _report = widget.initial;
-  late Future<List<CacheFile>> _files = _resolve(_report);
+  Future<List<CacheFile>>? _files;
   bool _busy = false;
+  bool _copies = false;
+  Timer? _refresh;
+  int _scan = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    LocalMedia.changes.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    LocalMedia.changes.removeListener(_changed);
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    _refresh?.cancel();
+    _refresh = Timer(const Duration(milliseconds: 600), _reload);
+  }
 
   Future<List<CacheFile>> _resolve(StorageReport report) async {
     final items = report.files
@@ -52,12 +77,14 @@ class _StorageListState extends State<_StorageList> {
 
   Future<void> _reload() async {
     if (!mounted || storageOwner != _report.uid) return;
+    _refresh?.cancel();
+    final scan = ++_scan;
     try {
       final report = await StorageReport.load(_report.uid, _report.room);
-      if (!mounted) return;
+      if (!mounted || scan != _scan || storageOwner != _report.uid) return;
       setState(() {
         _report = report;
-        if (_showFiles) _files = _resolve(report);
+        _files = null;
       });
     } on FileSystemException {
       _error();
@@ -67,11 +94,6 @@ class _StorageListState extends State<_StorageList> {
       _error();
     }
   }
-
-  bool get _showFiles =>
-      widget.view == _View.duplicates ||
-      widget.view == _View.largest ||
-      widget.view == _View.recent;
 
   void _error() {
     if (mounted)
@@ -129,7 +151,7 @@ class _StorageListState extends State<_StorageList> {
                   _View.rooms => _rooms(loc),
                   _View.history => _history(loc),
                   _View.transfers => _transfers(loc),
-                  _ => _fileList(loc),
+                  _ => _media(loc),
                 };
               },
             ),
@@ -281,8 +303,52 @@ class _StorageListState extends State<_StorageList> {
     });
   }
 
+  Widget _media(AppLocalizations loc) {
+    final index = _report.originals;
+    if (index == null) return _fileList(loc);
+    final order = switch (widget.view) {
+      _View.missing => OriginalOrder.missing,
+      _View.largest => OriginalOrder.largest,
+      _View.duplicates => OriginalOrder.duplicates,
+      _ => OriginalOrder.recent,
+    };
+    final originals = OriginalMediaList(
+      index: index,
+      names: _report.names,
+      order: order,
+      active: () => mounted && storageOwner == _report.uid,
+      onRefresh: _reload,
+    );
+    if (widget.view == _View.originals || widget.view == _View.missing) {
+      return originals;
+    }
+    if (index.present.isEmpty) return _fileList(loc);
+    if (!_report.files.any((f) => !f.partial && f.category != CacheCategory.thumbnails)) {
+      return originals;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NChatSettingsRow(
+          icon: AppIcons.folder01,
+          label: _copies ? loc.nstoreLocal : loc.nstoreOriginals,
+          onTap: _busy ? null : () async {
+            final next = await AppBottomSheet.choose<bool>(
+              context,
+              title: widget.view.title(loc),
+              choices: {false: loc.nstoreOriginals, true: loc.nstoreLocal},
+              selected: _copies,
+            );
+            if (mounted && next != null) setState(() => _copies = next);
+          },
+        ),
+        Expanded(child: _copies ? _fileList(loc) : originals),
+      ],
+    );
+  }
+
   Widget _fileList(AppLocalizations loc) => FutureBuilder<List<CacheFile>>(
-    future: _files,
+    future: _files ??= _resolve(_report),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return Center(
@@ -295,12 +361,14 @@ class _StorageListState extends State<_StorageList> {
         );
       }
       final items = snapshot.data;
-      if (items == null) return const Center(child: AppLoading());
+      if (items == null || snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: AppLoading());
+      }
       final duplicates = widget.view == _View.duplicates;
       final copies = duplicates
           ? StorageCleanup(items, _downloads.active)
           : null;
-      final busy = _busy || snapshot.connectionState != ConnectionState.done;
+      final busy = _busy;
       return _list(
         items.length,
         header: duplicates ? loc.nstoreDuplicateNote : null,
