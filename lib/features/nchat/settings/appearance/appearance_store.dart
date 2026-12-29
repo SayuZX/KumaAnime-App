@@ -16,7 +16,8 @@ abstract final class AppearanceStore {
 
   static Map<String, Object> read(String? room) {
     final values = _overrides(null);
-    if (room != null) values.addAll(_overrides(room));
+    final overrides = room == null ? const <String, Object>{} : _overrides(room);
+    if (overrides.isNotEmpty) values.addAll(overrides);
     if (room == null) {
       for (final key in AppearanceConfig.seasonalKeys) {
         values[key] = _settings.value(key);
@@ -28,6 +29,15 @@ abstract final class AppearanceStore {
         values[key] = value;
     }
     for (final key in {...AppearanceConfig.localKeys, 'quickReaction'}) {
+      if (room != null && AppearanceConfig.localKeys.contains(key) &&
+          !_settings.overridden(key, room: room)) {
+        final dark = key == 'galleryDarkPath';
+        final ownPaper = dark
+            ? overrides.containsKey('dark.wallpaper')
+            : _settings.overridden('wallpaper', room: room);
+        // A photo selected on another device is not the account's local photo.
+        if (ownPaper) continue;
+      }
       final value = _settings.text(key, room: room);
       if (value.isNotEmpty) values[key] = value;
     }

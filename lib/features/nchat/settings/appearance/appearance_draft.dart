@@ -141,7 +141,7 @@ class AppearanceDraft extends ChangeNotifier {
 
   Future<bool> save() async {
     final patch = await _prepare(wallpapersOnly: false);
-    if (!ownerMatches) return false;
+    if (!ownerMatches || _disposed) return false;
     if (_libraryChanged && room != null) {
       if (!await AppearanceStore.apply(null, {
         'appearanceLibrary': library.encode(),
@@ -151,7 +151,16 @@ class AppearanceDraft extends ChangeNotifier {
     } else if (_libraryChanged) {
       patch['appearanceLibrary'] = library.encode();
     }
-    return ownerMatches && await AppearanceStore.apply(room, patch);
+    if (!ownerMatches) return false;
+    final saved = await AppearanceStore.apply(room, patch);
+    if (!saved || !ownerMatches) return false;
+    _libraryChanged = false;
+    _patch.clear();
+    _images.clear();
+    _defaults = room == null ? const {} : AppearanceStore.read(null);
+    _base = AppearanceStore.read(room);
+    _changed();
+    return true;
   }
 
   Future<bool> applyWallpaper(Iterable<String> ids, {required bool all}) async {

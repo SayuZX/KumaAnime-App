@@ -16,6 +16,7 @@ abstract final class PreferenceSchema {
     'linkPreview': true,
     'haptics': true,
     'autoGif': true,
+    'animateStickers': true,
     'noiseSuppression': true,
     'echoCancellation': true,
     'autoGain': true,
@@ -140,6 +141,7 @@ abstract final class PreferenceSchema {
     'readMissedCalls': <String>[],
   };
   static const device = {
+    'animateStickers',
     'haptics',
     'dataSaver',
     'lowBandwidth',
@@ -254,8 +256,24 @@ abstract final class PreferenceSchema {
         (perRoom ? !room.contains(key) : roomOnly.contains(key)))
       return false;
     if (value == null) return true;
-    if (key == 'photoTransferQuality' || key == 'videoTransferQuality') {
+    if (privacy.contains(key)) {
+      return const {'everyone', 'friends', 'selected', 'mutual', 'nobody'}.contains(value);
+    }
+    if (key == 'quietStart' || key == 'quietEnd') {
+      return value is int && value >= 0 && value < 1440;
+    }
+    if (key == 'timezoneOffset') return value is int && value.abs() <= 840;
+    if (key == 'muteUntil') return value is int && value >= -1 && value <= 8640000000000000;
+    if (key == 'retentionDays') return value is int && value >= 0 && value <= 365;
+    if (key == 'fontSize') return value is int && (value == 0 || value >= 12 && value <= 24);
+    if (key == 'bubbleRadius') return value is int && value >= 0 && value <= 32;
+    if (key == 'density') return value is int && value >= -1 && value <= 1;
+    if (const {'photoTransferQuality', 'videoTransferQuality', 'thumbnailQuality'}.contains(key)) {
       return value is int && value >= 0 && value <= 2;
+    }
+    if (const {'selected', 'alwaysAllow', 'neverAllow'}.contains(key)) {
+      return value is List && value.length <= 500 && value.toSet().length == value.length &&
+          value.every((id) => id is String && id.isNotEmpty && id.length <= 128 && !id.contains('/'));
     }
     return switch (defaults[key]) {
       bool _ => value is bool,

@@ -37,7 +37,8 @@ bool allowActivity(Map<String, String> data) {
   final id = data['conversationId'] ?? '';
   final room = id.isEmpty ? null : id;
   final chat = ChatService.instance;
-  if (_quiet(room) || chat.blocked.contains(data['senderId'])) return false;
+  if (_quiet(room) || chat.blocked.contains(data['senderId']) ||
+      settings.list('neverAllow').contains(data['senderId'])) return false;
   if (!settings.flag('notifications', room: room)) return false;
   if (data['kind'] == 'friend') return settings.flag('friendNotifications');
   if (data['kind'] == 'contentRelease')
@@ -99,7 +100,8 @@ bool previewAllowed(String uid, String room) {
 Map<String, String> foregroundPolicy(Map<String, String> data, String uid) {
   final room = data['conversationId'] ?? data['chatId'] ?? '';
   final settings = NChatSettings.instance;
-  final show = data['preview'] != 'false' && previewAllowed(uid, room);
+  final show = data['preview'] != 'false' &&
+      data['protected'] != 'true' && previewAllowed(uid, room);
   final nickname = show && data['conversationKind'] == 'direct'
       ? settings.text('nickname', room: room).trim()
       : '';
@@ -109,10 +111,9 @@ Map<String, String> foregroundPolicy(Map<String, String> data, String uid) {
     'preview': '$show',
     'protected':
         '${!DeviceProtection.instance.ready || DeviceProtection.instance.protected || data['protected'] == 'true'}',
-    'badgeEnabled': '${settings.flag('badge')}',
-    'sound':
-        '${settings.flag('sound', room: room) && settings.flag('inAppSounds')}',
-    'vibration': '${settings.flag('vibration', room: room)}',
+    'badgeEnabled': '${data['badgeEnabled'] != 'false' && settings.flag('badge')}',
+    'sound': '${data['sound'] != 'false' && settings.flag('sound', room: room) && settings.flag('inAppSounds')}',
+    'vibration': '${data['vibration'] != 'false' && settings.flag('vibration', room: room)}',
     'vibrationPattern': settings.text('vibrationPattern', room: room),
     'notificationTone': settings.text('notificationTone', room: room),
     if (!show ||

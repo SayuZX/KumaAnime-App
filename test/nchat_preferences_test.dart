@@ -5,12 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/design_system/design_system.dart';
+import 'package:kumaanime/core/ui/ui.dart' show AppColors;
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/features/nchat/repositories/conversation_cache.dart';
 import 'package:kumaanime/features/nchat/home/models/search.dart';
 import 'package:kumaanime/features/nchat/home/services/saved_messages.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/media/preferences.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance_config.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance_look.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/repositories/settings_repository.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
@@ -92,6 +95,19 @@ void main() {
     expect(prefs.flag('saveToGallery'), isTrue);
     expect(prefs.flag('stripMetadata'), isTrue);
     expect(prefs.flag('compressImages'), isTrue);
+  });
+
+  test('invalid offline input cannot leave a broken quiet-hour picker or privacy scope after restart', () async {
+    server.reject = 'unavailable';
+    expect(await prefs.update({'quietHours': true, 'quietStart': 1440}), isFalse);
+    expect(await prefs.update({'lastSeenPrivacy': 'invalid'}), isFalse);
+    expect(await prefs.update({'alwaysAllow': ['peer', 'peer']}), isFalse);
+    expect(await prefs.update({'bubbleRadius': 99}, room: 'one'), isFalse);
+    prefs.detach();
+    prefs.attach(box, 'first');
+    expect(prefs.flag('quietHours'), isFalse);
+    expect(prefs.syncing, isFalse);
+    expect(prefs.overridden('lastSeenPrivacy'), isFalse);
   });
 
   test('room mute and quiet hours use the current revision and local timezone after resume', () async {
@@ -226,6 +242,92 @@ void main() {
     expect(prefs.muted, contains('test'));
     await pumpEventQueue();
   });
+  test('offline wallpaper denial restores the previous device photo after restart without undoing later local edits', () async {
+    await prefs.update({'wallpaper': 'gallery', 'galleryPath': 'old.jpg'});
+    server.reject = 'unavailable';
+    expect(await prefs.update({'wallpaper': 'waves', 'galleryPath': null}), isTrue);
+    expect(prefs.waitingToSync, isTrue);
+    expect(prefs.text('galleryPath'), isEmpty);
+    expect(await prefs.update({'animateStickers': false}), isTrue);
+    prefs.detach();
+    await box.close();
+    box = await Hive.openBox(HiveBox.kumaanime.boxName);
+    server.reject = 'permission-denied';
+    prefs.attach(box, 'first');
+    await pumpEventQueue();
+    expect(prefs.syncError, isA<FirebaseException>());
+    expect(prefs.syncing, isFalse);
+    expect(prefs.text('wallpaper'), 'gallery');
+    expect(prefs.text('galleryPath'), 'old.jpg');
+    expect(prefs.flag('animateStickers'), isFalse);
+    expect(server.revisions['first/account']!.values, {'wallpaper': 'gallery'});
+    prefs.detach();
+    prefs.attach(box, 'first');
+    expect(prefs.text('galleryPath'), 'old.jpg');
+    prefs.attach(box, 'second');
+    expect(prefs.text('galleryPath'), isEmpty);
+    expect(prefs.flag('animateStickers'), isTrue);
+  });
+
+  test('offline bubble edits merge with another device’s wallpaper and render after a cold restart', () async {
+    String encode(Map<String, Object> values) => AppearanceConfig.encode(values);
+    const base = {'style': 'compact', 'padding': 8, 'direction': 40};
+    await prefs.update({'appearance': encode(base), 'wallpaper': 'gradient'});
+    server.reject = 'unavailable';
+    await prefs.update({
+      'appearance': encode({...base, 'style': 'rounded', 'padding': 15, 'tail': false}),
+      'bubbleRadius': 24,
+    });
+    server.revisions['first/account'] = SettingsRecord(2, {
+      'appearance': encode({...base, 'direction': 120, 'start': 0xffabcdef}),
+      'wallpaper': 'gradient',
+    });
+    prefs.detach();
+    await box.close();
+    box = await Hive.openBox(HiveBox.kumaanime.boxName);
+    server.reject = null;
+    prefs.attach(box, 'first');
+    await pumpEventQueue();
+    final look = NChatLook({
+      ...AppearanceConfig.decode(prefs.text('appearance')),
+      'bubbleRadius': prefs.number('bubbleRadius'),
+      'wallpaper': prefs.text('wallpaper'),
+    }, AppColors.light);
+    expect(look.paperId, 'gradient');
+    expect(look.paper<int>('direction'), 120);
+    expect(look.paper<int>('start'), 0xffabcdef);
+    expect(look.radius, 24);
+    expect(look.padding, 15);
+    expect(look.showTail, isFalse);
+    expect(prefs.syncing, isFalse);
+  });
+
+  test('a newer explicit privacy denial takes precedence over a stale trust exception', () async {
+    server.reject = 'unavailable';
+    await prefs.update({'alwaysAllow': ['bruno'], 'neverAllow': <String>[]});
+    server.revisions['first/account'] = const SettingsRecord(2, {
+      'neverAllow': ['bruno'],
+      'alwaysAllow': ['cora'],
+    });
+    server.reject = null;
+    prefs.resume();
+    await pumpEventQueue();
+    expect(prefs.list('neverAllow'), ['bruno']);
+    expect(prefs.list('alwaysAllow'), ['cora']);
+    expect(prefs.syncing, isFalse);
+  });
+
+  test('a failed subscription retains valid settings and can rejoin the account stream', () async {
+    await prefs.update({'showOnline': false});
+    server.events.addError(FirebaseException(plugin: 'nova_store', code: 'permission-denied'));
+    expect(prefs.flag('showOnline'), isFalse);
+    expect(prefs.canRetry, isTrue);
+    prefs.resume();
+    server.events.add({'account': const SettingsRecord(2, {'showOnline': true})});
+    expect(prefs.flag('showOnline'), isTrue);
+    expect(prefs.syncError, isNull);
+  });
+
   test('an overlapping save cannot report success while a rejected room write is outstanding', () async {
     final gate = server.barrier = Completer<void>();
     server.reject = 'permission-denied';

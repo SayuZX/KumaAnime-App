@@ -70,7 +70,9 @@ class InboxController extends ChangeNotifier {
   Set<String> hidden = const {};
   bool get showUnread => _settings.flag('showUnread');
   bool previewOf(String id) =>
-      showPreview && !_settings.flag('hidePreview', room: id);
+      showPreview &&
+      _settings.flag('chatPreview', room: id) &&
+      !_settings.flag('hidePreview', room: id);
   String senderName(Conversation c) =>
       _peerCache[c.lastSenderId]?['nickname'] ?? c.lastSenderId;
   final search = TextEditingController();

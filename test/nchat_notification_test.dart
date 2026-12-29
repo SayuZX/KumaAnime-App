@@ -87,6 +87,51 @@ void main() {
     );
   }
 
+  test('room and category filters still apply after restart; a room cannot disclose global previews', () async {
+    final dir = await Directory.systemTemp.createTemp('nchat-alert-settings-');
+    var box = await Hive.openBox('alerts', path: dir.path);
+    final settings = NChatSettings.instance;
+    addTearDown(() async {
+      settings.detach();
+      await box.close();
+      await dir.delete(recursive: true);
+    });
+    settings.attach(box, null);
+    final group = {
+      'kind': 'message', 'event': 'mention', 'senderId': 'other',
+      'conversationId': 'room', 'conversationKind': 'group',
+    };
+    await settings.update({
+      'groupNotifications': false, 'messagePreview': false,
+      'contentReleaseNotifications': false, 'inAppSounds': false,
+    });
+    await settings.update({
+      'notifications': true, 'chatPreview': true, 'vibration': false,
+    }, room: 'room');
+    settings.detach();
+    await box.close();
+    box = await Hive.openBox('alerts', path: dir.path);
+    settings.attach(box, null);
+    expect(allowActivity(group), isTrue);
+    expect(allowActivity({...group, 'conversationId': 'other'}), isFalse);
+    expect(allowActivity({'kind': 'contentRelease'}), isFalse);
+    final policy = foregroundPolicy({...group, 'body': 'hidden'}, 'me');
+    expect(policy['body'], isEmpty);
+    expect(policy['vibration'], 'false');
+    expect(policy['sound'], 'false');
+    await settings.update({'inAppSounds': true, 'neverAllow': ['other']});
+    expect(allowActivity(group), isFalse);
+    final restricted = foregroundPolicy({...group, 'sound': 'false', 'badgeEnabled': 'false'}, 'me');
+    expect(restricted['sound'], 'false');
+    expect(restricted['badgeEnabled'], 'false');
+    await settings.reset(['neverAllow']);
+    expect(allowActivity(group), isTrue);
+    await settings.update({'notifyMentions': false}, room: 'room');
+    expect(allowActivity(group), isFalse);
+    await settings.reset(['notifications', 'notifyMentions'], room: 'room');
+    expect(allowActivity(group), isFalse);
+  });
+
   test('quick read cannot acknowledge a different or newer message', () {
     final data = {
       'lastMessageId': 'm2',

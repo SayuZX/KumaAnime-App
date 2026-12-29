@@ -130,7 +130,7 @@ class SupportChatService {
   };
 
   final NovaStore _db = NovaStore.instance;
-  final FirebaseStorage _storage = FirebaseStorage.instance;
+  late final FirebaseStorage _storage = FirebaseStorage.instance;
   Future<User>? _preparing;
   String? activeConversationId;
 

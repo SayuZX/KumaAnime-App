@@ -29,6 +29,14 @@ class NChatSettings extends ChangeNotifier {
   String? _owner;
   int _generation = 0;
   int _backoff = 1;
+  Object? _watchError;
+  Object? _saveError;
+  Object? _cacheError;
+  bool _syncRejected = false;
+  bool get syncRejected => _syncRejected;
+  Object? get syncError => _saveError ?? _watchError ?? _cacheError;
+  bool get canRetry => _saveError == null && (_watchError != null || _cacheError != null);
+  bool get waitingToSync => syncing && _retry != null;
   bool get loaded => _box != null;
   bool get syncing => _pending.isNotEmpty;
   String? get owner => _owner;
@@ -67,6 +75,10 @@ class NChatSettings extends ChangeNotifier {
     _retry = null;
     _expiry?.cancel();
     _backoff = 1;
+    _watchError = null;
+    _cacheError = null;
+    _saveError = null;
+    _syncRejected = false;
     _owner = null;
     _box = null;
     _pending.clear();
@@ -80,7 +92,7 @@ class NChatSettings extends ChangeNotifier {
   }
 
   void attach(Box box, String? uid) {
-    if (loaded && _owner == uid) return;
+    if (identical(_box, box) && loaded && _owner == uid) return;
     if (loaded) detach();
     _owner = uid;
     _box = box;
@@ -93,7 +105,10 @@ class NChatSettings extends ChangeNotifier {
         _pending[entry.key] = SettingsDelta.from(entry.value);
       }
       for (final entry in asSettings(stored['device']).entries) {
-        _device[entry.key] = asSettings(entry.value);
+        final perRoom = entry.key.startsWith('room_');
+        _device[entry.key] = asSettings(entry.value)..removeWhere((key, value) =>
+            (uid != null && !PreferenceSchema.device.contains(key)) ||
+            !PreferenceSchema.accepts(key, value, perRoom));
       }
       _migrated.addAll(
         (stored['migrated'] as List? ?? const []).whereType<String>(),
@@ -106,35 +121,42 @@ class NChatSettings extends ChangeNotifier {
     _updateMutes();
     _notify(_subscribers.keys.toSet());
     if (uid != null) {
-      final current = _generation;
-      _subscription = _repository
-          .watch(uid)
-          .listen(
-            (incoming) {
-              if (current != _generation) return;
-              final changed = <String>{};
-              for (final entry in incoming.entries) {
-                if (entry.value.revision <=
-                    (_records[entry.key]?.revision ?? 0))
-                  continue;
-                _records[entry.key] = entry.value;
-                changed.addAll(_resolve(entry.key));
-              }
-              if (changed.isNotEmpty) {
-                _notify(changed);
-                unawaited(_persist());
-              }
-              _flush();
-            },
-            onError: (Object error) {
-              if (current == _generation)
-                Logs.messages.log(
-                  'Settings subscription: ${error.runtimeType}',
-                );
-            },
-          );
+      _watch(uid);
       _flush();
     }
+  }
+
+  void _watch(String uid) {
+    final current = _generation;
+    _subscription = _repository.watch(uid).listen(
+      (incoming) {
+        if (current != _generation) return;
+        final changed = <String>{};
+        var advanced = false;
+        for (final entry in incoming.entries) {
+          if (entry.value.revision <= (_records[entry.key]?.revision ?? 0)) {
+            continue;
+          }
+          advanced = true;
+          _records[entry.key] = entry.value;
+          changed.addAll(_resolve(entry.key));
+        }
+        if (advanced) unawaited(_persist(cacheOnly: true));
+        if (changed.isNotEmpty || _watchError != null) {
+          _watchError = null;
+          _notify(changed);
+        }
+        _flush();
+      },
+      onError: (Object error) {
+        if (current != _generation) return;
+        Logs.messages.log('Settings subscription: ${error.runtimeType}');
+        _subscription = null;
+        _watchError = error;
+        notifyListeners();
+      },
+      cancelOnError: true,
+    );
   }
 
   void _notify(Set<String> keys) {
@@ -182,9 +204,19 @@ class NChatSettings extends ChangeNotifier {
       ..removeWhere((k) => before[k] == after[k]);
   }
 
-  Future<bool> _persist() async {
+  Future<bool> _persist({bool cacheOnly = false}) async {
     final box = _box;
+    final generation = _generation;
     if (box == null) return false;
+    void failed(Object error) {
+      if (generation != _generation) return;
+      if (cacheOnly) {
+        _cacheError = error;
+        notifyListeners();
+      } else {
+        _saveError = error;
+      }
+    }
     try {
       await box.put(_key, {
         'version': PreferenceSchema.version,
@@ -193,10 +225,17 @@ class NChatSettings extends ChangeNotifier {
         'device': {..._device},
         'pending': _pending.map((k, v) => MapEntry(k, v.encode())),
       });
+      if (generation != _generation) return false;
+      if (_cacheError != null) {
+        _cacheError = null;
+        notifyListeners();
+      }
       return true;
     } on HiveError catch (e) {
+      failed(e);
       Logs.messages.log('Settings cache: ${e.runtimeType}');
     } on IOException catch (e) {
+      failed(e);
       Logs.messages.log('Settings storage: ${e.runtimeType}');
     }
     return false;
@@ -234,6 +273,8 @@ class NChatSettings extends ChangeNotifier {
       return false;
     if (patch.isEmpty) return true;
     final generation = _generation;
+    _saveError = null;
+    _syncRejected = false;
     final scope = _scope(room);
     final oldPending = _pending[scope];
     final oldDevice = _device[scope];
@@ -266,9 +307,19 @@ class NChatSettings extends ChangeNotifier {
         remote,
         _effective[scope] ?? {},
         migration: migration,
+        localBefore: {
+          for (final key in patch.keys)
+            if (PreferenceSchema.device.contains(key)) key: oldDevice?[key],
+        },
+      );
+    } else if (oldPending != null && oldPending.deviceBefore.keys.any(patch.containsKey)) {
+      _pending[scope] = SettingsDelta(
+        oldPending.patch,
+        seed: oldPending.seed,
+        previous: oldPending.previous,
+        deviceBefore: {...oldPending.deviceBefore}..removeWhere((key, _) => patch.containsKey(key)),
       );
     }
-    final change = _pending[scope];
     _notify(_resolve(scope));
     final ok = await _persist();
     if (generation != _generation) return false;
@@ -289,27 +340,18 @@ class NChatSettings extends ChangeNotifier {
       }
       return false;
     }
-    if (change == null || migration) {
+    if (remote.isEmpty || migration || _retry != null) {
       _flush();
       return true;
     }
-    final sent = await _send(scope);
-    if (!sent &&
-        generation == _generation &&
-        identical(_device[scope], local)) {
-      if (oldDevice == null) {
-        _device.remove(scope);
-      } else {
-        _device[scope] = oldDevice;
-      }
-      _notify(_resolve(scope));
-      await _persist();
-    }
-    return sent;
+    return _send(scope);
   }
 
   void resume() {
     if (!loaded) return;
+    final uid = _owner;
+    if (uid != null && _subscription == null) _watch(uid);
+    if (_cacheError != null) unawaited(_persist(cacheOnly: true));
     _retry?.cancel();
     _retry = null;
     _flush();
@@ -339,7 +381,10 @@ class NChatSettings extends ChangeNotifier {
   Future<bool> _send(String scope) {
     final uid = _owner;
     if (uid == null || !_pending.containsKey(scope)) return Future.value(true);
-    return _sending.putIfAbsent(scope, () => _drain(scope, uid, _generation));
+    final generation = _generation;
+    return _sending.putIfAbsent(scope, () => Future.microtask(
+      () => _drain(scope, uid, generation),
+    ));
   }
 
   Future<bool> _drain(String scope, String uid, int generation) async {
@@ -347,6 +392,7 @@ class NChatSettings extends ChangeNotifier {
     try {
       while (generation == _generation && _pending.containsKey(scope)) {
         final pending = _pending[scope]!;
+        var rejected = false;
         try {
           final result = await _repository.commit(uid, scope, pending);
           if (generation != _generation) return false;
@@ -371,16 +417,26 @@ class NChatSettings extends ChangeNotifier {
             break;
           }
           Logs.messages.log('Settings not saved: ${error.code}');
+          _saveError = error;
+          _syncRejected = true;
+          rejected = true;
           ok = false;
         }
-        if (identical(_pending[scope], pending)) _pending.remove(scope);
+        if (identical(_pending[scope], pending)) {
+          _pending.remove(scope);
+          if (rejected && pending.deviceBefore.isNotEmpty) {
+            _device[scope] = {...?_device[scope], ...pending.deviceBefore}
+              ..removeWhere((_, value) => value == null);
+          }
+        }
         final changed = _resolve(scope);
         _notify(changed);
-        await _persist();
+        await _persist(cacheOnly: true);
       }
     } finally {
       if (generation == _generation) {
         _sending.remove(scope);
+        if (waitingToSync) notifyListeners();
         _flush();
       }
     }

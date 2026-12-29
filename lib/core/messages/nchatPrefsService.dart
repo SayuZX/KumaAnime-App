@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:kumaanime/core/app/logging.dart';
@@ -124,6 +126,8 @@ class NChatPrefsService extends ChangeNotifier {
   static const String _prefsKey = 'nchat_display_prefs';
 
   NChatDisplayPrefs _prefs = const NChatDisplayPrefs();
+  NChatDisplayPrefs _saved = const NChatDisplayPrefs();
+  int _revision = 0;
   bool _loaded = false;
 
   NChatDisplayPrefs get prefs => _prefs;
@@ -135,33 +139,45 @@ class NChatPrefsService extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    final revision = _revision;
     try {
       final box = await _box();
+      if (revision != _revision) return;
       final local = box.get(_prefsKey);
-      if (local is Map) _prefs = NChatDisplayPrefs.fromMap(local);
-    } catch (err) {
-      Logs.messages.log('[NCHAT] display prefs load failed: $err');
+      _saved = _prefs = local is Map
+          ? NChatDisplayPrefs.fromMap(local)
+          : const NChatDisplayPrefs();
+      _loaded = true;
+    } on HiveError catch (error) {
+      _loaded = false;
+      Logs.messages.log('Display cache: ${error.runtimeType}');
+    } on IOException catch (error) {
+      _loaded = false;
+      Logs.messages.log('Display storage: ${error.runtimeType}');
     }
-    _loaded = true;
     notifyListeners();
   }
 
   Future<bool> save(NChatDisplayPrefs next) async {
-    final previous = _prefs;
+    final revision = ++_revision;
     final normalized = NChatDisplayPrefs.fromMap(next.toMap());
     _prefs = normalized;
     notifyListeners();
     try {
       final box = await _box();
       await box.put(_prefsKey, normalized.toMap());
+      _saved = normalized;
+      _loaded = true;
       return true;
-    } catch (err) {
-      if (identical(_prefs, normalized)) {
-        _prefs = previous;
-        notifyListeners();
-      }
-      Logs.messages.log('[NCHAT] display prefs save failed: $err');
-      return false;
+    } on HiveError catch (error) {
+      Logs.messages.log('Display cache: ${error.runtimeType}');
+    } on IOException catch (error) {
+      Logs.messages.log('Display storage: ${error.runtimeType}');
     }
+    if (revision == _revision) {
+      _prefs = _saved;
+      notifyListeners();
+    }
+    return false;
   }
 }

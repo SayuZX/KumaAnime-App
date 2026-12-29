@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -116,6 +117,30 @@ void main() {
       () => draft.useTheme('{"v":2,"values":{"style":"nova"}}'),
       throwsFormatException,
     );
+  });
+
+  test('a room gallery override from another device cannot display the local account photo', () async {
+    final box = await Hive.openBox('gallery-privacy', bytes: Uint8List(0));
+    final store = NChatSettings.instance;
+    addTearDown(() async {
+      store.detach();
+      await box.close();
+    });
+    store.attach(box, null);
+    await AppearanceStore.apply(null, {
+      'wallpaper': 'gallery', 'galleryPath': 'private.jpg',
+      'dark.wallpaper': 'gallery', 'galleryDarkPath': 'night.jpg',
+    });
+    await AppearanceStore.apply('private', {'wallpaper': 'gallery', 'dark.wallpaper': 'gallery'});
+    expect(AppearanceStore.read('private').containsKey('galleryPath'), isFalse);
+    expect(AppearanceStore.read('private').containsKey('galleryDarkPath'), isFalse);
+    expect(AppearanceStore.read('inherited')['galleryPath'], 'private.jpg');
+    expect(AppearanceStore.read('inherited')['galleryDarkPath'], 'night.jpg');
+    final draft = AppearanceDraft('private')..preset('rounded');
+    addTearDown(draft.dispose);
+    expect(await draft.save(), isTrue);
+    expect(draft.dirty, isFalse);
+    expect(NChatLook(AppearanceStore.read('private'), AppColors.dark).radius, 24);
   });
 
   test('wallpaper-only writes preserve separate bubble overrides and survive reopening', () async {

@@ -23,6 +23,7 @@ const _chatKeys = {
   'keepArchived',
   'linkPreview',
   'autoGif',
+  'animateStickers',
   'autoVoice',
   'sendOnEnter',
   'swipeRight',
