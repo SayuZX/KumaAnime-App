@@ -108,6 +108,27 @@ class ChatMessage {
       'share',
     ];
     final extras = <String, dynamic>{};
+    final thumbnail = data['thumbnailUrl'];
+    if (thumbnail is String &&
+        thumbnail.isNotEmpty &&
+        thumbnail.length <= 8192 &&
+        const {'image', 'video', 'gif'}.contains(data['type'])) {
+      final uri = Uri.tryParse(thumbnail);
+      final source = Uri.tryParse(data['mediaUrl']?.toString() ?? '');
+      if (uri != null &&
+          source != null &&
+          source.scheme == 'https' &&
+          source.port == 443 &&
+          source.userInfo.isEmpty &&
+          uri.scheme == 'https' &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty &&
+          !uri.authority.contains('@') &&
+          uri.port == 443 &&
+          uri.host == source.host) {
+        extras['thumbnailUrl'] = thumbnail;
+      }
+    }
     for (final key in extraKeys) {
       final value = data[key];
       if (value != null) extras[key] = value;

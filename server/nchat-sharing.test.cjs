@@ -139,6 +139,18 @@ test('private read cursor protects new unread and clear removes old text and med
   const room = db.doc(path);
   await room.create({kind: 'direct', participants: ['host', 'guest']});
   const first = await send('host', id, 'photo', {message: {type: 'image', text:'poster', mediaUrl:'https://example.test/cinema.jpg'}});
+  const photo = `${path}/messages/${first.id}`;
+  const mediaUrl = 'https://res.cloudinary.com/nova/image/upload/cinema.jpg';
+  const thumbnailUrl = 'https://res.cloudinary.com/nova/image/upload/w_320/cinema.jpg';
+  const preview = async uid => (await read(uid, photo)).docs[0].data.thumbnailUrl;
+  await db.doc(photo).update({mediaUrl, thumbnailUrl});
+  assert.equal(await preview('guest'), thumbnailUrl);
+  for (const unsafe of ['https://example.org/tracker', 'http://res.cloudinary.com/image',
+    'https://user@res.cloudinary.com/image', 'https://res.cloudinary.com:444/image']) {
+    await db.doc(photo).update({thumbnailUrl: unsafe});
+    assert.equal(await preview('guest'), undefined);
+  }
+  await db.doc(photo).update({thumbnailUrl});
   const second = await send('host', id, 'early', {message: {type: 'text', text:'earlier'}});
   const clear = (data) => commitData(db, claims('guest'), {writes: [{op:'update', path, data}]});
   await clear({'unread.guest':0});
@@ -149,10 +161,11 @@ test('private read cursor protects new unread and clear removes old text and med
   await nchatMessage.run(request('host', {id, action: 'delete', ids: [second.id]}));
   assert.equal((await room.get()).get('unread.guest'), 1);
   await clear({'clearedAt.guest':{$op:'now'}, 'unread.guest':0});
-  const photo = `${path}/messages/${first.id}`;
+  assert.equal(await preview('guest'), undefined);
+  assert.equal(await preview('host'), thumbnailUrl);
   assert.equal((await read('guest', photo)).docs[0].data.mediaUrl, undefined);
   assert.equal((await read('guest', path)).docs[0].data.lastMessage, '');
-  assert.equal((await read('host', photo)).docs[0].data.mediaUrl, 'https://example.test/cinema.jpg');
+  assert.equal((await read('host', photo)).docs[0].data.mediaUrl, mediaUrl);
   await assert.rejects(nchatMessage.run(request('guest', {id, action:'pin', msgId:first.id})), /not_allowed/);
 });
 

@@ -1,7 +1,7 @@
 'use strict';
 
 const {allow, valid, map, list, integer, text, member, only, pick, parts, segment, timestamp, Timestamp,
-  safeKey, fail} = require('./nova-access-common.cjs');
+  safeKey, fail, https} = require('./nova-access-common.cjs');
 const {visibleProfile, mayAccess} = require('./nchat-privacy.cjs');
 
 const columns = names => names.split(' ');
@@ -31,6 +31,8 @@ const readKeys = ['path', 'where', 'order', 'startAt', 'startAfter', 'endAt', 'l
 const paged = new Set(['nchat_directory', 'nchat_quests', 'clans', 'world_seasons/clans', 'nchat_channels/posts', 'anime_social/comments',
   'content_requests', 'content_requests/comments', 'chats/messages', 'chats/board', 'chats/board/comments', 'chats/activity']);
 const docOnly = {get: true};
+const thumbnailHosts = new Set(['ucarecdn.com', 'res.cloudinary.com', 'firebasestorage.googleapis.com',
+  'drive.usercontent.google.com', 'lh3.googleusercontent.com']);
 const project = fields => data => pick(data, fields);
 const existsOnly = {get: true, project: () => ({})};
 const selfMap = (object, uid) => map(object) && Object.hasOwn(object, uid) ? {[uid]: object[uid]} : {};
@@ -101,6 +103,14 @@ async function chatGrant(ctx, keys, kind) {
           return tombstone;
         }
         const row = pick(data, messageFields);
+        if (data.thumbnailUrl && ['image', 'video', 'gif'].includes(row.type) &&
+            https(data.thumbnailUrl, 8192) && https(row.mediaUrl, 8192)) {
+          const preview = new URL(data.thumbnailUrl);
+          if (!preview.port && preview.origin === new URL(row.mediaUrl).origin &&
+              (thumbnailHosts.has(preview.hostname) || preview.hostname.endsWith('.ucarecdn.com'))) {
+            row.thumbnailUrl = data.thumbnailUrl;
+          }
+        }
         if (row.senderAvatar && row.senderId && row.senderId !== uid) {
           const decisions = ctx.avatarPolicy ??= new Map();
           if (!decisions.has(row.senderId)) decisions.set(row.senderId, await mayAccess(ctx.tx, ctx.db, row.senderId, uid, 'avatarPrivacy'));
