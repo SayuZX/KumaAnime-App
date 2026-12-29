@@ -25,6 +25,11 @@ function validateItem(item) {
     text(item.status, 80) && integer(item.year, 0, 9999));
 }
 
+function validateStatus(kind, value) {
+  const statuses = readable.has(kind) ? readStatuses : videoStatuses;
+  valid(['', 'completed', 'paused', 'dropped', ...statuses].includes(value));
+}
+
 function validate(change) {
   valid(only(change, ['key', 'at', 'value', 'item']) && timestamp(change.at));
   const {key, value, item} = change;
@@ -37,10 +42,7 @@ function validate(change) {
   if (key === 'viewed') return valid(value === true);
   if (key === 'rating') return valid(integer(value, 0, 10));
   if (key === 'review') return valid(text(value, 1000));
-  if (key === 'status') {
-    const statuses = readable.has(item.kind) ? readStatuses : videoStatuses;
-    return valid(['', 'completed', 'paused', 'dropped', ...statuses].includes(value));
-  }
+  if (key === 'status') return validateStatus(item.kind, value);
   valid(key === 'progress' && exact(value, ['unitId', 'position', 'total', 'complete']));
   parseInput({action: 'resolve', id: item.id, unitId: value.unitId});
   valid(integer(value.total, 0, 2147483647) && integer(value.position, readable.has(item.kind) ? 1 : 0, value.total || 2147483647) &&
@@ -88,27 +90,29 @@ function follow(ctx, row, locale) {
   tx.set(member, {uid, contentId: row.id, enabled: true, locale});
 }
 
-async function projectWish(ctx, row, fromProgress) {
+const trackedWishId = id => digest(`nova:${id}`).slice(0, 20);
+
+async function projectWish(ctx, row, {metadata, progressChanged}) {
   const {db, tx, uid} = ctx;
   const {item} = row;
-  const ref = db.doc(`users/${uid}/profileWishlist/${digest(`nova:${item.id}`).slice(0, 20)}`);
+  const ref = db.doc(`users/${uid}/profileWishlist/${trackedWishId(item.id)}`);
   const old = (await tx.get(ref)).data();
   if (old && (old.shared?.type !== 'nova' || old.shared.ref !== item.id)) return false;
   if (!row.listed && !row.favorite) {
-    if (!old || fromProgress) return false;
+    if (!old || !metadata) return false;
     tx.delete(ref);
     return true;
   }
   // A public wishlist is not consent to publish automatic playback history.
-  if (fromProgress && (!old || old.privacy !== 'private')) return false;
+  if (!metadata && (!old || old.privacy !== 'private')) return false;
   const total = item.kind === 'movie' ? 1 : readable.has(item.kind) ? item.chapterCount : item.episodeCount;
   const progress = Math.min(row.finished ?? 0, total || 100000);
-  if (fromProgress && old.progress === progress && old.total === total) return false;
+  if (!metadata && old.progress === progress && old.total === total) return false;
   const shared = {type: 'nova', ref: item.id, source: item.kind, title: item.title, poster: item.poster, url: ''};
   const now = Date.now();
   tx.set(ref, {
     createdAt: now, privacy: 'private', collection: '', total, progress,
-    ...old, ...(fromProgress || old?.privacy === 'private' && row.finished != null ? {progress, total} : {}), shared,
+    ...old, ...(progressChanged && old?.privacy === 'private' ? {progress, total} : {}), shared,
     type: 'nova', duplicateKey: JSON.stringify(['nova', item.kind, item.id]),
     nameKey: item.title.toLowerCase(), favorite: row.favorite ?? false,
     watchStatus: row.status ?? '', version: (old?.version ?? 0) + 1, updatedAt: now,
@@ -117,18 +121,34 @@ async function projectWish(ctx, row, fromProgress) {
 }
 
 // Called only from the authenticated profile editor, inside its transaction.
-async function editTrackedWish(ctx, wish, favorite) {
-  const key = idOf(wish.shared.ref);
+async function editTrackedWish(ctx, before, wish) {
+  const shared = (before ?? wish).shared;
+  const id = shared.ref, key = idOf(id);
   const log = journal(ctx);
-  const row = await log.load(key, null);
-  if (!row) return;
+  const row = await log.load(key, {id, type: 'item', times: {}});
   const at = Date.now();
+  if (!row.item) {
+    if (!wish) return;
+    // A board share contains metadata, never a playback grant, review or
+    // history. Preserve any richer library snapshot already on this account.
+    row.item = {id, kind: shared.source, title: shared.title, poster: shared.poster,
+      genres: [], authors: [], studios: [], status: '', year: 0,
+      episodeCount: readable.has(shared.source) ? 0 : wish.total,
+      chapterCount: readable.has(shared.source) ? wish.total : 0};
+    validateItem(row.item);
+    row.metaAt = at;
+  }
+  valid(row.item.kind === shared.source);
   const change = (field, value) => set(row, field, Math.max(at, (row.times[field] ?? 0) + 1), value);
-  if (favorite === null) {
+  if (!wish) {
     change('listed', false);
     change('status', '');
-  } else if (!favorite && !row.listed) change('listed', true);
-  change('favorite', favorite === true);
+    change('favorite', false);
+  } else {
+    if (!before || row.favorite !== wish.favorite) change('favorite', wish.favorite);
+    if (!before || !row.listed && (!wish.favorite || wish.watchStatus)) change('listed', true);
+    if ((row.status ?? '') !== wish.watchStatus) change('status', wish.watchStatus);
+  }
   log.dirty.add(key);
   await log.commit();
 }
@@ -143,6 +163,10 @@ async function tracking(ctx, data) {
   const prefs = await log.load('prefs', {type: 'prefs', times: {}});
   const now = Date.now();
   const wishes = new Map();
+  function markWish(id, field) {
+    if (!wishes.has(id)) wishes.set(id, {});
+    wishes.get(id)[field] = true;
+  }
   for (const change of changes) {
     validate(change);
     const at = Math.min(now + 60000, change.at);
@@ -168,22 +192,22 @@ async function tracking(ctx, data) {
       set(row, 'last', at, value.unitId);
       if (delta) {
         row.finished = (row.finished ?? 0) + delta;
-        if ((row.listed || row.favorite) && !wishes.has(id)) wishes.set(id, true);
+        if (row.listed || row.favorite) markWish(id, 'progressChanged');
       }
     } else {
       if (!set(row, key, at, value)) continue;
       if (key === 'following') follow(ctx, row, locale);
       if (key === 'status' && value) set(row, 'listed', at, true);
       if (key === 'listed' && !value) set(row, 'status', at, '');
-      if (['listed', 'favorite', 'status'].includes(key)) wishes.set(id, false);
+      if (['listed', 'favorite', 'status'].includes(key)) markWish(id, 'metadata');
     }
     if (!row.item || at >= row.metaAt) Object.assign(row, {item, metaAt: at});
     log.dirty.add(itemKey);
   }
   if (wishes.size && await ctx.chat()) {
     let changed = false;
-    for (const [id, fromProgress] of wishes) {
-      if (await projectWish(ctx, log.drafts.get(idOf(id)), fromProgress)) changed = true;
+    for (const [id, fields] of wishes) {
+      if (await projectWish(ctx, log.drafts.get(idOf(id)), fields)) changed = true;
     }
     if (changed) ctx.tx.update(ctx.db.doc(`users/${ctx.uid}`), {socialRevision: FieldValue.serverTimestamp()});
   }
@@ -200,4 +224,4 @@ async function tracking(ctx, data) {
   return {rows: [...rows.values()], after: cursor, more};
 }
 
-module.exports = {tracking, editTrackedWish};
+module.exports = {tracking, editTrackedWish, trackedWishId, validateStatus};

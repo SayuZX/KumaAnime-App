@@ -140,6 +140,34 @@ void main() {
     },
   );
 
+  test('Library edits after a profile sync supersede remote timestamps even on a slower clock', () {
+    final library = TrackingCollection();
+    library.merge({
+      'after': 10,
+      'rows': [
+        <String, dynamic>{
+          'type': 'item',
+          'id': book.id,
+          'item': librarySnapshot(book),
+          'status': 'paused',
+          'favorite': true,
+          'listed': true,
+          'times': <String, dynamic>{
+            'status': 210,
+            'favorite': 211,
+            'listed': 210,
+          },
+          'updatedAt': 10,
+        },
+      ],
+    }, []);
+    library.change('favorite', false, 150, item: book, queue: true);
+    library.change('status', 'reading', 151, item: book, queue: true);
+    expect(library.favorite(book.id), isFalse);
+    expect(library.status(book.id), 'reading');
+    expect(library.batch().map((change) => change['at']), [212, 213]);
+  });
+
   test('revoking history drops queued automatic activity but preserves explicit follows', () {
     final library = TrackingCollection();
     library.change('enabled', true, 1, queue: true);

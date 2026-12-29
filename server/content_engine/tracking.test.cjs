@@ -121,6 +121,63 @@ test('wishlist is private by default and public collections never publish automa
   assert.deepEqual((await profile('board')).items, []);
 });
 
+test('status-only sync preserves manual progress; mixed updates never publish playback history', async t => {
+  const {sync, profile} = await setup(t);
+  await sync([enable, change('listed', true, 2), progress('ep1', 3, 5000)]);
+  const [automatic] = (await profile('wishlist')).items;
+  assert.equal(automatic.progress, 1);
+  await profile('saveWish', {...automatic, progress: 6});
+  await sync([change('status', 'watching', 4)]);
+  const [manual] = (await profile('wishlist')).items;
+  assert.equal(manual.progress, 6);
+  await profile('saveWish', {...manual, privacy: 'public'});
+  await sync([change('favorite', true, 5), progress('ep2', 6, 5000)]);
+  const [visible] = (await profile('wishlist', {favorite: true}, 'b')).items;
+  assert.equal(visible.progress, 6);
+  assert.equal(visible.privacy, 'public');
+  assert.equal((await sync([])).rows.find(r => r.type === 'item').finished, 2);
+});
+
+test('a saved Nova board share creates one private Library entry and tracks edits in both directions', async t => {
+  const {sync, profile, db} = await setup(t);
+  const shared = {type: 'nova', source: item.kind, ref: item.id, poster: item.poster, title: item.title, url: ''};
+  const draft = {shared, privacy: 'private', collection: 'Weekend', progress: 2, total: 12,
+    favorite: false, watchStatus: 'watching'};
+  const created = await profile('saveWish', draft);
+  const afterCreate = (await db.doc('users/a').get()).get('socialRevision');
+  await assert.rejects(profile('saveWish', draft), {code: 'already-exists'});
+  await assert.rejects(profile('saveWish', {...draft, ...created, watchStatus: 'reading'}), {code: 'invalid-argument'});
+  assert.deepEqual((await profile('wishlist', {}, 'b')).items, []);
+  assert.deepEqual((await sync([], 0, 'b')).rows, []);
+  const first = await sync([]);
+  const row = first.rows.find(r => r.type === 'item');
+  assert.equal(row.id, item.id);
+  assert.equal(row.listed, true);
+  assert.equal(row.status, 'watching');
+  assert.equal(row.finished, undefined);
+  const edited = await profile('saveWish', {...draft, ...created, watchStatus: 'paused', favorite: true, privacy: 'friends'});
+  assert.notDeepEqual((await db.doc('users/a').get()).get('socialRevision'), afterCreate);
+  const second = await sync([], first.after);
+  assert.equal(second.rows[0].status, 'paused');
+  assert.equal(second.rows[0].favorite, true);
+  assert.deepEqual((await profile('wishlist', {favorite: true}, 'b')).items, []);
+  const time = Math.max(...Object.values(second.rows[0].times)) + 1;
+  await sync([change('status', 'completed', time), change('favorite', false, time + 1)]);
+  const entries = (await profile('wishlist')).items;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].id, created.id);
+  assert.equal(entries[0].privacy, 'friends');
+  assert.equal(entries[0].collection, 'Weekend');
+  assert.equal(entries[0].watchStatus, 'completed');
+  assert.equal(entries[0].favorite, false);
+  await assert.rejects(profile('deleteWish', edited), {code: 'aborted'});
+  await profile('deleteWish', entries[0]);
+  const deleted = (await sync([], second.after)).rows.find(r => r.type === 'item');
+  assert.equal(deleted.listed, false);
+  assert.equal(deleted.favorite, false);
+  assert.equal(deleted.status, '');
+});
+
 test('reading uses the existing activity and viewing privacy gates', async t => {
   const {db, profile} = await setup(t);
   const user = db.doc('users/a');

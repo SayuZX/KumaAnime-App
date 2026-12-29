@@ -140,13 +140,8 @@ class TrackingCollection {
     after = cursor;
     for (final serialized in records) {
       final row = jsonDecode(serialized) as ContentData;
-      if (row['at'] case final int at) _clock = math.max(_clock, at);
-      if (row['times'] case final Map times) {
-        for (final time in times.values.cast<int>()) {
-          _clock = math.max(_clock, time);
-        }
-      }
       if (row.containsKey('key')) {
+        _clock = math.max(_clock, row['at'] as int);
         _pending[_changeKey(row)] = row;
       } else {
         _put(row);
@@ -156,6 +151,14 @@ class TrackingCollection {
   }
 
   void _put(ContentData row) {
+    // Remote profile edits may be ahead of the device clock. A later local
+    // edit must win both after a live merge and after restoring from disk.
+    if (row['at'] case final int at) _clock = math.max(_clock, at);
+    if (row['times'] case final Map times) {
+      for (final time in times.values.cast<int>()) {
+        _clock = math.max(_clock, time);
+      }
+    }
     switch (row['type']) {
       case 'prefs':
         prefs = row;
