@@ -18,6 +18,45 @@ void main() {
         hiddenFor: hidden ? const ['reader'] : const [],
       );
 
+  test(
+    'restored pages respect live edits, tombstones and equal-time cursors',
+    () async {
+      final stream = StreamController<ChatPage>(sync: true);
+      final next = Completer<List<ChatMessage>>();
+      final timeline = ChatTimeline(
+        owner: 'reader',
+        watch: (_, _) => stream.stream,
+        older: (cursor) {
+          expect(cursor, (time: sent, id: 'm7'));
+          return next.future;
+        },
+      );
+      addTearDown(() async {
+        timeline.dispose();
+        await stream.close();
+      });
+      timeline.start(
+        cached: Future.value([message(9, text: 'old'), message(8), message(7)]),
+      );
+      stream.add(
+        ChatPage([
+          message(9, text: 'current'),
+          message(8, hidden: true),
+        ], fromCache: true),
+      );
+      await pumpEventQueue();
+      expect(timeline.find('m9')?.text, 'current');
+      expect(timeline.messages.map((row) => row.id), ['m9', 'm7']);
+      timeline.loadMore();
+      next.complete([message(6), message(5, hidden: true)]);
+      await pumpEventQueue();
+      expect(timeline.messages.map((row) => row.id), ['m9', 'm7', 'm6']);
+      stream.add(ChatPage([message(9, text: 'server')], fromCache: false));
+      expect(timeline.messages.map((row) => row.id), ['m9']);
+      expect(timeline.find('m9')?.text, 'server');
+    },
+  );
+
   test('pinning equal timestamps preserves page boundaries, edits, hides and deletes', () async {
     final windows = <(ChatCursor?, ChatCursor?, StreamController<ChatPage>)>[];
     final timeline = ChatTimeline(

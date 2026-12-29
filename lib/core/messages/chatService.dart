@@ -21,6 +21,7 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
+import 'package:kumaanime/features/nchat/backup/restored_history.dart';
 import 'package:kumaanime/features/nchat/invitations/space_link.dart';
 import 'package:kumaanime/features/nchat/repositories/inbox_feed.dart';
 import 'package:kumaanime/features/nchat/services/space_service.dart';
@@ -424,6 +425,7 @@ class ChatService {
     try {
       final box = await _box();
       await box.delete('chat_cache_$id:$owner');
+      await RestoredHistory.clear(owner, id);
     } on HiveError catch (error) {
       Logs.messages.log('Message cache unavailable: $error');
     }
@@ -731,6 +733,12 @@ class ChatService {
     return ChatTimeline(
       owner: me,
       clearedAt: clearedAt,
+      older: (cursor) => RestoredHistory.older(
+        me,
+        convId,
+        before: cursor.time,
+        beforeId: cursor.id,
+      ),
       watch: (after, through) {
         var query = _conversations
             .doc(convId)
@@ -753,13 +761,34 @@ class ChatService {
               .map((doc) => ChatMessage.fromMap(doc.data(), doc.id))
               .toList(growable: false);
           if (hydrateSenders) _hydrateSenders(rows, me);
-          if (after == null && !snap.fromCache) {
-            unawaited(_cacheMessages(convId, me, rows));
+          if (!snap.fromCache) {
+            if (after == null) unawaited(_cacheMessages(convId, me, rows));
+            unawaited(_refreshHistory(me, convId, rows));
           }
           return ChatPage(rows, fromCache: snap.fromCache);
         });
       },
     );
+  }
+
+  Future<void> _refreshHistory(
+    String owner,
+    String room,
+    List<ChatMessage> rows,
+  ) async {
+    try {
+      if (rows.any(
+        (r) => r.createdAt == null && (r.deleted || r.isHiddenFor(owner)),
+      )) {
+        await RestoredHistory.clear(owner, room);
+      } else {
+        await RestoredHistory.refresh(owner, room, rows);
+      }
+    } on HiveError {
+      Logs.messages.log('Restored history unavailable');
+    } on Exception catch (error) {
+      Logs.messages.log('History refresh: ${error.runtimeType}');
+    }
   }
 
   Future<List<ChatMessage>> cachedMessages(
@@ -771,8 +800,7 @@ class ChatService {
     final box = await _box();
     if (me != uid) return const [];
     final raw = box.get('chat_cache_$convId:$me') as List?;
-    if (raw == null) return [];
-    final rows = raw
+    final rows = (raw ?? const [])
         .whereType<Map>()
         .map(
           (e) => ChatMessage.fromMap(
@@ -782,6 +810,23 @@ class ChatService {
         )
         .where((message) => !message.isHiddenFor(me))
         .toList();
+    try {
+      final last = rows.lastOrNull;
+      final restored = await RestoredHistory.older(
+        me,
+        convId,
+        before: last?.createdAt,
+        beforeId: last?.id,
+      );
+      if (me != uid) return const [];
+      final known = rows.map((r) => r.id).toSet();
+      rows.addAll(restored.where((r) => known.add(r.id)));
+    } on HiveError {
+      Logs.messages.log('Restored history unavailable');
+    } on Exception catch (error) {
+      Logs.messages.log('History cache: ${error.runtimeType}');
+    }
+    if (me != uid) return const [];
     if (hydrateSenders) _hydrateSenders(rows, me);
     return rows;
   }
@@ -930,6 +975,7 @@ class ChatService {
     });
     final box = await _box();
     await box.delete('chat_cache_$convId:$me');
+    await RestoredHistory.clear(me, convId);
     if (uid == me) await setUnreadMark(convId, false);
   }
 

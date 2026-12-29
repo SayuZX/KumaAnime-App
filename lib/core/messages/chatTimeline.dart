@@ -20,7 +20,17 @@ class ChatPage {
 /// Each page owns a disjoint (after, through] interval in descending query
 /// order. Pinning the oldest cursor keeps inserts from evicting the 30th row.
 class ChatTimeline extends ChangeNotifier {
-  ChatTimeline({required this.owner, required this.watch, this.clearedAt});
+  ChatTimeline({
+    required this.owner,
+    required this.watch,
+    this.clearedAt,
+    this.older,
+  });
+  final Future<List<ChatMessage>> Function(ChatCursor)? older;
+  List<ChatMessage> _restored = const [];
+  bool _reading = false;
+  bool _exhausted = false;
+  bool _live = false;
 
   static const pageSize = 30;
   final String owner;
@@ -79,6 +89,8 @@ class ChatTimeline extends ChangeNotifier {
     _errors.clear();
     fromCache = true;
     _received = false;
+    _reading = _exhausted = _live = false;
+    _restored = const [];
     failure = null;
     _cursor = null;
     hasMore = true;
@@ -86,12 +98,10 @@ class ChatTimeline extends ChangeNotifier {
     if (cached != null) {
       cached.then(
         (rows) {
-          if (_disposed ||
-              _received ||
-              generation != _generation ||
-              rows.isEmpty)
+          if (_disposed || _live || generation != _generation || rows.isEmpty)
             return;
-          _publish(rows);
+          _restored = rows;
+          _publish(_combined());
         },
         onError: (Object error) {
           debugPrint('Chat cache unavailable: ${error.runtimeType}');
@@ -101,7 +111,44 @@ class ChatTimeline extends ChangeNotifier {
     loadMore();
   }
 
+  Iterable<ChatMessage> _combined() {
+    final recent = _pages.expand((rows) => rows);
+    if (_live || _restored.isEmpty) return recent;
+    final seen = recent.map((row) => row.id).toSet();
+    return recent.followedBy(_restored.where((row) => !seen.contains(row.id)));
+  }
+
+  Future<void> _readOlder(ChatCursor cursor, int generation) async {
+    _reading = true;
+    try {
+      final page = await older!(cursor);
+      if (_disposed || generation != _generation || _live) return;
+      _exhausted = page.length < pageSize;
+      if (page.isEmpty) return;
+      _restored = [..._restored, ...page];
+      _publish(_combined());
+    } on Object catch (error) {
+      debugPrint('Offline chat page unavailable: ${error.runtimeType}');
+    } finally {
+      if (generation == _generation) _reading = false;
+    }
+  }
+
   void loadMore() {
+    if (!_disposed &&
+        !_live &&
+        _pages.isNotEmpty &&
+        older != null &&
+        !_reading &&
+        !_exhausted &&
+        _restored.isNotEmpty) {
+      final last = _restored.last;
+      if (last.createdAt != null)
+        unawaited(
+          _readOlder((time: last.createdAt!, id: last.id), _generation),
+        );
+      return;
+    }
     if (_disposed || loading || !hasMore || failure != null) return;
     loading = true;
     final page = _pages.length;
@@ -126,7 +173,13 @@ class ChatTimeline extends ChangeNotifier {
         if (settled && _errors.remove(index) != null) {
           failure = _errors.values.firstOrNull;
         }
-        if (index == 0) fromCache = page.fromCache;
+        if (index == 0) {
+          fromCache = page.fromCache;
+          if (settled) {
+            _live = true;
+            _restored = const [];
+          }
+        }
         // A cache-only snapshot can be incomplete, especially after reconnect.
         if (!settled && rows.isEmpty) return;
         if (through == null && settled && index == _pages.length - 1) {
@@ -145,7 +198,7 @@ class ChatTimeline extends ChangeNotifier {
             else
               row,
         ];
-        _publish(_pages.expand((rows) => rows));
+        _publish(_combined());
       },
       onError: (Object error) {
         if (_disposed || generation != _generation) return;
@@ -181,11 +234,7 @@ class ChatTimeline extends ChangeNotifier {
     if (earliest != null) {
       _expiry = Timer(earliest.difference(DateTime.now()), () {
         if (!_disposed)
-          _publish(
-            _pages.isEmpty || !_received
-                ? messages
-                : _pages.expand((rows) => rows),
-          );
+          _publish(_pages.isEmpty || !_received ? messages : _combined());
       });
     }
     messages = next;
