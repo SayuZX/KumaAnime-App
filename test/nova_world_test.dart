@@ -255,9 +255,7 @@ void main() {
 
   test('the bridge only permits the local bundled page on mobile', () {
     const asset = '/flutter_assets/assets/nova_world/index.html';
-    const linked = bool.fromEnvironment('KUMA_PACKED_ASSETS') ||
-        (String.fromEnvironment('NOVA_CDN_BASE_URL') != '' &&
-            String.fromEnvironment('NOVA_WORLD_SHA256') != '');
+    const linked = bool.fromEnvironment('KUMA_PACKED_ASSETS');
     const offline = 'https://nova-world.invalid/index.html';
     expect(worldAssetUrl(offline), linked);
     expect(worldAssetUrl('$offline?remote=1'), isFalse);

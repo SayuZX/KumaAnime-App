@@ -7,6 +7,7 @@ import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/services/nova_world_cloud.dart';
 import 'package:kumaanime/core/services/nova_world_store.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/game/widgets/world_photo.dart';
 import 'package:kumaanime/game/nova_world_presence.dart';
 import 'package:kumaanime/game/nova_world_resource.dart';
@@ -65,7 +66,7 @@ final class WorldBootWatch {
 }
 
 bool worldAssetUrl(String value) {
-  if (_packed || worldOnDemand) return value == _worldOrigin;
+  if (_packed) return value == _worldOrigin;
   final url = Uri.tryParse(value);
   return url != null &&
       url.scheme == 'file' &&
@@ -269,21 +270,6 @@ class NovaWorldSession extends ChangeNotifier {
       }
       return;
     }
-    String? document;
-    if (worldOnDemand) {
-      _show(WorldPhase.loading, 'Menyiapkan berkas Nova World…');
-      try {
-        document = await loadWorldDocument();
-      } on Exception {
-        if (_current(generation)) {
-          _fail(
-            'Berkas Nova World tidak tersedia. Periksa koneksi dan coba lagi.',
-          );
-        }
-        return;
-      }
-      if (!_current(generation)) return;
-    }
     _boot = WorldBootWatch(() {
       _fail(
         'Pemuatan dunia terhenti. Coba lagi untuk membuka perjalanan terakhir.',
@@ -329,10 +315,8 @@ class NovaWorldSession extends ChangeNotifier {
         ),
       ]);
       if (!_current(generation)) return;
-      if (_packed || worldOnDemand) {
-        // Signed FEAP and pinned packages both run only at the local origin.
-        final page =
-            document ?? await rootBundle.loadString(_asset, cache: false);
+      if (_packed) {
+        final page = await rootBundle.loadString(_asset, cache: false);
         if (_current(generation)) {
           await view.loadHtmlString(page, baseUrl: _worldOrigin);
         }
@@ -345,6 +329,43 @@ class NovaWorldSession extends ChangeNotifier {
     } on Exception {
       if (_current(generation))
         _fail('WebView tidak dapat membuka Nova World.');
+    }
+  }
+
+  Future<void> _bootWorld(int generation) async {
+    final updates = UpdateController.instance;
+    final resources = updates.resources;
+    final high = updates.preferences.quality == 'high';
+    try {
+      await for (final message in worldResourceMessages(
+        read: resources.tryRead,
+        installedVersion: resources.installedVersion,
+        highQuality: high,
+      )) {
+        if (!_current(generation)) return;
+        await _deliver(message);
+        if (!_current(generation)) return;
+      }
+      if (!_current(generation)) return;
+      _send({
+        'type': 'boot',
+        'locale': locale,
+        'save': _bootSave,
+        'online': _online,
+        'reduced': reduced,
+        'saver': saver,
+        'guest': _cloud == null,
+        'highQuality': high,
+      });
+      _bootSave = null;
+    } on Exception {
+      if (_current(generation)) {
+        _fail(
+          locale == 'id'
+              ? 'Periksa berkas Nova World di Pusat Pembaruan lalu coba lagi.'
+              : 'Check Nova World resources in the Update Center and try again.',
+        );
+      }
     }
   }
 
@@ -425,16 +446,7 @@ class NovaWorldSession extends ChangeNotifier {
         _ready = true;
         _boot!.advance(5);
         _show(WorldPhase.loading, 'Menyiapkan layar permainan…');
-        _send({
-          'type': 'boot',
-          'locale': locale,
-          'save': _bootSave,
-          'online': _online,
-          'reduced': reduced,
-          'saver': saver,
-          'guest': _cloud == null,
-        });
-        _bootSave = null;
+        unawaited(_bootWorld(_generation));
       } else if (type == 'loading' && _ready) {
         final percent = data['percent'];
         final label = data['label'];

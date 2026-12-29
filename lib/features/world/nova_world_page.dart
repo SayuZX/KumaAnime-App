@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart' show isLowBattery;
+import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/game/game.dart';
 import 'package:kumaanime/features/nova_world/bridge/nova_world_bridge.dart';
 import 'package:kumaanime/features/nova_world/launcher/nova_world_launch.dart';
@@ -83,6 +85,15 @@ class NovaWorldPage extends StatelessWidget {
     bool guest,
     bool reduced,
   ) {
+    return _WorldResources(child: _session(context, uid, guest, reduced));
+  }
+
+  static Widget _session(
+    BuildContext context,
+    String? uid,
+    bool guest,
+    bool reduced,
+  ) {
     final language = Localizations.localeOf(context).languageCode;
     return ChangeNotifierProvider(
       key: ValueKey((uid, guest)),
@@ -105,6 +116,65 @@ class NovaWorldPage extends StatelessWidget {
         },
       )..start(),
       child: _Game(uid),
+    );
+  }
+}
+
+// Only the Three.js engine needs these packs. Keep its viewport, audio lease
+// and save/cloud session unopened while the resource manager is on screen.
+class _WorldResources extends StatefulWidget {
+  const _WorldResources({required this.child});
+  final Widget child;
+
+  @override
+  State<_WorldResources> createState() => _WorldResourcesState();
+}
+
+class _WorldResourcesState extends State<_WorldResources> {
+  bool _checking = true;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_prepare()));
+  }
+
+  Future<void> _prepare() async {
+    if (!mounted) return;
+    if (ModalRoute.isCurrentOf(context) != true ||
+        AudioSessionManager.instance.inCall) {
+      setState(() => _checking = false);
+      return;
+    }
+    setState(() => _checking = true);
+    final ready = await ensureWorldResources(context);
+    if (!mounted) return;
+    setState(() {
+      _ready = ready;
+      _checking = false;
+    });
+    if (!ready && ModalRoute.isCurrentOf(context) == true) {
+      await Navigator.of(context).maybePop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) return widget.child;
+    final strings = AppLocalizations.of(context);
+    return WorldFrame(
+      child: SafeArea(
+        child: _Cover(
+          message: !_checking && AudioSessionManager.instance.inCall
+              ? strings.ncvBusy
+              : 'Nova World',
+          busy: _checking,
+          actions: [
+            if (!_checking) _Action(strings.retry, AppIcons.refresh, _prepare),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -425,8 +495,24 @@ class _GameState extends State<_Game> {
                         _Action(
                           AppLocalizations.of(context).retry,
                           AppIcons.refresh,
-                          game.start,
+                          () async {
+                            if (await ensureWorldResources(context) && mounted) {
+                              await game.start();
+                            }
+                          },
                         ),
+                        if (!game.audioBusy)
+                          _Action(
+                            AppLocalizations.of(context).updateResources,
+                            AppIcons.database,
+                            () => Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const UpdateCenterPage(worldOnly: true),
+                              ),
+                            ),
+                            secondary: true,
+                          ),
                       ],
                       WorldPhase.saveFailed => [
                         _Action(
