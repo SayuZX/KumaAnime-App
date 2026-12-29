@@ -42,18 +42,13 @@ class AndroidUserProfilePage extends StatelessWidget {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ProfileSurface(
-              key: ValueKey(peerUid),
-              uid: peerUid,
-              heroTag: heroTag,
-              initialTab: initialTab,
-              fallbackName: peerInfo['nickname'],
-              onMessage: onMessage,
-            ),
-          ),
+        child: ProfileSurface(
+          key: ValueKey(peerUid),
+          uid: peerUid,
+          heroTag: heroTag,
+          initialTab: initialTab,
+          fallbackName: peerInfo['nickname'],
+          onMessage: onMessage,
         ),
       ),
     );

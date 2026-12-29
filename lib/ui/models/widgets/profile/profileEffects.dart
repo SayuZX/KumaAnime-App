@@ -3,8 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/profile_effect.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
-import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
-import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/features/avatar_decoration/models/decoration_model.dart';
 import 'package:kumaanime/features/cosmetics/controllers/decoration_controller.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
@@ -46,13 +44,12 @@ class _ProfileEffectOverlayState extends State<ProfileEffectOverlay> {
   @override
   void initState() {
     super.initState();
-    ProfileDecorationFlags.effects.addListener(_changed);
     _bind();
   }
 
   void _bind() {
     final uid = widget.uid;
-    if (uid != null && SocialService.validProfileUid(uid)) {
+    if (widget.active && uid != null && SocialService.validProfileUid(uid)) {
       _choice = _selections.retain(uid, slot: DecorationSlot.effect)
         ..addListener(_changed);
     }
@@ -70,7 +67,7 @@ class _ProfileEffectOverlayState extends State<ProfileEffectOverlay> {
   @override
   void didUpdateWidget(ProfileEffectOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.uid != widget.uid) {
+    if (oldWidget.uid != widget.uid || oldWidget.active != widget.active) {
       _unbind(oldWidget.uid);
       _bind();
     }
@@ -79,28 +76,22 @@ class _ProfileEffectOverlayState extends State<ProfileEffectOverlay> {
   @override
   void dispose() {
     _unbind(widget.uid);
-    ProfileDecorationFlags.effects.removeListener(_changed);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
-    final flags = NChatSettings.instance;
     return ValueListenableBuilder<DecorationPreferences>(
       valueListenable: DecorationController.instance.settings,
       child: widget.child,
       builder: (_, prefs, child) => NovaProfileEffectOverlay(
         effectId: settings == null ? null : _choice?.value,
-        active:
-            widget.active &&
-            !flags.flag('disableProfileEffects') &&
-            !flags.flag('disableDecorations'),
+        active: widget.active,
         playId: widget.uid,
         duration:
             settings == null ||
                 settings.reducedMotion ||
-                flags.flag('dataSaver') ||
                 prefs.reduceMotion ||
                 prefs.batterySaver
             ? Duration.zero

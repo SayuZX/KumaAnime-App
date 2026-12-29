@@ -41,6 +41,8 @@ class NovaNameplate extends StatefulWidget {
 class _NovaNameplateState extends State<NovaNameplate> {
   final _controller = DecorationController.instance;
   ValueListenable<String?>? _selection;
+  String? _openingPlate;
+  bool _suppressed = false;
 
   void _bind() {
     final uid = widget.uid;
@@ -74,6 +76,8 @@ class _NovaNameplateState extends State<NovaNameplate> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.uid != widget.uid) {
       _unbind(oldWidget.uid);
+      _openingPlate = null;
+      _suppressed = false;
       _bind();
     }
   }
@@ -95,6 +99,10 @@ class _NovaNameplateState extends State<NovaNameplate> {
         !flags.flag('disableDecorations') &&
         (widget.previewId != null ||
             (prefs.enabled && (!widget.inChat || prefs.showInChat)));
+    final profile = !widget.inChat && widget.uid != null;
+    if (profile && id != null && id.startsWith('nameplate_')) {
+      _openingPlate ??= id;
+    }
     final motion =
         widget.animate &&
         !flags.flag('dataSaver') &&
@@ -104,6 +112,12 @@ class _NovaNameplateState extends State<NovaNameplate> {
         !prefs.batterySaver &&
         !prefs.reduceMotion &&
         !AppAnimations.disabled(context);
+    if (profile &&
+        _openingPlate != null &&
+        (!visible || !motion || id != _openingPlate)) {
+      _suppressed = true;
+    }
+    final play = motion && !_suppressed;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -131,8 +145,8 @@ class _NovaNameplateState extends State<NovaNameplate> {
                         ).createShader(rect),
                         child: CosmeticArt(
                           item: item,
-                          animate: motion,
-                          thumbnail: !motion,
+                          animate: play,
+                          thumbnail: !play,
                           playId: widget.playId ?? widget.uid,
                         ),
                       ),

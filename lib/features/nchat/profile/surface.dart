@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
-import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 
 import 'actions.dart';
@@ -39,15 +37,9 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
   final _social = SocialService.instance;
   late final _hero = widget.heroTag ?? Object();
   late final _repo = ProfileRepository(widget.uid);
-  late final _tabs = _repo.self
-      ? const [ProfileTab.overview, ProfileTab.board, ProfileTab.wishlist]
-      : ProfileTab.values;
-  late ProfileTab _tab = _tabs.contains(widget.initialTab)
-      ? widget.initialTab
-      : ProfileTab.overview;
+  late ProfileTab _selected = widget.initialTab;
   StreamSubscription<ProfileData?>? _documents;
   StreamSubscription<String>? _relationship;
-  Timer? _expiry;
   ProfileData? _doc, _access;
   String? _status;
   Object? _failure, _accessFailure;
@@ -88,7 +80,6 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
     _request++;
     _documents?.cancel();
     _relationship?.cancel();
-    _expiry?.cancel();
     _documents = null;
     _relationship = null;
   }
@@ -108,16 +99,19 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
           .listen(
             (status) {
               if (!mounted || !_repo.current) return;
-              final changed = _status != null && _status != status;
+              if (status == _status) return;
+              _documents?.cancel();
               setState(() {
                 _access = null;
-                if (changed) _doc = null;
+                _doc = null;
+                _failure = null;
                 _status = status;
               });
-              if (changed) _watchDocument();
+              if (!_restricted) _watchDocument();
               _permissions();
             },
             onError: (Object error) {
+              _documents?.cancel();
               if (mounted)
                 setState(() {
                   _request++;
@@ -128,32 +122,27 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
                 });
             },
           );
+    } else {
+      _watchDocument();
     }
-    _watchDocument();
   }
 
+  bool get _restricted => _status == 'blocked' || _status == 'unavailable';
+
   void _watchDocument() {
-    _documents?.cancel();
     _documents = _social
         .watchProfileDocument(widget.uid)
         .listen(
           (data) {
             if (!mounted || !_repo.current) return;
-            final changed = _doc?['socialRevision'] != data?['socialRevision'];
+            final changed =
+                _doc != null &&
+                _doc?['socialRevision'] != data?['socialRevision'];
             setState(() {
               _doc = data;
-              _failure = data == null || _status == 'error'
-                  ? const FormatException()
-                  : null;
+              _failure = data == null ? const FormatException() : null;
             });
-            if (changed && _status != null && !_repo.self && _access != null)
-              _permissions();
-            _expiry?.cancel();
-            final until = nchatOnlineUntil(data)?.difference(DateTime.now());
-            if (until != null && until > Duration.zero)
-              _expiry = Timer(until, () {
-                if (mounted) setState(() {});
-              });
+            if (changed && !_repo.self) _permissions();
           },
           onError: (Object error) {
             if (mounted)
@@ -167,13 +156,11 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
 
   Future<void> _permissions() async {
     final request = ++_request;
-    final blocked =
-        _status == 'blocked' || _status == 'unavailable' || _status == 'error';
     setState(() {
       _accessFailure = null;
-      if (blocked) _access = const {};
+      _access = _restricted ? const {} : null;
     });
-    if (blocked) return;
+    if (_restricted) return;
     try {
       final access = await _repo.call('access');
       if (mounted && _repo.current && request == _request)
@@ -194,8 +181,155 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
     super.dispose();
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    if (!_repo.current) return Center(child: Text(loc.friendsSignIn));
+    return ProfileEffectOverlay.peer(
+      uid: _restricted || _status == 'error' ? null : widget.uid,
+      document: _restricted || _failure != null ? null : _doc,
+      child: _content(context, loc),
+    );
+  }
+
+  Widget _content(BuildContext context, AppLocalizations loc) {
+    final status = _status;
+    if (_failure != null) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: AppSpacing.cardInsetsRoomy,
+          child: NovaFeedback(
+            message: status == 'error'
+                ? (loc.spRelationshipFailed)
+                : _failure is FormatException
+                ? loc.spUnavailable
+                : profileReadFailure(context, _failure),
+            icon: AppIcons.userCircle,
+            error: true,
+            actionLabel: loc.retry,
+            onAction: () => setState(_listen),
+          ),
+        ),
+      );
+    }
+    if (status == null || (!_restricted && _doc == null)) {
+      if (widget.heroTag == null) return const Center(child: AppLoading());
+      return ListView(
+        children: [
+          NChatProfileHeader(
+            uid: widget.uid,
+            document: const {},
+            heroTag: _hero,
+            fallbackName: status == null ? loc.ncProfile : widget.fallbackName,
+          ),
+          const Center(child: AppLoading()),
+        ],
+      );
+    }
+    final document = _doc ?? const <String, dynamic>{};
+    final profile = UserProfile.fromMap(document);
+    return ProfileLayout(
+      repo: _repo,
+      profile: profile,
+      document: document,
+      status: status,
+      access: _access,
+      accessFailure: _accessFailure,
+      onRetry: _permissions,
+      initialTab: _selected,
+      onTabChanged: (tab) => _selected = tab,
+      onExpand: widget.onExpand,
+      fallbackName: widget.fallbackName,
+      heroTag: _hero,
+      actions: ProfileActions(
+        repo: _repo,
+        profile: profile,
+        access: _access ?? const {},
+        status: status,
+        onMessage: widget.onMessage,
+        avatarTag: _hero,
+      ),
+    );
+  }
+}
+
+/// One scroll owner keeps the identity, header motion and tab selection stable
+/// when access resolves, the account document updates or a feed is replaced.
+class ProfileLayout extends StatefulWidget {
+  const ProfileLayout({
+    super.key,
+    required this.repo,
+    required this.profile,
+    required this.document,
+    required this.status,
+    required this.access,
+    required this.actions,
+    required this.heroTag,
+    this.initialTab = ProfileTab.overview,
+    this.fallbackName,
+    this.onExpand,
+    this.onTabChanged,
+    this.onRetry,
+    this.accessFailure,
+    this.showBack = false,
+    this.accountTools,
+    this.ownerRole,
+    this.createdAt,
+    this.onRank,
+  });
+
+  final ProfileRepository repo;
+  final UserProfile profile;
+  final ProfileData document;
+  final ProfileData? access;
+  final String status;
+  final Widget actions;
+  final Object heroTag;
+  final ProfileTab initialTab;
+  final String? fallbackName, ownerRole;
+  final ValueChanged<ProfileTab>? onExpand, onTabChanged;
+  final VoidCallback? onRetry, onRank;
+  final Object? accessFailure;
+  final bool showBack;
+  final List<Widget>? accountTools;
+  final DateTime? createdAt;
+
+  @override
+  State<ProfileLayout> createState() => _ProfileLayoutState();
+}
+
+class _ProfileLayoutState extends State<ProfileLayout> {
+  static const _ownerTabs = [
+    ProfileTab.overview,
+    ProfileTab.board,
+    ProfileTab.wishlist,
+  ];
+  final _scroll = ScrollController();
+  double _headerExtent = 0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _select(ProfileTab tab) {
+    if (tab == _tab) return;
+    if (_scroll.offset > _headerExtent) {
+      _scroll.jumpTo(_headerExtent);
+    }
+    setState(() => _tab = tab);
+    widget.onTabChanged?.call(tab);
+  }
+
+  bool get _owner => widget.repo.self || widget.accountTools != null;
+  List<ProfileTab> get _tabs => _owner ? _ownerTabs : ProfileTab.values;
+  late ProfileTab _tab = _tabs.contains(widget.initialTab)
+      ? widget.initialTab
+      : ProfileTab.overview;
+
   String _label(AppLocalizations loc, ProfileTab tab) => switch (tab) {
-    ProfileTab.overview => _repo.self ? loc.profileMain : loc.spOverview,
+    ProfileTab.overview => _owner ? loc.profileMain : loc.spOverview,
     ProfileTab.board => loc.profileBoard,
     ProfileTab.wishlist => loc.profileWishlist,
     ProfileTab.friends => loc.friendsMutual,
@@ -203,212 +337,222 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
     ProfileTab.media => loc.spMedia,
   };
 
-  Widget _section(ProfileData doc, UserProfile profile, AppLocalizations loc) {
-    final access = _access;
-    final revision = (doc['socialRevision'], _status);
-    if (_status == 'blocked' || _status == 'unavailable') {
-      return SliverToBoxAdapter(child: Text(loc.spHidden));
-    }
-    final required = switch (_tab) {
-      ProfileTab.board => 'boardPrivacy',
-      ProfileTab.wishlist => 'wishlistPrivacy',
-      ProfileTab.friends || ProfileTab.groups => 'friendsPrivacy',
-      _ => null,
-    };
-    if (required != null && access?[required] != true) {
+  String? get _permission => switch (_tab) {
+    ProfileTab.board => 'boardPrivacy',
+    ProfileTab.wishlist => 'wishlistPrivacy',
+    ProfileTab.friends || ProfileTab.groups => 'friendsPrivacy',
+    _ => null,
+  };
+
+  Widget _retry(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    return NovaFeedback(
+      compact: true,
+      error: true,
+      title: _permission == null
+          ? (loc.spActionsUnavailable)
+          : _label(loc, _tab),
+      message: profileReadFailure(context, widget.accessFailure),
+      actionLabel: loc.retry,
+      onAction: widget.onRetry,
+    );
+  }
+
+  Widget _section(BuildContext context) {
+    final repo = widget.repo;
+    final access = widget.access;
+    final doc = widget.document;
+    final permission = _permission;
+    if (_owner && !repo.current && permission != null) {
       return SliverToBoxAdapter(
-        child: access == null && _accessFailure == null
-            ? const Center(child: AppLoading())
-            : Text(loc.spHidden),
+        child: NovaFeedback(
+          message: AppLocalizations.of(context).spNoConnection,
+          icon: AppIcons.alertCircle,
+        ),
       );
     }
+    if (permission != null && access?[permission] != true) {
+      return SliverToBoxAdapter(
+        child: widget.accessFailure != null
+            ? _retry(context)
+            : access == null
+            ? const Center(child: AppLoading())
+            : NovaFeedback(
+                message: AppLocalizations.of(context).spHidden,
+                icon: AppIcons.lock,
+              ),
+      );
+    }
+    final revision = (doc['socialRevision'], widget.status);
     return switch (_tab) {
-      ProfileTab.overview => SliverToBoxAdapter(
-        child: ProfileOverview(
-          repo: _repo,
-          document: doc,
-          profile: profile,
-          showFavorites: access?['wishlistPrivacy'] == true,
-        ),
+      ProfileTab.overview => SliverList.list(
+        children: [
+          ProfileOverview(
+            repo: repo,
+            document: doc,
+            profile: widget.profile,
+            showFavorites: access?['wishlistPrivacy'] == true && repo.current,
+            hasAccountTools: widget.accountTools != null,
+            ownerRole: widget.ownerRole,
+            createdAt: widget.createdAt,
+            onRank: widget.onRank,
+          ),
+          ...?widget.accountTools,
+        ],
       ),
-      ProfileTab.board => ProfileBoard(repo: _repo, revision: revision),
-      ProfileTab.wishlist => ProfileWishlist(repo: _repo, revision: revision),
+      ProfileTab.board => ProfileBoard(repo: repo, revision: revision),
+      ProfileTab.wishlist => ProfileWishlist(repo: repo, revision: revision),
       ProfileTab.friends => ProfileMutualFriends(
-        repo: _repo,
+        repo: repo,
         revision: revision,
       ),
-      ProfileTab.groups => ProfileMutualGroups(repo: _repo),
-      ProfileTab.media => ProfileSharedMedia(repo: _repo),
+      ProfileTab.groups => ProfileMutualGroups(repo: repo),
+      ProfileTab.media => ProfileSharedMedia(repo: repo),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    if (!_repo.current) return Center(child: Text(loc.friendsSignIn));
-    return ProfileEffectOverlay.peer(
-      uid: widget.uid,
-      document:
-          _status == null ||
-              _status == 'blocked' ||
-              _status == 'unavailable' ||
-              _failure != null
-          ? null
-          : _doc,
-      child: _content(context, loc),
-    );
-  }
-
-  Widget _content(BuildContext context, AppLocalizations loc) {
-    final doc = _doc;
-    if (_failure != null)
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(loc.spUnavailable),
-            AppButton.subtle(
-              label: loc.retry,
-              onPressed: () => setState(_listen),
-            ),
-          ],
-        ),
-      );
-    if (doc == null || _status == null) {
-      if (widget.heroTag == null ||
-          _status == 'blocked' ||
-          _status == 'unavailable')
-        return const Center(child: AppLoading());
-      return ListView(
-        children: [
-          NChatProfileHeader(
-            uid: widget.uid,
-            document: const {},
-            heroTag: _hero,
-            fallbackName: _status == null ? widget.uid : widget.fallbackName,
-          ),
-          const Center(child: AppLoading()),
-        ],
-      );
-    }
-    final restricted = _status == 'blocked' || _status == 'unavailable';
-    final profile = UserProfile.fromMap(restricted ? null : doc);
     final colors = context.appColors;
-    return DefaultTabController(
-      length: _tabs.length,
-      initialIndex: _tabs.indexOf(_tab),
-      animationDuration: AppAnimations.disabled(context)
-          ? Duration.zero
-          : AppAnimations.normal,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [profileTint(context, profile), colors.background],
-            stops: const [.1, .67],
+    final restricted =
+        widget.status == 'blocked' || widget.status == 'unavailable';
+    final profile = restricted ? UserProfile() : widget.profile;
+    final tabBar = restricted
+        ? null
+        : NovaTabBar<ProfileTab>(
+            values: _tabs,
+            selected: _tab,
+            labelOf: (tab) => _label(loc, tab),
+            onChanged: _select,
+          );
+    final header = Stack(
+      children: [
+        NChatProfileHeader(
+          uid: widget.repo.uid,
+          profile: profile,
+          document: restricted ? const {} : widget.document,
+          fallbackName: restricted ? loc.spUnavailable : widget.fallbackName,
+          heroTag: widget.heroTag,
+          actions: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.access == null &&
+                  widget.accessFailure == null &&
+                  widget.status.isEmpty)
+                const SizedBox(
+                  height: AppSpacing.touchTarget,
+                  child: Center(child: AppLoading(size: AppIconSize.md)),
+                )
+              else
+                widget.actions,
+              if (_permission == null && widget.accessFailure != null)
+                _retry(context),
+              if (widget.onExpand case final expand?)
+                AppButton.subtle(
+                  label: loc.ncViewMainProfile,
+                  icon: AppIcons.maximize01,
+                  onPressed: () => expand(_tab),
+                ),
+            ],
           ),
         ),
-        child: CustomScrollView(
-          key: PageStorageKey((_repo.viewer, widget.uid, _tab)),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverToBoxAdapter(
-              child: NChatProfileHeader(
-                uid: widget.uid,
-                profile: profile,
-                document: restricted ? const {} : doc,
-                fallbackName: restricted ? widget.uid : widget.fallbackName,
-                heroTag: _hero,
-                actions: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_status != null)
-                      ProfileActions(
-                        repo: _repo,
-                        profile: profile,
-                        access: _access ?? const {},
-                        status: _status!,
-                        retry: () => setState(_listen),
-                        onMessage: widget.onMessage,
-                        avatarTag: _hero,
-                      ),
-                    if (_accessFailure != null)
-                      AppButton.subtle(
-                        label: loc.retry,
-                        icon: AppIcons.refresh,
-                        onPressed: _permissions,
-                      ),
-                    if (widget.onExpand case final expand?)
-                      AppButton.subtle(
-                        label: loc.ncViewMainProfile,
-                        icon: AppIcons.maximize01,
-                        onPressed: () => expand(_tab),
-                      ),
-                  ],
-                ),
-              ),
+        if (widget.showBack)
+          PositionedDirectional(
+            top: AppSpacing.sm,
+            start: AppSpacing.sm,
+            child: Material(
+              color: colors.scrim,
+              shape: const CircleBorder(),
+              child: const BackButton(color: AppTokens.overlayIcon),
             ),
-            SliverLayoutBuilder(
-              builder: (context, constraints) => PinnedHeaderSliver(
-                child: Material(
-                  color: colors.background,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (constraints.scrollOffset > 0)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.lg,
-                            vertical: AppSpacing.xs,
-                          ),
-                          child: Row(
+          ),
+      ],
+    );
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final inset = AppSpacing.gutter(width);
+            return CustomScrollView(
+              key: PageStorageKey((widget.repo.viewer, widget.repo.uid)),
+              controller: _scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverLayoutBuilder(
+                  builder: (context, geometry) => SliverToBoxAdapter(
+                    child: TickerMode(
+                      enabled: geometry.scrollOffset < width / 3 + 64,
+                      child: header,
+                    ),
+                  ),
+                ),
+                if (tabBar != null)
+                  SliverLayoutBuilder(
+                    builder: (context, geometry) {
+                      _headerExtent = geometry.precedingScrollExtent;
+                      return PinnedHeaderSliver(
+                        child: Material(
+                          color: colors.background,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              FluentAvatar(
-                                name: profile.resolvedName,
-                                avatar: profile.avatar,
-                                size: 28,
-                                draftPhoto: true,
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Text(
-                                  profile.resolvedName,
-                                  style: colors.typography.bodyStrong,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                              if (geometry.scrollOffset > 0 &&
+                                  profile.resolvedName.isNotEmpty)
+                                Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: inset,
+                                    vertical: AppSpacing.xs,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      FluentAvatar(
+                                        name: profile.resolvedName,
+                                        avatar: profile.avatar,
+                                        size: 28,
+                                        draftPhoto: true,
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                      Expanded(
+                                        child: Text(
+                                          profile.resolvedName,
+                                          style: colors.typography.bodyStrong,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                              tabBar,
                             ],
                           ),
                         ),
-                      TabBar(
-                        isScrollable: true,
-                        tabAlignment: TabAlignment.start,
-                        tabs: [
-                          for (final tab in _tabs) Tab(text: _label(loc, tab)),
-                        ],
-                        onTap: (index) {
-                          if (_tab != _tabs[index])
-                            setState(() => _tab = _tabs[index]);
-                        },
-                      ),
-                    ],
+                      );
+                    },
                   ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    _tab == ProfileTab.overview ? 0 : AppSpacing.md,
+                    inset,
+                    MediaQuery.paddingOf(context).bottom + AppSpacing.lg,
+                  ),
+                  sliver: restricted
+                      ? SliverToBoxAdapter(
+                          child: NovaFeedback(
+                            message: loc.spHidden,
+                            icon: AppIcons.lock,
+                          ),
+                        )
+                      : _section(context),
                 ),
-              ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.md,
-                AppSpacing.md,
-                MediaQuery.paddingOf(context).bottom + AppSpacing.xxl,
-              ),
-              sliver: _section(doc, profile, loc),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

@@ -76,6 +76,147 @@ Future<void> copyProfileValue(BuildContext context, String value) async {
   }
 }
 
+bool _contactable(String status) =>
+    const {'', 'accepted', 'outgoing', 'incoming'}.contains(status);
+
+enum ProfileCommand {
+  edit,
+  settings,
+  share,
+  message,
+  add,
+  accept,
+  decline,
+  cancel,
+  unblock,
+  voice,
+  video,
+  more,
+}
+
+class ProfileActionBar extends StatelessWidget {
+  const ProfileActionBar({
+    super.key,
+    required this.status,
+    required this.onAction,
+    this.access = const {},
+    this.callable = false,
+    this.busy = false,
+  });
+
+  final String status;
+  final ValueChanged<ProfileCommand> onAction;
+  final ProfileData access;
+  final bool callable, busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final owner = status == 'self';
+    final available = _contactable(status);
+    final actions = <(ProfileCommand, Object, String)>[
+      if (owner) ...[
+        (ProfileCommand.edit, AppIcons.userEdit01, loc.accountEditProfile),
+        (ProfileCommand.settings, AppIcons.settings02, loc.ncSettings),
+        (ProfileCommand.share, AppIcons.share01, loc.nciShare),
+      ],
+      if (status == 'blocked')
+        (ProfileCommand.unblock, AppIcons.userBlock01, loc.msgUnblock),
+      if (available) ...[
+        if (status == 'incoming') ...[
+          (ProfileCommand.accept, AppIcons.userCheck01, loc.friendsAccept),
+          (ProfileCommand.decline, AppIcons.cancel01, loc.friendsDecline),
+        ],
+        if (access['messagePrivacy'] == true)
+          (ProfileCommand.message, AppIcons.message01, loc.msgSendMessage),
+        if (status.isEmpty && access['friendPrivacy'] == true)
+          (ProfileCommand.add, AppIcons.userAdd01, loc.ncAddFriend),
+        if (status == 'outgoing')
+          (ProfileCommand.cancel, AppIcons.cancel01, loc.friendsCancel),
+        if (callable && access['callPrivacy'] == true)
+          (ProfileCommand.voice, AppIcons.call, loc.ncCallVoice)
+        else if (callable && access['videoCallPrivacy'] == true)
+          (ProfileCommand.video, AppIcons.video01, loc.ncCallVideo),
+      ],
+      if (!owner) (ProfileCommand.more, AppIcons.moreHorizontal, loc.navMore),
+    ];
+    final (command, icon, label) = actions.first;
+    final longLabel =
+        command == ProfileCommand.cancel ||
+        command == ProfileCommand.voice ||
+        command == ProfileCommand.video;
+    final primary = AppButton(
+      variant:
+          command == ProfileCommand.more || command == ProfileCommand.cancel
+          ? AppButtonVariant.secondary
+          : AppButtonVariant.primary,
+      label: label,
+      icon: icon,
+      expand: true,
+      loading: busy,
+      onPressed: busy ? null : () => onAction(command),
+    );
+    if (actions.length == 1) return primary;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final remaining =
+            constraints.maxWidth -
+            (actions.length - 1) * (AppSpacing.touchTarget + AppSpacing.sm);
+        final split = remaining < scaler.scale(longLabel ? 156 : 120);
+        final showLabel =
+            !owner &&
+            !split &&
+            actions[1].$1 != ProfileCommand.more &&
+            remaining + AppSpacing.touchTarget >= scaler.scale(320);
+        final secondary = <Widget>[
+          for (final (index, (command, icon, label)) in actions.skip(1).indexed)
+            if (index == 0 && showLabel)
+              Expanded(
+                child: AppButton.secondary(
+                  icon: icon,
+                  label: label,
+                  expand: true,
+                  onPressed: busy ? null : () => onAction(command),
+                ),
+              )
+            else
+              AppIconButton(
+                icon: icon,
+                tooltip: label,
+                backgroundColor: context.appColors.layer,
+                onPressed: busy ? null : () => onAction(command),
+              ),
+        ];
+        if (split) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              primary,
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.sm,
+                children: secondary,
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: primary),
+            for (final action in secondary) ...[
+              const SizedBox(width: AppSpacing.sm),
+              action,
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
 class ProfileActions extends StatefulWidget {
   const ProfileActions({
     super.key,
@@ -83,7 +224,6 @@ class ProfileActions extends StatefulWidget {
     required this.profile,
     required this.access,
     required this.status,
-    required this.retry,
     this.onMessage,
     this.avatarTag,
   });
@@ -91,7 +231,6 @@ class ProfileActions extends StatefulWidget {
   final UserProfile profile;
   final ProfileData access;
   final String status;
-  final VoidCallback retry;
   final VoidCallback? onMessage;
   final Object? avatarTag;
   @override
@@ -102,10 +241,6 @@ class _ProfileActionsState extends State<ProfileActions> {
   final _chat = ChatService.instance;
   final _settings = NChatSettings.instance;
   CallActions? _calls;
-  late final _changes = Listenable.merge([
-    _settings.changes('favorites'),
-    _settings.changes('nickname'),
-  ]);
 
   @override
   void dispose() {
@@ -119,16 +254,19 @@ class _ProfileActionsState extends State<ProfileActions> {
   bool get _current =>
       mounted && widget.repo.current && widget.repo.viewer == _chat.uid;
 
-  Future<void> _run(Future<void> Function() work) async {
+  Future<void> _run(Future<void> Function() work, {String? failure}) async {
     if (!_current || _busy) return;
     setState(() => _busy = true);
     try {
       await work();
     } on Exception catch (error) {
-      if (_current) AppNotification.error(profileFailure(context, error));
+      if (_current)
+        AppNotification.error(failure ?? profileFailure(context, error));
     } on StateError {
       if (_current)
-        AppNotification.error(AppLocalizations.of(context).ncActionFailed);
+        AppNotification.error(
+          failure ?? AppLocalizations.of(context).ncActionFailed,
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -208,183 +346,175 @@ class _ProfileActionsState extends State<ProfileActions> {
   Future<void> _friend(FriendAction action) =>
       _run(() => performFriendAction(context, _uid, action));
 
+  void _command(ProfileCommand action) {
+    if (!_current || _busy) return;
+    switch (action) {
+      case ProfileCommand.edit:
+        NChatRoutes.push<bool>(
+          context,
+          EditProfilePage(avatarTag: widget.avatarTag),
+        );
+      case ProfileCommand.settings:
+        NChatRoutes.push<void>(context, const AndroidNChatSettingsPage());
+      case ProfileCommand.share:
+        shareNovaProfile(_uid, context: context);
+      case ProfileCommand.message:
+        _run(_start, failure: AppLocalizations.of(context).msgStartChatFailed);
+      case ProfileCommand.voice:
+        _run(() => _start(CallType.voice));
+      case ProfileCommand.video:
+        _run(() => _start(CallType.video));
+      case ProfileCommand.add:
+        _friend(FriendAction.send);
+      case ProfileCommand.accept:
+        _friend(FriendAction.accept);
+      case ProfileCommand.decline:
+        _friend(FriendAction.decline);
+      case ProfileCommand.cancel:
+        _friend(FriendAction.cancel);
+      case ProfileCommand.unblock:
+        _friend(FriendAction.unblock);
+      case ProfileCommand.more:
+        _more();
+    }
+  }
+
+  String get _relationship {
+    if (widget.repo.self) return 'self';
+    return widget.status == 'self' ? 'unavailable' : widget.status;
+  }
+
+  bool get _enabled => _contactable(widget.status);
+  bool get _callable =>
+      _enabled &&
+      callablePeer(widget.repo.viewer!, _uid) &&
+      CallService.instance.available;
+
+  Future<void> _more() async {
+    final loc = AppLocalizations.of(context);
+    final status = widget.status;
+    final enabled = _enabled;
+    final blocked = status == 'blocked';
+    final favorites = enabled && _settings.list('favorites').contains(_room);
+    final alias = enabled ? _settings.text('nickname', room: _room) : '';
+    final ignored = _chat.ignored.contains(_uid);
+    final menu = <(Object, String, VoidCallback)>[
+      if (_callable &&
+          widget.access['videoCallPrivacy'] == true &&
+          widget.access['callPrivacy'] == true)
+        (
+          AppIcons.video01,
+          loc.ncCallVideo,
+          () {
+            if (_callable && widget.access['videoCallPrivacy'] == true)
+              _command(ProfileCommand.video);
+          },
+        ),
+      if (enabled) ...[
+        (
+          AppIcons.share01,
+          loc.nciShare,
+          () => shareNovaProfile(_uid, context: context),
+        ),
+        (
+          AppIcons.link02,
+          loc.spLink,
+          () => copyProfileValue(context, novaProfileLink(_uid).toString()),
+        ),
+      ],
+      if (widget.profile.username.isNotEmpty)
+        (
+          AppIcons.at,
+          loc.ncCopyUsername,
+          () => copyProfileValue(context, widget.profile.username),
+        ),
+      (
+        AppIcons.copy01,
+        loc.ncCopyUserId,
+        () => copyProfileValue(context, _uid),
+      ),
+      if (enabled) ...[
+        (AppIcons.userEdit01, loc.spNickname, () => _run(_nickname)),
+        if (alias.isNotEmpty)
+          (
+            AppIcons.eraser,
+            loc.spClearNickname,
+            () => _run(() => _nickname(clear: true)),
+          ),
+        (
+          AppIcons.star,
+          favorites ? loc.novaInboxUnfavorite : loc.novaInboxFavorite,
+          () => _run(_favorite),
+        ),
+        (
+          AppIcons.notificationOff01,
+          ignored ? loc.ncUnignore : loc.ncIgnore,
+          () => _run(() => _chat.setIgnored(_uid, !ignored)),
+        ),
+        if (status == 'accepted')
+          (
+            AppIcons.userRemove01,
+            loc.friendsRemove,
+            () => _friend(FriendAction.remove),
+          ),
+      ],
+      if (!blocked)
+        (AppIcons.userBlock01, loc.msgBlock, () => _friend(FriendAction.block)),
+      (AppIcons.flag02, loc.msgReportUser, () => _run(_report)),
+    ];
+    final selected = await AppBottomSheet.show<int>(
+      context,
+      title: loc.navMore,
+      child: Builder(
+        builder: (sheet) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, action) in menu.indexed)
+              FluentTile(
+                icon: action.$1,
+                title: action.$2,
+                onTap: () => Navigator.pop(sheet, index),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (_current && status == widget.status && selected != null) {
+      menu[selected].$3();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _changes,
+    listenable: _settings.changes('nickname'),
     builder: (context, _) {
       if (!_current) return const SizedBox.shrink();
       final loc = AppLocalizations.of(context);
-      final own = widget.repo.self, status = widget.status;
-      final blocked = status == 'blocked';
-      final enabled =
-          !own && !blocked && status != 'unavailable' && status != 'error';
-      final callable =
-          enabled &&
-          callablePeer(widget.repo.viewer!, _uid) &&
-          CallService.instance.available;
-      final favorites = enabled && _settings.list('favorites').contains(_room);
-      final alias = enabled ? _settings.text('nickname', room: _room) : '';
-      final ignored = _chat.ignored.contains(_uid);
-      final actions = <(Object, String, VoidCallback)>[
-        if (own)
-          (
-            AppIcons.userEdit01,
-            loc.accountEditProfile,
-            () => NChatRoutes.push<bool>(
-              context,
-              EditProfilePage(avatarTag: widget.avatarTag),
-            ),
-          ),
-        if (own)
-          (
-            AppIcons.settings02,
-            loc.ncSettings,
-            () => NChatRoutes.push<void>(
-              context,
-              const AndroidNChatSettingsPage(),
-            ),
-          ),
-        if (enabled && widget.access['messagePrivacy'] == true)
-          (AppIcons.message01, loc.msgSendMessage, () => _run(_start)),
-        if (callable && widget.access['callPrivacy'] == true)
-          (
-            AppIcons.call,
-            loc.ncCallVoice,
-            () => _run(() => _start(CallType.voice)),
-          ),
-        if (callable && widget.access['videoCallPrivacy'] == true)
-          (
-            AppIcons.video01,
-            loc.ncCallVideo,
-            () => _run(() => _start(CallType.video)),
-          ),
-        if (enabled && status.isEmpty && widget.access['friendPrivacy'] == true)
-          (
-            AppIcons.userAdd01,
-            loc.ncAddFriend,
-            () => _friend(FriendAction.send),
-          ),
-        if (status == 'incoming') ...[
-          (
-            AppIcons.userCheck01,
-            loc.friendsAccept,
-            () => _friend(FriendAction.accept),
-          ),
-          (
-            AppIcons.cancel01,
-            loc.friendsDecline,
-            () => _friend(FriendAction.decline),
-          ),
-        ],
-        if (status == 'outgoing')
-          (
-            AppIcons.cancel01,
-            loc.friendsCancel,
-            () => _friend(FriendAction.cancel),
-          ),
-        if (blocked)
-          (
-            AppIcons.userBlock01,
-            loc.msgUnblock,
-            () => _friend(FriendAction.unblock),
-          ),
-        if (status == 'error') (AppIcons.refresh, loc.retry, widget.retry),
-      ];
-      final menu = <(Object, String, VoidCallback)>[
-        if (own || enabled) ...[
-          (
-            AppIcons.share01,
-            loc.spShareContact,
-            () => shareNovaProfile(_uid, context: context),
-          ),
-          (
-            AppIcons.link02,
-            loc.spLink,
-            () => copyProfileValue(context, novaProfileLink(_uid).toString()),
-          ),
-        ],
-        if (widget.profile.username.isNotEmpty)
-          (
-            AppIcons.at,
-            loc.ncCopyUsername,
-            () => copyProfileValue(context, widget.profile.username),
-          ),
-        (
-          AppIcons.copy01,
-          loc.ncCopyUserId,
-          () => copyProfileValue(context, _uid),
-        ),
-        if (enabled) ...[
-          (AppIcons.userEdit01, loc.spNickname, () => _run(_nickname)),
-          if (alias.isNotEmpty)
-            (
-              AppIcons.eraser,
-              loc.spClearNickname,
-              () => _run(() => _nickname(clear: true)),
-            ),
-          (
-            AppIcons.star,
-            favorites ? loc.novaInboxUnfavorite : loc.novaInboxFavorite,
-            () => _run(_favorite),
-          ),
-          (
-            AppIcons.notificationOff01,
-            ignored ? loc.ncUnignore : loc.ncIgnore,
-            () => _run(() => _chat.setIgnored(_uid, !ignored)),
-          ),
-          if (status == 'accepted')
-            (
-              AppIcons.userRemove01,
-              loc.friendsRemove,
-              () => _friend(FriendAction.remove),
-            ),
-        ],
-        if (!own && !blocked)
-          (
-            AppIcons.userBlock01,
-            loc.msgBlock,
-            () => _friend(FriendAction.block),
-          ),
-        if (!own) (AppIcons.flag02, loc.msgReportUser, () => _run(_report)),
+      final alias = _enabled ? _settings.text('nickname', room: _room) : '';
+      final details = [
+        if (alias.isNotEmpty) alias,
+        if (widget.status == 'accepted') loc.friendsTab,
+        if (widget.status == 'outgoing') loc.friendsRequestSent,
+        if (widget.status == 'incoming') loc.ncNoticeFriend,
+        if (widget.status == 'blocked') loc.msgBlockedBanner,
       ];
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (alias.isNotEmpty)
-            Text(alias, style: context.appColors.typography.bodyStrong),
-          if (status == 'accepted')
-            Text(loc.friendsTab, style: context.appColors.typography.bodySub),
-          Wrap(
-            spacing: AppSpacing.xs,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final (icon, label, tap) in actions)
-                TextButton.icon(
-                  onPressed: _busy ? null : tap,
-                  icon: AppIcon(icon, size: AppIconSize.sm),
-                  label: Text(label),
-                ),
-              PopupMenuButton<int>(
-                enabled: !_busy,
-                icon: const AppIcon(AppIcons.moreHorizontal),
-                onSelected: (index) => menu[index].$3(),
-                itemBuilder: (_) => [
-                  for (final (i, action) in menu.indexed)
-                    PopupMenuItem(
-                      value: i,
-                      child: Row(
-                        children: [
-                          AppIcon(action.$1, size: AppIconSize.sm),
-                          const SizedBox(width: AppSpacing.sm),
-                          Flexible(child: Text(action.$2)),
-                        ],
-                      ),
-                    ),
-                ],
+          if (details.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text(
+                details.join(' · '),
+                style: context.appColors.typography.bodySub,
               ),
-              if (_busy) const AppLoading(),
-            ],
+            ),
+          ProfileActionBar(
+            status: _relationship,
+            access: widget.access,
+            callable: _callable,
+            busy: _busy,
+            onAction: _command,
           ),
         ],
       );

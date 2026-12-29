@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/userFields.dart';
@@ -44,7 +46,31 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
   String? _banner;
   ImageProvider? _image;
   int _replay = 0;
+  bool _entranceEnded = false;
+  Timer? _presenceExpiry;
+  DateTime? _onlineUntil;
+
+  @override
+  void dispose() {
+    _presenceExpiry?.cancel();
+    super.dispose();
+  }
+
+  void _schedulePresence(DateTime? until) {
+    if (_onlineUntil == until) return;
+    _onlineUntil = until;
+    _presenceExpiry?.cancel();
+    final remaining = until?.difference(DateTime.now());
+    if (remaining != null && remaining > Duration.zero) {
+      _presenceExpiry = Timer(remaining, () => setState(() {}));
+    }
+  }
+
   final _avatarTag = Object(), _coverTag = Object();
+  late final _preferences = Listenable.merge([
+    ProfileDecorationFlags.effects,
+    DecorationController.instance.settings,
+  ]);
 
   void _expand(ImageProvider image, Object tag, String title) {
     final reduced = AppAnimations.disabled(context);
@@ -75,11 +101,16 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: ProfileDecorationFlags.effects,
-    builder: (context, _) => _buildHeader(context),
+    listenable: _preferences,
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, constraints) =>
+          _buildHeader(context, constraints.maxWidth),
+    ),
   );
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, double width) {
+    final inset = AppSpacing.gutter(width);
+    final diameter = (width * .245).clamp(76.0, 112.0);
     final loc = AppLocalizations.of(context);
     final doc = widget.document;
     final profile = widget.profile ?? UserProfile.fromMap(doc);
@@ -101,6 +132,10 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         !prefs.reduceMotion &&
         !prefs.batterySaver &&
         !flags.flag('dataSaver');
+    if (!preview && (!motion || !TickerMode.valuesOf(context).enabled)) {
+      _entranceEnded = true;
+    }
+    final animate = motion && (preview || !_entranceEnded);
     final effects =
         !flags.flag('disableDecorations') &&
         !flags.flag('disableProfileEffects');
@@ -110,7 +145,11 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     final plate = widget.selection?.call(DecorationSlot.nameplate);
     final effect = widget.selection?.call(DecorationSlot.effect);
     final ring = profile.usernameEffect.colorValue ?? theme;
-    final online = doc.isNotEmpty && nchatOnline(doc);
+    final until = nchatOnlineUntil(doc);
+    final online = until?.isAfter(DateTime.now()) == true;
+    _schedulePresence(
+      online && TickerMode.valuesOf(context).enabled ? until : null,
+    );
     final hero = widget.heroTag ?? _avatarTag;
     final avatar = preview && decoration != 'none'
         ? NovaAvatarDecoration(
@@ -118,7 +157,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             preview: true,
             animated: motion,
             onProfile: true,
-            size: 88,
+            size: diameter,
             imageUrl: profile.avatar,
             ring: ring,
             decorationId: decoration,
@@ -127,7 +166,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             userId: preview || doc.isEmpty ? null : widget.uid,
             name: name,
             avatar: profile.avatar,
-            size: 88,
+            size: diameter,
             onProfile: true,
             draftPhoto: preview || doc.isEmpty,
             ring: ring,
@@ -157,7 +196,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             ? null
             : Image(
                 image: ResizeImage.resizeIfNeeded(
-                  (MediaQuery.devicePixelRatioOf(context) * 640).ceil().clamp(
+                  (MediaQuery.devicePixelRatioOf(context) * width).ceil().clamp(
                     1,
                     1536,
                   ),
@@ -170,12 +209,12 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
               ),
       ),
     );
-    final roles = [
-      ...UserRead.strList(doc, const ['roles']),
-      profile.role,
-      profile.badge,
-    ];
-    final presence = doc.isEmpty
+    final verified = UserIdentity.isVerified(doc);
+    final clan = UserRead.str(doc, 'clanId').isEmpty
+        ? ''
+        : UserRead.str(doc, 'clanTag');
+    final presence =
+        doc.isEmpty || UserRead.nested(doc, 'nchatPrefs')['showOnline'] == false
         ? ''
         : switch (online
               ? UserRead.nested(doc, 'nchatPrefs')['presence']
@@ -184,35 +223,49 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             'busy' => loc.nchatAccountStatusBusy,
             _ => presenceLine(loc, doc),
           };
+    final status = profile.visibleStatus;
+    final inlineStatus =
+        !preview &&
+        width >= 300 &&
+        status.length <= 34 &&
+        !status.contains('\n') &&
+        MediaQuery.textScalerOf(context).scale(14) <= 20;
+    final statusText = status.isEmpty
+        ? null
+        : Semantics(
+            label: loc.msgProfileStatus,
+            child: Text(status, style: palette.typography.body),
+          );
     final identity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            ProfileDisplayName(profile: profile, name: name, maxLines: 3),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: NChatIdentityBadges(
-                verified: UserIdentity.isVerified(doc),
-                role: roles.where(NChatRoleBadge.hasBadge).firstOrNull ?? '',
-                subscriberRole: nchatSubscriberRoleFrom(doc),
-                subscriberBadgeIds: nchatSubscriberBadgeIdsFrom(doc),
-                level: UserRead.integer(doc, 'level'),
-                clanTag: UserRead.str(doc, 'clanId').isEmpty
-                    ? ''
-                    : UserRead.str(doc, 'clanTag'),
-                size: AppIconSize.sm,
+        Semantics(
+          header: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: ProfileDisplayName(
+                  profile: profile,
+                  name: name,
+                  prominent: true,
+                  maxLines: 6,
+                ),
               ),
-            ),
-            if (profile.serverTag.isNotEmpty)
-              FluentPill(label: profile.serverTag),
-          ],
+              if (verified) ...[
+                const SizedBox(width: AppSpacing.itemTight),
+                NChatVerifiedBadge(
+                  size: MediaQuery.textScalerOf(context)
+                      .scale(AppIconSize.md)
+                      .clamp(AppIconSize.md, 28),
+                ),
+              ],
+            ],
+          ),
         ),
         Wrap(
           spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (profile.username.isNotEmpty)
@@ -221,6 +274,9 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
               FluentPill(label: loc.epLegacyUsername),
             if (profile.pronouns.isNotEmpty)
               Text(profile.pronouns, style: palette.typography.caption),
+            if (clan.isNotEmpty) NChatClanTag(tag: clan, size: 12),
+            if (profile.serverTag.isNotEmpty && profile.serverTag != clan)
+              FluentPill(label: profile.serverTag),
             if (presence.isNotEmpty)
               Text(presence, style: palette.typography.caption),
           ],
@@ -233,7 +289,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         Stack(
           children: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 48),
+              padding: EdgeInsets.only(bottom: diameter * .52 + AppSpacing.xs),
               child: Semantics(
                 label: preview ? loc.epChangeBanner : loc.ncProfile,
                 button: image != null || preview,
@@ -266,9 +322,27 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
                   ),
                 ),
               ),
+            if (inlineStatus && statusText != null)
+              Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  inset + diameter + AppSpacing.md,
+                  width / 3 + AppSpacing.sm,
+                  inset,
+                  AppSpacing.xs,
+                ),
+                child: AppSurface(
+                  radius: AppRadius.md,
+                  border: false,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: statusText,
+                ),
+              ),
             PositionedDirectional(
-              start: AppSpacing.md,
-              bottom: 0,
+              start: inset - AppSpacing.xs,
+              top: width / 3 - diameter * .48 - AppSpacing.xs,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -300,7 +374,21 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
                                 ),
                               );
                           },
-                      child: !motion ? avatar : Hero(tag: hero, child: avatar),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: palette.background,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.xs),
+                          child: TickerMode(
+                            enabled: animate,
+                            child: motion
+                                ? Hero(tag: hero, child: avatar)
+                                : avatar,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   if (preview)
@@ -329,9 +417,11 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
           ],
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            AppSpacing.xs,
+            inset,
+            AppSpacing.sm,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -349,27 +439,13 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
                 NovaNameplate(
                   uid: widget.uid,
                   inChat: false,
-                  animate: motion,
+                  animate: animate,
                   child: identity,
                 ),
-              if (profile.visibleStatus.isNotEmpty)
+              if (statusText != null && !inlineStatus)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: AppSurface(
-                      color: tint,
-                      border: false,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.sm,
-                      ),
-                      child: Text(
-                        profile.visibleStatus,
-                        style: palette.typography.bodyStrong,
-                      ),
-                    ),
-                  ),
+                  child: statusText,
                 ),
               if (preview) ...[
                 if (profile.bio.isNotEmpty)
@@ -381,7 +457,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
               ],
               if (widget.actions case final actions?)
                 Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
                   child: actions,
                 ),
             ],

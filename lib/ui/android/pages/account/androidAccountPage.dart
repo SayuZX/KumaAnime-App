@@ -1,24 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
-import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/core/auth/services/roleGate.dart';
 import 'package:kumaanime/core/monetization/adminReviewService.dart';
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
-import 'package:kumaanime/core/social/clanModels.dart';
-import 'package:kumaanime/core/social/clanService.dart';
-import 'package:kumaanime/core/social/rankSystem.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
-import 'package:kumaanime/core/social/xpService.dart';
+import 'package:kumaanime/features/nchat/profile/actions.dart'
+    show ProfileActionBar, ProfileCommand, copyProfileValue;
 import 'package:kumaanime/features/nchat/profile/profile.dart';
 import 'package:kumaanime/features/nchat/profile/content.dart'
     show openProfileUrl;
-import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:kumaanime/features/settings/widgets/avatar_decoration_tile.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
@@ -28,9 +22,7 @@ import 'package:kumaanime/ui/android/pages/account/androidFriendsPage.dart';
 import 'package:kumaanime/ui/android/pages/account/androidRankAchievementsPage.dart';
 import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/monetizationRoutes.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
-import 'package:kumaanime/ui/models/widgets/badges/badge_chip.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 import 'package:kumaanime/ui/models/widgets/skeletons/skeletons.dart';
 
@@ -51,8 +43,9 @@ class AndroidAccountPage extends StatefulWidget {
 class _AndroidAccountPageState extends State<AndroidAccountPage> {
   String _role = '';
   String? _owner;
-  final _tab = ValueNotifier(0);
-  final _avatarTag = Object();
+  late final Object _avatarTag = widget.embedded
+      ? Object()
+      : 'nova-home-profile';
   bool _isAdmin = false;
   final TextEditingController _noteCtrl = TextEditingController();
 
@@ -71,7 +64,6 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     _noteCtrl.clear();
     _role = '';
     _isAdmin = false;
-    _tab.value = 0;
     if (owner == null) return;
     _loadRole();
     _loadNote();
@@ -88,7 +80,6 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   @override
   void dispose() {
     SocialService.instance.profileNotifier.removeListener(_identityChanged);
-    _tab.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
@@ -116,9 +107,6 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   String _capitalize(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
-  String _formatDate(DateTime date, AppLocalizations loc) =>
-      DateFormat.yMMMd(loc.localeName).format(date);
-
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
@@ -144,15 +132,18 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
             );
           }
           return SafeArea(
-            top: false,
+            top: !isGuest,
             bottom: false,
             child: isGuest
                 ? _guestView(loc)
-                : ProfileEffectOverlay(
-                    uid: SocialService.instance.uid,
-                    settings: profile.profileEffect,
-                    active: widget.active,
-                    child: _profileView(loc, profile),
+                : TickerMode(
+                    enabled: widget.active,
+                    child: ProfileEffectOverlay(
+                      uid: SocialService.instance.uid,
+                      settings: profile.profileEffect,
+                      active: widget.active,
+                      child: _profileView(loc, profile),
+                    ),
                   ),
           );
         },
@@ -161,10 +152,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   }
 
   double get _bottomInset =>
-      MediaQuery.paddingOf(context).bottom +
-      (widget.embedded
-          ? AndroidNavBar.height + AppSpacing.xxxl
-          : AppSpacing.xxl);
+      MediaQuery.paddingOf(context).bottom + AppSpacing.lg;
 
   Widget _guestView(AppLocalizations loc) {
     return CustomScrollView(
@@ -275,235 +263,70 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     );
   }
 
-  Widget _profileView(AppLocalizations loc, UserProfile profile) {
-    final inset = _contentInset;
-    return CustomScrollView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      slivers: [
-        SliverToBoxAdapter(child: _profileHeader(loc, profile)),
-        PinnedHeaderSliver(
-          child: ColoredBox(
-            color: context.appColors.background,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: inset,
-                vertical: AppSpacing.sm,
-              ),
-              child: ValueListenableBuilder<int>(
-                valueListenable: _tab,
-                builder: (context, _, _) => _tabsBar(loc),
-              ),
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            inset,
-            AppSpacing.sm,
-            inset,
-            _bottomInset,
-          ),
-          sliver: ValueListenableBuilder<int>(
-            valueListenable: _tab,
-            builder: (context, tab, _) {
-              final social = SocialService.instance;
-              final uid = social.uid;
-              if (tab != 0 && uid != null) {
-                final repo = ProfileRepository(uid);
-                final revision = social.accountDocument['socialRevision'];
-                return tab == 1
-                    ? ProfileBoard(
-                        key: ValueKey(uid),
-                        repo: repo,
-                        revision: revision,
-                      )
-                    : ProfileWishlist(
-                        key: ValueKey(uid),
-                        repo: repo,
-                        revision: revision,
-                      );
-              }
-              return SliverList.list(
-                children: [
-                  for (final (index, item) in _mainTab(loc, profile).indexed)
-                    if (index < 3)
-                      AppEntrance(index: index, child: item)
-                    else
-                      item,
-                ],
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
   double get _contentInset {
     final media = MediaQuery.of(context);
     final width = media.size.width - media.padding.horizontal;
     return ((width - 720) / 2).clamp(AppSpacing.gutter(width), double.infinity);
   }
 
-  Widget _profileHeader(AppLocalizations loc, UserProfile profile) {
+  Widget _profileView(AppLocalizations loc, UserProfile profile) {
     final social = SocialService.instance;
-    final uid = social.uid ?? '';
-    final top = MediaQuery.paddingOf(context).top;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [profileTint(context, profile), context.appColors.background],
-        ),
+    final uid = social.uid;
+    if (uid == null) return Center(child: Text(loc.friendsSignIn));
+    final repo = ProfileRepository(uid);
+    return ProfileLayout(
+      key: ValueKey(uid),
+      repo: repo,
+      profile: profile,
+      document: social.accountDocument,
+      fallbackName: social.nickname,
+      heroTag: _avatarTag,
+      showBack: !widget.embedded,
+      status: 'self',
+      access: const {'boardPrivacy': true, 'wishlistPrivacy': true},
+      ownerRole: nchatNormalizeRole(_role.isNotEmpty ? _role : profile.role),
+      createdAt: social.accountCreatedAt,
+      onRank: () =>
+          AndroidRoutes.push(context, const AndroidRankAchievementsPage()),
+      actions: ProfileActionBar(
+        status: 'self',
+        onAction: (action) async {
+          switch (action) {
+            case ProfileCommand.edit:
+              await AndroidRoutes.push(
+                context,
+                EditProfilePage(avatarTag: _avatarTag),
+              );
+              if (mounted) setState(() {});
+            case ProfileCommand.settings:
+              await AndroidRoutes.push(
+                context,
+                const AndroidNChatSettingsPage(),
+              );
+            case ProfileCommand.share:
+              await shareNovaProfile(uid, context: context);
+            default:
+              throw StateError('Unexpected visitor action');
+          }
+        },
       ),
-      child: Padding(
-        padding: EdgeInsets.only(top: top),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Stack(
-              children: [
-                NChatProfileHeader(
-                  uid: uid,
-                  document: social.accountDocument,
-                  profile: profile,
-                  fallbackName: social.nickname,
-                  heroTag: _avatarTag,
-                  actions: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _editButton(loc),
-                      AppIconButton(
-                        icon: AppIcons.settings02,
-                        tooltip: loc.ncSettings,
-                        onPressed: () => AndroidRoutes.push(
-                          context,
-                          const AndroidNChatSettingsPage(),
-                        ),
-                      ),
-                      AppIconButton(
-                        icon: AppIcons.share01,
-                        tooltip: loc.spShareContact,
-                        onPressed: () =>
-                            shareNovaProfile(uid, context: context),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!widget.embedded)
-                  PositionedDirectional(
-                    top: AppSpacing.sm,
-                    start: AppSpacing.sm,
-                    child: Material(
-                      color: AppTokens.scrim,
-                      shape: const CircleBorder(),
-                      child: BackButton(color: AppTokens.overlayIcon),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _editButton(AppLocalizations loc) {
-    return AppButton.primary(
-      label: loc.accountEditProfile,
-      icon: AppIcons.userEdit01,
-      onPressed: () async {
-        await AndroidRoutes.push(
-          context,
-          EditProfilePage(avatarTag: _avatarTag),
-        );
-        if (mounted) setState(() {});
-      },
-    );
-  }
-
-  Widget _tabsBar(AppLocalizations loc) {
-    final labels = [loc.profileMain, loc.profileBoard, loc.profileWishlist];
-    return FluentSegmented<int>(
-      values: const [0, 1, 2],
-      selected: _tab.value,
-      labelOf: (index) => labels[index],
-      margin: EdgeInsets.zero,
-      onChanged: (index) => _tab.value = index,
-    );
-  }
-
-  List<Widget> _mainTab(AppLocalizations loc, UserProfile profile) {
-    final social = SocialService.instance;
-    final document = social.accountDocument;
-    return [
-      if (profile.aboutMe.isNotEmpty) ...[
-        FluentOverline(loc.msgProfileAbout, padding: _groupHeaderPad),
-        ProfileBio(text: profile.aboutMe),
+      accountTools: [
+        const SizedBox(height: AppSpacing.lg),
+        _ActivityCard(key: ValueKey(uid)),
+        const SizedBox(height: AppSpacing.md),
+        const AppSurface(border: false, child: AvatarDecorationTile()),
+        _rewardsSection(loc),
+        const SizedBox(height: AppSpacing.lg),
+        ..._accountInfoGroup(loc, profile),
+        ..._connectionsSection(loc),
+        ..._noteSection(loc),
+        const SizedBox(height: AppSpacing.lg),
+        _sessionActions(loc),
       ],
-      ProfileSocialLinks(profile: profile),
-      ProfileActivity(document: document),
-      if (social.uid case final uid?) ...[
-        _ProfileProgress(key: ValueKey(('xp', uid)), uid: uid),
-        if (social.memberUid != null)
-          ProfileFavorites(
-            repo: ProfileRepository(uid),
-            revision: document['socialRevision'],
-          ),
-      ],
-      ..._badgeSection(loc, profile),
-      const SizedBox(height: AppSpacing.md),
-      const AppSurface(child: AvatarDecorationTile()),
-      const SizedBox(height: AppSpacing.md),
-      _ActivityCard(key: ValueKey(SocialService.instance.uid)),
-      const SizedBox(height: AppSpacing.md),
-      AppAnimatedCard(
-        onTap: () =>
-            AndroidRoutes.push(context, const AndroidRankAchievementsPage()),
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Row(
-          children: [
-            AppIcon(
-              AppIcons.star,
-              color: AppTokens.warning,
-              size: AppIconSize.lg,
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(loc.accountRankEntry, style: AppTypography.bodyStrong),
-                  Text(loc.accountRankEntrySub, style: AppTypography.caption),
-                ],
-              ),
-            ),
-            AppIcon(
-              AppIcons.arrowRight01,
-              size: AppIconSize.md,
-              color: AppTokens.textSub,
-            ),
-          ],
-        ),
-      ),
-      _rewardsSection(loc),
-      const SizedBox(height: AppSpacing.lg),
-      ..._accountInfoGroup(loc, profile),
-      ..._connectionsSection(loc),
-      ..._noteSection(loc),
-      const SizedBox(height: AppSpacing.xl),
-      _sessionActions(loc),
-    ];
+    );
   }
 
-  String _effectiveRole(UserProfile profile) {
-    final role = _role.isNotEmpty ? _role : profile.role;
-    return nchatNormalizeRole(role);
-  }
-
-  static const EdgeInsets _groupHeaderPad = EdgeInsets.fromLTRB(4, 0, 4, 8);
+  static const _groupHeaderPad = EdgeInsets.only(bottom: AppSpacing.sm);
 
   Widget _valueRow({
     required Object icon,
@@ -537,15 +360,9 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     );
   }
 
-  Future<void> _copyValue(String text, AppLocalizations loc) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) AppNotification.success(loc.accountCopied);
-  }
-
   List<Widget> _accountInfoGroup(AppLocalizations loc, UserProfile profile) {
     final social = SocialService.instance;
     final uid = social.uid ?? '';
-    final created = social.accountCreatedAt;
     final rows = <Widget>[
       _valueRow(
         icon: AppIcons.mailAtSign01,
@@ -556,49 +373,28 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
         copyable: profile.username.isNotEmpty,
         onTap: profile.username.isEmpty
             ? null
-            : () => _copyValue('@${profile.username}', loc),
+            : () => copyProfileValue(context, '@${profile.username}'),
       ),
     ];
     if (uid.isNotEmpty) {
-      rows.add(
+      rows.addAll([
         _valueRow(
           icon: AppIcons.userCircle,
           value: uid,
           label: loc.accountUid,
           copyable: true,
-          onTap: () => _copyValue(uid, loc),
+          onTap: () => copyProfileValue(context, uid),
         ),
-      );
+        if (social.memberUid != null)
+          FluentTile(
+            icon: AppIcons.link02,
+            title: loc.spLink,
+            onTap: () =>
+                copyProfileValue(context, novaProfileLink(uid).toString()),
+          ),
+      ]);
     }
-    if (created != null) {
-      rows.add(
-        _valueRow(
-          icon: AppIcons.star,
-          value: _formatDate(created, loc),
-          label: loc.profileMemberSince,
-        ),
-      );
-    }
-    final role = _effectiveRole(profile);
-    if (role.isNotEmpty) {
-      final serverBadge = profile.badge.trim();
-      final showBadge =
-          serverBadge.isNotEmpty &&
-          serverBadge.toLowerCase() != role.toLowerCase();
-      rows.add(
-        _valueRow(
-          icon: AppIcons.checkmarkBadge01,
-          value: showBadge
-              ? '${_capitalize(role)} · $serverBadge'
-              : _capitalize(role),
-          label: loc.accountRole,
-          trailing: NChatRoleBadge.hasBadge(role)
-              ? NChatRoleBadge(role: role, size: 16)
-              : null,
-        ),
-      );
-    }
-    final subscriberRole = SocialService.instance.subscriberRole;
+    final subscriberRole = social.subscriberRole;
     if (subscriberRole.isNotEmpty) {
       rows.add(
         _valueRow(
@@ -611,42 +407,8 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     return [
       FluentOverline(loc.ncAccountInfo, padding: _groupHeaderPad),
       FluentTileGroup(margin: EdgeInsets.zero, children: rows),
-    ];
-  }
-
-  List<Widget> _badgeSection(AppLocalizations loc, UserProfile profile) {
-    final social = SocialService.instance;
-    final badges = social.accountCreatedAt == null
-        ? <BadgeDef>[]
-        : RankSystem.earnedBadges(
-            ageDays: social.accountAgeDays,
-            granted: social.grantedBadges,
-          );
-    badges.addAll(
-      social.subscriptionBadgeIds.map(RankSystem.subscriptionBadge),
-    );
-    return [
-      AppSurface(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _identityPills(loc, profile),
-            const SizedBox(height: AppSpacing.md),
-            _syncLine(loc),
-          ],
-        ),
-      ),
-      const SizedBox(height: AppSpacing.lg),
-      FluentOverline(loc.accountBadge, padding: _groupHeaderPad),
-      if (badges.isEmpty)
-        Text(loc.profileBoardEmpty, style: AppTypography.bodySub)
-      else
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: badges.map(_badgeChip).toList(),
-        ),
+      const SizedBox(height: AppSpacing.sm),
+      _syncLine(loc),
     ];
   }
 
@@ -681,7 +443,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 18),
+            const SizedBox(height: AppSpacing.lg),
             FluentOverline(loc.accountRewardsSection, padding: _groupHeaderPad),
             FluentTileGroup(margin: EdgeInsets.zero, children: rows),
           ],
@@ -693,7 +455,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   List<Widget> _connectionsSection(AppLocalizations loc) {
     final conns = SocialService.instance.connections;
     return [
-      const SizedBox(height: 18),
+      const SizedBox(height: AppSpacing.lg),
       FluentOverline(loc.profileConnections, padding: _groupHeaderPad),
       FluentNavTile(
         icon: AppIcons.link02,
@@ -729,7 +491,7 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
   List<Widget> _noteSection(AppLocalizations loc) {
     final uid = SocialService.instance.uid;
     return [
-      const SizedBox(height: 18),
+      const SizedBox(height: AppSpacing.lg),
       FluentOverline(loc.profileNote, padding: _groupHeaderPad),
       AppTextField(
         controller: _noteCtrl,
@@ -741,34 +503,6 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
         },
       ),
     ];
-  }
-
-  Widget _identityPills(AppLocalizations loc, UserProfile profile) {
-    final social = SocialService.instance;
-    final chips = <Widget>[];
-    if (social.accountCreatedAt != null) {
-      chips.add(
-        FluentPill(
-          label:
-              '${loc.accountJoined}: ${_formatDate(social.accountCreatedAt!, loc)}',
-        ),
-      );
-    }
-    final uid = social.uid ?? '';
-    if (uid.isNotEmpty) {
-      final shortUid = uid.substring(0, uid.length >= 8 ? 8 : uid.length);
-      chips.add(
-        FluentChip(
-          label: '${loc.accountUid}: $shortUid',
-          icon: AppIcons.copy01,
-          onTap: () async {
-            await Clipboard.setData(ClipboardData(text: uid));
-            if (mounted) AppNotification.success(loc.accountCopied);
-          },
-        ),
-      );
-    }
-    return Wrap(spacing: 8, runSpacing: 8, children: chips);
   }
 
   Widget _syncLine(AppLocalizations loc) {
@@ -792,104 +526,20 @@ class _AndroidAccountPageState extends State<AndroidAccountPage> {
     );
   }
 
-  Widget _badgeChip(BadgeDef badge) {
-    return FluentPill(label: badge.name);
-  }
-
   Widget _sessionActions(AppLocalizations loc) {
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
     if (user == null || user.anonymous) return const SizedBox.shrink();
-    final badges = UserBadge.fromList(SocialService.instance.profile.badges);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (badges.isNotEmpty) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [for (final badge in badges) BadgeChip(badge: badge)],
-          ),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        AppButton.subtleDanger(
-          label: loc.ncLogOut,
-          icon: AppIcons.logout01,
-          expand: true,
-          onPressed: auth.isBusy
-              ? null
-              : () async {
-                  if (!await confirmSignOut(context, auth)) return;
-                  if (mounted) await _afterAuthChange();
-                },
-        ),
-      ],
-    );
-  }
-}
-
-class _ProfileProgress extends StatefulWidget {
-  const _ProfileProgress({super.key, required this.uid});
-  final String uid;
-
-  @override
-  State<_ProfileProgress> createState() => _ProfileProgressState();
-}
-
-class _ProfileProgressState extends State<_ProfileProgress> {
-  late final _level = ClanService.instance.watchUserLevel(widget.uid);
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.appColors;
-    final loc = AppLocalizations.of(context);
-    return StreamBuilder<UserLevel?>(
-      stream: _level,
-      builder: (context, snapshot) {
-        final level = snapshot.data;
-        final progress = level == null
-            ? null
-            : XpService.instance.getLevelProgress(level.xp);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (level != null && progress != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.sm,
-                  children: [
-                    Text(
-                      loc.ncLevel(level.level),
-                      style: palette.typography.bodyStrong,
-                    ),
-                    Text(
-                      loc.ncXpProgress(
-                        level.xp,
-                        XpService.instance.getXpForLevel(level.level + 1),
-                      ),
-                      style: palette.typography.caption,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: progress),
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : AppAnimations.normal,
-                curve: AppAnimations.curve,
-                builder: (context, value, _) =>
-                    FluentProgressBar(value: value, height: 6),
-              ),
-            ],
-          ],
-        );
-      },
+    return AppButton.subtleDanger(
+      label: loc.ncLogOut,
+      icon: AppIcons.logout01,
+      expand: true,
+      onPressed: auth.isBusy
+          ? null
+          : () async {
+              if (!await confirmSignOut(context, auth)) return;
+              if (mounted) await _afterAuthChange();
+            },
     );
   }
 }
@@ -916,45 +566,49 @@ class _ActivityCardState extends State<_ActivityCard> {
     final friends = FutureBuilder<int?>(
       future: _friends,
       builder: (context, snap) => AppAnimatedCard(
+        border: false,
         onTap: () async {
           await AndroidRoutes.push(context, const AndroidFriendsPage());
-          if (mounted)
+          if (mounted) {
             setState(() => _friends = SocialService.instance.friendCount());
+          }
         },
         child: _stat(
           AppIcons.userCircle,
           loc.profileFriends,
-          snap.data?.toString() ?? '—',
-          interactive: true,
+          snap.hasData
+              ? NumberFormat.decimalPattern(loc.localeName).format(snap.data)
+              : '—',
         ),
       ),
     );
-    final balance = AppSurface(child: orbs);
-    if (MediaQuery.textScalerOf(context).scale(15) > 20) {
+    final balance = AppAnimatedCard(
+      border: false,
+      onTap: () =>
+          MonetizationRoutes.open(context, MonetizationRoutes.orbsLedger),
+      child: orbs,
+    );
+    if (MediaQuery.textScalerOf(context).scale(15) > 20 ||
+        MediaQuery.sizeOf(context).width < 360) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          balance,
-          const SizedBox(height: AppSpacing.md),
           friends,
+          const SizedBox(height: AppSpacing.sm),
+          balance,
         ],
       );
     }
     return Row(
       children: [
-        Expanded(child: balance),
-        const SizedBox(width: AppSpacing.md),
         Expanded(child: friends),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(child: balance),
       ],
     );
   }
 
-  Widget _stat(
-    Object icon,
-    String label,
-    String value, {
-    bool interactive = false,
-  }) {
+  Widget _stat(Object icon, String label, String value) {
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
@@ -973,12 +627,11 @@ class _ActivityCardState extends State<_ActivityCard> {
                   ),
                 ),
               ),
-              if (interactive)
-                AppIcon(
-                  AppIcons.arrowRight01,
-                  size: AppIconSize.inline,
-                  color: AppTokens.textSub,
-                ),
+              AppIcon(
+                AppIcons.arrowRight01,
+                size: AppIconSize.inline,
+                color: AppTokens.textSub,
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),

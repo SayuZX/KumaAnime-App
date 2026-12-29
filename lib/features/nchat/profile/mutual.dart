@@ -31,7 +31,10 @@ class ProfileMutualFriends extends StatelessWidget {
         if (index == items.length)
           return footer ??
               (items.isEmpty
-                  ? Text(AppLocalizations.of(context).friendsMutualEmpty)
+                  ? NovaFeedback(
+                      message: AppLocalizations.of(context).friendsMutualEmpty,
+                      icon: AppIcons.userGroup,
+                    )
                   : const SizedBox.shrink());
         final uid = items[index]['id'] as String;
         return _MutualContact(key: ValueKey(uid), uid: uid);
@@ -48,30 +51,46 @@ class _MutualContact extends StatefulWidget {
 }
 
 class _MutualContactState extends State<_MutualContact> {
-  late final _profile = SocialService.instance.watchUserProfile(widget.uid);
+  late Stream<UserProfile?> _profile = SocialService.instance.watchUserProfile(
+    widget.uid,
+  );
+  final _avatarTag = Object();
   @override
   Widget build(BuildContext context) => StreamBuilder<UserProfile?>(
     stream: _profile,
     builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return _readError(context, snapshot.error, () {
+          setState(
+            () =>
+                _profile = SocialService.instance.watchUserProfile(widget.uid),
+          );
+        });
+      }
       final profile = snapshot.data;
       if (profile == null)
         return snapshot.connectionState == ConnectionState.waiting
             ? const LinearProgressIndicator()
             : const SizedBox.shrink();
-      return ListTile(
-        leading: FluentAvatar(
-          userId: widget.uid,
-          avatar: profile.avatar,
-          name: profile.resolvedName,
-        ),
-        title: Text(profile.resolvedName),
-        subtitle: profile.username.isEmpty
-            ? null
-            : Text('@${profile.username}'),
+      final avatar = FluentAvatar(
+        userId: widget.uid,
+        avatar: profile.avatar,
+        name: profile.resolvedName,
+        inChat: true,
+      );
+      final reduced = AppAnimations.disabled(context);
+      return FluentTile(
+        leading: reduced ? avatar : Hero(tag: _avatarTag, child: avatar),
+        title: profile.resolvedName,
+        description: profile.username.isEmpty ? null : '@${profile.username}',
         trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
         onTap: () => NChatRoutes.push<void>(
           context,
-          AndroidUserProfilePage(peerUid: widget.uid, peerInfo: const {}),
+          AndroidUserProfilePage(
+            peerUid: widget.uid,
+            peerInfo: const {},
+            heroTag: reduced ? null : _avatarTag,
+          ),
         ),
       );
     },
@@ -86,14 +105,17 @@ class ProfileMutualGroups extends StatefulWidget {
 }
 
 class _ProfileMutualGroupsState extends State<ProfileMutualGroups> {
-  late final _rooms = ChatService.instance.watchConversations();
+  late Stream<List<Conversation>> _rooms = ChatService.instance
+      .watchConversations();
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Conversation>>(
     stream: _rooms,
     builder: (context, snap) {
       if (snap.hasError)
         return SliverToBoxAdapter(
-          child: Text(profileFailure(context, snap.error)),
+          child: _readError(context, snap.error, () {
+            setState(() => _rooms = ChatService.instance.watchConversations());
+          }),
         );
       if (!snap.hasData)
         return const SliverToBoxAdapter(child: Center(child: AppLoading()));
@@ -109,15 +131,18 @@ class _ProfileMutualGroupsState extends State<ProfileMutualGroups> {
           .toList(growable: false);
       if (rooms.isEmpty)
         return SliverToBoxAdapter(
-          child: Text(AppLocalizations.of(context).spNoGroups),
+          child: NovaFeedback(
+            message: AppLocalizations.of(context).spNoGroups,
+            icon: AppIcons.userGroup,
+          ),
         );
       return SliverList.builder(
         itemCount: rooms.length,
         itemBuilder: (context, index) {
           final room = rooms[index];
-          return ListTile(
+          return FluentTile(
             leading: FluentAvatar(name: room.name, avatar: room.avatar),
-            title: Text(room.name),
+            title: room.name,
             trailing: const AppIcon(
               AppIcons.arrowRight01,
               size: AppIconSize.sm,
@@ -146,7 +171,7 @@ class ProfileSharedMedia extends StatefulWidget {
 
 class _ProfileSharedMediaState extends State<ProfileSharedMedia> {
   final _chat = ChatService.instance;
-  late final _room = _chat.watchConversation(
+  late Stream<Conversation?> _room = _chat.watchConversation(
     _chat.conversationIdWith(widget.repo.uid),
   );
   @override
@@ -155,16 +180,34 @@ class _ProfileSharedMediaState extends State<ProfileSharedMedia> {
     builder: (context, snap) {
       if (snap.hasError)
         return SliverToBoxAdapter(
-          child: Text(profileFailure(context, snap.error)),
+          child: _readError(context, snap.error, () {
+            setState(
+              () => _room = _chat.watchConversation(
+                _chat.conversationIdWith(widget.repo.uid),
+              ),
+            );
+          }),
         );
       if (snap.connectionState == ConnectionState.waiting)
         return const SliverToBoxAdapter(child: Center(child: AppLoading()));
       final room = snap.data;
       return room == null
           ? SliverToBoxAdapter(
-              child: Text(AppLocalizations.of(context).spNoMedia),
+              child: NovaFeedback(
+                message: AppLocalizations.of(context).spNoMedia,
+                icon: AppIcons.image01,
+              ),
             )
           : SpaceMedia(room: room);
     },
   );
 }
+
+Widget _readError(BuildContext context, Object? error, VoidCallback retry) =>
+    NovaFeedback(
+      compact: true,
+      message: profileReadFailure(context, error),
+      actionLabel: AppLocalizations.of(context).retry,
+      onAction: retry,
+      error: true,
+    );

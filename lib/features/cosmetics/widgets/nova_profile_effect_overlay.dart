@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/profile_effect.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
+import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../animation/cosmetic_art.dart';
@@ -39,6 +41,20 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
   bool _suppressed = false;
 
   @override
+  void initState() {
+    super.initState();
+    ProfileDecorationFlags.effects.addListener(_settingsChanged);
+  }
+
+  void _settingsChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    ProfileDecorationFlags.effects.removeListener(_settingsChanged);
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(NovaProfileEffectOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.playId != oldWidget.playId ||
@@ -72,17 +88,27 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
   @override
   Widget build(BuildContext context) {
     final id = activeDecorationId(widget.effectId ?? 'none');
+    final flags = NChatSettings.instance;
     final selected = widget.active && id.startsWith('effect_');
+    final enabled =
+        !flags.flag('disableProfileEffects') &&
+        !flags.flag('disableDecorations');
     if (selected) {
       _openingEffect ??= id;
-      if (widget.intensity == 0 ||
+      if (!enabled ||
+          flags.flag('dataSaver') ||
+          widget.intensity == 0 ||
           widget.duration <= Duration.zero ||
           !TickerMode.valuesOf(context).enabled ||
           AppAnimations.disabled(context)) {
         _suppressed = true;
       }
     }
-    final visible = selected && widget.intensity > 0;
+    final visible =
+        selected &&
+        enabled &&
+        widget.intensity > 0 &&
+        TickerMode.valuesOf(context).enabled;
     final observe = visible && !_suppressed && widget.interactive;
     final duration = _suppressed ? Duration.zero : widget.duration;
     return MouseRegion(

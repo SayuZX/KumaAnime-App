@@ -25,17 +25,22 @@ class ProfileDisplayName extends StatelessWidget {
     required this.profile,
     required this.name,
     this.maxLines = 1,
+    this.prominent = false,
   });
 
   final UserProfile profile;
   final String name;
   final int maxLines;
+  final bool prominent;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final accent = profile.usernameEffect.colorValue;
-    final base = colors.typography.title.copyWith(
+    final type = prominent
+        ? colors.typography.display
+        : colors.typography.title;
+    final base = type.copyWith(
       fontWeight: profile.displayNameStyle == 'bold' ? FontWeight.w800 : null,
       fontFamily: switch (profile.fontStyle) {
         'serif' => 'PlayfairDisplay',
@@ -53,6 +58,7 @@ class ProfileDisplayName extends StatelessWidget {
       return Text(
         name,
         maxLines: maxLines,
+        textWidthBasis: TextWidthBasis.longestLine,
         overflow: TextOverflow.ellipsis,
         style: base,
       );
@@ -64,6 +70,7 @@ class ProfileDisplayName extends StatelessWidget {
       child: Text(
         name,
         maxLines: maxLines,
+        textWidthBasis: TextWidthBasis.longestLine,
         overflow: TextOverflow.ellipsis,
         style: base.copyWith(color: Colors.white),
       ),
