@@ -10,6 +10,443 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
+  String get ncmExpired => 'Media kedaluwarsa';
+
+  @override
+  String get ncmRequestResend => 'Minta kirim ulang';
+
+  @override
+  String get ncmResendRequested => 'Permintaan kirim ulang terkirim';
+
+  @override
+  String get ncmUnsafeFile =>
+      'Demi keamanan, NChat tidak dapat membuka jenis berkas ini.';
+
+  @override
+  String get ncvUnplayed => 'Belum diputar';
+
+  @override
+  String get ncmOriginalPrivacy =>
+      'Berkas asli tetap menyimpan metadata, termasuk informasi lokasi jika ada.';
+
+  @override
+  String get nbTitle => 'Cadangan chat';
+
+  @override
+  String get nbRestoreTitle => 'Pulihkan riwayat chat';
+
+  @override
+  String get nbAccount => 'Akun Google';
+
+  @override
+  String get nbConnect => 'Hubungkan akun Google';
+
+  @override
+  String get nbSwitch => 'Ganti akun';
+
+  @override
+  String get nbDisconnect => 'Putuskan koneksi';
+
+  @override
+  String get nbDisconnectHint =>
+      'Hentikan pencadangan dan putuskan Google Drive di perangkat ini? Akun Nova dan cadangan tetap ada. Simpan kunci pemulihan Anda.';
+
+  @override
+  String get nbIntro =>
+      'Cadangan bersifat opsional. NChat hanya bisa mengakses folder tersembunyi miliknya di Google Drive Anda. Masuk di sini tidak mengubah akun Nova Anda.';
+
+  @override
+  String get nbRestoreHint =>
+      'Gunakan akun Google dan kunci pemulihan yang sama. Chat dipulihkan lebih dulu. NChat tetap bisa digunakan saat media diunduh di latar belakang. Data yang lebih baru tetap tersimpan di perangkat ini.';
+
+  @override
+  String get nbNow => 'Cadangkan sekarang';
+
+  @override
+  String get nbLast => 'Cadangan terakhir yang berhasil';
+
+  @override
+  String get nbEstimate => 'Perkiraan ukuran cadangan';
+
+  @override
+  String get nbAvailable => 'Tersedia di Google Drive';
+
+  @override
+  String get nbUnlimited => 'Batas penyimpanan tidak dilaporkan';
+
+  @override
+  String get nbAutomatic => 'Cadangan otomatis';
+
+  @override
+  String get nbFrequency => 'Frekuensi pencadangan';
+
+  @override
+  String get nbNever => 'Tidak pernah';
+
+  @override
+  String get nbManual => 'Manual';
+
+  @override
+  String get nbDaily => 'Harian';
+
+  @override
+  String get nbWeekly => 'Mingguan';
+
+  @override
+  String get nbMonthly => 'Bulanan';
+
+  @override
+  String get nbSchedule =>
+      'Saat jadwal tiba, NChat mulai mencadangkan ketika aplikasi berjalan dan syarat ini terpenuhi.';
+
+  @override
+  String get nbNetwork => 'Jaringan pencadangan';
+
+  @override
+  String get nbMobile => 'Wi-Fi dan data seluler';
+
+  @override
+  String get nbCharging => 'Hanya saat mengisi daya';
+
+  @override
+  String get nbContent => 'Isi cadangan';
+
+  @override
+  String get nbInclude => 'Sertakan media';
+
+  @override
+  String get nbChats => 'Riwayat chat';
+
+  @override
+  String get nbPreferences => 'Preferensi chat';
+
+  @override
+  String get nbScope =>
+      'Hanya chat yang dapat diakses dan media yang tersimpan di perangkat ini yang bisa dicadangkan. Hanya data baru atau yang berubah yang diunggah. File yang hilang dari semua salinan tidak bisa dipulihkan.';
+
+  @override
+  String get nbEncryption => 'Cadangan terenkripsi';
+
+  @override
+  String get nbProtected =>
+      'Chat, file, dan indeks cadangan dienkripsi sebelum diunggah. Anda memerlukan akun Nova, akun Google, dan kunci pemulihan untuk membukanya.';
+
+  @override
+  String get nbKey => 'Kunci pemulihan';
+
+  @override
+  String get nbShow => 'Tampilkan kunci pemulihan';
+
+  @override
+  String get nbKeyHint =>
+      'Simpan kunci ini di pengelola kata sandi. Jangan bagikan kepada siapa pun. NChat tidak dapat menggantinya jika perangkat Anda hilang.';
+
+  @override
+  String get nbSaved => 'Kunci sudah saya simpan';
+
+  @override
+  String get nbUnlock => 'Buka cadangan';
+
+  @override
+  String get nbEnter =>
+      'Masukkan kunci pemulihan yang Anda simpan saat pertama kali mencadangkan ke akun Google ini.';
+
+  @override
+  String get nbInvalid =>
+      'Kunci ini tidak dapat membuka cadangan. Periksa kunci dan akun Google Anda.';
+
+  @override
+  String get nbManage => 'Kelola cadangan';
+
+  @override
+  String get nbHistory => 'Riwayat cadangan';
+
+  @override
+  String get nbEmpty => 'Tidak ada cadangan untuk akun ini.';
+
+  @override
+  String get nbRestore => 'Pulihkan cadangan';
+
+  @override
+  String get nbSkip => 'Lewati pemulihan';
+
+  @override
+  String get nbLater => 'Pulihkan nanti';
+
+  @override
+  String get nbDate => 'Tanggal pencadangan';
+
+  @override
+  String get nbSize => 'Ukuran cadangan';
+
+  @override
+  String get nbCount => 'Percakapan';
+
+  @override
+  String get nbMedia => 'Jumlah media';
+
+  @override
+  String get nbRestoreSize => 'Perkiraan ukuran unduhan';
+
+  @override
+  String get nbDelete => 'Hapus cadangan';
+
+  @override
+  String get nbDeleteHint =>
+      'Hapus versi ini secara permanen dari Google Drive? File yang digunakan versi lain dan data di perangkat ini tetap tersimpan.';
+
+  @override
+  String get nbDeleteAll => 'Hapus semua cadangan';
+
+  @override
+  String get nbDeleteAllHint =>
+      'Hapus semua cadangan akun Nova ini secara permanen dari Google Drive ini? Tindakan ini tidak dapat dibatalkan. Chat dan media lokal tidak dihapus.';
+
+  @override
+  String get nbChecking => 'Memeriksa cadangan…';
+
+  @override
+  String get nbSaving => 'Mengenkripsi dan mencadangkan…';
+
+  @override
+  String get nbCheckingFiles => 'Memverifikasi cadangan…';
+
+  @override
+  String get nbChatsRestoring => 'Memulihkan chat…';
+
+  @override
+  String get nbMediaRestoring => 'Chat telah dipulihkan. Mengunduh media…';
+
+  @override
+  String get nbRestored => 'Pemulihan selesai';
+
+  @override
+  String get nbDone => 'Cadangan terverifikasi dan tersimpan';
+
+  @override
+  String get nbLimited =>
+      'Menunggu jaringan atau kondisi pengisian daya yang dipilih.';
+
+  @override
+  String get nbQuota =>
+      'Ruang Google Drive tidak cukup. Kosongkan penyimpanan atau kurangi file yang disertakan.';
+
+  @override
+  String get nbDeviceSpace => 'Ruang kosong di perangkat ini tidak cukup.';
+
+  @override
+  String get nbAuth =>
+      'Akses Google Drive tidak tersedia. Hubungkan kembali akun cadangan untuk melanjutkan.';
+
+  @override
+  String get nbNetworkError =>
+      'Layanan tidak dapat dihubungi. Periksa koneksi dan coba lagi.';
+
+  @override
+  String get nbCorrupt =>
+      'Sebagian data cadangan hilang, rusak, atau tidak kompatibel. Coba versi lain.';
+
+  @override
+  String get nbUnavailable =>
+      'Cadangan Google Drive tidak didukung di perangkat ini.';
+
+  @override
+  String get nbMissing =>
+      'Beberapa item tidak lagi tersedia untuk akun ini dan dilewati.';
+
+  @override
+  String get nstoreBackupHint => 'Opsional · Google Drive';
+
+  @override
+  String get nstoreOriginals => 'Media lokal';
+
+  @override
+  String get nstoreOriginalsHint =>
+      'Berkas asli ini hanya tersimpan di ruang pribadi NChat. Penghapusan cache tidak menghapusnya. Berkas yang dipakai bersama dihitung sekali.';
+
+  @override
+  String get nstoreFiles => 'Berkas lainnya';
+
+  @override
+  String get nstoreMissing => 'Tidak ada di perangkat ini';
+
+  @override
+  String get nstoreBackupOk => 'Dicadangkan';
+
+  @override
+  String get nstoreNoBackup => 'Belum dicadangkan';
+
+  @override
+  String get nstoreDeleteOriginals => 'Hapus media lokal';
+
+  @override
+  String get nstoreDeleteSelected => 'Hapus berkas terpilih';
+
+  @override
+  String get nstoreDeleteNote =>
+      'Berkas asli yang dipilih akan dihapus dari NChat di perangkat ini. Pesan tetap ada di chat. Ruang penyimpanan baru kosong setelah salinan terakhir dihapus.';
+
+  @override
+  String get nstoreLoss =>
+      'Sebagian berkas belum dicadangkan dan tidak dapat diunduh dari server di perangkat ini. Berkas ini mungkin hilang selamanya jika dihapus.';
+
+  @override
+  String get nstoreUnknownCopy =>
+      'Sebagian berkas belum dicadangkan. Salinan di server tidak dapat dipastikan. Berkas ini mungkin hilang selamanya jika dihapus.';
+
+  @override
+  String get nstoreTemporaryCopy =>
+      'Sebagian berkas belum dicadangkan. Server hanya menyimpannya sementara dan batas waktu unduhan bisa berakhir.';
+
+  @override
+  String get nstoreRemoved => 'Media lokal dihapus';
+
+  @override
+  String get nstorePartial =>
+      'Sebagian berkas berubah atau masih digunakan. Berkas tersebut tidak dihapus.';
+
+  @override
+  String get nstoreDownloadAgain => 'Unduh lagi';
+
+  @override
+  String get nstoreRestoreMedia => 'Pulihkan dari cadangan';
+
+  @override
+  String get nstoreRecovered => 'Media tersedia di perangkat ini';
+
+  @override
+  String get nstoreRecoverFailed =>
+      'Berkas tidak dapat dipulihkan. Periksa koneksi atau coba cara pemulihan lain.';
+
+  @override
+  String get nstoreNoOriginals => 'Belum ada media lokal di sini.';
+
+  @override
+  String get nstoreNoMatches =>
+      'Tidak ada berkas yang sesuai dengan filter ini.';
+
+  @override
+  String get nstoreSharedFile => 'Berkas bersama';
+
+  @override
+  String get nstoreOriginalDuplicates =>
+      'Lampiran identik dapat memakai satu berkas lokal. Menghapus salinan di satu pesan tidak menghapus salinan di pesan lain.';
+
+  @override
+  String get nstoreUploadQuality => 'Kualitas unggahan media';
+
+  @override
+  String get nstoreImageQuality => 'Kualitas unggahan foto';
+
+  @override
+  String get nstoreMetadata => 'Hapus metadata foto';
+
+  @override
+  String get nstoreGalleryNote =>
+      'Foto dan video baru yang diterima juga akan terlihat di galeri di luar NChat.';
+
+  @override
+  String get nstoreGallery => 'Simpan media yang diterima ke galeri';
+
+  @override
+  String get nxPreparing => 'Menyiapkan';
+
+  @override
+  String get nxCompressing => 'Mengompres';
+
+  @override
+  String get nxEncrypting => 'Mengenkripsi';
+
+  @override
+  String get nxServer => 'Penyimpanan sementara · Server';
+
+  @override
+  String get nxCapacity => 'Kapasitas disk';
+
+  @override
+  String get nxSpace => 'Ruang tersedia';
+
+  @override
+  String get nxReserved => 'Dialokasikan untuk transfer';
+
+  @override
+  String get nxQuota => 'Kuota media';
+
+  @override
+  String get nxActive => 'Transfer aktif';
+
+  @override
+  String get nxWaiting => 'Menunggu konfirmasi perangkat';
+
+  @override
+  String get nxUp => 'Diunggah sejak server dimulai';
+
+  @override
+  String get nxDown => 'Diunduh sejak server dimulai';
+
+  @override
+  String get nxSweep => 'Kesalahan pembersihan';
+
+  @override
+  String get nxStored => 'Data terenkripsi tersimpan';
+
+  @override
+  String get nxQueued => 'Dalam antrean';
+
+  @override
+  String get nxUploading => 'Mengirim';
+
+  @override
+  String get nxSent => 'Terkirim';
+
+  @override
+  String get nxDownloading => 'Mengunduh';
+
+  @override
+  String get nxDelivered => 'Diterima di perangkat';
+
+  @override
+  String get nxRead => 'Dibaca';
+
+  @override
+  String get nxPaused => 'Dijeda';
+
+  @override
+  String get nxFailed => 'Transfer gagal';
+
+  @override
+  String get nxCancelled => 'Dibatalkan';
+
+  @override
+  String get nxWaitingKeys =>
+      'Menunggu penerima mengaktifkan media terenkripsi';
+
+  @override
+  String get nxDiskBusy => 'Penyimpanan penuh. Coba lagi nanti.';
+
+  @override
+  String get nxCorrupt => 'File tidak dapat diverifikasi.';
+
+  @override
+  String get nxPending => 'Ditambahkan ke antrean kirim';
+
+  @override
+  String get nxResend => 'Ada permintaan kirim ulang';
+
+  @override
+  String get nxResendBody =>
+      'Seorang anggota meminta lampiran ini lagi. Kirim ulang sebagai pesan baru ke percakapan ini.';
+
+  @override
+  String get nxResendNow => 'Kirim ulang lampiran';
+
+  @override
+  String get nxAttention => 'Media perlu diperiksa';
+
+  @override
+  String get nxRetry => 'Coba kirim lagi';
+
+  @override
   String get musicLocalLibrary => 'Koleksimu';
 
   @override
@@ -5352,7 +5789,7 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get nstoreLocal => 'Salinan unduhan';
+  String get nstoreLocal => 'Salinan unduhan · Cache';
 
   @override
   String get nstoreClearSelected => 'Bersihkan pilihan';
@@ -8949,7 +9386,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get chatpSec6Body =>
-      'Pesan dan media disimpan dengan aman di database cloud kami dan hanya dapat diakses oleh peserta percakapan. Cache lokal berukuran kecil disimpan di perangkatmu untuk kecepatan dan akses offline; kamu bisa menghapusnya lewat pengaturan Penyimpanan.';
+      'Nova menyinkronkan pesan dan metadata pengiriman. Lampiran chat pribadi baru dienkripsi di perangkatmu lalu dikirim langsung atau disimpan sementara di server Nova sampai diterima atau kedaluwarsa. Hapus cache tidak menghapus berkas asli lokal. Tautan lama dan lampiran dukungan dapat memakai penyedia sebelumnya. Cadangan terenkripsi bersifat opsional dan memakai Google Drive milikmu.';
 
   @override
   String get chatpSec7Title => 'Perubahan Kebijakan';

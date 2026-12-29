@@ -98,6 +98,816 @@ abstract class AppLocalizations {
     Locale('id'),
   ];
 
+  /// No description provided for @ncmExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Media expired'**
+  String get ncmExpired;
+
+  /// No description provided for @ncmRequestResend.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask to resend'**
+  String get ncmRequestResend;
+
+  /// No description provided for @ncmResendRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend request sent'**
+  String get ncmResendRequested;
+
+  /// No description provided for @ncmUnsafeFile.
+  ///
+  /// In en, this message translates to:
+  /// **'For your safety, NChat can’t open this file type.'**
+  String get ncmUnsafeFile;
+
+  /// No description provided for @ncvUnplayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not yet played'**
+  String get ncvUnplayed;
+
+  /// No description provided for @ncmOriginalPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Original files keep their metadata, including any location details.'**
+  String get ncmOriginalPrivacy;
+
+  /// No description provided for @nbTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat backup'**
+  String get nbTitle;
+
+  /// No description provided for @nbRestoreTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore chat history'**
+  String get nbRestoreTitle;
+
+  /// No description provided for @nbAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Google account'**
+  String get nbAccount;
+
+  /// No description provided for @nbConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Google account'**
+  String get nbConnect;
+
+  /// No description provided for @nbSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch account'**
+  String get nbSwitch;
+
+  /// No description provided for @nbDisconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get nbDisconnect;
+
+  /// No description provided for @nbDisconnectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop backups and disconnect this device from Google Drive? This won’t sign you out of Nova or delete backups. Keep your recovery key.'**
+  String get nbDisconnectHint;
+
+  /// No description provided for @nbIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Backups are optional. NChat can only access its own hidden folder in your Google Drive. Signing in here won’t change your Nova account.'**
+  String get nbIntro;
+
+  /// No description provided for @nbRestoreHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the same Google account and recovery key. Chats are restored first. You can keep using NChat while media downloads in the background. Newer data stays on this device.'**
+  String get nbRestoreHint;
+
+  /// No description provided for @nbNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up now'**
+  String get nbNow;
+
+  /// No description provided for @nbLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Last successful backup'**
+  String get nbLast;
+
+  /// No description provided for @nbEstimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated backup size'**
+  String get nbEstimate;
+
+  /// No description provided for @nbAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available in Google Drive'**
+  String get nbAvailable;
+
+  /// No description provided for @nbUnlimited.
+  ///
+  /// In en, this message translates to:
+  /// **'No storage limit reported'**
+  String get nbUnlimited;
+
+  /// No description provided for @nbAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic backup'**
+  String get nbAutomatic;
+
+  /// No description provided for @nbFrequency.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup frequency'**
+  String get nbFrequency;
+
+  /// No description provided for @nbNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get nbNever;
+
+  /// No description provided for @nbManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get nbManual;
+
+  /// No description provided for @nbDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily'**
+  String get nbDaily;
+
+  /// No description provided for @nbWeekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly'**
+  String get nbWeekly;
+
+  /// No description provided for @nbMonthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly'**
+  String get nbMonthly;
+
+  /// No description provided for @nbSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'When a backup is due, NChat starts it the next time the app is running and these conditions are met.'**
+  String get nbSchedule;
+
+  /// No description provided for @nbNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup network'**
+  String get nbNetwork;
+
+  /// No description provided for @nbMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi and mobile data'**
+  String get nbMobile;
+
+  /// No description provided for @nbCharging.
+  ///
+  /// In en, this message translates to:
+  /// **'Only while charging'**
+  String get nbCharging;
+
+  /// No description provided for @nbContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup contents'**
+  String get nbContent;
+
+  /// No description provided for @nbInclude.
+  ///
+  /// In en, this message translates to:
+  /// **'Include media'**
+  String get nbInclude;
+
+  /// No description provided for @nbChats.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat history'**
+  String get nbChats;
+
+  /// No description provided for @nbPreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat preferences'**
+  String get nbPreferences;
+
+  /// No description provided for @nbScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Only accessible chats and media saved on this device can be backed up. Each backup uploads only new or changed data. Files missing from every copy can’t be recovered.'**
+  String get nbScope;
+
+  /// No description provided for @nbEncryption.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted backup'**
+  String get nbEncryption;
+
+  /// No description provided for @nbProtected.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats, files and the backup index are encrypted before upload. Access requires your Nova account, Google account and recovery key.'**
+  String get nbProtected;
+
+  /// No description provided for @nbKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Recovery key'**
+  String get nbKey;
+
+  /// No description provided for @nbShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show recovery key'**
+  String get nbShow;
+
+  /// No description provided for @nbKeyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Save this key in a password manager. Don’t share it. NChat can’t replace it if you lose your device.'**
+  String get nbKeyHint;
+
+  /// No description provided for @nbSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'I saved the key'**
+  String get nbSaved;
+
+  /// No description provided for @nbUnlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock backup'**
+  String get nbUnlock;
+
+  /// No description provided for @nbEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the recovery key saved when you first backed up to this Google account.'**
+  String get nbEnter;
+
+  /// No description provided for @nbInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This key couldn’t unlock the backup. Check the key and Google account.'**
+  String get nbInvalid;
+
+  /// No description provided for @nbManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage backups'**
+  String get nbManage;
+
+  /// No description provided for @nbHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup history'**
+  String get nbHistory;
+
+  /// No description provided for @nbEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No backup found for this account.'**
+  String get nbEmpty;
+
+  /// No description provided for @nbRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore backup'**
+  String get nbRestore;
+
+  /// No description provided for @nbSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip restore'**
+  String get nbSkip;
+
+  /// No description provided for @nbLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore later'**
+  String get nbLater;
+
+  /// No description provided for @nbDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup date'**
+  String get nbDate;
+
+  /// No description provided for @nbSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup size'**
+  String get nbSize;
+
+  /// No description provided for @nbCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Conversations'**
+  String get nbCount;
+
+  /// No description provided for @nbMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Media items'**
+  String get nbMedia;
+
+  /// No description provided for @nbRestoreSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated download'**
+  String get nbRestoreSize;
+
+  /// No description provided for @nbDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete backup'**
+  String get nbDelete;
+
+  /// No description provided for @nbDeleteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanently delete this version from Google Drive? Files shared with other versions and data on this device will stay.'**
+  String get nbDeleteHint;
+
+  /// No description provided for @nbDeleteAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all backups'**
+  String get nbDeleteAll;
+
+  /// No description provided for @nbDeleteAllHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanently delete all backups for this Nova account from this Google Drive? This can’t be undone. Local chats and media won’t be removed.'**
+  String get nbDeleteAllHint;
+
+  /// No description provided for @nbChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking backups…'**
+  String get nbChecking;
+
+  /// No description provided for @nbSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypting and backing up…'**
+  String get nbSaving;
+
+  /// No description provided for @nbCheckingFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying backup…'**
+  String get nbCheckingFiles;
+
+  /// No description provided for @nbChatsRestoring.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring chats…'**
+  String get nbChatsRestoring;
+
+  /// No description provided for @nbMediaRestoring.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats restored. Downloading media…'**
+  String get nbMediaRestoring;
+
+  /// No description provided for @nbRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore complete'**
+  String get nbRestored;
+
+  /// No description provided for @nbDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup verified and saved'**
+  String get nbDone;
+
+  /// No description provided for @nbLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the selected network or charging conditions.'**
+  String get nbLimited;
+
+  /// No description provided for @nbQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough space in Google Drive. Free up storage or include fewer files.'**
+  String get nbQuota;
+
+  /// No description provided for @nbDeviceSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough free space on this device.'**
+  String get nbDeviceSpace;
+
+  /// No description provided for @nbAuth.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Drive access is unavailable. Reconnect your backup account to continue.'**
+  String get nbAuth;
+
+  /// No description provided for @nbNetworkError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t reach the service. Check your connection and try again.'**
+  String get nbNetworkError;
+
+  /// No description provided for @nbCorrupt.
+  ///
+  /// In en, this message translates to:
+  /// **'Some backup data is missing, damaged or incompatible. Try another version.'**
+  String get nbCorrupt;
+
+  /// No description provided for @nbUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Drive backup isn’t supported on this device.'**
+  String get nbUnavailable;
+
+  /// No description provided for @nbMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Some items are no longer available to this account and were skipped.'**
+  String get nbMissing;
+
+  /// No description provided for @nstoreBackupHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional · Google Drive'**
+  String get nstoreBackupHint;
+
+  /// No description provided for @nstoreOriginals.
+  ///
+  /// In en, this message translates to:
+  /// **'Local media'**
+  String get nstoreOriginals;
+
+  /// No description provided for @nstoreOriginalsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'These originals are private to NChat. Clearing the cache won’t delete them. Shared files are counted once.'**
+  String get nstoreOriginalsHint;
+
+  /// No description provided for @nstoreFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Other files'**
+  String get nstoreFiles;
+
+  /// No description provided for @nstoreMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on this device'**
+  String get nstoreMissing;
+
+  /// No description provided for @nstoreBackupOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed up'**
+  String get nstoreBackupOk;
+
+  /// No description provided for @nstoreNoBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Not backed up'**
+  String get nstoreNoBackup;
+
+  /// No description provided for @nstoreDeleteOriginals.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete local media'**
+  String get nstoreDeleteOriginals;
+
+  /// No description provided for @nstoreDeleteSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete selected files'**
+  String get nstoreDeleteSelected;
+
+  /// No description provided for @nstoreDeleteNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the selected originals from NChat on this device. Messages stay in the chat. Shared files take up space until their last copy is removed.'**
+  String get nstoreDeleteNote;
+
+  /// No description provided for @nstoreLoss.
+  ///
+  /// In en, this message translates to:
+  /// **'Some files have no backup and can’t be downloaded from the server on this device. Deleting them may be permanent.'**
+  String get nstoreLoss;
+
+  /// No description provided for @nstoreUnknownCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Some files have no backup. We couldn’t confirm a copy on the server. Deleting them may be permanent.'**
+  String get nstoreUnknownCopy;
+
+  /// No description provided for @nstoreTemporaryCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Some files have no backup. The server keeps them only temporarily and downloads can expire.'**
+  String get nstoreTemporaryCopy;
+
+  /// No description provided for @nstoreRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Local media deleted'**
+  String get nstoreRemoved;
+
+  /// No description provided for @nstorePartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Some files changed or are still in use. Those files were kept.'**
+  String get nstorePartial;
+
+  /// No description provided for @nstoreDownloadAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Download again'**
+  String get nstoreDownloadAgain;
+
+  /// No description provided for @nstoreRestoreMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore from backup'**
+  String get nstoreRestoreMedia;
+
+  /// No description provided for @nstoreRecovered.
+  ///
+  /// In en, this message translates to:
+  /// **'Media available on this device'**
+  String get nstoreRecovered;
+
+  /// No description provided for @nstoreRecoverFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t recover this file. Check your connection or try another recovery option.'**
+  String get nstoreRecoverFailed;
+
+  /// No description provided for @nstoreNoOriginals.
+  ///
+  /// In en, this message translates to:
+  /// **'No local media here yet.'**
+  String get nstoreNoOriginals;
+
+  /// No description provided for @nstoreNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No files match this filter.'**
+  String get nstoreNoMatches;
+
+  /// No description provided for @nstoreSharedFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared file'**
+  String get nstoreSharedFile;
+
+  /// No description provided for @nstoreOriginalDuplicates.
+  ///
+  /// In en, this message translates to:
+  /// **'Identical attachments may share one local file. Removing one message’s copy won’t erase the others.'**
+  String get nstoreOriginalDuplicates;
+
+  /// No description provided for @nstoreUploadQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Media upload quality'**
+  String get nstoreUploadQuality;
+
+  /// No description provided for @nstoreImageQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo upload quality'**
+  String get nstoreImageQuality;
+
+  /// No description provided for @nstoreMetadata.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove photo metadata'**
+  String get nstoreMetadata;
+
+  /// No description provided for @nstoreGalleryNote.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos and videos you receive will also appear outside NChat in your gallery.'**
+  String get nstoreGalleryNote;
+
+  /// No description provided for @nstoreGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Save received media to gallery'**
+  String get nstoreGallery;
+
+  /// No description provided for @nxPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing'**
+  String get nxPreparing;
+
+  /// No description provided for @nxCompressing.
+  ///
+  /// In en, this message translates to:
+  /// **'Compressing'**
+  String get nxCompressing;
+
+  /// No description provided for @nxEncrypting.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypting'**
+  String get nxEncrypting;
+
+  /// No description provided for @nxServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary storage · Server'**
+  String get nxServer;
+
+  /// No description provided for @nxCapacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Disk capacity'**
+  String get nxCapacity;
+
+  /// No description provided for @nxSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Free space'**
+  String get nxSpace;
+
+  /// No description provided for @nxReserved.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved for transfers'**
+  String get nxReserved;
+
+  /// No description provided for @nxQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'Media quota'**
+  String get nxQuota;
+
+  /// No description provided for @nxActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active transfers'**
+  String get nxActive;
+
+  /// No description provided for @nxWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Awaiting device confirmation'**
+  String get nxWaiting;
+
+  /// No description provided for @nxUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded since restart'**
+  String get nxUp;
+
+  /// No description provided for @nxDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded since restart'**
+  String get nxDown;
+
+  /// No description provided for @nxSweep.
+  ///
+  /// In en, this message translates to:
+  /// **'Cleanup errors'**
+  String get nxSweep;
+
+  /// No description provided for @nxStored.
+  ///
+  /// In en, this message translates to:
+  /// **'Stored ciphertext'**
+  String get nxStored;
+
+  /// No description provided for @nxQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued'**
+  String get nxQueued;
+
+  /// No description provided for @nxUploading.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending'**
+  String get nxUploading;
+
+  /// No description provided for @nxSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get nxSent;
+
+  /// No description provided for @nxDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading'**
+  String get nxDownloading;
+
+  /// No description provided for @nxDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'Received on device'**
+  String get nxDelivered;
+
+  /// No description provided for @nxRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Read'**
+  String get nxRead;
+
+  /// No description provided for @nxPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get nxPaused;
+
+  /// No description provided for @nxFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer failed'**
+  String get nxFailed;
+
+  /// No description provided for @nxCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get nxCancelled;
+
+  /// No description provided for @nxWaitingKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for recipients to set up encrypted media'**
+  String get nxWaitingKeys;
+
+  /// No description provided for @nxDiskBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage is full. Try again later.'**
+  String get nxDiskBusy;
+
+  /// No description provided for @nxCorrupt.
+  ///
+  /// In en, this message translates to:
+  /// **'File could not be verified.'**
+  String get nxCorrupt;
+
+  /// No description provided for @nxPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to the send queue'**
+  String get nxPending;
+
+  /// No description provided for @nxResend.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend requested'**
+  String get nxResend;
+
+  /// No description provided for @nxResendBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A participant asked for this attachment again. Resending sends a new message to the current conversation.'**
+  String get nxResendBody;
+
+  /// No description provided for @nxResendNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend attachment'**
+  String get nxResendNow;
+
+  /// No description provided for @nxAttention.
+  ///
+  /// In en, this message translates to:
+  /// **'Media needs attention'**
+  String get nxAttention;
+
+  /// No description provided for @nxRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try sending again'**
+  String get nxRetry;
+
   /// No description provided for @musicLocalLibrary.
   ///
   /// In en, this message translates to:
@@ -9749,7 +10559,7 @@ abstract class AppLocalizations {
   /// No description provided for @nstoreLocal.
   ///
   /// In en, this message translates to:
-  /// **'Downloaded copies'**
+  /// **'Downloaded copies · Cache'**
   String get nstoreLocal;
 
   /// No description provided for @nstoreClearSelected.
@@ -16433,7 +17243,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatpSec6Body.
   ///
   /// In en, this message translates to:
-  /// **'Messages and media are stored securely in our cloud database and are only accessible to conversation participants. A small local cache is kept on your device for speed and offline access; you can clear it from the Storage settings.'**
+  /// **'Nova syncs messages and delivery metadata. New private chat attachments are encrypted on your device and sent directly or held temporarily on Nova’s server until confirmed or expired. Clearing the cache keeps local originals. Older links and support attachments may use earlier storage providers. Optional encrypted backups use your own Google Drive.'**
   String get chatpSec6Body;
 
   /// No description provided for @chatpSec7Title.

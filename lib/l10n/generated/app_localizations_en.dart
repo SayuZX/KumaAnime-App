@@ -10,6 +10,442 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get ncmExpired => 'Media expired';
+
+  @override
+  String get ncmRequestResend => 'Ask to resend';
+
+  @override
+  String get ncmResendRequested => 'Resend request sent';
+
+  @override
+  String get ncmUnsafeFile =>
+      'For your safety, NChat can’t open this file type.';
+
+  @override
+  String get ncvUnplayed => 'Not yet played';
+
+  @override
+  String get ncmOriginalPrivacy =>
+      'Original files keep their metadata, including any location details.';
+
+  @override
+  String get nbTitle => 'Chat backup';
+
+  @override
+  String get nbRestoreTitle => 'Restore chat history';
+
+  @override
+  String get nbAccount => 'Google account';
+
+  @override
+  String get nbConnect => 'Connect Google account';
+
+  @override
+  String get nbSwitch => 'Switch account';
+
+  @override
+  String get nbDisconnect => 'Disconnect';
+
+  @override
+  String get nbDisconnectHint =>
+      'Stop backups and disconnect this device from Google Drive? This won’t sign you out of Nova or delete backups. Keep your recovery key.';
+
+  @override
+  String get nbIntro =>
+      'Backups are optional. NChat can only access its own hidden folder in your Google Drive. Signing in here won’t change your Nova account.';
+
+  @override
+  String get nbRestoreHint =>
+      'Use the same Google account and recovery key. Chats are restored first. You can keep using NChat while media downloads in the background. Newer data stays on this device.';
+
+  @override
+  String get nbNow => 'Back up now';
+
+  @override
+  String get nbLast => 'Last successful backup';
+
+  @override
+  String get nbEstimate => 'Estimated backup size';
+
+  @override
+  String get nbAvailable => 'Available in Google Drive';
+
+  @override
+  String get nbUnlimited => 'No storage limit reported';
+
+  @override
+  String get nbAutomatic => 'Automatic backup';
+
+  @override
+  String get nbFrequency => 'Backup frequency';
+
+  @override
+  String get nbNever => 'Never';
+
+  @override
+  String get nbManual => 'Manual';
+
+  @override
+  String get nbDaily => 'Daily';
+
+  @override
+  String get nbWeekly => 'Weekly';
+
+  @override
+  String get nbMonthly => 'Monthly';
+
+  @override
+  String get nbSchedule =>
+      'When a backup is due, NChat starts it the next time the app is running and these conditions are met.';
+
+  @override
+  String get nbNetwork => 'Backup network';
+
+  @override
+  String get nbMobile => 'Wi-Fi and mobile data';
+
+  @override
+  String get nbCharging => 'Only while charging';
+
+  @override
+  String get nbContent => 'Backup contents';
+
+  @override
+  String get nbInclude => 'Include media';
+
+  @override
+  String get nbChats => 'Chat history';
+
+  @override
+  String get nbPreferences => 'Chat preferences';
+
+  @override
+  String get nbScope =>
+      'Only accessible chats and media saved on this device can be backed up. Each backup uploads only new or changed data. Files missing from every copy can’t be recovered.';
+
+  @override
+  String get nbEncryption => 'Encrypted backup';
+
+  @override
+  String get nbProtected =>
+      'Chats, files and the backup index are encrypted before upload. Access requires your Nova account, Google account and recovery key.';
+
+  @override
+  String get nbKey => 'Recovery key';
+
+  @override
+  String get nbShow => 'Show recovery key';
+
+  @override
+  String get nbKeyHint =>
+      'Save this key in a password manager. Don’t share it. NChat can’t replace it if you lose your device.';
+
+  @override
+  String get nbSaved => 'I saved the key';
+
+  @override
+  String get nbUnlock => 'Unlock backup';
+
+  @override
+  String get nbEnter =>
+      'Enter the recovery key saved when you first backed up to this Google account.';
+
+  @override
+  String get nbInvalid =>
+      'This key couldn’t unlock the backup. Check the key and Google account.';
+
+  @override
+  String get nbManage => 'Manage backups';
+
+  @override
+  String get nbHistory => 'Backup history';
+
+  @override
+  String get nbEmpty => 'No backup found for this account.';
+
+  @override
+  String get nbRestore => 'Restore backup';
+
+  @override
+  String get nbSkip => 'Skip restore';
+
+  @override
+  String get nbLater => 'Restore later';
+
+  @override
+  String get nbDate => 'Backup date';
+
+  @override
+  String get nbSize => 'Backup size';
+
+  @override
+  String get nbCount => 'Conversations';
+
+  @override
+  String get nbMedia => 'Media items';
+
+  @override
+  String get nbRestoreSize => 'Estimated download';
+
+  @override
+  String get nbDelete => 'Delete backup';
+
+  @override
+  String get nbDeleteHint =>
+      'Permanently delete this version from Google Drive? Files shared with other versions and data on this device will stay.';
+
+  @override
+  String get nbDeleteAll => 'Delete all backups';
+
+  @override
+  String get nbDeleteAllHint =>
+      'Permanently delete all backups for this Nova account from this Google Drive? This can’t be undone. Local chats and media won’t be removed.';
+
+  @override
+  String get nbChecking => 'Checking backups…';
+
+  @override
+  String get nbSaving => 'Encrypting and backing up…';
+
+  @override
+  String get nbCheckingFiles => 'Verifying backup…';
+
+  @override
+  String get nbChatsRestoring => 'Restoring chats…';
+
+  @override
+  String get nbMediaRestoring => 'Chats restored. Downloading media…';
+
+  @override
+  String get nbRestored => 'Restore complete';
+
+  @override
+  String get nbDone => 'Backup verified and saved';
+
+  @override
+  String get nbLimited =>
+      'Waiting for the selected network or charging conditions.';
+
+  @override
+  String get nbQuota =>
+      'Not enough space in Google Drive. Free up storage or include fewer files.';
+
+  @override
+  String get nbDeviceSpace => 'Not enough free space on this device.';
+
+  @override
+  String get nbAuth =>
+      'Google Drive access is unavailable. Reconnect your backup account to continue.';
+
+  @override
+  String get nbNetworkError =>
+      'Couldn’t reach the service. Check your connection and try again.';
+
+  @override
+  String get nbCorrupt =>
+      'Some backup data is missing, damaged or incompatible. Try another version.';
+
+  @override
+  String get nbUnavailable =>
+      'Google Drive backup isn’t supported on this device.';
+
+  @override
+  String get nbMissing =>
+      'Some items are no longer available to this account and were skipped.';
+
+  @override
+  String get nstoreBackupHint => 'Optional · Google Drive';
+
+  @override
+  String get nstoreOriginals => 'Local media';
+
+  @override
+  String get nstoreOriginalsHint =>
+      'These originals are private to NChat. Clearing the cache won’t delete them. Shared files are counted once.';
+
+  @override
+  String get nstoreFiles => 'Other files';
+
+  @override
+  String get nstoreMissing => 'Not on this device';
+
+  @override
+  String get nstoreBackupOk => 'Backed up';
+
+  @override
+  String get nstoreNoBackup => 'Not backed up';
+
+  @override
+  String get nstoreDeleteOriginals => 'Delete local media';
+
+  @override
+  String get nstoreDeleteSelected => 'Delete selected files';
+
+  @override
+  String get nstoreDeleteNote =>
+      'This removes the selected originals from NChat on this device. Messages stay in the chat. Shared files take up space until their last copy is removed.';
+
+  @override
+  String get nstoreLoss =>
+      'Some files have no backup and can’t be downloaded from the server on this device. Deleting them may be permanent.';
+
+  @override
+  String get nstoreUnknownCopy =>
+      'Some files have no backup. We couldn’t confirm a copy on the server. Deleting them may be permanent.';
+
+  @override
+  String get nstoreTemporaryCopy =>
+      'Some files have no backup. The server keeps them only temporarily and downloads can expire.';
+
+  @override
+  String get nstoreRemoved => 'Local media deleted';
+
+  @override
+  String get nstorePartial =>
+      'Some files changed or are still in use. Those files were kept.';
+
+  @override
+  String get nstoreDownloadAgain => 'Download again';
+
+  @override
+  String get nstoreRestoreMedia => 'Restore from backup';
+
+  @override
+  String get nstoreRecovered => 'Media available on this device';
+
+  @override
+  String get nstoreRecoverFailed =>
+      'Couldn’t recover this file. Check your connection or try another recovery option.';
+
+  @override
+  String get nstoreNoOriginals => 'No local media here yet.';
+
+  @override
+  String get nstoreNoMatches => 'No files match this filter.';
+
+  @override
+  String get nstoreSharedFile => 'Shared file';
+
+  @override
+  String get nstoreOriginalDuplicates =>
+      'Identical attachments may share one local file. Removing one message’s copy won’t erase the others.';
+
+  @override
+  String get nstoreUploadQuality => 'Media upload quality';
+
+  @override
+  String get nstoreImageQuality => 'Photo upload quality';
+
+  @override
+  String get nstoreMetadata => 'Remove photo metadata';
+
+  @override
+  String get nstoreGalleryNote =>
+      'New photos and videos you receive will also appear outside NChat in your gallery.';
+
+  @override
+  String get nstoreGallery => 'Save received media to gallery';
+
+  @override
+  String get nxPreparing => 'Preparing';
+
+  @override
+  String get nxCompressing => 'Compressing';
+
+  @override
+  String get nxEncrypting => 'Encrypting';
+
+  @override
+  String get nxServer => 'Temporary storage · Server';
+
+  @override
+  String get nxCapacity => 'Disk capacity';
+
+  @override
+  String get nxSpace => 'Free space';
+
+  @override
+  String get nxReserved => 'Reserved for transfers';
+
+  @override
+  String get nxQuota => 'Media quota';
+
+  @override
+  String get nxActive => 'Active transfers';
+
+  @override
+  String get nxWaiting => 'Awaiting device confirmation';
+
+  @override
+  String get nxUp => 'Uploaded since restart';
+
+  @override
+  String get nxDown => 'Downloaded since restart';
+
+  @override
+  String get nxSweep => 'Cleanup errors';
+
+  @override
+  String get nxStored => 'Stored ciphertext';
+
+  @override
+  String get nxQueued => 'Queued';
+
+  @override
+  String get nxUploading => 'Sending';
+
+  @override
+  String get nxSent => 'Sent';
+
+  @override
+  String get nxDownloading => 'Downloading';
+
+  @override
+  String get nxDelivered => 'Received on device';
+
+  @override
+  String get nxRead => 'Read';
+
+  @override
+  String get nxPaused => 'Paused';
+
+  @override
+  String get nxFailed => 'Transfer failed';
+
+  @override
+  String get nxCancelled => 'Cancelled';
+
+  @override
+  String get nxWaitingKeys =>
+      'Waiting for recipients to set up encrypted media';
+
+  @override
+  String get nxDiskBusy => 'Storage is full. Try again later.';
+
+  @override
+  String get nxCorrupt => 'File could not be verified.';
+
+  @override
+  String get nxPending => 'Added to the send queue';
+
+  @override
+  String get nxResend => 'Resend requested';
+
+  @override
+  String get nxResendBody =>
+      'A participant asked for this attachment again. Resending sends a new message to the current conversation.';
+
+  @override
+  String get nxResendNow => 'Resend attachment';
+
+  @override
+  String get nxAttention => 'Media needs attention';
+
+  @override
+  String get nxRetry => 'Try sending again';
+
+  @override
   String get musicLocalLibrary => 'Your library';
 
   @override
@@ -5446,7 +5882,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get nstoreLocal => 'Downloaded copies';
+  String get nstoreLocal => 'Downloaded copies · Cache';
 
   @override
   String get nstoreClearSelected => 'Clear selected';
@@ -9038,7 +9474,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatpSec6Body =>
-      'Messages and media are stored securely in our cloud database and are only accessible to conversation participants. A small local cache is kept on your device for speed and offline access; you can clear it from the Storage settings.';
+      'Nova syncs messages and delivery metadata. New private chat attachments are encrypted on your device and sent directly or held temporarily on Nova’s server until confirmed or expired. Clearing the cache keeps local originals. Older links and support attachments may use earlier storage providers. Optional encrypted backups use your own Google Drive.';
 
   @override
   String get chatpSec7Title => 'Changes to This Policy';
