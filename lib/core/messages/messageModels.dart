@@ -82,6 +82,8 @@ class ChatMessage {
       'duration',
       'fileName',
       'fileSize',
+      'mediaQuality',
+      'mime',
       'forwardedFrom',
       'forwardedFromName',
       'forwardedMessageType',
