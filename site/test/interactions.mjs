@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import {mkdir, writeFile} from 'node:fs/promises';
+import {resolve, join} from 'node:path';
+import {chromium} from 'playwright';
+
+const output = resolve(process.env.CAPTURES || '.visual','motion');
+const base = process.env.SITE_URL || 'http://127.0.0.1:4180/';
+const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || undefined, args:['--disable-gpu']});
+const errors = [];
+const events = {};
+await mkdir(output,{recursive:true});
+
+async function motion(ref) {
+  const name = ref ? 'reference' : 'nova';
+  const context = await browser.newContext({viewport:{width:1440,height:900},recordVideo:{dir:output,size:{width:1152,height:720}}});
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const video = page.video();
+  const log = events[name] = {animations:[]};
+  await page.exposeFunction('reportMotion',event=>log.animations.push(event));
+  await page.addInitScript(()=>{
+    for (const type of ['animationstart','animationend']) document.addEventListener(type,e=>{
+      if (['splash-settle','splash-glint','settle','rise'].includes(e.animationName)) window.reportMotion([e.animationName,type,Math.round(performance.now()),e.elapsedTime]);
+    });
+    new MutationObserver(()=>{
+      const now = document.documentElement?.classList.contains('opening');
+      if (window.opening !== now) {window.opening = now;window.reportMotion(['opening',now,Math.round(performance.now())]);}
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:['class']});
+  });
+  page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.goto(ref?'https://justshivv.github.io/Opentune/':base,{waitUntil:'domcontentloaded',timeout:35000});
+    await page.waitForFunction(()=>!document.querySelector('#splash,#splashCanvas'));
+    await page.waitForSelector('.p3d',{state:'attached'});
+    const cursor = page.locator('#cRing');
+    await page.locator('.hero .btn-primary').hover();
+    await page.waitForFunction(()=>new DOMMatrix(getComputedStyle(document.querySelector('#cRing')).transform).a >= 1.69);
+    log.hover = await cursor.evaluate(el=>getComputedStyle(el).transform);
+    assert.match(log.hover,/matrix\(1\.69|matrix\(1\.7/);
+    await page.locator('#np-play').click();
+    assert.equal(await page.locator('#np.paused').count(),1);
+    const player = page.locator('#np');
+    const box = await player.boundingBox();
+    await page.mouse.move(box.x+box.width*.83,box.y+box.height*.26,{steps:8});
+    await page.waitForTimeout(430);
+    log.tilt = await player.evaluate(el=>el.style.transform);
+    assert.ok(log.tilt && !log.tilt.includes('rotateX(0.00deg) rotateY(0.00deg)'));
+    const previous = await page.locator('#np-title').textContent();
+    const light = () => page.locator('.hero').evaluate(el=>getComputedStyle(el).getPropertyValue('--c1'));
+    const first = await light();
+    const pressControl = async selector => {
+      const control = page.locator(selector);
+      const rect = await control.boundingBox();
+      await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2,{steps:7});
+      await page.waitForFunction(()=>!document.querySelector('.p3d-live'),null,{timeout:16000});
+      const face = await control.boundingBox();
+      await page.mouse.click(face.x+face.width/2,face.y+face.height/2);
+    };
+    await pressControl('#np-next');
+    await page.waitForFunction(old=>document.querySelector('#np-title').textContent!==old,previous);
+    await page.waitForTimeout(1150);
+    assert.notEqual(await page.locator('#np-title').textContent(),previous);
+    log.palette = [first,await light()];
+    assert.notEqual(log.palette[0],log.palette[1]);
+    if (!ref) {
+      await pressControl('#favorite');
+      assert.equal(await page.locator('#favorite').getAttribute('aria-pressed'),'true');
+      await pressControl('#np-prev');
+      await page.waitForTimeout(230);
+      assert.equal(await page.locator('#np-title').textContent(),previous);
+      assert.equal(await page.locator('#favorite').getAttribute('aria-pressed'),'false');
+      await page.locator('#seek').press('Home');
+      assert.equal(await page.locator('#np-now').textContent(),'0:00');
+      await page.locator('#np-play').press('Enter');
+      await page.waitForFunction(()=>document.getElementById('np-now').textContent !== '0:00');
+    }
+    await page.locator('.nav-links a[href="#features"]').click();
+    await page.waitForFunction(()=>Math.abs(document.querySelector('#features').getBoundingClientRect().top-96)<2 && Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('.nav-in')).transform).a-.88)<.001);
+    assert.equal(await page.locator('.nav.scrolled').count(),1);
+    log.glass = await page.locator('.glasslens').evaluate(el=>getComputedStyle(el).backdropFilter);
+    assert.equal(await page.locator('feDisplacementMap').count(),3);
+    log.scroll = await page.evaluate(()=>({y:scrollY,nav:document.querySelector('.nav-in').getBoundingClientRect().width,lyrics:getComputedStyle(document.querySelector('.kw')).animationDuration}));
+    await page.locator('#looksNext').evaluate(el=>new Promise(resolve=>{
+      document.addEventListener('scrollend',()=>resolve(),{once:true});
+      el.scrollIntoView({block:'center',behavior:'smooth'});
+    }));
+    const rail = page.locator('#looksRail');
+    const pitch = await rail.evaluate(el=>el.children[1].offsetLeft-el.children[0].offsetLeft);
+    const settled = rail.evaluate(el=>new Promise(resolve=>el.addEventListener('scrollend',()=>resolve(),{once:true})));
+    await page.locator('#looksNext').click();
+    await settled;
+    log.gallery = {pitch,offset:await rail.evaluate(el=>el.scrollLeft)};
+    if (!ref) {
+      assert.ok(Math.abs(log.gallery.offset-pitch)<=1);
+      await rail.press('End');
+      await page.waitForFunction(()=>document.getElementById('looksNext').disabled);
+      assert.ok(await page.locator('#looksNext').isDisabled());
+      await rail.press('Home');
+      await page.waitForFunction(()=>document.getElementById('looksPrev').disabled);
+      assert.ok(await page.locator('#looksPrev').isDisabled());
+      const r = await rail.boundingBox();
+      const top = Math.max(130, r.y+Math.min(r.height/2,200));
+      await page.mouse.move(r.x+620,top);await page.mouse.down();await page.mouse.move(r.x+320,top,{steps:10});await page.mouse.up();
+      await page.waitForTimeout(850);
+      assert.ok((await rail.evaluate(el=>el.scrollLeft))>0);
+      assert.equal(await page.locator('#np.p3d-live').count(),0);
+      const frozen = await page.locator('#np-now').textContent();
+      await page.waitForTimeout(1100);
+      assert.equal(await page.locator('#np-now').textContent(), frozen);
+    }
+    const summary = page.locator('.faq summary').first();
+    await summary.click();
+    await page.waitForTimeout(400);
+    assert.ok(await page.locator('.faq details[open] p').first().isVisible());
+    await summary.click();
+    console.log(name,log.glass,log.scroll,log.gallery);
+  } finally {
+    await context.close();
+    await video.saveAs(join(output,`${name}.webm`));
+    await video.delete();
+    await writeFile(join(output,'comparison.json'),JSON.stringify(events,null,2));
+  }
+}
+
+async function phone() {
+  const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(7500);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'id/');
+  await page.waitForFunction(()=>!document.documentElement.classList.contains('opening'));
+  await page.locator('#np-play').tap();
+  assert.equal(await page.locator('.fx-cursor,.p3d').count(),0);
+  const tap = selector=>page.locator(selector).first().tap();
+  const go = async name => {
+    await tap('.np-searchbtn');
+    await tap(`#screen-body [data-preview="${name}"]`);
+    await page.waitForFunction(()=>!document.querySelector('#screen-body > .app-menu'));
+  };
+  await tap('.np-tabs [data-preview=home]');
+  await tap('.app-banner');
+  await tap('[data-action=save]');
+  assert.equal(await page.locator('[data-action=save]').getAttribute('aria-pressed'),'true');
+  await go('video');
+  await page.locator('video').waitFor();
+  const video = page.locator('video');
+  await video.tap({position:{x:24,y:(await video.boundingBox()).height-48}});
+  await page.waitForFunction(()=>document.querySelector('video').currentTime>0);
+  await go('reader');
+  await tap('[data-action=next]');
+  await tap('[data-action=next]');
+  assert.ok(await page.locator('[data-action=next]').isDisabled());
+  await tap('[data-action=prev]');
+  await tap('.np-tabs [data-preview=chat]');
+  await page.locator('.demo-chat input').fill('Pesan pribadi <img>');
+  await tap('.demo-chat form button');
+  assert.equal(await page.locator('.messages p').last().textContent(),'Pesan pribadi <img>');
+  await tap('.chat-head');
+  await tap('[data-index="1"]');
+  assert.equal(await page.locator('[data-index="1"]').getAttribute('aria-pressed'),'true');
+  await go('world');
+  await tap('[data-action=travel]');
+  assert.equal(await page.locator('.map h3').textContent(),'Aurelia');
+  await tap('.np-tabs [data-preview=music]');
+  await page.locator('#np-play').waitFor();
+  const rail = page.locator('#looksRail');
+  const pitch = await rail.evaluate(el=>el.children[1].offsetLeft-el.children[0].offsetLeft);
+  const end = rail.evaluate(el=>new Promise(resolve=>el.addEventListener('scrollend',()=>resolve(),{once:true})));
+  await tap('#looksNext');
+  await end;
+  assert.equal(await rail.evaluate(e=>Math.round(e.scrollLeft)),pitch);
+  const client = await page.context().newCDPSession(page);
+  await rail.scrollIntoViewIfNeeded();
+  const bounds = await rail.boundingBox();
+  const y = bounds.y + bounds.height / 2;
+  const touch = (type,x)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y}]:[]});
+  await touch('touchStart',335);
+  for(let x=315;x>60;x-=30){await touch('touchMove',x);await page.waitForTimeout(18);}
+  await touch('touchEnd');
+  await page.waitForFunction(start=>document.getElementById('looksRail').scrollLeft>start,pitch);
+  await page.close();
+  console.log('Touch: 8 screens, playback, reader limits, message, avatar, travel, swipe passed');
+}
+
+async function recovery() {
+  for (const options of [{javaScriptEnabled:false},{reducedMotion:'reduce'},{}]) {
+    const page = await browser.newPage({...options,viewport:{width:320,height:568}});
+    page.setDefaultTimeout(6500);
+    if (!Object.keys(options).length) {
+      await page.route('**/splash.js*',route=>route.abort());
+      await page.route('**/releases.json',route=>route.abort());
+    }
+    await page.goto(base);
+    assert.equal(await page.locator('#splash:visible,#splashCanvas,.opening').count(),0);
+    assert.ok(await page.locator('h1').isVisible());
+    if (options.reducedMotion) {
+      assert.equal(await page.locator('.fx-cursor,.p3d').count(),0);
+      await page.waitForSelector('.np.paused');
+      await page.locator('#looksNext').click();
+      assert.equal(await page.locator('#looksRail').evaluate(e=>Math.round(e.scrollLeft)),214);
+    } else if (options.javaScriptEnabled===false) {
+      assert.ok(await page.locator('#download-title').isVisible());
+      await page.locator('.faq summary').first().click();
+      assert.equal(await page.locator('.faq details[open]').count(),1);
+    } else {
+      await page.locator('#release-retry').waitFor();
+      assert.equal(await page.locator('[download]').count(),0);
+      await page.unroute('**/releases.json');
+      await page.locator('#release-retry').click();
+      await page.locator('#android-apk[download]').waitFor();
+    }
+    await page.close();
+  }
+  console.log('Recovery: no JavaScript, reduced motion, missing splash and failed feed retry passed');
+}
+
+try {
+  const checks = {reference:()=>motion(true),nova:()=>motion(false),phone,recovery};
+  for (const key of process.env.CHECKS?.split(',') ?? Object.keys(checks)) await checks[key]();
+  assert.deepEqual(errors,[]);
+} finally { await browser.close(); }
