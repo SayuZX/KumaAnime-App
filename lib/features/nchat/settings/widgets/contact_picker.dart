@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:hive/hive.dart' show HiveError;
 import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
@@ -23,13 +25,21 @@ class _VisibilityContactsState extends State<VisibilityContacts> {
   late final owner = chat.uid;
   late final selected = widget.initial.toSet();
   final cards = <String, Map<String, String>>{};
+  final _search = TextEditingController();
   String query = '';
   int generation = 0;
-  bool loading = true, failed = false;
+  bool loading = true;
+  Object? failure;
   @override
   void initState() {
     super.initState();
     unawaited(_refresh(''));
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh(String next) async {
@@ -37,13 +47,16 @@ class _VisibilityContactsState extends State<VisibilityContacts> {
     if (!mounted || chat.uid != owner) return;
     setState(() {
       loading = true;
-      failed = false;
+      failure = null;
       query = next.trim();
     });
     try {
+      if (owner == null) {
+        throw FirebaseException(plugin: 'nchat', code: 'unauthenticated');
+      }
       final rows = query.isEmpty
           ? await chat.contacts(limit: 200)
-          : await chat.searchUsers(query);
+          : await chat.searchUsers(query, throwOnError: true);
       if (!mounted || revision != generation || chat.uid != owner) return;
       cards.removeWhere((uid, _) => !selected.contains(uid));
       for (final card in rows) {
@@ -51,13 +64,19 @@ class _VisibilityContactsState extends State<VisibilityContacts> {
         if (uid != null && uid != owner) cards[uid] = card;
       }
       setState(() => loading = false);
-    } on Exception {
-      if (mounted && generation == revision)
-        setState(() {
-          loading = false;
-          failed = true;
-        });
+    } on HiveError catch (error) {
+      _failed(revision, error);
+    } on Exception catch (error) {
+      _failed(revision, error);
     }
+  }
+
+  void _failed(int revision, Object error) {
+    if (!mounted || generation != revision || chat.uid != owner) return;
+    setState(() {
+      loading = false;
+      failure = error;
+    });
   }
 
   @override
@@ -71,54 +90,59 @@ class _VisibilityContactsState extends State<VisibilityContacts> {
         onSave: () => Navigator.pop(context, selected.toList()),
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: AppSpacing.cardInsets,
-              child: Text(l.nsSelectHint, style: AppTypography.bodySub),
-            ),
-            AppSearchField(
-              hint: l.nsContactSearch,
-              onChanged: _refresh,
-              debounce: const Duration(milliseconds: 280),
-            ),
-            if (loading) const LinearProgressIndicator(),
-            if (failed)
-              TextButton(
-                onPressed: () => _refresh(query),
-                child: Text(l.ncActionFailed),
-              ),
-            if (ids.isEmpty && !loading && !failed)
-              Padding(
-                padding: AppSpacing.cardInsets,
-                child: Text(l.nsNoContacts),
-              ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: ids.length,
-                itemBuilder: (context, index) {
-                  final uid = ids[index];
-                  final row = cards[uid];
-                  final checked = selected.contains(uid);
-                  return CheckboxListTile(
-                    key: ValueKey(uid),
-                    value: checked,
-                    title: Text(row?['nickname'] ?? uid),
-                    subtitle: row == null ? null : Text(uid),
-                    onChanged: !checked && selected.length >= 500
-                        ? null
-                        : (value) => setState(() {
-                            if (value == true) {
-                              selected.add(uid);
-                            } else {
-                              selected.remove(uid);
-                            }
-                          }),
-                  );
-                },
-              ),
-            ),
-          ],
+        child: ListView.builder(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemCount: ids.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                children: [
+                  Padding(
+                    padding: AppSpacing.cardInsets,
+                    child: Text(
+                      l.nsSelectHint,
+                      style: AppTypography.bodySub,
+                    ),
+                  ),
+                  AppSearchField(
+                    controller: _search,
+                    hint: l.nsContactSearch,
+                    onChanged: _refresh,
+                    debounce: const Duration(milliseconds: 280),
+                  ),
+                  NovaSyncIndicator(
+                    syncing: loading,
+                    error: failure,
+                    fallback: l.nsContactsFailed,
+                    onRetry: () => _refresh(query),
+                  ),
+                  if (ids.isEmpty && !loading && failure == null)
+                    Padding(
+                      padding: AppSpacing.cardInsets,
+                      child: Text(l.nsNoContacts),
+                    ),
+                ],
+              );
+            }
+            final uid = ids[index - 1];
+            final row = cards[uid];
+            final checked = selected.contains(uid);
+            return CheckboxListTile(
+              key: ValueKey(uid),
+              value: checked,
+              title: Text(row?['nickname'] ?? uid),
+              subtitle: row == null ? null : Text(uid),
+              onChanged: !checked && selected.length >= 500
+                  ? null
+                  : (value) => setState(() {
+                      if (value == true) {
+                        selected.add(uid);
+                      } else {
+                        selected.remove(uid);
+                      }
+                    }),
+            );
+          },
         ),
       ),
     );
