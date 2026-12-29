@@ -1,14 +1,24 @@
 part of 'local_media.dart';
 
 extension LocalMediaOperations on LocalMedia {
-  Future<void> published(String id, String messageId) => _serial(() async {
+  Future<void> published(
+    String id,
+    String messageId, {
+    Map<String, dynamic>? metadata,
+  }) => _serial(() async {
     if (messageId.isEmpty) throw const FormatException('media_message');
     final row = _read(id);
     if (row == null || row._removed || row.messageId == messageId) return;
     if (row.messageId.isNotEmpty) throw const FormatException('media_conflict');
     await _box.put(
       id,
-      row._encode(publishedId: messageId, revision: row._revision + 1),
+      row._encode(
+        publishedId: messageId,
+        revision: row._revision + 1,
+        updated: metadata == null
+            ? null
+            : _message(id, {...row.metadata, ...metadata}, row.size),
+      ),
     );
     await _box.flush();
     _changed(id);

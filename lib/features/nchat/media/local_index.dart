@@ -177,6 +177,7 @@ final class MediaEntry {
 
   String _encode({
     String? publishedId,
+    _Data? updated,
     bool? backup,
     DateTime? accessed,
     bool? removed,
@@ -191,7 +192,7 @@ final class MediaEntry {
     'size': size,
     'sent': sent,
     'backedUp': backup ?? backedUp,
-    'metadata': metadata,
+    'metadata': updated ?? metadata,
     'created': created.microsecondsSinceEpoch,
     'lastAccessed': (accessed ?? lastAccessed).microsecondsSinceEpoch,
     'revision': revision ?? _revision,
