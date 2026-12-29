@@ -28,6 +28,7 @@ const {nchatSecurity, checkNChatSession} = require('./nchat-security.cjs');
 const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
 const {mountLive} = require('./nova-live.cjs');
 const {mountMedia} = require('./media/index.cjs');
+const {mountUpdates} = require('./updates.cjs');
 const novaContent = require('./content_engine/index.cjs').contentService(db);
 
 const routes = {nchatSpace, nchatMessage, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
@@ -110,6 +111,7 @@ function gateway({mode}) {
     next();
   });
   api.get('/health', (req, res) => res.json({ok: true, service: 'nova-nchat', mode, database: 'sqlite', protocol: 2}));
+  if (mode === 'active') mountUpdates(api, authenticate);
   const media = mountMedia({api, express, db, mode, authenticate, requireSignedIn, allow});
   const parse = express.json({limit: '128kb', inflate: false});
   const large = express.json({limit: '640kb', inflate: false});
