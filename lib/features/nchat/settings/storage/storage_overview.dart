@@ -433,9 +433,9 @@ Future<_CleanupResult> _confirmFiles(
     return _CleanupResult.cancelled;
   }
   // Refresh even on error: earlier files in the batch may have been removed.
-  _CleanupResult failure() {
+  _CleanupResult failure(Object error) {
     if (context.mounted && owner == storageOwner) {
-      AppNotification.error(loc.stateErrorGeneric);
+      AppNotification.error(novaErrorText(loc, error, fallback: loc.nsMediaChangeFailed));
     }
     return _CleanupResult.failed;
   }
@@ -450,11 +450,11 @@ Future<_CleanupResult> _confirmFiles(
       }
     }
     return _CleanupResult.completed;
-  } on FileSystemException {
-    return failure();
-  } on HiveError {
-    return failure();
-  } on PlatformException {
-    return failure();
+  } on FileSystemException catch (error) {
+    return failure(error);
+  } on HiveError catch (error) {
+    return failure(error);
+  } on PlatformException catch (error) {
+    return failure(error);
   }
 }

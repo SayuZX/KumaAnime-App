@@ -10,6 +10,7 @@ import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/history.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/router.dart';
+import 'package:kumaanime/features/nchat/settings/widgets/preference.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,10 +108,7 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
   Future<void> _clear() async {
     final ok = await SettingsHistory(_owner).store();
     if (!mounted) return;
-    if (!ok)
-      AppNotification.error(
-        AppLocalizations.of(context).nchatAccountSaveFailed,
-      );
+    if (!ok) AppNotification.warning(AppLocalizations.of(context).nsRecentFailed);
     setState(() {});
   }
 
@@ -222,6 +220,7 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
                 padding: EdgeInsets.symmetric(horizontal: margin),
                 child: Column(
                   children: [
+                    const NChatSettingsSync(),
                     Row(
                       children: [
                         Expanded(
@@ -343,7 +342,10 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
                               group(l.ahSuggested, [
                                 'appearance/wallpaper',
                                 'privacy',
-                                'security/password',
+                                if (entries.containsKey('security/password'))
+                                  'security/password'
+                                else
+                                  'security',
                                 'notifications/quietHours',
                                 'storage',
                               ]),

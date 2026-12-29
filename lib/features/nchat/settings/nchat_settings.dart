@@ -1,3 +1,6 @@
+export 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart'
+    show NChatSettingsSection;
+export 'widgets/preference.dart' show NChatSettingsSync;
 export 'controllers/settings.dart';
 export 'pages/privacy_page.dart';
 export 'pages/chat_settings_page.dart';

@@ -15,6 +15,7 @@ class MediaUsagePage extends StatefulWidget {
 
 class _MediaUsageState extends State<MediaUsagePage> {
   late Future<Map<String, dynamic>> _metrics = _fetch();
+  Map<String, dynamic>? _previous;
   Future<Map<String, dynamic>> _fetch() async =>
       MediaGateway(widget.owner).call('monitor');
   Future<void> _refresh() async {
@@ -31,13 +32,17 @@ class _MediaUsageState extends State<MediaUsagePage> {
         child: FutureBuilder<Map<String, dynamic>>(
           future: _metrics,
           builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done)
-              return const Center(child: CircularProgressIndicator());
-            final metrics = snapshot.data;
-            if (metrics == null || storageOwner != widget.owner)
+            if (storageOwner != widget.owner) {
+              return Center(child: NovaFeedback(message: loc.nstoreAccount));
+            }
+            final loading = snapshot.connectionState != ConnectionState.done;
+            if (snapshot.hasData) _previous = snapshot.data;
+            final metrics = _previous;
+            if (metrics == null) {
               return Center(
-                child: AppButton.text(label: loc.retry, onPressed: _refresh),
+                child: loading ? const AppLoading() : NovaErrorState(error: snapshot.error!, onRetry: _refresh),
               );
+            }
             String bytes(String field) =>
                 formatTraffic(context, metrics[field] as int);
             Widget row(String label, String value) => Padding(
@@ -65,6 +70,7 @@ class _MediaUsageState extends State<MediaUsagePage> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 children: [
+                  NovaSyncIndicator(syncing: loading, error: snapshot.error, onRetry: _refresh),
                   UsageSection(
                     loc.nxCapacity,
                     [

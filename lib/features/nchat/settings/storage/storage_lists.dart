@@ -86,18 +86,19 @@ class _StorageListState extends State<_StorageList> {
         _report = report;
         _files = null;
       });
-    } on FileSystemException {
-      _error();
-    } on PlatformException {
-      _error();
-    } on HiveError {
-      _error();
+    } on FileSystemException catch (error) {
+      _error(error, scan);
+    } on PlatformException catch (error) {
+      _error(error, scan);
+    } on HiveError catch (error) {
+      _error(error, scan);
     }
   }
 
-  void _error() {
-    if (mounted)
-      AppNotification.error(AppLocalizations.of(context).stateErrorGeneric);
+  void _error(Object error, int scan) {
+    if (!mounted || scan != _scan || storageOwner != _report.uid) return;
+    final loc = AppLocalizations.of(context);
+    AppNotification.error(novaErrorText(loc, error, fallback: loc.nsStorageLoadFailed));
   }
 
   Future<void> _delete(List<CacheFile> files) async {
@@ -293,7 +294,7 @@ class _StorageListState extends State<_StorageList> {
                 ),
               if (task.failed || task.paused)
                 Text(
-                  task.failed ? loc.stateErrorGeneric : loc.nstorePaused,
+                  task.failed ? loc.ncmDownloadFailed : loc.nstorePaused,
                   style: AppTypography.bodySub,
                 ),
             ],
@@ -352,11 +353,10 @@ class _StorageListState extends State<_StorageList> {
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return Center(
-          child: NovaFeedback(
-            message: loc.stateErrorGeneric,
-            error: true,
-            actionLabel: loc.retry,
-            onAction: _reload,
+          child: NovaErrorState(
+            error: snapshot.error!,
+            fallback: loc.nsStorageLoadFailed,
+            onRetry: _reload,
           ),
         );
       }

@@ -44,10 +44,10 @@ class _NChatDataPageState extends State<NChatDataPage> {
     try {
       await _usage.reset(uid);
       if (mounted) AppNotification.success(loc.nstoreResetDone);
-    } on HiveError {
-      AppNotification.error(loc.stateErrorGeneric);
-    } on FileSystemException {
-      AppNotification.error(loc.stateErrorGeneric);
+    } on HiveError catch (error) {
+      AppNotification.error(novaErrorText(loc, error, fallback: loc.nsUsageResetFailed));
+    } on FileSystemException catch (error) {
+      AppNotification.error(novaErrorText(loc, error, fallback: loc.nsUsageResetFailed));
     } finally {
       if (mounted) setState(() => _resetting = false);
     }

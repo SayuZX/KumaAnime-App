@@ -475,6 +475,7 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
         !c.lastMessageExpired &&
         account.isLoadedFor(uid) &&
         account.prefs.messagePreview &&
+        NChatSettings.instance.flag('chatPreview', room: c.id) &&
         !NChatSettings.instance.flag('hidePreview', room: c.id);
     final mine = !c.clearedFor(uid) && c.lastSenderId == uid;
     return NChatConversationTile(

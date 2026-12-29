@@ -8,13 +8,15 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  HubCatalog catalog(String language, {bool member = true, bool mobile = true}) => buildHubCatalog(
+  HubCatalog catalog(String language, {bool member = true, bool mobile = true,
+    bool password = true}) => buildHubCatalog(
     lookupAppLocalizations(Locale(language)),
     member: member,
     subscription: false,
     mobile: mobile,
     android: mobile,
     emailVerified: true,
+    passwordAccount: password,
     developer: false,
     language: language,
     version: '',
@@ -127,6 +129,8 @@ void main() {
     final link = Uri.parse('https://n.chat/settings/security/password');
     expect(en.resolve(link)?.anchor, 'password');
     expect(catalog('en', member: false).resolve(link), isNull);
+    expect(catalog('en', password: false).resolve(link), isNull);
+    expect(catalog('en', password: false).resolve(Uri.parse('https://n.chat/settings/security/delete')), isNull);
     expect(en.resolve(Uri.parse('https://n.chat/settings/premium')), isNull);
     for (final invalid in [
       'http://n.chat/settings/security',

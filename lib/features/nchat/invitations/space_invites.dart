@@ -205,7 +205,7 @@ class _InvitesState extends State<_Invites> {
       if (mounted) AppNotification.success(message);
     } on PlatformException {
       if (mounted)
-        AppNotification.error(AppLocalizations.of(context).ncActionFailed);
+        AppNotification.error(AppLocalizations.of(context).novaClipboardFailed);
     }
   }
 
@@ -220,7 +220,7 @@ class _InvitesState extends State<_Invites> {
       );
     } on Exception {
       if (mounted)
-        AppNotification.error(AppLocalizations.of(context).ncActionFailed);
+        AppNotification.error(AppLocalizations.of(context).ncShareFailed);
     }
   }
 
@@ -312,7 +312,7 @@ class _InvitesState extends State<_Invites> {
               const SizedBox(height: 16),
             ],
             if (link != null)
-              NChatSettingsGroup(
+              NChatSettingsSection(
                 label: loc.ncInviteLinkLabel,
                 children: [
                   Padding(

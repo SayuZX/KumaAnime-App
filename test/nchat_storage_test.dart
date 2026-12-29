@@ -16,6 +16,7 @@ import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart';
 import 'package:kumaanime/features/nchat/settings/storage/storage_page.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'nova_capture.dart';
@@ -311,7 +312,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(attempts, 1);
         expect(scans, 1);
-        expect(find.text(loc.stateErrorGeneric), findsOneWidget);
+        expect(find.text(loc.nsMediaChangeFailed), findsOneWidget);
         expect(find.textContaining('private-path'), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -342,7 +343,7 @@ void main() {
             remove: (_) => fail('Layout triggered deletion'),
             refresh: () => fail('Layout triggered a refresh'),
           );
-          final group = tester.getRect(find.byType(FluentTileGroup).first);
+          final group = tester.getRect(find.byType(NChatSettingsSection).first);
           final checks = find.byType(Checkbox);
           expect(checks, findsNWidgets(8));
           for (final (index, value) in [

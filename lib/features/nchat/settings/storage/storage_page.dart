@@ -53,6 +53,7 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
   final _manager = NChatDownloads.instance;
   late Future<StorageReport> _report;
   Timer? _refresh;
+  StorageReport? _previous;
 
   @override
   void initState() {
@@ -104,12 +105,17 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
       future: _report,
       builder: (context, snapshot) {
         final waiting = snapshot.connectionState != ConnectionState.done;
-        final report = snapshot.data;
+        if (_owner != storageOwner) {
+          return _StorageScaffold(room: widget.room, child: Center(child: NovaFeedback(message: loc.nstoreAccount)));
+        }
+        if (snapshot.hasData) _previous = snapshot.data;
+        final report = _previous;
         if (report != null && report.room == widget.room) {
           return NChatStorageView(
             key: ValueKey((report.uid, report.room)),
             report: report,
             refreshing: waiting,
+            refreshError: snapshot.error,
             onRemove: report.clear,
             onRefresh: _reload,
           );
@@ -119,12 +125,7 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
           onRefresh: waiting ? null : _reload,
           child: Center(
             child: !waiting && snapshot.hasError
-                ? NovaFeedback(
-                    message: loc.stateErrorGeneric,
-                    error: true,
-                    actionLabel: loc.retry,
-                    onAction: _reload,
-                  )
+                ? NovaErrorState(error: snapshot.error!, fallback: loc.nsStorageLoadFailed, onRetry: _reload)
                 : const AppLoading(),
           ),
         );
@@ -183,9 +184,11 @@ class NChatStorageView extends StatefulWidget {
     required this.onRefresh,
     required this.onRemove,
     this.refreshing = false,
+    this.refreshError,
   });
 
   final StorageReport report;
+  final Object? refreshError;
   final VoidCallback onRefresh;
   final Future<int> Function(List<CacheFile>) onRemove;
   final bool refreshing;
@@ -273,7 +276,7 @@ class _NChatStorageViewState extends State<NChatStorageView> {
     final report = widget.report;
     final room = report.room;
     final colors = context.appColors;
-    final busy = _clearing != null || widget.refreshing;
+    final busy = _clearing != null || widget.refreshing || widget.refreshError != null;
     final selected = _cleanup.selectedBytes(_selection);
     final removable = _cleanup.total;
     return _StorageScaffold(
@@ -282,6 +285,12 @@ class _NChatStorageViewState extends State<NChatStorageView> {
       onRefresh: _clearing == null ? widget.onRefresh : null,
       child: UsageBody(
         children: [
+          if (widget.refreshError case final error?)
+            NovaErrorState(
+              error: error,
+              fallback: loc.nsStorageLoadFailed,
+              onRetry: widget.onRefresh,
+            ),
           _StorageSummary(report: report, removable: removable),
           if (report.originals case final index?)
             UsageSection(loc.nstoreManage, [

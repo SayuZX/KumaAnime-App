@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../media/preferences.dart';
 import '../controllers/settings.dart';
 import '../navigation/setting_anchor.dart';
+import '../widgets/preference.dart';
 import 'downloads.dart';
 import 'media_policy.dart';
 
@@ -93,35 +94,11 @@ class UsageSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: AppSpacing.sectionGap),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(
-            start: AppSpacing.xs,
-            bottom: AppSpacing.sm,
-          ),
-          child: Semantics(
-            header: true,
-            child: Text(label, style: context.appColors.typography.bodyStrong),
-          ),
-        ),
-        FluentTileGroup(
-          margin: EdgeInsets.zero,
-          dividerIndent: dividerIndent,
-          children: rows,
-        ),
-        if (note != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.xs,
-              AppSpacing.sm,
-              AppSpacing.xs,
-              0,
-            ),
-            child: Text(note!, style: context.appColors.typography.bodySub),
-          ),
-      ],
+    child: NChatSettingsSection(
+      label: label,
+      footer: note,
+      dividerIndent: dividerIndent,
+      children: rows,
     ),
   );
 }
@@ -137,8 +114,7 @@ class UsageControls {
   Future<void> update(Map<String, dynamic> patch) async {
     if (owner == null || owner != storageOwner || owner != settings.owner)
       return;
-    final ok = await settings.update(patch, room: room);
-    if (!ok && context.mounted) AppNotification.error(loc.stateErrorGeneric);
+    await applySettings(context, patch, room: room);
   }
 
   Widget toggle(String key, String label) => SettingsAnchor(
@@ -234,7 +210,9 @@ class UploadPreferences extends StatelessWidget {
       if (!context.mounted || owner != settings.owner) return;
       final ok = await settings.update(patch);
       if (!ok && context.mounted && owner == settings.owner) {
-        AppNotification.error(loc.stateErrorGeneric);
+        final error = settings.syncError;
+        AppNotification.error(error == null ? loc.nchatAccountSaveFailed :
+            novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed));
       }
     }
 
@@ -332,7 +310,7 @@ class UsageBody extends StatelessWidget {
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+            children: [const NChatSettingsSync(), ...children],
           ),
         ),
       ),

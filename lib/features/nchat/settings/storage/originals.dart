@@ -93,12 +93,12 @@ class _OriginalMediaListState extends State<OriginalMediaList> {
       refresh = _missing
           ? await actions.recover(selection.single)
           : await actions.delete(selection);
-    } on HiveError {
-      if (_active) AppNotification.error(loc.stateErrorGeneric);
-    } on IOException {
-      if (_active) AppNotification.error(loc.stateErrorGeneric);
-    } on PlatformException {
-      if (_active) AppNotification.error(loc.stateErrorGeneric);
+    } on HiveError catch (error) {
+      if (_active) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsMediaChangeFailed));
+    } on IOException catch (error) {
+      if (_active) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsMediaChangeFailed));
+    } on PlatformException catch (error) {
+      if (_active) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsMediaChangeFailed));
     } finally {
       if (_active && refresh) {
         _selection.clear();

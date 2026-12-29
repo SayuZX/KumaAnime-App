@@ -195,7 +195,7 @@ class _SpaceEditorState extends State<SpaceEditor> {
         }
       } else {
         AppNotification.error(
-          result.code == 'too-large' ? loc.ncFileTooBig : loc.ncActionFailed,
+          result.code == 'too-large' ? loc.ncFileTooBig : loc.accountPhotoUploadFailed,
         );
       }
     } on Exception {
@@ -344,7 +344,7 @@ class _SpaceEditorState extends State<SpaceEditor> {
                 ),
                 const SizedBox(height: 12),
                 if (canEdit) ...[
-                  NChatSettingsGroup(
+                  NChatSettingsSection(
                     children: [
                       NChatSettingsAction(
                         icon: AppIcons.camera01,
@@ -405,7 +405,7 @@ class _SpaceEditorState extends State<SpaceEditor> {
                     },
                   ),
                   const SizedBox(height: 16),
-                  NChatSettingsGroup(
+                  NChatSettingsSection(
                     label: loc.ncThemeColor,
                     children: [
                       SpaceColors(
@@ -416,7 +416,7 @@ class _SpaceEditorState extends State<SpaceEditor> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  NChatSettingsGroup(
+                  NChatSettingsSection(
                     label: loc.ncKindTypeLabel(label),
                     dividerInset: false,
                     footer: room != null && _visibility != room.visibility
@@ -478,7 +478,7 @@ class _SpaceEditorState extends State<SpaceEditor> {
                   ),
                   if (_visibility == 'public') ...[
                     const SizedBox(height: 16),
-                    NChatSettingsGroup(
+                    NChatSettingsSection(
                       label: loc.ncPublicLinkLabel,
                       children: [
                         NChatSettingsField(
@@ -537,13 +537,13 @@ class _SpaceEditorState extends State<SpaceEditor> {
                   ),
                 ] else
                   Text(
-                    room?.name ?? loc.ncActionFailed,
+                    room?.name ?? loc.roomUnavailable,
                     textAlign: TextAlign.center,
                     style: colors.typography.title,
                   ),
                 if (room != null && !room.isClanChat && !room.isDiscussion) ...[
                   const SizedBox(height: 16),
-                  NChatSettingsGroup(
+                  NChatSettingsSection(
                     children: [
                       NChatSettingsRow(
                         icon: AppIcons.userGroup,

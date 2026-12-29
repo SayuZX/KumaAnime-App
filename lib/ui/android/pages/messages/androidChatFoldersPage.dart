@@ -121,8 +121,10 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
     try {
       await _chat.reorderFolders(next);
     } catch (error) {
-      if (mounted)
-        AppNotification.error(AppLocalizations.of(context).ncActionFailed);
+      if (mounted) {
+        final loc = AppLocalizations.of(context);
+        AppNotification.error(novaErrorText(loc, _settings.syncError ?? error, fallback: loc.nchatAccountSaveFailed));
+      }
     }
     _syncFolders();
   }
@@ -157,8 +159,10 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
                     show ? next.remove(entry.key) : next.add(entry.key);
                     if (!await _settings.update({
                       'hiddenCategories': next.toList(),
-                    }))
-                      AppNotification.error(loc.ncActionFailed);
+                    })) {
+                      final error = _settings.syncError;
+                      AppNotification.error(error == null ? loc.nchatAccountSaveFailed : novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed));
+                    }
                   },
                 ),
             ],
@@ -186,8 +190,8 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
     Map<String, dynamic>? invite;
     try {
       invite = await _chat.resolveFolderInvite(link);
-    } on Exception {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+    } on Exception catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncFolderInviteInvalid));
       return;
     }
     if (!mounted || _uid != _chat.uid) return;
@@ -204,9 +208,13 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
       final joined = await _chat.importFolderInvite(link, chats, folderName);
       if (!mounted) return;
       _syncFolders();
-      AppNotification.success(loc.ncFolderImported(joined));
-    } on Exception {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+      if (_settings.syncing) {
+        AppNotification.info(loc.nsOfflinePending);
+      } else {
+        AppNotification.success(loc.ncFolderImported(joined));
+      }
+    } on Exception catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncFolderInviteInvalid));
     }
   }
 
@@ -224,8 +232,8 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
     try {
       await _chat.renameFolder(folder.id, name);
       _syncFolders();
-    } on Exception {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+    } on Exception catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, _settings.syncError ?? error, fallback: loc.nchatAccountSaveFailed));
     }
   }
 
@@ -255,10 +263,14 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
           .where((key) => key != folder.id)
           .toList(),
     });
-    if (deleted) {
-      AppNotification.success(loc.ncDeleteFolder);
+    if (!mounted || _uid != _chat.uid) return;
+    if (!deleted) {
+      final error = _settings.syncError;
+      AppNotification.error(error == null ? loc.nchatAccountSaveFailed : novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed));
+    } else if (_settings.syncing) {
+      AppNotification.info(loc.nsOfflinePending);
     } else {
-      AppNotification.error(loc.ncActionFailed);
+      AppNotification.success(loc.ncDeleteFolder);
     }
   }
 
@@ -822,8 +834,10 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
       }
       await Clipboard.setData(ClipboardData(text: link));
       if (mounted) AppNotification.success(loc.ncInviteLinkCreated);
-    } on Exception {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+    } on PlatformException {
+      if (mounted) AppNotification.error(loc.novaClipboardFailed);
+    } on Exception catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncFolderInviteInvalid));
     } finally {
       if (mounted) setState(() => _creatingLink = false);
     }
@@ -872,9 +886,13 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
       if (!ok) throw StateError('folder_not_saved');
       if (!mounted) return;
       Navigator.of(context).pop();
-      AppNotification.success(loc.ncFolderSaved);
+      if (_settings.syncing) {
+        AppNotification.info(loc.nsOfflinePending);
+      } else {
+        AppNotification.success(loc.ncFolderSaved);
+      }
     } catch (error) {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+      if (mounted) AppNotification.error(novaErrorText(loc, _settings.syncError ?? error, fallback: loc.nchatAccountSaveFailed));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -950,7 +968,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
       body: ListView(
         padding: EdgeInsets.fromLTRB(12, 12, 12, bottom),
         children: [
-          NChatSettingsGroup(
+          NChatSettingsSection(
             children: [
               NChatSettingsField(
                 controller: _name,
@@ -969,7 +987,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: loc.homeFoldersAuto,
             children: [
               Padding(
@@ -991,7 +1009,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: loc.ncIncludedChats,
             footer: loc.ncIncludedChatsHelp,
             children: [
@@ -1017,7 +1035,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
             ],
           ),
           const SizedBox(height: 16),
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: loc.ncExcludedChats,
             footer: loc.ncExcludedChatsHelp,
             children: [
@@ -1043,7 +1061,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
             ],
           ),
           const SizedBox(height: 16),
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: loc.ncFolderColorLabel,
             footer: loc.ncFolderColorHelp,
             children: [
@@ -1069,7 +1087,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
           ),
           if (!_isNew) ...[
             const SizedBox(height: 16),
-            NChatSettingsGroup(
+            NChatSettingsSection(
               label: loc.ncShareFolder,
               footer: loc.ncShareFolderHelp,
               children: [

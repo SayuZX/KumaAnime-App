@@ -19,7 +19,7 @@ Future<void> showNChatMute(
   if (owner == null) return;
   final store = NChatSettings.instance;
   if (store.owner != owner) {
-    AppNotification.error(l.ncActionFailed);
+    AppNotification.error(l.ahSignInAgain);
     return;
   }
   final enable = !store.isMuted(conversationId);
@@ -85,6 +85,10 @@ Future<void> showNChatMute(
         owner == chat.uid &&
         owner == store.owner &&
         store.isMuted(conversationId) == enable) {
+      if (store.syncing) {
+        AppNotification.info(l.nsOfflinePending);
+        return;
+      }
       final expiry = store.number('muteUntil', room: conversationId);
       final until = expiry <= 0
           ? null
@@ -97,7 +101,8 @@ Future<void> showNChatMute(
             : l.nsMuteUntil(until, until),
       );
     }
-  } on FirebaseException {
-    AppNotification.error(l.ncActionFailed);
+  } on FirebaseException catch (error) {
+    if (owner != chat.uid || owner != store.owner) return;
+    AppNotification.error(novaErrorText(l, store.syncError ?? error, fallback: l.nchatAccountSaveFailed));
   }
 }

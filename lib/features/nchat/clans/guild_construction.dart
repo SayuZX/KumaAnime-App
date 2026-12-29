@@ -235,7 +235,7 @@ class GuildHallPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: tr('Clan headquarters · Aurelia', 'Markas klan · Aurelia'),
           footer: tr(
             'Each contribution XP earns one supply. Donate supplies to upgrade the hall in Nova World.',
@@ -278,7 +278,7 @@ class GuildHallPanel extends StatelessWidget {
         ),
         if (day != null) ...[
           const SizedBox(height: AppSpacing.md),
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: tr('Guild missions', 'Misi Guild'),
             footer: tr(
               'Chat, finish episodes or complete Nova World objectives for XP. Daily reset at 00:00 UTC, weekly on Mondays.',

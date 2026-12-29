@@ -97,7 +97,7 @@ class _RecipientsState extends State<WallpaperRecipients> {
   final _selected = <String>{};
   final _service = ChatService.instance;
   late final _owner = _service.uid;
-  late final _stream = _labels();
+  late Stream<List<Conversation>> _stream = _labels();
   final _names = <String, String>{};
 
   Stream<List<Conversation>> _labels() {
@@ -130,7 +130,13 @@ class _RecipientsState extends State<WallpaperRecipients> {
     return StreamBuilder<List<Conversation>>(
       stream: _stream,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text(loc.naLoadError));
+        if (snapshot.error case final error?) {
+          return NovaErrorState(
+            error: error,
+            fallback: loc.naLoadError,
+            onRetry: () => setState(() => _stream = _labels()),
+          );
+        }
         if (!snapshot.hasData) return const Center(child: AppLoading());
         final rooms = snapshot.data!;
         if (_owner == null || _owner != _service.uid || rooms.isEmpty)

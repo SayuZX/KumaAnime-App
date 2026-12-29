@@ -138,7 +138,7 @@ class _ChatSettingsPanelState extends State<ChatSettingsPanel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            NChatSettingsGroup(
+            NChatSettingsSection(
               children: [
                 NChatSettingsTile(
                   icon: AppIcons.notification03,
@@ -163,7 +163,7 @@ class _ChatSettingsPanelState extends State<ChatSettingsPanel> {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            NChatSettingsGroup(
+            NChatSettingsSection(
               children: [
                 if (!_room.isClanChat &&
                     !_room.isDiscussion &&
@@ -194,7 +194,7 @@ class _ChatSettingsPanelState extends State<ChatSettingsPanel> {
               widget.additional!,
             ],
             const SizedBox(height: AppSpacing.md),
-            NChatSettingsGroup(
+            NChatSettingsSection(
               children: [
                 NChatSettingsRow(
                   icon: AppIcons.eraser,

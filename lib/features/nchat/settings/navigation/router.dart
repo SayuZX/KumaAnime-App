@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:hive/hive.dart' show HiveError;
 import 'package:kumaanime/core/app/emojiFontService.dart';
 import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
@@ -54,6 +56,8 @@ HubCatalog hubCatalog(AppLocalizations l, PackageInfo? package) {
     mobile: DeviceProtection.instance.supported,
     android: Platform.isAndroid,
     emailVerified: user?.emailVerified ?? true,
+    passwordAccount: user != null && user.email != null &&
+        user.providerData.any((info) => info.providerId == 'password'),
     authenticatorEnrollment: RemoteFlags.instance.getBool(
       RemoteFlagKeys.authenticatorEnrollment,
     ),
@@ -92,6 +96,11 @@ Future<void> openHubEntry(
   final loc = AppLocalizations.of(context);
   if (!hubCatalog(loc, package).entries.containsKey(entry.id)) return;
   final saved = SettingsHistory(uid).store(id: entry.id, query: query);
+  unawaited(saved.then((ok) {
+    if (!ok && context.mounted && uid == SocialService.instance.memberUid) {
+      AppNotification.warning(loc.nsRecentFailed);
+    }
+  }));
   final Widget? page = switch (entry.page) {
     'account' => const AndroidNChatAccountPage(),
     'standing' => const AndroidNChatAccountPage(standing: true),
@@ -146,8 +155,6 @@ Future<void> openHubEntry(
         await _emoji(context, loc);
     }
   }
-  if (!await saved && context.mounted)
-    AppNotification.error(loc.nchatAccountSaveFailed);
 }
 
 Future<void> _emoji(BuildContext context, AppLocalizations loc) async {
@@ -185,17 +192,18 @@ Future<void> _emoji(BuildContext context, AppLocalizations loc) async {
         allowedExtensions: EmojiFontService.allowedExtensions.toList(),
       );
       if (file?.path == null || !context.mounted) return;
-      if (await service.import(file!.path!, label: file.name) != null) {
-        AppNotification.error(loc.msgUploadFailed);
-        return;
-      }
+      await service.import(file!.path!, label: file.name);
     } else {
       if (!service.active) return;
       await service.clear();
     }
     AppNotification.info(loc.ncEmojiFontRestart);
-  } on Exception {
-    AppNotification.error(loc.msgUploadFailed);
+  } on FormatException {
+    AppNotification.error(loc.ncEmojiFontFormats);
+  } on HiveError catch (error) {
+    AppNotification.error(novaErrorText(loc, error, fallback: loc.nsEmojiFailed));
+  } on Exception catch (error) {
+    AppNotification.error(novaErrorText(loc, error, fallback: loc.nsEmojiFailed));
   }
 }
 

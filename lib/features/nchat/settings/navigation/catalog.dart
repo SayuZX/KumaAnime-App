@@ -97,6 +97,7 @@ HubCatalog buildHubCatalog(
   required bool android,
   required bool emailVerified,
   bool authenticatorEnrollment = false,
+  bool passwordAccount = true,
   required bool developer,
   required String language,
   required String version,
@@ -143,6 +144,9 @@ HubCatalog buildHubCatalog(
       handle ?? displayName,
       [
         l.nchatAccountId,
+        l.ahUid,
+        l.ncLinkedHeading,
+        l.ncProfileLinks,
         l.ncUsername,
         l.ncEmail,
         l.ncDisplayName,
@@ -173,8 +177,8 @@ HubCatalog buildHubCatalog(
       AppIcons.shieldKey,
       l.ncSecurity,
       locked ? l.ahProtected : l.ahSecurityDetail,
-      [l.ncPassword, l.ahBio],
-      emailVerified ? null : l.ahVerifyEmail,
+      [if (passwordAccount) l.ncPassword, l.ahBio],
+      passwordAccount && !emailVerified ? l.ahVerifyEmail : null,
     );
     add('devices', AppIcons.smartPhone01, l.ahDevices, l.ahSessions, [
       l.ahTrust,
@@ -284,12 +288,14 @@ HubCatalog buildHubCatalog(
   ]);
   if (member) {
     children('security', {
-      'password': l.ahPassword,
-      if (mobile && authenticatorEnrollment) 'authenticator': l.nsTwoFactor,
-      'email': l.ahRecoveryEmail,
-      'recovery': l.ahRecovery,
-      'delete': l.ncDeleteAccount,
-      'export': l.ahExport,
+      if (passwordAccount) ...{
+        'password': l.ahPassword,
+        if (mobile && authenticatorEnrollment) 'authenticator': l.nsTwoFactor,
+        'email': l.ahRecoveryEmail,
+        'recovery': l.ahRecovery,
+        'delete': l.ncDeleteAccount,
+        'export': l.ahExport,
+      },
       if (mobile) ...{
         'appLock': l.ahAppLock,
         'chatLock': l.ahChatLock,
@@ -367,6 +373,7 @@ HubCatalog buildHubCatalog(
     'doubleTap': l.nsDoubleTap,
     'autoVoice': l.nsAutoVoice,
     'autoGif': l.nsAutoGif,
+    'animateStickers': l.nsAnimateStickers,
     'linkPreview': l.nsLinkPreview,
     'showUnread': l.nsShowUnread,
     'quickReaction': l.nsQuickReaction,
@@ -376,6 +383,7 @@ HubCatalog buildHubCatalog(
     'swipeLeftFull': l.nsSwipeLeftFull,
   });
   children('notifications', {
+    'notifications': l.nsNotifications,
     'directNotifications': l.nsDirectNotifications,
     'groupNotifications': l.nsGroupNotifications,
     'communityNotifications': l.nsCommunityNotifications,

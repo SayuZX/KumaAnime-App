@@ -222,8 +222,8 @@ class _OriginalActions {
           AppNotification.success(loc.nstoreRecovered);
         }
       }
-    } on NovaMemberException {
-      if (active()) AppNotification.error(loc.stateErrorGeneric);
+    } on NovaMemberException catch (error) {
+      if (active()) AppNotification.error(novaErrorText(loc, error, fallback: loc.nstoreRecoverFailed));
     }
     return true;
   }

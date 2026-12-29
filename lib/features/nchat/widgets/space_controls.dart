@@ -36,7 +36,9 @@ extension SpaceLabels on BuildContext {
 
 String spaceFailure(BuildContext context, Object error) {
   final loc = AppLocalizations.of(context);
-  if (error is! NovaMemberException) return loc.ncActionFailed;
+  if (error is! NovaMemberException || error.message == 'unknown_endpoint') {
+    return novaErrorText(loc, error, fallback: loc.ncActionFailed);
+  }
   switch (error.message) {
     case 'policy_changed':
       return loc.nciChanged;
@@ -82,8 +84,7 @@ String spaceFailure(BuildContext context, Object error) {
       'Check the details and try again.',
       'Periksa data dan coba lagi.',
     ),
-    'unavailable' || 'deadline-exceeded' => loc.stateOfflineGenericSub,
-    _ => loc.ncActionFailed,
+    _ => novaErrorText(loc, error, fallback: loc.ncActionFailed),
   };
 }
 
@@ -252,7 +253,7 @@ class _LiveSpaceState extends State<LiveSpace> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  retryable ? loc.ncChatSyncFailed : loc.roomUnavailable,
+                  retryable ? novaErrorText(loc, error!, fallback: loc.ncChatSyncFailed) : loc.roomUnavailable,
                   textAlign: TextAlign.center,
                 ),
                 if (retryable)
@@ -334,7 +335,7 @@ class _SpaceExitState extends State<SpaceExit> {
     final loc = AppLocalizations.of(context);
     final label = context.kindLabel(widget.room);
     final owner = widget.room.ownerId == ChatService.instance.uid;
-    return NChatSettingsGroup(
+    return NChatSettingsSection(
       footer: owner
           ? context.spaceText(
               'To leave without deleting, transfer ownership from the member list first.',

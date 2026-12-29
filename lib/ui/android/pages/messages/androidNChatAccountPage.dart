@@ -5,6 +5,7 @@ import 'package:kumaanime/core/messages/nchatStandingService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/member_account.dart';
@@ -79,9 +80,10 @@ class _AndroidNChatAccountPageState extends State<AndroidNChatAccountPage> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (!ok && _social.memberUid == uid) {
-      AppNotification.error(
-        AppLocalizations.of(context).nchatAccountSaveFailed,
-      );
+      final l = AppLocalizations.of(context);
+      final error = NChatSettings.instance.syncError;
+      AppNotification.error(error == null ? l.nchatAccountSaveFailed :
+          novaErrorText(l, error, fallback: l.nchatAccountSaveFailed));
     }
   }
 

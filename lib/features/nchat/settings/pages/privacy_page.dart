@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show setEquals;
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -27,8 +29,6 @@ class NChatPrivacyPage extends StatelessWidget {
       'connectionsPrivacy': l.nsConnectionsPrivacy,
     };
     final activity = {
-      'onlinePrivacy': l.nsOnlinePrivacy,
-      'lastSeenPrivacy': l.nsLastSeenPrivacy,
       'activityPrivacy': l.nsActivityPrivacy,
       'watchingPrivacy': l.nsWatchingPrivacy,
       'listeningPrivacy': l.nsListeningPrivacy,
@@ -61,23 +61,25 @@ class NChatPrivacyPage extends StatelessWidget {
       title: l.nchatAccountPrivacy,
       keys: const [],
       children: [
-        NChatSettingsGroup(label: l.nsProfileInfo, children: fields(profile)),
-        NChatSettingsGroup(
+        NChatSettingsSection(label: l.nsProfileInfo, children: fields(profile)),
+        NChatSettingsSection(
           label: l.spMyActivity,
           children: [
-            Preference('showOnline', l.nchatAccountOnlineVisible),
-            Preference('showLastSeen', l.nchatAccountLastSeen),
+            Preference('onlinePrivacy', l.nsOnlinePrivacy,
+                visibilityFlag: 'showOnline', options: choices),
+            Preference('lastSeenPrivacy', l.nsLastSeenPrivacy,
+                visibilityFlag: 'showLastSeen', options: choices),
             ...fields(activity),
           ],
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.nsCommunication,
           children: [
             ...fields(contact),
             Preference('sendReadReceipts', l.nsSendReadReceipts),
           ],
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.nsExceptions,
           footer: l.nsExceptionHint,
           children: [
@@ -103,6 +105,11 @@ class NChatPrivacyPage extends StatelessWidget {
                           !context.mounted ||
                           store.owner != owner)
                         return;
+                      if (setEquals(result.toSet(), contacts.toSet())) return;
+                      if (!setEquals(contacts.toSet(), store.list(e.key).toSet())) {
+                        AppNotification.warning(l.nciChanged);
+                        return;
+                      }
                       final other = switch (e.key) {
                         'alwaysAllow' => 'neverAllow',
                         'neverAllow' => 'alwaysAllow',

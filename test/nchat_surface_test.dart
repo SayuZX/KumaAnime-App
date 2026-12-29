@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -26,6 +28,39 @@ void main() {
     }
     await fonts.load();
   });
+  testWidgets('choosing an audience enables that signal without changing last seen', (tester) async {
+    final box = await Hive.openBox('privacy-audience', bytes: Uint8List(0));
+    final settings = NChatSettings.instance..attach(box, null);
+    addTearDown(() async {
+      settings.detach();
+      await box.close();
+    });
+    await settings.update({
+      'showOnline': false, 'showLastSeen': false,
+      'lastSeenPrivacy': 'nobody', 'onlinePrivacy': 'nobody',
+    });
+    const locale = Locale('en');
+    final loc = lookupAppLocalizations(locale);
+    await tester.pumpWidget(MaterialApp(
+      locale: locale,
+      localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const NChatPrivacyPage(),
+    ));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(loc.nsOnlinePrivacy));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(loc.nsOnlinePrivacy));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(loc.nsFriendsOnly).last);
+    await tester.pumpAndSettle();
+    expect(settings.text('onlinePrivacy'), 'friends');
+    expect(settings.flag('showOnline'), isTrue);
+    expect(settings.flag('showLastSeen'), isFalse);
+    expect(settings.text('lastSeenPrivacy'), 'nobody');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final (name, colors, size, scale, locale) in [
     ('phone', AppColors.light, const Size(375, 812), 1.0, 'en'),
     ('landscape', AppColors.dark, const Size(812, 375), 1.6, 'id'),

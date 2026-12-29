@@ -84,7 +84,7 @@ class SpaceRolesPage extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              NChatSettingsGroup(
+              NChatSettingsSection(
                 label: context.spaceText('Base roles', 'Peran dasar'),
                 children: [
                   for (final (role, description) in [
@@ -124,7 +124,7 @@ class SpaceRolesPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              NChatSettingsGroup(
+              NChatSettingsSection(
                 label: context.spaceText('Custom roles', 'Peran khusus'),
                 footer: context.spaceText(
                   'Custom permissions add to a member’s base role. Assign roles from the member list.',
@@ -292,7 +292,7 @@ class _EditRoleState extends State<_EditRole> {
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 16),
-              NChatSettingsGroup(
+              NChatSettingsSection(
                 label: loc.ncRoleColors,
                 children: [
                   SpaceColors(
@@ -302,7 +302,7 @@ class _EditRoleState extends State<_EditRole> {
                 ],
               ),
               const SizedBox(height: 16),
-              NChatSettingsGroup(
+              NChatSettingsSection(
                 label: context.spaceText(
                   'Additional permissions',
                   'Izin tambahan',

@@ -75,6 +75,7 @@ class _NChatAboutPageState extends State<NChatAboutPage> {
     try {
       _package ??= await PackageInfo.fromPlatform();
       if (!_service.isLoaded) await _service.load();
+      _failed = !_service.isLoaded;
       if (Platform.isAndroid) {
         final android = await DeviceInfoPlugin().androidInfo;
         _device =
@@ -120,7 +121,7 @@ class _NChatAboutPageState extends State<NChatAboutPage> {
           children: [
             if (_failed)
               HubRow(
-                title: l.stateErrorGeneric,
+                title: l.nsAboutFailed,
                 detail: l.retry,
                 icon: AppIcons.refresh,
                 onTap: _load,

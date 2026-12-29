@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:lottie/lottie.dart';
 import 'package:kumaanime/core/messages/stickerCacheService.dart';
 import 'package:kumaanime/core/messages/telegramStickerService.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:video_player/video_player.dart';
 
@@ -66,6 +67,29 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
   VideoPlayerController? _video;
   static final _silent = VideoPlayerOptions(mixWithOthers: true, preventsDisplaySleepDuringVideoPlayback: false);
   Uint8List? _tgsJson;
+  final _settings = NChatSettings.instance;
+  bool _motionDisabled = false;
+  bool get _animate => widget.animate && !_motionDisabled &&
+      !NChatTokens.reduceMotion && _settings.flag('animateStickers');
+
+  void _updatePlayback() {
+    final video = _video;
+    if (video != null && video.value.isPlaying != _animate) {
+      unawaited(_animate ? video.play() : video.pause());
+    }
+  }
+
+  void _preferenceChanged() {
+    _updatePlayback();
+    setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _motionDisabled = MediaQuery.disableAnimationsOf(context);
+    _updatePlayback();
+  }
 
   void _releaseDecoder() {
     if (!_holdsDecoder) return;
@@ -80,6 +104,7 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
   @override
   void initState() {
     super.initState();
+    _settings.changes('animateStickers').addListener(_preferenceChanged);
     unawaited(
       TelegramStickerService.instance.rememberSticker(widget.reference),
     );
@@ -102,15 +127,13 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
       _decoderBusy = false;
       _resolve();
     } else if (widget.animate != oldWidget.animate) {
-      final video = _video;
-      if (video != null) {
-        unawaited(widget.animate && !NChatTokens.reduceMotion ? video.play() : video.pause());
-      }
+      _updatePlayback();
     }
   }
 
   @override
   void dispose() {
+    _settings.changes('animateStickers').removeListener(_preferenceChanged);
     _video?.dispose();
     _releaseDecoder();
     super.dispose();
@@ -137,7 +160,7 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
         await controller.initialize();
         await controller.setVolume(0);
         await controller.setLooping(true);
-        if (mounted && widget.animate && !NChatTokens.reduceMotion) await controller.play();
+        if (mounted && _animate) await controller.play();
         if (!mounted) {
           await controller.dispose();
           _releaseDecoder();
@@ -195,7 +218,7 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
         await controller.initialize();
         await controller.setVolume(0);
         await controller.setLooping(true);
-        if (mounted && widget.animate && !NChatTokens.reduceMotion) await controller.play();
+        if (mounted && _animate) await controller.play();
         if (!mounted) {
           await controller.dispose();
           return;
@@ -227,7 +250,7 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
         await controller.initialize();
         await controller.setVolume(0);
         await controller.setLooping(true);
-        if (mounted && widget.animate && !NChatTokens.reduceMotion) await controller.play();
+        if (mounted && _animate) await controller.play();
         if (!mounted) {
           await controller.dispose();
           return;
@@ -313,8 +336,8 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
         fit: BoxFit.contain,
         // Grid tiles render a single frame: dozens of looping Lottie animations
         // on one screen cost more frame time than the picker can afford.
-        repeat: widget.animate,
-        animate: widget.animate,
+        repeat: _animate,
+        animate: _animate,
       );
     }
     final localPath = _localPath;

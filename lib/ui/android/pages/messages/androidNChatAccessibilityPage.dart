@@ -47,6 +47,7 @@ class _AndroidNChatAccessibilityPageState
     var failed = false;
     try {
       if (!_service.isLoaded) await _service.load();
+      failed = !_service.isLoaded;
     } catch (err) {
       failed = true;
       Logs.messages.log('[NCHAT] accessibility prefs load failed: $err');
@@ -64,12 +65,11 @@ class _AndroidNChatAccessibilityPageState
   }
 
   Future<void> _apply(NChatDisplayPrefs next) async {
-    final previous = _prefs;
     setState(() => _prefs = next);
     final ok = await _service.save(next);
     if (!mounted) return;
     if (ok || _prefs != next) return;
-    setState(() => _prefs = previous);
+    setState(() => _prefs = _service.prefs);
     _notifyFailure();
   }
 

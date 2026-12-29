@@ -72,19 +72,21 @@ class NChatSettingsBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-class NChatSettingsGroup extends StatelessWidget {
-  const NChatSettingsGroup({
+class NChatSettingsSection extends StatelessWidget {
+  const NChatSettingsSection({
     super.key,
     this.label,
     required this.children,
     this.footer,
     this.dividerInset = true,
+    this.dividerIndent = _kGutter,
   });
 
   final String? label;
   final List<Widget> children;
   final String? footer;
   final bool dividerInset;
+  final double dividerIndent;
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +117,7 @@ class NChatSettingsGroup extends StatelessWidget {
                     height: 1,
                     thickness: .5,
                     color: context.appColors.hairline,
-                    indent: dividerInset ? _kGutter : 0,
+                    indent: dividerInset ? dividerIndent : 0,
                     endIndent: dividerInset ? _kGutter : 0,
                   ),
                 children[index],

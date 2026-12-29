@@ -176,7 +176,7 @@ class _CapturePreviewState extends State<CapturePreview>
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return NChatSettingsGroup(
+    return NChatSettingsSection(
       label: l.nsMediaTest,
       footer: l.nsTestHint,
       children: [

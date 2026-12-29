@@ -6,7 +6,6 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 
-import '../navigation/components.dart';
 import 'appearance_config.dart';
 import 'appearance_draft.dart';
 import 'color_picker.dart';
@@ -17,8 +16,10 @@ class EditorControls {
   final AppearanceDraft draft;
   AppLocalizations get loc => AppLocalizations.of(context);
 
-  Widget group(String title, List<Widget> children) =>
-      HubSection(title: title, children: children);
+  Widget group(String title, List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sectionGap),
+    child: NChatSettingsSection(label: title, children: children),
+  );
 
   Widget reset(String key, String title) => IconButton(
     tooltip: loc.naResetField(title),

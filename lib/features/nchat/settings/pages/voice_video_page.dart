@@ -27,7 +27,7 @@ class NChatVoiceVideoPage extends StatelessWidget {
       title: l.nsVoiceVideo,
       keys: ['cameraFacing', 'cameraQuality', 'audioOutput', ...audio.keys],
       children: [
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.ncCallVoice,
           children: [
             Preference(
@@ -43,7 +43,7 @@ class NChatVoiceVideoPage extends StatelessWidget {
             ...switches(audio),
           ],
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.ncCallVideo,
           children: [
             Preference(
@@ -65,7 +65,7 @@ class NChatVoiceVideoPage extends StatelessWidget {
         ),
         if (FirebaseBootstrap.supportsMobile) const CapturePreview(),
         if (ChatService.instance.available)
-          NChatSettingsGroup(
+          NChatSettingsSection(
             children: [
               NChatSettingsRow(
                 label: l.nchatAccountPrivacy,

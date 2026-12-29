@@ -13,6 +13,7 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 
 import '../controllers/settings.dart';
+import '../widgets/preference.dart';
 import 'appearance_config.dart';
 import 'appearance_draft.dart';
 import 'appearance_look.dart';
@@ -114,12 +115,18 @@ class _AppearancePageState extends State<NChatAppearancePage>
     setState(() => _busy = true);
     try {
       final saved = await operation();
-      if (!mounted) return;
+      if (!mounted || !_draft.ownerMatches) return;
       if (saved) {
-        AppNotification.success(loc.naSaved);
+        if (NChatSettings.instance.syncing) {
+          AppNotification.info(loc.nsOfflinePending);
+        } else {
+          AppNotification.success(loc.naSaved);
+        }
         if (close) _close();
       } else {
-        AppNotification.error(close ? loc.naSaveFailed : loc.naPartial);
+        final error = NChatSettings.instance.syncError;
+        final fallback = close ? loc.naSaveFailed : loc.naPartial;
+        AppNotification.error(error == null ? fallback : novaErrorText(loc, error, fallback: fallback));
       }
     } on FileSystemException {
       AppNotification.error(loc.naPhotoError);
@@ -304,6 +311,7 @@ class _AppearancePageState extends State<NChatAppearancePage>
       key: PageStorageKey(_tab),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       children: [
+        const NChatSettingsSync(),
         if (look.simple ||
             look.highContrast ||
             look.opaque ||

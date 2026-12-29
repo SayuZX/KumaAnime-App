@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaProfileCard;
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
+import 'package:kumaanime/features/nchat/settings/widgets/preference.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
@@ -168,6 +169,7 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
     }
 
     return [
+      const NChatSettingsSync(),
       _AccountGroup(
         title: l.ncAccountInfo,
         children: [
@@ -175,7 +177,7 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
             _AccountTile(
               icon: AppIcons.refresh,
               title: l.nchatAccountStatus,
-              detail: l.stateErrorGeneric,
+              detail: l.nsSettingsSyncFailed,
               attention: l.retry,
               onTap: widget.onRetry,
             )
@@ -208,7 +210,8 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
               title: l.ncEmail,
               detail: email,
               attention: verification,
-              onTap: () => _open('security/email'),
+              onTap: entries.containsKey('security/email')
+                  ? () => _open('security/email') : null,
             ),
           if (phone != null)
             _AccountTile(
@@ -289,7 +292,8 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
           link('support'),
         ],
       ),
-      _AccountGroup(
+      if (widget.onSignOut != null || entries.containsKey('security/delete'))
+        _AccountGroup(
         title: l.ncAccountManagement,
         children: [
           if (widget.onSignOut != null)
@@ -299,7 +303,7 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
               danger: true,
               onTap: widget.onSignOut,
             ),
-          link('security/delete', danger: true),
+          if (entries.containsKey('security/delete')) link('security/delete', danger: true),
         ],
       ),
     ];

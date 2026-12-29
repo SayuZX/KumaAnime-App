@@ -29,6 +29,7 @@ class NChatBehaviorPage extends StatelessWidget {
     final media = {
       'autoVoice': l.nsAutoVoice,
       'autoGif': l.nsAutoGif,
+      'animateStickers': l.nsAnimateStickers,
       'linkPreview': l.nsLinkPreview,
     };
     final inbox = {
@@ -59,7 +60,7 @@ class NChatBehaviorPage extends StatelessWidget {
         'quickReaction',
       ],
       children: [
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.nsCompose,
           children: [
             ...switches(writing, room: room),
@@ -73,6 +74,7 @@ class NChatBehaviorPage extends StatelessWidget {
                     label: l.nsQuickReaction,
                     value: emoji,
                     onTap: () async {
+                      final owner = settings.owner;
                       final raw = await AppDialog.input(
                         context,
                         title: l.nsQuickReaction,
@@ -80,7 +82,7 @@ class NChatBehaviorPage extends StatelessWidget {
                         initial: emoji,
                         confirmLabel: l.ncSave,
                       );
-                      if (raw == null || !context.mounted) return;
+                      if (raw == null || !context.mounted || owner != settings.owner) return;
                       if (emojiTextPresentation(raw) !=
                               EmojiTextPresentation.single ||
                           raw.trim().runes.length > 32) {
@@ -97,12 +99,12 @@ class NChatBehaviorPage extends StatelessWidget {
             ),
           ],
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.nsMedia,
           children: switches(media, room: room),
         ),
         if (room == null) ...[
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: l.ncTabChats,
             children: [
               ...switches(inbox),
@@ -117,7 +119,7 @@ class NChatBehaviorPage extends StatelessWidget {
                 ),
             ],
           ),
-          NChatSettingsGroup(
+          NChatSettingsSection(
             label: l.nsSwipeGroup,
             children: [
               for (final action in swipe.entries)

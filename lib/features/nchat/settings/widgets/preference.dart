@@ -7,6 +7,7 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 
 import '../controllers/settings.dart';
 import '../navigation/setting_anchor.dart';
+import '../security/device_protection.dart';
 import '../configuration/schema.dart';
 
 Future<bool> applySettings(
@@ -15,9 +16,53 @@ Future<bool> applySettings(
   String? room,
 }) async {
   final l = AppLocalizations.of(context);
-  final saved = await NChatSettings.instance.update(changes, room: room);
-  if (!saved) AppNotification.error(l.ncActionFailed);
+  final settings = NChatSettings.instance;
+  final owner = settings.owner;
+  final saved = await settings.update(changes, room: room);
+  if (!saved && owner == settings.owner) _notifyFailure(l, settings);
   return saved;
+}
+
+void _notifyFailure(AppLocalizations loc, NChatSettings settings) {
+  final error = settings.syncError;
+  AppNotification.error(error == null
+      ? loc.nchatAccountSaveFailed
+      : novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed));
+}
+
+class NChatSettingsSync extends StatelessWidget {
+  const NChatSettingsSync({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = NChatSettings.instance;
+    final l = AppLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        if (settings.waitingToSync && settings.syncError == null) {
+          return Semantics(
+            liveRegion: true,
+            child: NChatSettingsRow(
+              label: l.nsOfflinePending,
+              trailing: AppIconButton(
+                icon: AppIcons.refresh,
+                tooltip: l.retry,
+                onPressed: settings.resume,
+              ),
+            ),
+          );
+        }
+        return NovaSyncIndicator(
+          syncing: settings.syncing,
+          error: settings.syncError,
+          fallback: settings.canRetry ? l.nsSettingsSyncFailed :
+              settings.syncRejected ? l.nsOfflineFailed : l.nchatAccountSaveFailed,
+          onRetry: settings.canRetry ? settings.resume : null,
+        );
+      },
+    );
+  }
 }
 
 class SettingsPanel extends StatelessWidget {
@@ -54,6 +99,7 @@ class SettingsPanel extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const NChatSettingsSync(),
                   if (room != null)
                     Padding(
                       padding: const EdgeInsets.only(
@@ -71,6 +117,8 @@ class SettingsPanel extends StatelessWidget {
                   if (keys.isNotEmpty)
                     TextButton(
                       onPressed: () async {
+                        final settings = NChatSettings.instance;
+                        final owner = settings.owner;
                         if (!await AppDialog.confirm(
                               context,
                               title: l.ncResetDefault,
@@ -80,18 +128,18 @@ class SettingsPanel extends StatelessWidget {
                             ) ||
                             !context.mounted)
                           return;
-                        final ok = await NChatSettings.instance.reset(
-                          keys.where(
-                            (k) =>
-                                room == null ||
-                                PreferenceSchema.room.contains(k),
-                          ),
+                        if (owner != settings.owner) return;
+                        final ok = await settings.reset(
+                          keys.where((k) =>
+                              (k != 'hidePreview' || !DeviceProtection.instance.protected) &&
+                              (room == null || PreferenceSchema.room.contains(k))),
                           room: room,
                         );
-                        if (ok) {
+                        if (owner != settings.owner) return;
+                        if (ok && !settings.syncing) {
                           AppNotification.success(l.nchatAccountSaved);
-                        } else {
-                          AppNotification.error(l.ncActionFailed);
+                        } else if (!ok) {
+                          _notifyFailure(l, settings);
                         }
                       },
                       child: Text(
@@ -114,21 +162,36 @@ class Preference extends StatelessWidget {
     this.label, {
     this.room,
     this.options,
+    this.visibilityFlag,
     super.key,
   });
   final String id, label;
   final String? room;
   final Map<Object, String>? options;
+  final String? visibilityFlag;
 
   @override
   Widget build(BuildContext context) {
     final settings = NChatSettings.instance;
+    final protection = DeviceProtection.instance;
+    final visibility = visibilityFlag;
+    final changes = settings.changes(id);
+    Object? selected() => visibility != null && !settings.flag(visibility)
+        ? 'nobody'
+        : settings.value(id, room: room);
     return SettingsAnchor(
       id: id,
-      child: ValueListenableBuilder<int>(
-        valueListenable: settings.changes(id),
-        builder: (context, _, _) {
-          final value = settings.value(id, room: room);
+      child: ListenableBuilder(
+        listenable: visibility != null
+            ? Listenable.merge([changes, settings.changes(visibility)])
+            : id == 'hidePreview'
+            ? Listenable.merge([changes, protection])
+            : changes,
+        builder: (context, _) {
+          if (id == 'hidePreview' && protection.protected) {
+            return NChatSettingsToggle(label: label, value: true, onChanged: null);
+          }
+          final value = selected();
           final current = settings.overridden(id, room: room);
           final choices = options;
           Widget row;
@@ -144,6 +207,7 @@ class Preference extends StatelessWidget {
               label: label,
               value: choices[value],
               onTap: () async {
+                final owner = settings.owner;
                 final result = await AppBottomSheet.show<Object>(
                   context,
                   title: label,
@@ -162,8 +226,16 @@ class Preference extends StatelessWidget {
                     ),
                   ),
                 );
-                if (result != null && result != value && context.mounted)
-                  await applySettings(context, {id: result}, room: room);
+                if (result == null || result == value || !context.mounted ||
+                    owner != settings.owner) return;
+                if (selected() != value) {
+                  AppNotification.warning(AppLocalizations.of(context).nciChanged);
+                  return;
+                }
+                await applySettings(context, {
+                  id: result,
+                  if (visibility != null) visibility: result != 'nobody',
+                }, room: room);
               },
             );
           }

@@ -316,7 +316,7 @@ class _ContactInfoState extends State<_ContactInfo>
                 vertical: AppSpacing.md,
               ),
               sliver: SliverToBoxAdapter(
-                child: NChatSettingsGroup(
+                child: NChatSettingsSection(
                   children: [
                     NChatSettingsRow(
                       icon: AppIcons.userCircle02,

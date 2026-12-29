@@ -66,7 +66,7 @@ class NChatNotificationSettings extends StatelessWidget {
         'muteUntil',
       ],
       children: [
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.ncNoticeGeneral,
           children: [
             Preference('notifications', l.nsNotifications, room: room),
@@ -104,16 +104,19 @@ class NChatNotificationSettings extends StatelessWidget {
           ],
         ),
         if (room == null)
-          NChatSettingsGroup(label: l.nsCategories, children: switches(alerts)),
-        NChatSettingsGroup(
+          NChatSettingsSection(
+            label: l.nsCategories,
+            children: switches(alerts),
+          ),
+        NChatSettingsSection(
           label: l.ncNoticeMessages,
           children: switches(replies, room: room),
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.ncNoticeCalls,
           children: switches(calls, room: room),
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.ncmAudio,
           footer: l.nsChannelHint,
           children: [
@@ -142,7 +145,7 @@ class NChatNotificationSettings extends StatelessWidget {
             ),
           ],
         ),
-        NChatSettingsGroup(
+        NChatSettingsSection(
           label: l.nchatAccountPrivacy,
           footer: room == null ? l.nsPreviewExplanation : null,
           children: [
@@ -152,7 +155,7 @@ class NChatNotificationSettings extends StatelessWidget {
         ),
         ValueListenableBuilder<int>(
           valueListenable: store.changes('quietHours'),
-          builder: (context, _, _) => NChatSettingsGroup(
+          builder: (context, _, _) => NChatSettingsSection(
             label: l.tabJadwal,
             children: [
               if (room == null) Preference('doNotDisturb', l.nsDoNotDisturb),
@@ -174,11 +177,14 @@ class NChatNotificationSettings extends StatelessWidget {
                         label: e.value,
                         value: time.format(context),
                         onTap: () async {
+                          final owner = store.owner;
                           final value = await showTimePicker(
                             context: context,
                             initialTime: time,
                           );
-                          if (value != null && context.mounted) {
+                          if (value != null &&
+                              context.mounted &&
+                              owner == store.owner) {
                             await applySettings(context, {
                               e.key: value.hour * 60 + value.minute,
                             }, room: room);

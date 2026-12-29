@@ -201,7 +201,7 @@ class _ActivityState extends State<_Activity> {
       ),
       body: SpaceBody(
         child: !access
-            ? Center(child: Text(loc.ncActionFailed))
+            ? Center(child: Text(loc.novaAccessDenied))
             : Column(
                 children: [
                   if (_log)
@@ -221,20 +221,12 @@ class _ActivityState extends State<_Activity> {
                     child: StreamBuilder<NovaPage>(
                       stream: _stream,
                       builder: (context, snapshot) {
-                        if (snapshot.hasError)
-                          return Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(loc.ncActionFailed),
-                                AppButton.text(
-                                  label: loc.retry,
-                                  onPressed: () =>
-                                      setState(() => _stream = _watch()),
-                                ),
-                              ],
-                            ),
+                        if (snapshot.hasError) {
+                          return NovaErrorState(
+                            error: snapshot.error!,
+                            onRetry: () => setState(() => _stream = _watch()),
                           );
+                        }
                         final docs = snapshot.data?.docs;
                         if (docs == null)
                           return const Center(child: AppLoading());
@@ -352,7 +344,7 @@ class _ActivityState extends State<_Activity> {
                                         widget.room!.visibility);
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
-                              child: NChatSettingsGroup(
+                              child: NChatSettingsSection(
                                 children: [
                                   NovaMemberTile(
                                     member: card,
