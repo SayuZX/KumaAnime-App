@@ -28,6 +28,8 @@ Environment=NOVA_NCHAT_OUTBOX=1
 Environment=NOVA_REWARD_PROJECTION=/run/nova-nchat-rewards/rewards.sqlite
 EnvironmentFile=/etc/nova-nchat/rollout
 EnvironmentFile=-/etc/nova/updates.env
+LoadCredential=integrations.json:/etc/nova/integrations.json
+Environment=NOVA_INTEGRATIONS=1
 ReadOnlyPaths=-/var/lib/nova/updates
 LoadCredential=adc.json:/etc/nova-nchat/adc.json
 ExecStart=/usr/bin/env GOOGLE_APPLICATION_CREDENTIALS=${CREDENTIALS_DIRECTORY}/adc.json /opt/node-v24.24.0-linux-x64/bin/node --max-old-space-size=112 server/nchat.cjs
