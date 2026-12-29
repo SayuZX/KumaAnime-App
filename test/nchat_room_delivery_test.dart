@@ -97,6 +97,25 @@ void main() {
     },
   );
 
+  test('manual pause survives restart with filename, HD quality and retry identity', () {
+    final image = PendingText(
+      sender: 'me',
+      text: 'Caption',
+      type: MessageType.image,
+      reply: null,
+      replyName: '',
+      localPath: '/spool/source.jpg',
+      extras: const {'fileName': 'Evening.jpg', 'mediaQuality': 'hd'},
+    )..paused = true;
+    final restarted = PendingText.fromMap(image.toMap('home'));
+    expect(restarted.paused, isTrue);
+    expect(restarted.message.id, image.message.id);
+    expect(restarted.message.extras['fileName'], 'Evening.jpg');
+    expect(restarted.message.extras['mediaQuality'], 'hd');
+    final old = image.toMap('home')..remove('paused');
+    expect(PendingText.fromMap(old).paused, isFalse);
+  });
+
   test('an expiring reply does not persist the original message body', () {
     final reply = ChatMessage(
       id: 'private',

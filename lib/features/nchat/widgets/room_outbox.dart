@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/features/nchat/media/coordinator.dart';
 
 /// The operation ID is minted once, before any IO, and survives every retry.
 class PendingText {
@@ -18,7 +19,8 @@ class PendingText {
     this.durationMs = 0,
     this.bot = false,
     Map<String, dynamic> extras = const {},
-  }) : message = ChatMessage(
+  }) : paused = false,
+       message = ChatMessage(
          id: newId(),
          senderId: sender,
          text: text,
@@ -52,6 +54,7 @@ class PendingText {
       durationMs = data['duration'] as int,
       bot = data['bot'] == true,
       uploaded = data['uploaded'] as String,
+      paused = data['paused'] == true,
       failed = data['failed'] == true,
       error = data['error'] as String?;
 
@@ -75,6 +78,7 @@ class PendingText {
     'duration': durationMs,
     'bot': bot,
     'uploaded': uploaded,
+    'paused': paused,
     'failed': failed,
     'error': error,
   };
@@ -90,6 +94,8 @@ class PendingText {
   bool failed = false;
   bool saving = true;
   bool waiting = false;
+  bool paused;
+  final phase = ValueNotifier(TransferPhase.queued);
   bool submitting = false;
   String? error;
   String? serverId;

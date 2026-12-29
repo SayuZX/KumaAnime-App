@@ -10,10 +10,8 @@ import 'package:video_compress/video_compress.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
-import 'package:kumaanime/core/app/appsScriptClient.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeKeys.dart';
-import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/core/social/imageCompressor.dart';
 
@@ -151,68 +149,6 @@ class MediaUploadService {
     final file = File(localPath);
     if (!await file.exists()) return null;
     return file.readAsBytes();
-  }
-
-  static Future<SupportUpload> uploadSupport(
-    String conversationId,
-    String localPath, {
-    required String clientUploadId,
-    required ChatMediaKind kind,
-    String? fileName,
-  }) async {
-    if (conversationId.isEmpty || clientUploadId.isEmpty) {
-      throw const SupportChatException('invalid-argument', 'invalid_upload');
-    }
-    final file = File(localPath);
-    Uint8List bytes;
-    try {
-      if (!await file.exists()) {
-        throw const SupportChatException('not-found', 'file_missing');
-      }
-      if (kind != ChatMediaKind.image && await file.length() > kind.maxBytes) {
-        throw const SupportChatException('invalid-argument', 'file_too_large');
-      }
-      final prepared = kind == ChatMediaKind.image
-          ? await _imageBytes(localPath)
-          : await file.readAsBytes();
-      if (prepared == null || prepared.isEmpty) {
-        throw const SupportChatException('invalid-argument', 'empty_file');
-      }
-      bytes = prepared;
-    } on SupportChatException {
-      rethrow;
-    } catch (error) {
-      throw SupportChatException('unavailable', 'file_read_failed: $error');
-    }
-    if (bytes.length > kind.maxBytes) {
-      throw const SupportChatException('invalid-argument', 'file_too_large');
-    }
-
-    var name = (fileName ?? localPath.replaceAll('\\', '/').split('/').last)
-        .trim();
-    var mimeType = _contentTypeFor(kind, name);
-    if (kind == ChatMediaKind.image) {
-      final (mime, extension) = _supportImageFormat(bytes);
-      mimeType = mime;
-      final dot = name.lastIndexOf('.');
-      name = '${dot > 0 ? name.substring(0, dot) : name}.$extension';
-    } else if (kind == ChatMediaKind.audio &&
-        name.toLowerCase().endsWith('.mp3')) {
-      mimeType = 'audio/mpeg';
-    }
-    return SupportChatService.instance.upload(
-      conversationId,
-      clientUploadId: clientUploadId,
-      type: switch (kind) {
-        ChatMediaKind.image => MessageType.image,
-        ChatMediaKind.video => MessageType.video,
-        ChatMediaKind.audio => MessageType.audio,
-        ChatMediaKind.document => MessageType.file,
-      },
-      name: name,
-      mimeType: mimeType,
-      data: base64Encode(bytes),
-    );
   }
 
   static (String, String) _supportImageFormat(Uint8List bytes) {
@@ -355,16 +291,6 @@ class MediaUploadService {
       );
       if (!transfer.cancelled && !result.ok) {
         result = await _uploadCloudinary(
-          source,
-          fileName: fileName,
-          contentType: mime,
-          kind: kind,
-          convId: convId,
-          transfer: transfer,
-        );
-      }
-      if (!transfer.cancelled && !result.ok) {
-        result = await _uploadDriveFallback(
           source,
           fileName: fileName,
           contentType: mime,
@@ -572,63 +498,6 @@ class MediaUploadService {
     }
   }
 
-  static Future<MediaUploadResult> _uploadDriveFallback(
-    _UploadSource source, {
-    _UploadTransfer? transfer,
-    required String fileName,
-    required String contentType,
-    required ChatMediaKind kind,
-    required String convId,
-  }) async {
-    final endpoint = RuntimeKeys.driveUploadUrl;
-    final token = RuntimeKeys.driveUploadToken;
-    if (endpoint.isEmpty || token.isEmpty) {
-      return const MediaUploadResult.failure('drive-not-configured');
-    }
-
-    try {
-      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
-      if (transfer?.cancelled == true) return _cancelled;
-      final data = await source.stream().transform(base64.encoder).join();
-      if (transfer?.cancelled == true) return _cancelled;
-      final response = await AppsScriptClient.postJson(
-        endpoint,
-        {
-          'token': token,
-          'idToken': idToken,
-          'name': fileName,
-          'mimeType': contentType,
-          'folder': convId == 'avatars'
-              ? 'avatars'
-              : 'chat_media/$convId/${kind.folder}',
-          'data': data,
-        },
-        timeout: const Duration(seconds: 60),
-        client: transfer,
-      );
-      final raw = response.body.trim();
-      Map<String, dynamic>? body;
-      try {
-        final decoded = raw.isEmpty ? null : jsonDecode(raw);
-        if (decoded is Map) body = Map<String, dynamic>.from(decoded);
-      } catch (_) {}
-      if (response.statusCode < 200 || response.statusCode > 299) {
-        return MediaUploadResult.failure(
-          'drive-${response.statusCode}',
-          body?['error']?.toString() ?? raw,
-        );
-      }
-      final url = body?['url']?.toString();
-      if (url == null || !_validResult(url)) {
-        return const MediaUploadResult.failure('drive-no-url');
-      }
-      return MediaUploadResult.success(url);
-    } catch (error) {
-      Logs.messages.log('drive upload failed: $error');
-      return MediaUploadResult.failure('drive-failed', error.toString());
-    }
-  }
-
   static bool _validResult(String value) {
     final uri = Uri.tryParse(value);
     return uri != null &&
@@ -636,14 +505,6 @@ class MediaUploadService {
         uri.host.isNotEmpty &&
         uri.userInfo.isEmpty &&
         uri.port == 443;
-  }
-
-  static Future<String?> uploadChatImage(
-    String convId,
-    String localPath,
-  ) async {
-    final result = await upload(convId, localPath);
-    return result.url;
   }
 
   static Future<MediaUploadResult> uploadAvatar(String localPath) async {
@@ -690,21 +551,9 @@ class MediaUploadService {
     );
     if (cloudinaryResult.ok) return cloudinaryResult;
 
-    final driveResult = await _uploadDriveFallback(
-      source,
-      fileName: fileName,
-      contentType: 'image/jpeg',
-      kind: ChatMediaKind.image,
-      convId: 'avatars',
-    );
-    if (driveResult.ok) return driveResult;
-    Logs.app.log(
-      'avatar upload failed: ${cloudinaryResult.summary}; ${driveResult.summary}',
-    );
     return MediaUploadResult.failure(
       'avatar-upload-failed',
-      '${cloudinaryResult.detail ?? cloudinaryResult.code}; '
-          '${driveResult.detail ?? driveResult.code}',
+      cloudinaryResult.code,
     );
   }
 }

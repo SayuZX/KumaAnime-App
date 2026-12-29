@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
-import 'package:kumaanime/core/messages/mediaUploadService.dart';
+import 'package:kumaanime/features/nchat/media/coordinator.dart';
+import 'package:kumaanime/features/nchat/media/local_media.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/monetization/verifiedClaimService.dart';
@@ -14,8 +17,8 @@ import 'package:path_provider/path_provider.dart';
 
 typedef _Scope = ({String owner, String room});
 
-/// One FIFO writer per room, independent of any route. The upload URL is
-/// checkpointed before sending, so retrying a lost ACK reuses both IDs.
+/// A room owns a persistent FIFO. The client ID binds every encrypted chunk,
+/// attachment and message retry, including a lost publication response.
 class RoomDelivery {
   RoomDelivery._();
   static final instance = RoomDelivery._();
@@ -55,8 +58,18 @@ class RoomDelivery {
           for (final row in store.values.whereType<Map>()) {
             if ((row['body'] as Map)['senderId'] != owner) continue;
             final restored = PendingText.fromMap(row)..saving = false;
+            if (restored.paused) restored.phase.value = TransferPhase.paused;
             box(owner, row['room'] as String).stage(restored);
           }
+          final protected = {
+            for (final entry in _boxes.entries.where(
+              (e) => e.key.owner == owner,
+            ))
+              for (final item in entry.value.snapshot)
+                if (item.localPath.isNotEmpty)
+                  attachmentId(owner, entry.key.room, item.message.id),
+          };
+          unawaited(_sweep(owner, protected));
           _restored = owner;
         }
       } on HiveError catch (error) {
@@ -70,6 +83,21 @@ class RoomDelivery {
     for (final scope in _boxes.keys.where((k) => k.owner == owner).toList()) {
       _retry.remove(scope)?.cancel();
       unawaited(_drain(scope));
+    }
+  }
+
+  Future<void> _sweep(String owner, Set<String> protected) async {
+    try {
+      final vault = await LocalMedia.open(owner);
+      if (_chat.uid == owner) await vault.sweepStaging(protectedIds: protected);
+    } on FileSystemException {
+      Logs.messages.log('Private media storage unavailable');
+    } on HiveError {
+      Logs.messages.log('Private media index unavailable');
+    } on PlatformException {
+      Logs.messages.log('Private media directory unavailable');
+    } on MissingPluginException {
+      Logs.messages.log('Private media directory unavailable');
     }
   }
 
@@ -97,20 +125,34 @@ class RoomDelivery {
       final store = await _storage();
       if (item.localPath.isNotEmpty) {
         final root = await getApplicationSupportDirectory();
-        final dir = await Directory('${root.path}/nchat_outbox')
+        final id = attachmentId(owner, room, item.message.id);
+        final dir = await Directory('${root.path}/nchat_outbox/$id')
             .create(recursive: true);
+        if (await FileSystemEntity.isLink(dir.path) ||
+            await FileSystemEntity.isLink(dir.parent.path))
+          throw const FileSystemException('Invalid outbox directory');
         final suffix =
             RegExp(r'\.[a-zA-Z0-9]{1,10}$')
                 .firstMatch(item.localPath)
                 ?.group(0) ??
             '';
-        final path = '${dir.path}/${item.message.id}$suffix';
+        final path = '${dir.path}/source$suffix';
         if (item.localPath != path) {
-          await File(item.localPath).copy(path);
-          item.localPath = path;
+          final tmp = File('$path.partial');
+          if (await FileSystemEntity.isLink(tmp.path) ||
+              await FileSystemEntity.isLink(path))
+            throw const FileSystemException('Invalid outbox path');
+          try {
+            await File(item.localPath).openRead().pipe(tmp.openWrite());
+            await tmp.rename(path);
+            item.localPath = path;
+          } finally {
+            if (await tmp.exists()) await tmp.delete();
+          }
         }
       }
       await store.put(item.message.id, item.toMap(room));
+      if (item.localPath.isNotEmpty) await store.flush();
       item.saving = false;
       if (!identical(queue, _boxes[scope])) {
         if (_chat.uid == owner) {
@@ -135,6 +177,37 @@ class RoomDelivery {
     return false;
   }
 
+  Future<void> pause(String room, PendingText item) async {
+    final owner = item.message.senderId;
+    final queue = _boxes[(owner: owner, room: room)];
+    if (owner != _chat.uid ||
+        queue == null ||
+        !queue.contains(item) ||
+        item.submitting ||
+        item.saving ||
+        item.serverId != null ||
+        item.paused)
+      return;
+    item.paused = true;
+    item.cancellation?.complete();
+    item.cancellation = null;
+    item.phase.value = TransferPhase.paused;
+    item.waiting = false;
+    item.saving = true;
+    try {
+      await (await _storage()).put(item.message.id, item.toMap(room));
+    } on HiveError {
+      item.failed = true;
+      item.error = 'storage';
+    } on FileSystemException {
+      item.failed = true;
+      item.error = 'storage';
+    } finally {
+      item.saving = false;
+      queue.changed(item);
+    }
+  }
+
   Future<void> retry(String room, PendingText item) async {
     final scope = (owner: item.message.senderId, room: room);
     if (_chat.uid != scope.owner ||
@@ -143,7 +216,9 @@ class RoomDelivery {
         item.saving)
       return;
     final failedWrite = item.error == 'storage';
-    final previousFailure = item.failed;
+    final previousFailure = item.failed || item.paused;
+    item.paused = false;
+    item.phase.value = TransferPhase.queued;
     item.failed = false;
     item.waiting = false;
     item.error = null;
@@ -178,28 +253,96 @@ class RoomDelivery {
     if (queue == null || !queue.contains(item)) return;
     item.cancellation?.complete();
     item.cancellation = null;
+    item.phase.value = TransferPhase.cancelled;
     queue.discard(item);
-    await _forget(item);
+    if (item.localPath.isNotEmpty && item.uploaded.isEmpty) {
+      try {
+        await MediaCoordinator.instance.discard(
+          scope.owner,
+          room,
+          item.message.id,
+        );
+      } on NovaMemberException catch (error) {
+        Logs.messages.log('Media cancellation pending: ${error.code}');
+      }
+    }
+    await _forget(item, room);
     if (queue.length == 0) _retry.remove(scope)?.cancel();
     unawaited(_drain(scope));
   }
 
   void acknowledge(RoomOutbox queue, List<ChatMessage> rows) {
-    for (final item in queue.acknowledge(rows)) {
-      if (item.serverId == null) unawaited(_forget(item));
+    final matched = queue.acknowledge(rows);
+    if (matched.isEmpty) return;
+    final scope = _boxes.entries
+        .where((e) => identical(e.value, queue))
+        .firstOrNull
+        ?.key;
+    for (final item in matched) {
+      if (item.serverId != null) continue;
+      if (item.localPath.isEmpty || item.uploaded.isNotEmpty) {
+        unawaited(_forget(item, scope?.room));
+        continue;
+      }
+      if (scope == null) continue;
+      final id = attachmentId(scope.owner, scope.room, item.message.id);
+      final row = rows
+          .where(
+            (r) =>
+                r.senderId == scope.owner &&
+                r.extras['clientMessageId'] == item.message.id &&
+                mediaIdOf(r.mediaUrl) == id,
+          )
+          .firstOrNull;
+      if (row != null) unawaited(_published(scope, item, id, row.id));
     }
   }
 
-  Future<void> _forget(PendingText item) async {
+  Future<void> _published(
+    _Scope scope,
+    PendingText item,
+    String id,
+    String messageId,
+  ) async {
+    try {
+      final vault = await LocalMedia.open(scope.owner);
+      await vault.published(id, messageId);
+      if (item.serverId != null) return;
+      item.serverId = messageId;
+      await _forget(item, scope.room);
+      await vault.clearStaging(id);
+    } on HiveError {
+      Logs.messages.log('Outbox acknowledgement pending');
+    } on FileSystemException {
+      Logs.messages.log('Outbox acknowledgement pending');
+    } on PlatformException {
+      Logs.messages.log('Outbox acknowledgement pending');
+    }
+  }
+
+  Future<void> _forget(PendingText item, String? room) async {
     try {
       final store = await _storage();
       await store.delete(item.message.id);
       if (item.localPath.isNotEmpty) {
         final file = File(item.localPath);
-        if (file.parent.path.endsWith('/nchat_outbox') &&
-            file.uri.pathSegments.last.startsWith(item.message.id) &&
+        final root = await getApplicationSupportDirectory();
+        final parent = '${root.path}/nchat_outbox';
+        final legacy =
+            file.parent.path == parent &&
+            file.uri.pathSegments.last.startsWith(item.message.id);
+        final scoped =
+            room != null &&
+            file.parent.path ==
+                '$parent/${attachmentId(item.message.senderId, room, item.message.id)}' &&
+            RegExp(r'^source(?:\.[A-Za-z0-9]{1,10})?$')
+                .hasMatch(file.uri.pathSegments.last);
+        if ((legacy || scoped) &&
+            !await FileSystemEntity.isLink(parent) &&
+            !await FileSystemEntity.isLink(file.parent.path) &&
             await file.exists()) {
           await file.delete();
+          if (scoped) await file.parent.delete();
         }
       }
     } on HiveError catch (error) {
@@ -217,63 +360,53 @@ class RoomDelivery {
     try {
       while (active()) {
         final item = queue.snapshot.reversed
-            .where((i) => !i.failed && i.serverId == null)
+            .where((i) => !i.failed && !i.paused && i.serverId == null)
             .firstOrNull;
         if (item == null || item.saving) break;
         item.waiting = false;
         try {
-          final store = await _storage();
           if (!active() || !queue.contains(item)) continue;
           if (item.reply?.isExpired == true)
             throw const NovaMemberException(
               'failed-precondition',
               'message_removed',
             );
+          String? id;
           if (item.localPath.isNotEmpty && item.uploaded.isEmpty) {
             final cancel = item.cancellation = Completer<void>();
             item.progress.value = null;
             queue.changed(item);
-            final result = await MediaUploadService.upload(
-              scope.room,
-              item.localPath,
-              kind: switch (item.message.type) {
-                MessageType.image => ChatMediaKind.image,
-                MessageType.audio => ChatMediaKind.audio,
-                MessageType.video => ChatMediaKind.video,
-                _ => ChatMediaKind.document,
-              },
+            id = await MediaCoordinator.instance.send(
+              room: scope.room,
+              message: item.message,
+              source: File(item.localPath),
               original: item.original,
-              cancel: cancel.future,
-              onProgress: (value) {
-                if (!cancel.isCompleted)
-                  item.progress.value = value.clamp(0.0, 1.0);
+              active: () => active() && !cancel.isCompleted && !item.paused,
+              phase: (value) {
+                if (cancel.isCompleted) return;
+                item.phase.value = value;
+                item.progress.value = null;
+                if (value == TransferPhase.queued) {
+                  item.submitting = true;
+                  queue.changed(item);
+                }
+              },
+              progress: (value) {
+                if (!cancel.isCompleted) item.progress.value = value;
               },
             );
-            item.cancellation = null;
-            if (!active() || !queue.contains(item)) continue;
-            if (!result.ok)
-              throw NovaMemberException(
-                result.code == 'media-upload-failed'
-                    ? 'unavailable'
-                    : 'invalid-argument',
-                result.code ?? 'upload_failed',
-              );
-            item.uploaded = result.url!;
+          } else {
+            item.submitting = true;
+            queue.changed(item);
+            id = await _submit(scope.room, item);
           }
-          item.submitting = true;
-          if (item.uploaded.isNotEmpty)
-            await store.put(item.message.id, item.toMap(scope.room));
-          if (!active() || !queue.contains(item)) continue;
-          queue.changed(item);
-          final id = await _submit(scope.room, item);
           if (id == null || id.isEmpty)
             throw const NovaMemberException('invalid-argument', 'empty');
+          final acknowledged = item.serverId != null;
           item.serverId = id;
           _attempt.remove(scope);
-          if (queue.contains(item)) {
-            await _forget(item);
-            if (!queue.observed) queue.discard(item);
-          }
+          if (!acknowledged) await _forget(item, scope.room);
+          if (!queue.observed) queue.discard(item);
           if (item.bot && active()) {
             unawaited(_botCommand(scope.room, id));
           }
@@ -282,10 +415,26 @@ class RoomDelivery {
           item.failed = true;
           Logs.messages.log('Outbox write failed: ${error.runtimeType}');
         } on Exception catch (error) {
-          if (!active() || !queue.contains(item)) continue;
-          item.error = error is NovaMemberException ? error.message : null;
-          item.waiting = transient(error);
+          if (!active() || !queue.contains(item) || item.paused) continue;
+          if (error is NovaMemberException &&
+              error.code == 'cancelled' &&
+              item.cancellation?.isCompleted == true)
+            continue;
+          item.error = error is NovaMemberException
+              ? error.message
+              : error is FileSystemException
+              ? 'storage'
+              : null;
+          item.waiting =
+              transient(error) ||
+              error is NovaMemberException &&
+                  error.code == 'resource-exhausted' &&
+                  error.message != 'storage' &&
+                  error.message != 'message_rate';
           item.failed = !item.waiting;
+          item.phase.value = item.waiting
+              ? TransferPhase.queued
+              : TransferPhase.failed;
           if (item.waiting) {
             final attempt = _attempt.update(
               scope,

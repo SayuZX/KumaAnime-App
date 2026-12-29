@@ -4,7 +4,9 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
-import 'package:kumaanime/core/messages/mediaUploadService.dart';
+import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
+import 'package:kumaanime/features/nchat/media/camera.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/nchatService.dart';
@@ -450,15 +452,9 @@ class _InboxPaneState extends State<_InboxPane> {
     }
     _inbox.searchFocus.unfocus();
     setState(() => _busy = true);
+    XFile? shot;
     try {
-      final shot = await ImagePicker().pickImage(
-        source: ImageSource.camera,
-        imageQuality: _settings.flag('dataSaver')
-            ? 65
-            : _settings.flag('compressImages')
-            ? 90
-            : 100,
-      );
+      shot = await ImagePicker().pickImage(source: ImageSource.camera);
       if (shot == null || !_current) return;
       final convId = await AppBottomSheet.show<String>(
         context,
@@ -479,18 +475,29 @@ class _InboxPaneState extends State<_InboxPane> {
         ),
       );
       if (convId == null || !_current) return;
-      final url = await MediaUploadService.uploadChatImage(convId, shot.path);
+      final saved = await RoomDelivery.instance.enqueue(
+        convId,
+        PendingText(
+          sender: _inbox.uid,
+          text: '',
+          reply: null,
+          replyName: '',
+          type: MessageType.image,
+          localPath: shot.path,
+          extras: {'fileName': shot.name},
+        ),
+      );
       if (!_current) return;
-      if (url == null) {
-        AppNotification.error(loc.msgUploadFailed);
-        return;
+      if (saved) {
+        AppNotification.info(loc.nxPending);
+      } else {
+        AppNotification.error(loc.roomStorageFailed);
       }
-      await _chat.sendMedia(convId, MessageType.image, url);
-      if (_current) AppNotification.success(loc.msgForwarded);
     } catch (error) {
-      Logs.messages.log('camera share failed: $error');
+      Logs.messages.log('Camera share failed: ${error.runtimeType}');
       if (_current) AppNotification.error(loc.msgSendFailed);
     } finally {
+      if (shot != null) await discardCameraShot(shot.path);
       if (_current) setState(() => _busy = false);
     }
   }
