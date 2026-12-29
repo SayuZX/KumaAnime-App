@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:hive/hive.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,6 +17,7 @@ int logicalBytes(Object? value) => switch (value) {
   String s => frameBytes(s),
   bool _ => 1,
   num _ || DateTime _ => 8,
+  TypedData data => data.lengthInBytes,
   List list => list.fold<int>(0, (total, v) => total + logicalBytes(v)),
   Map map => map.entries.fold<int>(
     0,
@@ -50,8 +52,34 @@ String? roomForKey(String key, String uid, {Object? row}) {
 int fileBytes(Iterable<CacheFile> files) =>
     files.fold(0, (sum, item) => sum + item.size);
 
+/// A single measured selection. Do not add newly downloaded files between the
+/// confirmation sheet and deletion, even if they are in a selected category.
+class StorageCleanup {
+  StorageCleanup(Iterable<CacheFile> candidates, bool Function(String) active) {
+    for (final file in candidates) {
+      final category = file.category;
+      if (file.size <= 0 || !category.removable || active(file.record.id)) {
+        continue;
+      }
+      files.add(file);
+      bytes[category] = (bytes[category] ?? 0) + file.size;
+    }
+  }
+
+  final files = <CacheFile>[];
+  final bytes = <CacheCategory, int>{};
+  int get total => bytes.values.fold(0, (a, b) => a + b);
+
+  int selectedBytes(Set<CacheCategory> selection) =>
+      selection.fold(0, (sum, category) => sum + (bytes[category] ?? 0));
+}
+
 class StorageReport {
-  StorageReport(this.uid, this.room, this.files, this.available);
+  StorageReport(this.uid, this.room, this.files, this.available) {
+    for (final file in files) {
+      _add(file.category, file.size, file.record.room);
+    }
+  }
   final String uid;
   final String? room;
   final List<CacheFile> files;
@@ -72,15 +100,18 @@ class StorageReport {
       await NChatUsage.instance.availableSpace(),
     );
     if (uid != storageOwner) throw const FileSystemException('Account changed');
-    for (final file in result.files) {
-      result._add(file.category, file.size, file.record.room);
-    }
     await result._readHive(cache);
     await result._wallpapers();
     if (room == null) await result._sharedCosmetics();
     if (uid != storageOwner) throw const FileSystemException('Account changed');
     await result._history(cache.box);
+    if (uid != storageOwner) throw const FileSystemException('Account changed');
     return result;
+  }
+
+  Future<int> clear(List<CacheFile> selected) async {
+    if (uid != storageOwner) return 0;
+    return NChatDownloads.instance.remove(uid, selected, room: room);
   }
 
   void _add(CacheCategory category, int size, [String? scope]) {

@@ -137,6 +137,7 @@ class _NChatDataPageState extends State<NChatDataPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         NovaSettingsCard(
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -159,7 +160,7 @@ class _NChatDataPageState extends State<NChatDataPage> {
                 style: AppTypography.display,
               ),
               const SizedBox(height: AppSpacing.md),
-              NChatStorageIndicator(
+              NovaStorageIndicator(
                 parts: [(up, AppTokens.iris), (down, AppTokens.sky)],
               ),
               const SizedBox(height: AppSpacing.sm),

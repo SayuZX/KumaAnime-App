@@ -3,12 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:hive/hive.dart';
-import 'package:kumaanime/features/content/downloads/downloads.dart'
-    show NovaDownloadStorageTile;
-import 'package:kumaanime/core/design_system/design_system.dart'
-    show NovaSettingsCard;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/content/downloads/downloads.dart'
+    show NovaDownloadStorageTile;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
@@ -23,9 +21,10 @@ import 'downloads.dart';
 import 'inventory.dart';
 import 'media_policy.dart';
 
-export 'controls.dart' show NChatStorageIndicator;
+export 'controls.dart' show NovaStorageIndicator;
 
 part 'storage_lists.dart';
+part 'storage_overview.dart';
 
 class NChatStoragePage extends StatefulWidget {
   const NChatStoragePage({super.key, this.room});
@@ -35,80 +34,10 @@ class NChatStoragePage extends StatefulWidget {
   State<NChatStoragePage> createState() => _NChatStoragePageState();
 }
 
-extension _CacheLabel on CacheCategory {
-  String title(AppLocalizations l) => switch (this) {
-    CacheCategory.images => l.nstoreImages,
-    CacheCategory.videos => l.nstoreVideos,
-    CacheCategory.audio => l.nstoreAudio,
-    CacheCategory.voice => l.nstoreVoice,
-    CacheCategory.documents => l.nstoreDocuments,
-    CacheCategory.stickers => l.nstoreStickers,
-    CacheCategory.thumbnails => l.nstoreThumbnails,
-    CacheCategory.temporary => l.nstoreTemp,
-    CacheCategory.wallpapers => l.nstoreWallpapers,
-    CacheCategory.database => l.nstoreDatabase,
-  };
-
-  Color get color => switch (this) {
-    CacheCategory.images => AppTokens.sky,
-    CacheCategory.videos => AppTokens.iris,
-    CacheCategory.audio => AppTokens.peach,
-    CacheCategory.voice => AppTokens.success,
-    CacheCategory.documents => NChatTokens.accent,
-    CacheCategory.stickers => AppTokens.warning,
-    CacheCategory.thumbnails => AppTokens.accentBorder,
-    CacheCategory.temporary => AppTokens.danger,
-    CacheCategory.wallpapers => AppTokens.textSub,
-    CacheCategory.database => AppTokens.strokeStrong,
-  };
-}
-
-Future<bool> _confirmFiles(
-  BuildContext context,
-  StorageReport report,
-  List<CacheFile> files,
-) async {
-  final loc = AppLocalizations.of(context);
-  if (storageOwner != report.uid || files.isEmpty) return false;
-  final label = formatTraffic(context, fileBytes(files));
-  final approved = await AppDialog.confirm(
-    context,
-    title: loc.nstoreConfirm(label),
-    body: report.room == null ? loc.nstoreClearAccount : loc.nstoreClearRoom,
-    confirmLabel: loc.nstoreClear,
-    danger: true,
-  );
-  if (!approved || !context.mounted || storageOwner != report.uid) return false;
-  try {
-    final freed = await NChatDownloads.instance.remove(
-      report.uid,
-      files,
-      room: report.room,
-    );
-    if (context.mounted) {
-      if (freed == 0) {
-        AppNotification.info(loc.nstoreSkipped);
-      } else {
-        AppNotification.success(loc.nstoreFreed(formatTraffic(context, freed)));
-      }
-    }
-    return true;
-  } on FileSystemException {
-    AppNotification.error(loc.stateErrorGeneric);
-  } on HiveError {
-    AppNotification.error(loc.stateErrorGeneric);
-  } on PlatformException {
-    AppNotification.error(loc.stateErrorGeneric);
-  }
-  return false;
-}
-
 class _NChatStoragePageState extends State<NChatStoragePage> {
   final String? _owner = storageOwner;
-  final _selection = <CacheCategory>{};
   final _manager = NChatDownloads.instance;
   late Future<StorageReport> _report;
-  bool _clearing = false;
   Timer? _refresh;
 
   @override
@@ -121,10 +50,7 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
   @override
   void didUpdateWidget(NChatStoragePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.room != widget.room) {
-      _selection.clear();
-      _reload();
-    }
+    if (oldWidget.room != widget.room) _reload();
   }
 
   @override
@@ -135,12 +61,12 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
   }
 
   void _changed() {
-    if (_owner != storageOwner) {
-      setState(() {});
-      return;
-    }
+    // Invalidate eligibility immediately; only the disk scan is debounced.
+    setState(() {});
     _refresh?.cancel();
-    _refresh = Timer(const Duration(milliseconds: 600), _reload);
+    if (_owner != null && _owner == storageOwner) {
+      _refresh = Timer(const Duration(milliseconds: 600), _reload);
+    }
   }
 
   void _reload() {
@@ -149,17 +75,60 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
     setState(() => _report = StorageReport.load(_owner, widget.room));
   }
 
-  Future<void> _clear(StorageReport report, List<CacheFile> files) async {
-    if (_clearing || files.isEmpty) return;
-    setState(() => _clearing = true);
-    final changed = await _confirmFiles(context, report, files);
-    if (!mounted) return;
-    setState(() {
-      _clearing = false;
-      if (changed) _selection.clear();
-    });
-    _reload();
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    if (_owner == null || storageOwner != _owner) {
+      return _StorageScaffold(
+        room: widget.room,
+        child: Center(child: NovaFeedback(message: loc.nstoreAccount)),
+      );
+    }
+    return FutureBuilder<StorageReport>(
+      future: _report,
+      builder: (context, snapshot) {
+        final waiting = snapshot.connectionState != ConnectionState.done;
+        final report = snapshot.data;
+        if (report != null && report.room == widget.room) {
+          return NChatStorageView(
+            key: ValueKey((report.uid, report.room)),
+            report: report,
+            refreshing: waiting,
+            onRemove: report.clear,
+            onRefresh: _reload,
+          );
+        }
+        return _StorageScaffold(
+          room: widget.room,
+          onRefresh: waiting ? null : _reload,
+          child: Center(
+            child: !waiting && snapshot.hasError
+                ? NovaFeedback(
+                    message: loc.stateErrorGeneric,
+                    error: true,
+                    actionLabel: loc.retry,
+                    onAction: _reload,
+                  )
+                : const AppLoading(),
+          ),
+        );
+      },
+    );
   }
+}
+
+class _StorageScaffold extends StatelessWidget {
+  const _StorageScaffold({
+    required this.room,
+    required this.child,
+    this.onRefresh,
+    this.refreshing = false,
+  });
+
+  final String? room;
+  final Widget child;
+  final VoidCallback? onRefresh;
+  final bool refreshing;
 
   @override
   Widget build(BuildContext context) {
@@ -167,236 +136,222 @@ class _NChatStoragePageState extends State<NChatStoragePage> {
     return Scaffold(
       backgroundColor: context.appColors.background,
       appBar: FluentAppBar(
-        title: widget.room == null ? loc.nstoreStorage : loc.nstoreChatStorage,
+        title: room == null ? loc.nstoreStorage : loc.nstoreChatStorage,
         actions: [
-          AppIconButton(
-            icon: AppIcons.refresh,
-            tooltip: loc.nstoreRefresh,
-            onPressed: _clearing || _owner == null ? null : _reload,
-          ),
+          if (refreshing)
+            Semantics(
+              label: loc.nstoreRefresh,
+              child: const SizedBox.square(
+                dimension: AppSpacing.touchTarget,
+                child: Center(child: AppLoading(size: AppIconSize.md)),
+              ),
+            )
+          else
+            AppIconButton(
+              icon: AppIcons.refresh,
+              tooltip: loc.nstoreRefresh,
+              onPressed: onRefresh,
+            ),
         ],
       ),
-      body: _owner == null || storageOwner != _owner
-          ? Center(child: Text(loc.nstoreAccount))
-          : FutureBuilder<StorageReport>(
-              future: _report,
-              builder: (context, snapshot) {
-                if (snapshot.hasError)
-                  return Center(
-                    child: TextButton(
-                      onPressed: _reload,
-                      child: Text('${loc.stateErrorGeneric} · ${loc.retry}'),
-                    ),
-                  );
-                final report = snapshot.data;
-                if (report == null || report.room != widget.room)
-                  return const Center(child: AppLoading());
-                return _body(report, loc);
-              },
-            ),
-    );
-  }
-
-  Widget _body(StorageReport report, AppLocalizations loc) {
-    final removable = report.files
-        .where((f) => !_manager.active(f.record.id))
-        .toList(growable: false);
-    final selected = removable
-        .where((f) => _selection.contains(f.category))
-        .toList(growable: false);
-    final eligible = removable.map((e) => e.category).toSet();
-    final name = report.names[widget.room];
-    return UsageBody(
-      children: [
-        NovaSettingsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                name ??
-                    (widget.room == null
-                        ? loc.nstoreTotalStorage
-                        : loc.nstoreChatStorage),
-                style: AppTypography.bodySub,
-              ),
-              Text(
-                formatTraffic(context, report.total),
-                style: AppTypography.display,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              NChatStorageIndicator(
-                parts: [
-                  for (final c in CacheCategory.values)
-                    (report.bytes[c] ?? 0, c.color),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              if (report.available case final space?)
-                Text(
-                  loc.nstoreFree(formatTraffic(context, space)),
-                  style: AppTypography.bodySub,
-                ),
-              Text(
-                loc.nstoreReclaim(formatTraffic(context, fileBytes(removable))),
-                style: AppTypography.bodyStrong,
-              ),
-            ],
-          ),
-        ),
-        if (widget.room == null) const NovaDownloadStorageTile(),
-        UsageSection(loc.nstoreLocal, [
-          for (final c in CacheCategory.values)
-            if (c.removable)
-              _CategoryTile(
-                label: c.title(loc),
-                amount: report.bytes[c] ?? 0,
-                color: c.color,
-                selected: _selection.contains(c) && eligible.contains(c),
-                onChanged: !eligible.contains(c) || _clearing
-                    ? null
-                    : (next) => setState(() {
-                        if (next) {
-                          _selection.add(c);
-                        } else {
-                          _selection.remove(c);
-                        }
-                      }),
-              ),
-          NChatSettingsAction(
-            label: loc.nstoreClearSelected,
-            icon: AppIcons.delete02,
-            badge: formatTraffic(context, fileBytes(selected)),
-            destructive: true,
-            onTap: selected.isEmpty || _clearing
-                ? null
-                : () => _clear(report, selected),
-          ),
-          SettingsAnchor(
-            id: 'clearCache',
-            child: NChatSettingsAction(
-              label: loc.nstoreClearAll,
-              busy: _clearing,
-              destructive: true,
-              badge: formatTraffic(context, fileBytes(removable)),
-              onTap: removable.isEmpty || _clearing
-                  ? null
-                  : () => _clear(report, removable),
-            ),
-          ),
-        ], note: loc.nstoreKeep),
-        UsageSection(loc.nstoreProtected, [
-          for (final c in CacheCategory.values)
-            if (!c.removable)
-              _CategoryTile(
-                label: c.title(loc),
-                amount: report.bytes[c] ?? 0,
-                color: c.color,
-              ),
-          if (widget.room == null)
-            NChatSettingsRow(
-              label: '${loc.nstoreDecorations} · ${loc.nstoreShared}',
-              value: formatTraffic(context, report.sharedDecorations),
-            ),
-        ], note: loc.nstoreStorageScope),
-        UsageSection(loc.nstoreManage, [
-          for (final mode in _View.values)
-            if (widget.room == null || mode != _View.rooms)
-              SettingsAnchor(
-                id: 'storage${mode.name[0].toUpperCase()}${mode.name.substring(1)}',
-                child: NChatSettingsRow(
-                  icon: mode.icon,
-                  label: mode.title(loc),
-                  onTap: () async {
-                    await NChatRoutes.push<void>(
-                      context,
-                      _StorageList(mode, report),
-                    );
-                    _reload();
-                  },
-                ),
-              ),
-        ]),
-        ListenableBuilder(
-          listenable: NChatSettings.instance,
-          builder: (context, _) {
-            final controls = UsageControls(context, room: widget.room);
-            return Column(
-              children: [
-                if (widget.room == null)
-                  UsageSection(loc.nstoreCleanup, [
-                    controls.toggle('autoCleanup', loc.nstoreAutoCleanup),
-                    controls.choice('cacheLimitMB', loc.nstoreLimit, {
-                      0: loc.nstoreNoLimit,
-                      for (final n in [128, 512, 1024, 2048, 4096])
-                        n: formatTraffic(context, n * mib),
-                    }),
-                    controls.retention(),
-                  ], note: loc.nstoreCleanupNote),
-                controls.autoDownloads(),
-              ],
-            );
-          },
-        ),
-      ],
+      body: child,
     );
   }
 }
 
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
-    required this.label,
-    required this.amount,
-    required this.color,
-    this.selected,
-    this.onChanged,
+/// The measured view retains selection across scans of the same conversation.
+class NChatStorageView extends StatefulWidget {
+  const NChatStorageView({
+    super.key,
+    required this.report,
+    required this.onRefresh,
+    required this.onRemove,
+    this.refreshing = false,
   });
-  final String label;
-  final int amount;
-  final Color color;
-  final bool? selected;
-  final ValueChanged<bool>? onChanged;
+
+  final StorageReport report;
+  final VoidCallback onRefresh;
+  final Future<int> Function(List<CacheFile>) onRemove;
+  final bool refreshing;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onChanged == null ? null : () => onChanged!(!selected!),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: Row(
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: color,
-                  ),
-                  child: const SizedBox.square(dimension: AppSpacing.itemLoose),
+  State<NChatStorageView> createState() => _NChatStorageViewState();
+}
+
+enum _CleanupTarget { selected, all }
+
+class _NChatStorageViewState extends State<NChatStorageView> {
+  final _selection = <CacheCategory>{};
+  late StorageCleanup _cleanup;
+  _CleanupTarget? _clearing;
+
+  @override
+  void initState() {
+    super.initState();
+    _measure();
+  }
+
+  @override
+  void didUpdateWidget(NChatStorageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report.uid != widget.report.uid ||
+        oldWidget.report.room != widget.report.room) {
+      _selection.clear();
+    }
+    _measure();
+  }
+
+  void _measure() {
+    _cleanup = StorageCleanup(
+      widget.report.files,
+      NChatDownloads.instance.active,
+    );
+    _selection.retainWhere(_cleanup.bytes.containsKey);
+  }
+
+  Future<void> _clear(_CleanupTarget target) async {
+    if (_clearing != null || widget.refreshing) return;
+    final files = target == _CleanupTarget.all
+        ? _cleanup.files
+        : _cleanup.files.where((file) => _selection.contains(file.category));
+    setState(() => _clearing = target);
+    try {
+      final result = await _confirmFiles(
+        context,
+        widget.report,
+        files,
+        widget.onRemove,
+      );
+      if (!mounted || result == _CleanupResult.cancelled) return;
+      if (result == _CleanupResult.completed) _selection.clear();
+      widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _clearing = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final report = widget.report;
+    final room = report.room;
+    final colors = context.appColors;
+    final busy = _clearing != null || widget.refreshing;
+    final selected = _cleanup.selectedBytes(_selection);
+    final removable = _cleanup.total;
+    return _StorageScaffold(
+      room: room,
+      refreshing: widget.refreshing,
+      onRefresh: _clearing == null ? widget.onRefresh : null,
+      child: UsageBody(
+        children: [
+          _StorageSummary(report: report, removable: removable),
+          if (room == null) const NovaDownloadStorageTile(),
+          UsageSection(loc.nstoreLocal, [
+            for (final c in CacheCategory.values)
+              if (c.removable)
+                _CategoryTile(
+                  label: c.title(loc),
+                  amount: report.bytes[c] ?? 0,
+                  removable: _cleanup.bytes[c] ?? 0,
+                  color: c.color(colors),
+                  selected: _selection.contains(c),
+                  onTap: busy || !_cleanup.bytes.containsKey(c)
+                      ? null
+                      : () => setState(() {
+                          if (!_selection.remove(c)) _selection.add(c);
+                        }),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(child: Text(label, style: NChatText.row)),
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Text(
-                    formatTraffic(context, amount),
-                    textAlign: TextAlign.end,
-                    style: AppTypography.bodyStrong,
-                  ),
-                ),
-                if (selected != null)
-                  Checkbox(
-                    value: selected,
-                    onChanged: onChanged == null
-                        ? null
-                        : (value) => onChanged!(value == true),
-                  ),
-              ],
+          ], dividerIndent: _CategoryTile.textInset),
+          const SizedBox(height: AppSpacing.md),
+          _CleanupAction(
+            label: loc.nstoreClearSelected,
+            bytes: selected,
+            primary: true,
+            busy: _clearing == _CleanupTarget.selected,
+            onTap: busy || selected == 0
+                ? null
+                : () => _clear(_CleanupTarget.selected),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          SettingsAnchor(
+            id: 'clearCache',
+            child: _CleanupAction(
+              label: loc.nstoreClearAll,
+              bytes: removable,
+              busy: _clearing == _CleanupTarget.all,
+              onTap: busy || removable == 0
+                  ? null
+                  : () => _clear(_CleanupTarget.all),
             ),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.xs),
+            child: Text(loc.nstoreKeep, style: colors.typography.bodySub),
+          ),
+          UsageSection(
+            loc.nstoreProtected,
+            [
+              for (final c in CacheCategory.values)
+                if (!c.removable)
+                  _CategoryTile(
+                    label: c.title(loc),
+                    amount: report.bytes[c] ?? 0,
+                    color: c.color(colors),
+                  ),
+              if (room == null)
+                _CategoryTile(
+                  label: '${loc.nstoreDecorations} · ${loc.nstoreShared}',
+                  amount: report.sharedDecorations,
+                  color: colors.strokeStrong,
+                ),
+            ],
+            note: loc.nstoreStorageScope,
+            dividerIndent: _CategoryTile.textInset,
+          ),
+          UsageSection(loc.nstoreManage, [
+            for (final mode in _View.values)
+              if (room == null || mode != _View.rooms)
+                SettingsAnchor(
+                  id: 'storage${mode.name[0].toUpperCase()}${mode.name.substring(1)}',
+                  child: NChatSettingsRow(
+                    icon: mode.icon,
+                    label: mode.title(loc),
+                    onTap: _clearing != null
+                        ? null
+                        : () async {
+                            await NChatRoutes.push<void>(
+                              context,
+                              _StorageList(mode, report),
+                            );
+                            if (mounted) widget.onRefresh();
+                          },
+                  ),
+                ),
+          ]),
+          ListenableBuilder(
+            listenable: NChatSettings.instance,
+            builder: (context, _) {
+              final controls = UsageControls(context, room: room);
+              return Column(
+                children: [
+                  if (room == null)
+                    UsageSection(loc.nstoreCleanup, [
+                      controls.toggle('autoCleanup', loc.nstoreAutoCleanup),
+                      controls.choice('cacheLimitMB', loc.nstoreLimit, {
+                        0: loc.nstoreNoLimit,
+                        for (final n in [128, 512, 1024, 2048, 4096])
+                          n: formatTraffic(context, n * mib),
+                      }),
+                      controls.retention(),
+                    ], note: loc.nstoreCleanupNote),
+                  controls.autoDownloads(),
+                ],
+              );
+            },
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }

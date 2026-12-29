@@ -1,6 +1,4 @@
 import 'package:intl/intl.dart' show NumberFormat;
-import 'package:kumaanime/core/design_system/design_system.dart'
-    show NovaSettingsCard;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -13,6 +11,8 @@ import '../navigation/setting_anchor.dart';
 import 'downloads.dart';
 import 'media_policy.dart';
 
+final _sizeFormats = <String, NumberFormat>{};
+
 String formatTraffic(BuildContext context, int bytes) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
   var amount = bytes.toDouble();
@@ -21,49 +21,49 @@ String formatTraffic(BuildContext context, int bytes) {
     amount /= 1024;
     unit++;
   }
-  final number = NumberFormat(
-    '#,##0.#',
-    Localizations.localeOf(context).languageCode,
-  );
+  final language = Localizations.localeOf(context).languageCode;
+  final number = _sizeFormats[language] ??= NumberFormat('#,##0.#', language);
   return '${number.format(amount)} ${units[unit]}';
 }
 
-class NChatStorageIndicator extends StatelessWidget {
-  const NChatStorageIndicator({super.key, required this.parts});
+/// A breakdown of a single total, not a capacity gauge. A zero-byte category
+/// gets no pixels; even very small segments keep their measured proportion.
+class NovaStorageIndicator extends StatelessWidget {
+  const NovaStorageIndicator({super.key, required this.parts});
   final List<(int, Color)> parts;
 
   @override
   Widget build(BuildContext context) {
-    final sum = parts.fold<int>(0, (n, segment) => n + segment.$1);
-    final track = context.appColors.layerAlt;
-    final reduced =
-        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
+    final colors = context.appColors;
+    final duration = NChatTokens.reduceMotion
+        ? Duration.zero
+        : NovaMotion.duration(context, NovaMotion.content);
     return ExcludeSemantics(
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.pill),
         child: SizedBox(
           height: AppSpacing.itemLoose,
+          width: double.infinity,
           child: ColoredBox(
-            color: track,
+            color: colors.stroke,
             child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: reduced ? 1 : 0, end: 1),
-              duration: reduced ? Duration.zero : NChatTokens.normal,
-              builder: (_, value, child) => Align(
+              tween: Tween(begin: duration == Duration.zero ? 1 : 0, end: 1),
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              builder: (context, value, child) => Transform.scale(
                 alignment: AlignmentDirectional.centerStart,
-                child: FractionallySizedBox(widthFactor: value, child: child),
+                scaleX: value,
+                child: child,
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (sum > 0)
-                    for (final (amount, color) in parts)
-                      if (amount > 0)
-                        Expanded(
-                          flex: amount,
-                          child: ColoredBox(
-                            color: color,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
+                  for (final (amount, color) in parts)
+                    if (amount > 0)
+                      Expanded(
+                        flex: amount,
+                        child: ColoredBox(color: color),
+                      ),
                 ],
               ),
             ),
@@ -75,10 +75,17 @@ class NChatStorageIndicator extends StatelessWidget {
 }
 
 class UsageSection extends StatelessWidget {
-  const UsageSection(this.label, this.rows, {super.key, this.note});
+  const UsageSection(
+    this.label,
+    this.rows, {
+    super.key,
+    this.note,
+    this.dividerIndent = AppSpacing.lg,
+  });
   final String label;
   final List<Widget> rows;
   final String? note;
+  final double dividerIndent;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -87,20 +94,29 @@ class UsageSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          padding: const EdgeInsetsDirectional.only(
+            start: AppSpacing.xs,
+            bottom: AppSpacing.sm,
+          ),
           child: Semantics(
             header: true,
-            child: Text(label, style: NChatText.groupLabel),
+            child: Text(label, style: context.appColors.typography.bodyStrong),
           ),
         ),
-        NovaSettingsCard(
-          padding: EdgeInsets.zero,
-          child: Column(children: rows),
+        FluentTileGroup(
+          margin: EdgeInsets.zero,
+          dividerIndent: dividerIndent,
+          children: rows,
         ),
         if (note != null)
           Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            child: Text(note!, style: NChatText.helper),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xs,
+              AppSpacing.sm,
+              AppSpacing.xs,
+              0,
+            ),
+            child: Text(note!, style: context.appColors.typography.bodySub),
           ),
       ],
     ),

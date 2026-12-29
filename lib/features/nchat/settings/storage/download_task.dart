@@ -146,10 +146,17 @@ class NChatDownload extends ChangeNotifier {
       }
       return pending;
     }
-    if (!_valid ||
-        _manager._removing.contains(record.id) ||
-        (automatic && (_paused || _failed))) {
-      return Future.value(file);
+    if (!_valid || _manager._removing.contains(record.id)) {
+      return Future.value();
+    }
+    if (automatic && (_paused || _failed)) return Future.value(file);
+    // A view can retain an idle task beyond cache eviction. Do not displace a
+    // newer transfer and lose the manager's lock on the same partial file.
+    final current = _manager._tasks[record.id];
+    if (current != null && !identical(current, this)) {
+      return preview == null
+          ? current.start(automatic: automatic, playback: _playback)
+          : current.saveThumbnail(preview);
     }
     _manager._tasks[record.id] = this;
     _automatic = automatic;
@@ -383,17 +390,29 @@ class NChatDownload extends ChangeNotifier {
     _paused = _failed = false;
     _progress = file == null ? null : 1;
     _interrupt();
-    if (_pending == null) unawaited(_discardPartial());
+    if (_pending == null) {
+      // A resume must wait until cancellation has finished unlinking .part.
+      _pending = _discardPartial().then<File?>((_) => null).whenComplete(() {
+        _pending = null;
+        _manager._changed();
+      });
+    }
     notifyListeners();
     _manager._changed();
   }
 
   Future<void> _discardPartial() async {
-    if (!_valid) return;
+    bool ownsPartial() =>
+        _valid &&
+        identical(_manager._tasks[record.id], this) &&
+        !_manager._removing.contains(record.id);
+    if (!ownsPartial()) return;
     try {
       final cache = await _manager.cacheFor(uid);
       final partial = cache.file(record, partial: true);
-      if (await partial.exists() && _valid && !running) await partial.delete();
+      if (await partial.exists() && ownsPartial() && !running) {
+        await partial.delete();
+      }
     } on FileSystemException {
       // OS eviction won the race.
     } on HiveError {
@@ -404,11 +423,7 @@ class NChatDownload extends ChangeNotifier {
   }
 
   Future<void> clear() async {
-    if (_pending != null) {
-      cancel();
-      await _pending;
-    }
-    if (!_valid) return;
+    if (!_valid || _manager.active(record.id)) return;
     final cache = await _manager.cacheFor(uid);
     final items = await cache.scan(room: room);
     await _manager.remove(
@@ -416,7 +431,11 @@ class NChatDownload extends ChangeNotifier {
       items.where((item) => item.record.id == record.id),
       room: room,
     );
-    if (!running && !await cache.file(record).exists()) _removed();
+    if (!await cache.file(record).exists() &&
+        _valid &&
+        !_manager.active(record.id)) {
+      _removed();
+    }
   }
 
   void _removed() {

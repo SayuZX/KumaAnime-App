@@ -37,17 +37,37 @@ CacheCategory mediaCategory(ChatMessage message) => switch (message.type) {
             (message.extras['waveform'] is List || nchatDurationOf(message) > 0)
         ? CacheCategory.voice
         : CacheCategory.audio,
-  MessageType.file
-      when const {
-        'mp3',
-        'm4a',
-        'aac',
-        'opus',
-        'ogg',
-        'wav',
-        'flac',
-      }.contains(mediaExtension(message)) =>
-    CacheCategory.audio,
+  MessageType.file when nchatSubtypeOf(message) == NChatSubtype.video =>
+    CacheCategory.videos,
+  MessageType.file => attachmentCategory(mediaExtension(message)),
+  _ => CacheCategory.documents,
+};
+
+/// Attachments sent through the file picker may be media even if the CDN URL
+/// is opaque. Use the same classification when reading older document indexes.
+CacheCategory attachmentCategory(String extension) => switch (extension) {
+  'gif' => CacheCategory.stickers,
+  'jpg' ||
+  'jpeg' ||
+  'png' ||
+  'webp' ||
+  'avif' ||
+  'heic' ||
+  'heif' => CacheCategory.images,
+  'mp4' ||
+  'mov' ||
+  'mkv' ||
+  'webm' ||
+  'avi' ||
+  '3gp' ||
+  'm4v' => CacheCategory.videos,
+  'mp3' ||
+  'm4a' ||
+  'aac' ||
+  'opus' ||
+  'ogg' ||
+  'wav' ||
+  'flac' => CacheCategory.audio,
   _ => CacheCategory.documents,
 };
 

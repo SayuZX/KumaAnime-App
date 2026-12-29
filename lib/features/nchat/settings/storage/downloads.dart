@@ -192,37 +192,52 @@ class NChatDownloads extends ChangeNotifier {
         (room == null || task.room == room),
   );
 
-  bool active(String id) =>
-      _tasks[id]?._pending != null || _removing.contains(id);
+  bool _transferring(String id) {
+    final task = _tasks[id];
+    return task != null && (task._pending != null || task.paused);
+  }
+
+  bool active(String id) => _transferring(id) || _removing.contains(id);
 
   Future<int> remove(
     String uid,
     Iterable<CacheFile> items, {
     String? room,
   }) async {
-    final cache = await cacheFor(uid);
+    final session = cacheFor(uid);
+    final cache = await session;
     var bytes = 0;
-    for (final item in items) {
-      final id = item.record.id;
-      if (uid != downloadOwner(item.record.room)) break;
-      if (active(id) || (room != null && room != item.record.room)) continue;
-      _removing.add(id);
-      try {
-        if (await cache.remove(
-          item,
-          allowed: () =>
-              uid == downloadOwner(item.record.room) &&
-              _tasks[id]?.running != true,
-        )) {
-          bytes += item.size;
-          _tasks[id]?._removed();
+    try {
+      for (final item in items) {
+        final id = item.record.id;
+        bool ownsFile() =>
+            identical(_cache, session) &&
+            _guest == _downloadUser?.isAnonymous &&
+            uid == downloadOwner(item.record.room);
+        if (!ownsFile()) break;
+        if (active(id) || (room != null && room != item.record.room)) continue;
+        _removing.add(id);
+        try {
+          if (await cache.remove(
+            item,
+            allowed: () => ownsFile() && !_transferring(id),
+          )) {
+            bytes += item.size;
+            final task = _tasks[id];
+            if (task != null &&
+                ownsFile() &&
+                (!item.partial || task.file == null)) {
+              task._removed();
+            }
+          }
+        } finally {
+          _removing.remove(id);
         }
-      } finally {
-        _removing.remove(id);
       }
+      return bytes;
+    } finally {
+      notifyListeners();
     }
-    notifyListeners();
-    return bytes;
   }
 
   void _scheduleCleanup() {

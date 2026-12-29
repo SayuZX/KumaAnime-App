@@ -81,9 +81,17 @@ class _StorageListState extends State<_StorageList> {
   Future<void> _delete(List<CacheFile> files) async {
     if (_busy) return;
     setState(() => _busy = true);
-    await _confirmFiles(context, _report, files);
-    await _reload();
-    if (mounted) setState(() => _busy = false);
+    try {
+      final result = await _confirmFiles(
+        context,
+        _report,
+        files,
+        _report.clear,
+      );
+      if (result != _CleanupResult.cancelled) await _reload();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -112,8 +120,11 @@ class _StorageListState extends State<_StorageList> {
             child: ListenableBuilder(
               listenable: _downloads,
               builder: (context, _) {
-                if (storageOwner != _report.uid)
-                  return Center(child: Text(loc.nstoreAccount));
+                if (storageOwner != _report.uid) {
+                  return Center(
+                    child: NovaFeedback(message: loc.nstoreAccount),
+                  );
+                }
                 return switch (widget.view) {
                   _View.rooms => _rooms(loc),
                   _View.history => _history(loc),
@@ -135,16 +146,14 @@ class _StorageListState extends State<_StorageList> {
     String? empty,
     Widget? action,
   }) {
-    if (count == 0)
+    if (count == 0) {
       return Center(
-        child: Padding(
-          padding: AppSpacing.cardInsets,
-          child: Text(
-            empty ?? AppLocalizations.of(context).nstoreEmpty,
-            style: AppTypography.bodySub,
-          ),
+        child: NovaFeedback(
+          message: empty ?? AppLocalizations.of(context).nstoreEmpty,
+          icon: widget.view.icon,
         ),
       );
+    }
     final start = header == null ? 0 : 1;
     return ListView.builder(
       padding: AppSpacing.cardInsets,
@@ -202,7 +211,7 @@ class _StorageListState extends State<_StorageList> {
               label: MaterialLocalizations.of(context).formatMediumDate(date),
               value: formatTraffic(context, item.value),
             ),
-            NChatStorageIndicator(
+            NovaStorageIndicator(
               parts: [
                 (item.value, NChatTokens.accent),
                 (peak - item.value, AppTokens.layerAlt),
@@ -275,26 +284,37 @@ class _StorageListState extends State<_StorageList> {
   Widget _fileList(AppLocalizations loc) => FutureBuilder<List<CacheFile>>(
     future: _files,
     builder: (context, snapshot) {
-      if (snapshot.hasError)
+      if (snapshot.hasError) {
         return Center(
-          child: TextButton(onPressed: _reload, child: Text(loc.retry)),
+          child: NovaFeedback(
+            message: loc.stateErrorGeneric,
+            error: true,
+            actionLabel: loc.retry,
+            onAction: _reload,
+          ),
         );
+      }
       final items = snapshot.data;
       if (items == null) return const Center(child: AppLoading());
       final duplicates = widget.view == _View.duplicates;
+      final copies = duplicates
+          ? StorageCleanup(items, _downloads.active)
+          : null;
+      final busy = _busy || snapshot.connectionState != ConnectionState.done;
       return _list(
         items.length,
         header: duplicates ? loc.nstoreDuplicateNote : null,
         empty: duplicates ? loc.nstoreNoDuplicates : null,
-        action: duplicates
-            ? NChatSettingsAction(
+        action: copies == null
+            ? null
+            : _CleanupAction(
                 label: loc.nstoreClearCopies,
-                icon: AppIcons.delete02,
-                destructive: true,
-                badge: formatTraffic(context, fileBytes(items)),
-                onTap: _busy ? null : () => _delete(items),
-              )
-            : null,
+                bytes: copies.total,
+                busy: _busy,
+                onTap: busy || copies.total == 0
+                    ? null
+                    : () => _delete(copies.files),
+              ),
         (index) {
           final item = items[index];
           final name = item.record.name.isEmpty
@@ -321,7 +341,10 @@ class _StorageListState extends State<_StorageList> {
             trailing: AppIconButton(
               icon: AppIcons.delete02,
               tooltip: loc.nstoreClear,
-              onPressed: _busy ? null : () => _delete([item]),
+              onPressed:
+                  busy || item.size == 0 || _downloads.active(item.record.id)
+                  ? null
+                  : () => _delete([item]),
             ),
           );
         },

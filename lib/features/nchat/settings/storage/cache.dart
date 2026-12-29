@@ -71,16 +71,22 @@ class CacheFile {
     this._namespace,
     this.record,
     this.size,
-    this.modified, {
+    this.modified,
+    this._changed, {
     required this.partial,
   });
   final String _namespace;
   final CacheRecord record;
   final int size;
   final DateTime modified;
+  final DateTime _changed;
   final bool partial;
-  CacheCategory get category =>
-      partial ? CacheCategory.temporary : record.category;
+  CacheCategory get category {
+    if (partial) return CacheCategory.temporary;
+    return record.category == CacheCategory.documents
+        ? attachmentCategory(record.extension)
+        : record.category;
+  }
 }
 
 /// No path supplied by a message or a database row is ever a delete target.
@@ -135,8 +141,9 @@ class ChatCache {
       if (dot != 64) continue;
       final record = get(leaf.substring(0, dot));
       if (record == null || (room != null && record.room != room)) continue;
-      final partial = leaf.endsWith('.part');
-      if (entry.path != file(record, partial: partial).path) continue;
+      final complete = file(record).path;
+      final partial = entry.path == '$complete.part';
+      if (!partial && entry.path != complete) continue;
       final stat = await entry.stat();
       if (stat.type != FileSystemEntityType.file) continue;
       result.add(
@@ -145,6 +152,7 @@ class ChatCache {
           record,
           stat.size,
           stat.modified,
+          stat.changed,
           partial: partial,
         ),
       );
@@ -152,30 +160,49 @@ class ChatCache {
     return result;
   }
 
+  bool _matchesIndex(CacheRecord measured) {
+    final current = get(measured.id);
+    return current != null &&
+        current.room == measured.room &&
+        current.extension == measured.extension &&
+        current.category == measured.category &&
+        current.name == measured.name &&
+        current.validator == measured.validator;
+  }
+
   Future<bool> remove(
     CacheFile item, {
     required bool Function() allowed,
   }) async {
-    if (item._namespace != directory.path || !allowed()) return false;
-    final record = get(item.record.id);
-    if (record == null ||
-        record.room != item.record.room ||
-        record.extension != item.record.extension ||
-        record.category != item.record.category ||
-        record.validator != item.record.validator ||
-        !record.category.removable)
+    final record = item.record;
+    if (item._namespace != directory.path ||
+        !record.category.removable ||
+        !allowed()) {
       return false;
+    }
     await prepare();
     final target = file(record, partial: item.partial);
     if (await FileSystemEntity.isLink(target.path)) return false;
     final stat = await target.stat();
-    if (!allowed() ||
-        stat.type != FileSystemEntityType.file ||
+    // Checking the index before the stat would miss a transfer that replaced
+    // the record while the file system was responding.
+    if (stat.type != FileSystemEntityType.file ||
         stat.size != item.size ||
-        stat.modified != item.modified)
+        stat.modified != item.modified ||
+        stat.changed != item._changed ||
+        !allowed() ||
+        !_matchesIndex(record)) {
       return false;
-    await target.delete();
-    if (!await file(record, partial: !item.partial).exists() && allowed()) {
+    }
+    try {
+      await target.delete();
+    } on PathNotFoundException {
+      return false;
+    }
+    if (!await file(record, partial: !item.partial).exists() &&
+        !await target.exists() &&
+        allowed() &&
+        _matchesIndex(record)) {
       await box.delete('$prefix${record.id}');
     }
     return true;
@@ -202,7 +229,7 @@ class ChatCache {
           await file(record).exists() ||
           await file(record, partial: true).exists())
         continue;
-      if (idle(id)) await box.delete(key);
+      if (idle(id) && _matchesIndex(record)) await box.delete(key);
     }
   }
 

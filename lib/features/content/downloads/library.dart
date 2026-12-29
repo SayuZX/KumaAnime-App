@@ -7,7 +7,7 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/storage/controls.dart'
-    show formatTraffic, NChatStorageIndicator;
+    show formatTraffic, NovaStorageIndicator;
 import 'package:kumaanime/features/nchat/settings/storage/data_page.dart'
     show NChatDataPage;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -38,6 +38,10 @@ class NovaDownloadStorageTile extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.only(top: AppSpacing.md),
           child: NovaSettingsCard(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
+            ),
             onTap: () => openBrowsePage(context, const NovaDownloadsPage()),
             child: Row(
               children: [
@@ -251,7 +255,7 @@ class _Usage extends StatelessWidget {
             Text(size, style: AppTypography.subtitle),
             if (free != null) ...[
               const SizedBox(height: AppSpacing.sm),
-              NChatStorageIndicator(
+              NovaStorageIndicator(
                 parts: [
                   (used, context.appColors.accent),
                   (free, context.appColors.layerAlt),
