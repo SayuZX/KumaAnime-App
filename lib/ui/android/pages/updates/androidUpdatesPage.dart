@@ -3,7 +3,6 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/kit/androidCards.dart';
 import 'package:kumaanime/ui/android/logic/updatesRepository.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/pages/info.dart';
@@ -44,7 +43,10 @@ class _AndroidUpdatesPageState extends State<AndroidUpdatesPage>
           ),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text(loc.tabTerbaru, style: context.appColors.typography.display),
+            child: Text(
+              loc.tabTerbaru,
+              style: context.appColors.typography.display,
+            ),
           ),
         ),
         FluentSegmented<UpdatesKind>(
@@ -198,10 +200,7 @@ class _UpdatesTabState extends State<_UpdatesTab>
     final palette = context.appColors;
     super.build(context);
     final loc = AppLocalizations.of(context);
-    final bottom =
-        MediaQuery.paddingOf(context).bottom +
-        AndroidNavBar.height +
-        AppSpacing.xxxl;
+    final bottom = NovaResponsive.shellBottomClearance(context);
     final gutter = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
     if (_loading) {
       return widget.kind == UpdatesKind.episodes

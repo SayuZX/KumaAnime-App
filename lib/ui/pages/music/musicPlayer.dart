@@ -12,6 +12,11 @@ import 'package:provider/provider.dart';
 class MusicMiniPlayer extends StatefulWidget {
   const MusicMiniPlayer({super.key});
 
+  static const docked = Padding(
+    padding: EdgeInsets.only(bottom: AppSpacing.sm),
+    child: MusicMiniPlayer(),
+  );
+
   @override
   State<MusicMiniPlayer> createState() => _MusicMiniPlayerState();
 }

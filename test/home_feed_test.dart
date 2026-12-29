@@ -155,6 +155,9 @@ void main() {
   );
 
   for (final (width, height, scale, dark, session) in const [
+    (320, 710, 1.0, true, true),
+    (393, 852, 1.0, false, false),
+    (430, 932, 1.0, true, true),
     (360, 800, 1.0, true, false),
     (412, 915, 1.3, false, true),
     (360, 800, 2.0, true, true),
@@ -183,7 +186,8 @@ void main() {
       final prefs = NChatSettings.instance..attach(storage, null);
       addTearDown(prefs.detach);
       final landscape = width > height;
-      final content = width - (landscape ? AppSpacing.navRailWidth + 14 : 0);
+      final content =
+          width - (landscape ? AppSpacing.navRailWidth + AppSpacing.md : 0);
       final imageWidth = content - 2 * AppSpacing.gutter(content.toDouble());
       final cacheKey = await ResizeImage.resizeIfNeeded(
         (imageWidth / 32).ceil() * 32,
@@ -314,6 +318,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 450));
       await _capture(tester, key, '$name-events');
+      if (width == 393) await appearance.applyAccentColor(0xffa13563);
       await tester.pumpWidget(app(const AndroidShell()));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
@@ -323,7 +328,14 @@ void main() {
       );
       final navbar = find.byType(landscape ? NovaGlassRail : AndroidNavBar);
       if (scale == 1 && !landscape) {
-        expect(find.text(loc.navLibraryCompact), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Tooltip && w.message == loc.navLibrary,
+          ),
+          findsOneWidget,
+        );
+        if (width >= 360)
+          expect(find.text(loc.navLibraryCompact), findsOneWidget);
         final add = find.byTooltip(loc.homeAddToList);
         await tester.tap(add);
         await tester.pump();

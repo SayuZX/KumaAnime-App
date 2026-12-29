@@ -22,7 +22,7 @@ class _TabStageState extends State<TabStage>
       if (AppAnimations.disabled(context)) {
         _entry.value = 1;
       } else {
-        _entry.duration = AppAnimations.fast;
+        _entry.duration = NovaMotion.duration(context, NovaMotion.content);
         _entry.forward(from: 0);
       }
     }

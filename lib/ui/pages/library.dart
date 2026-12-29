@@ -123,9 +123,7 @@ class _LibraryPageState extends State<LibraryPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.only(
               top: 12,
-              bottom:
-                  MediaQuery.paddingOf(context).bottom +
-                  (widget.isTab ? 96 : 170),
+              bottom: NovaResponsive.shellBottomClearance(context),
             ),
             children: [
               Padding(

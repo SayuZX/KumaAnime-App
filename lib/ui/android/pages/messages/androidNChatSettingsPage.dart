@@ -12,7 +12,6 @@ import 'package:kumaanime/features/nchat/settings/navigation/history.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/router.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -143,8 +142,7 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
               : const <String>[]
         : history.read().where(entries.containsKey).take(3).toList();
     final margin = AppSpacing.gutter(MediaQuery.sizeOf(context).width);
-    final bottom =
-        (widget.embedded ? AndroidNavBar.height : 0) + AppSpacing.xxxl;
+    const bottom = AppSpacing.xxxl;
     final unread = ChatService.instance.unreadMarks.length;
     final results = _search ? catalog.search(query) : const <HubEntry>[];
     Widget row(HubEntry e) => HubRow(

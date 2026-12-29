@@ -90,6 +90,7 @@ class _FloatyBottomBarState extends State<FloatyBottomBar> {
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset + widget.bottomPadding),
       child: Align(
+        heightFactor: 1,
         alignment: Alignment.bottomCenter,
         child: Container(
           decoration: BoxDecoration(

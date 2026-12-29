@@ -3,7 +3,6 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/messages/chatPolicyService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 
 class _PolicySection {
@@ -76,21 +75,18 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
   }
 
   List<_PolicySection> _sections(AppLocalizations loc) => [
-        _PolicySection(AppIcons.userGroup, loc.chatpSec1Title,
-            loc.chatpSec1Body),
-        _PolicySection(
-            AppIcons.lock, loc.chatpSec2Title, loc.chatpSec2Body),
-        _PolicySection(
-            AppIcons.spam, loc.chatpSec3Title, loc.chatpSec3Body),
-        _PolicySection(
-            AppIcons.flag02, loc.chatpSec4Title, loc.chatpSec4Body),
-        _PolicySection(AppIcons.userBlock01, loc.chatpSec5Title,
-            loc.chatpSec5Body),
-        _PolicySection(AppIcons.databaseLocked,
-            loc.chatpSec6Title, loc.chatpSec6Body),
-        _PolicySection(
-            AppIcons.refresh, loc.chatpSec7Title, loc.chatpSec7Body),
-      ];
+    _PolicySection(AppIcons.userGroup, loc.chatpSec1Title, loc.chatpSec1Body),
+    _PolicySection(AppIcons.lock, loc.chatpSec2Title, loc.chatpSec2Body),
+    _PolicySection(AppIcons.spam, loc.chatpSec3Title, loc.chatpSec3Body),
+    _PolicySection(AppIcons.flag02, loc.chatpSec4Title, loc.chatpSec4Body),
+    _PolicySection(AppIcons.userBlock01, loc.chatpSec5Title, loc.chatpSec5Body),
+    _PolicySection(
+      AppIcons.databaseLocked,
+      loc.chatpSec6Title,
+      loc.chatpSec6Body,
+    ),
+    _PolicySection(AppIcons.refresh, loc.chatpSec7Title, loc.chatpSec7Body),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -119,8 +115,11 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
                   tooltip: loc.settingsBackToApp,
                 ),
                 const SizedBox(width: 2),
-                AppIcon(AppIcons.shield01,
-                    color: NChatTokens.accent, size: AppIconSize.md),
+                AppIcon(
+                  AppIcons.shield01,
+                  color: NChatTokens.accent,
+                  size: AppIconSize.md,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -162,10 +161,12 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
                                   child: Center(
                                     child: Text(
                                       loc.chatpEnd,
-                                      style: palette.typography.caption.copyWith(
-                                        color: palette.textSub
-                                            .withValues(alpha: 0.6),
-                                      ),
+                                      style: palette.typography.caption
+                                          .copyWith(
+                                            color: palette.textSub.withValues(
+                                              alpha: 0.6,
+                                            ),
+                                          ),
                                     ),
                                   ),
                                 );
@@ -208,12 +209,7 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            16 + bottomPad + AndroidNavBar.height + 16,
-          ),
+          padding: EdgeInsets.fromLTRB(16, 12, 16, AppSpacing.lg + bottomPad),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -223,10 +219,16 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      AppIcon(AppIcons.arrowDown01,
-                          size: AppIconSize.xs, color: palette.textSub),
+                      AppIcon(
+                        AppIcons.arrowDown01,
+                        size: AppIconSize.xs,
+                        color: palette.textSub,
+                      ),
                       const SizedBox(width: 6),
-                      Text(loc.chatpScrollHint, style: palette.typography.caption),
+                      Text(
+                        loc.chatpScrollHint,
+                        style: palette.typography.caption,
+                      ),
                     ],
                   ),
                 ),
@@ -235,9 +237,7 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(
-                    color: _agreed
-                        ? palette.accentBorder
-                        : Colors.transparent,
+                    color: _agreed ? palette.accentBorder : Colors.transparent,
                     width: 1.4,
                   ),
                 ),
@@ -345,8 +345,11 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
               color: AppTokens.accentSoft,
               shape: BoxShape.circle,
             ),
-            child: AppIcon(AppIcons.shield01,
-                color: NChatTokens.accent, size: AppIconSize.lg),
+            child: AppIcon(
+              AppIcons.shield01,
+              color: NChatTokens.accent,
+              size: AppIconSize.lg,
+            ),
           ),
           const SizedBox(height: 14),
           Text(loc.chatpTitle, style: AppTypography.title),
@@ -375,7 +378,11 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
               color: AppTokens.layerAlt,
               borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
-            child: AppIcon(section.icon, size: AppIconSize.inline, color: NChatTokens.accent),
+            child: AppIcon(
+              section.icon,
+              size: AppIconSize.inline,
+              color: NChatTokens.accent,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(

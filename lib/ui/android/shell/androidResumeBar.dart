@@ -5,14 +5,7 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 
 class AndroidResumeBar extends StatelessWidget {
-  final double bottomOffset;
-  final double leftOffset;
-
-  const AndroidResumeBar({
-    super.key,
-    required this.bottomOffset,
-    this.leftOffset = 0,
-  });
+  const AndroidResumeBar({super.key});
 
   static String formatMs(int ms) {
     final d = Duration(milliseconds: ms);
@@ -27,29 +20,27 @@ class AndroidResumeBar extends StatelessWidget {
     return ValueListenableBuilder<Map<String, dynamic>?>(
       valueListenable: ResumeSession.notifier,
       builder: (context, session, _) {
-        return AnimatedPositioned(
-          duration: AppAnimations.disabled(context)
-              ? Duration.zero
-              : AppAnimations.normal,
-          curve: AppAnimations.curve,
-          left: 16 + leftOffset,
-          right: 16,
-          bottom: session == null ? -(120 + bottomOffset) : bottomOffset,
-          child: AnimatedOpacity(
-            duration: AppAnimations.disabled(context)
-                ? Duration.zero
-                : AppAnimations.fast,
-            opacity: session == null ? 0 : 1,
-            child: session == null
-                ? const SizedBox.shrink()
-                : GestureDetector(
+        return AppAnimatedSize(
+          alignment: Alignment.bottomCenter,
+          duration: AppAnimations.normal,
+          child: session == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                  ),
+                  child: GestureDetector(
                     onVerticalDragEnd: (d) {
-                      if ((d.primaryVelocity ?? 0) < -250)
+                      if ((d.primaryVelocity ?? 0) < -250) {
                         AndroidRoutes.openWatchFromSession(context, session);
+                      }
                     },
                     child: _bar(context, session),
                   ),
-          ),
+                ),
         );
       },
     );

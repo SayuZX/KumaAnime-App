@@ -18,7 +18,6 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatEmojiPickerSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/models/widgets/skeletons/offlineState.dart';
@@ -313,10 +312,7 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final bottom =
-        MediaQuery.paddingOf(context).bottom +
-        AndroidNavBar.height +
-        AppSpacing.xxl;
+    final bottom = NovaResponsive.shellBottomClearance(context);
 
     return Scaffold(
       backgroundColor: context.appColors.background,
@@ -888,10 +884,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
   Widget build(BuildContext context) {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
-    final bottom =
-        MediaQuery.paddingOf(context).bottom +
-        AndroidNavBar.height +
-        AppSpacing.xxl;
+    final bottom = NovaResponsive.shellBottomClearance(context);
 
     if (!_isNew && _folder == null) {
       return Scaffold(

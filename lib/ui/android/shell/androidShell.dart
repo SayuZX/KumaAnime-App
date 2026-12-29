@@ -76,7 +76,6 @@ class AndroidShellState extends State<AndroidShell> {
     setState(() {
       _tab = tab;
       _built.add(tab);
-      _nchatTab = _nchatTabMessages;
     });
   }
 
@@ -248,15 +247,8 @@ class AndroidShellState extends State<AndroidShell> {
     );
     final settings = _tab == AndroidTab.settings;
     final useRail = !settings && NovaResponsive.useSideRail(context);
-    final railInset = useRail
-        ? AppSpacing.navRailWidth + 14 + MediaQuery.paddingOf(context).left
-        : 0.0;
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final navBottom =
-        MediaQuery.paddingOf(context).bottom +
-        (settings || useRail
-            ? AppSpacing.navBottomGap
-            : AppSpacing.navBottomGap + AndroidNavBar.height);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    const railInset = AppSpacing.navRailWidth + AppSpacing.md;
     final nchatSubNav = _tab == AndroidTab.messages && _nchatReady;
     final activeNavIndex = nchatSubNav ? _nchatTab : _tab.index;
     void onNavSelect(int i) =>
@@ -267,25 +259,28 @@ class AndroidShellState extends State<AndroidShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onPop();
       },
-      child: Scaffold(
-        extendBody: true,
+      child: NovaScaffold(
+        leadingInset: useRail ? railInset : 0,
         body: Stack(
           children: [
             Padding(
-              padding: EdgeInsets.only(
-                left: railInset,
-                bottom: hasMusic && !keyboardOpen && _tab == AndroidTab.messages
-                    ? NovaResponsive.floatingPlayerClearance(context)
-                    : 0,
+              padding: EdgeInsetsDirectional.only(
+                start: useRail ? railInset : 0,
               ),
-              child: TabStage(
-                index: _tab.index,
-                children: AndroidTab.values.map(_page).toList(),
+              child: SafeArea(
+                left: useRail && !rtl,
+                right: useRail && rtl,
+                top: false,
+                bottom: false,
+                child: TabStage(
+                  index: _tab.index,
+                  children: AndroidTab.values.map(_page).toList(),
+                ),
               ),
             ),
             if (useRail)
-              Positioned(
-                left: 0,
+              PositionedDirectional(
+                start: 0,
                 top: 0,
                 bottom: 0,
                 child: ValueListenableBuilder<int>(
@@ -300,24 +295,14 @@ class AndroidShellState extends State<AndroidShell> {
                   ),
                 ),
               ),
-            if (hasMusic)
-              Positioned(
-                left: railInset,
-                right: 0,
-                bottom: navBottom + 6,
-                child: Offstage(
-                  offstage: keyboardOpen,
-                  child: const MusicMiniPlayer(),
-                ),
-              )
-            else if (showResume && !keyboardOpen)
-              AndroidResumeBar(
-                bottomOffset: navBottom + 6,
-                leftOffset: railInset,
-              ),
           ],
         ),
-        bottomNavigationBar: (settings || useRail || keyboardOpen)
+        player: hasMusic
+            ? MusicMiniPlayer.docked
+            : showResume
+            ? const AndroidResumeBar()
+            : null,
+        navigation: (settings || useRail)
             ? null
             : ValueListenableBuilder<int>(
                 valueListenable: _unread,

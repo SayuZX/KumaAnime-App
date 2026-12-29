@@ -3,7 +3,6 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/models/widgets/cards/historyPoster.dart';
@@ -181,13 +180,7 @@ class _HistoryPageState extends State<HistoryPage>
     List<WatchHistoryEntry>? items,
     double gutter,
   ) {
-    final bottom =
-        MediaQuery.paddingOf(context).bottom +
-        (widget._android
-            ? AndroidNavBar.height + 100
-            : widget.isTab
-            ? 40
-            : 170);
+    final bottom = NovaResponsive.shellBottomClearance(context);
     final inset = EdgeInsets.fromLTRB(gutter, 4, gutter, bottom);
     final scroll = _list
         ? Center(

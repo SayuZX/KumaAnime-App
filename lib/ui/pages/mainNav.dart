@@ -165,17 +165,15 @@ class MainNavigatorState extends State<MainNavigator> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: _back,
-      child: Scaffold(
-        body: ValueListenableBuilder<int>(
-          valueListenable: _controller.currentIndexNotifier,
-          child: pages,
-          builder: (context, index, child) => _desktop
-              ? _desktopLayout(context, loc, _tabs[index], child!)
-              : _bottomBar(context, hasMusic, loc, _tabs[index], child!),
-        ),
-        bottomNavigationBar: _desktop && hasMusic
-            ? const MusicMiniPlayer()
-            : null,
+      child: ValueListenableBuilder<int>(
+        valueListenable: _controller.currentIndexNotifier,
+        child: pages,
+        builder: (context, index, child) => _desktop
+            ? Scaffold(
+                body: _desktopLayout(context, loc, _tabs[index], child!),
+                bottomNavigationBar: hasMusic ? const MusicMiniPlayer() : null,
+              )
+            : _bottomBar(context, hasMusic, loc, _tabs[index], child!),
       ),
     );
   }
@@ -315,42 +313,44 @@ class MainNavigatorState extends State<MainNavigator> {
     final useOld = currentUserSettings?.useOldNavbar ?? false;
     final ctrl = _controller;
     final showNavBar = tab != _Tab.settings;
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final legacy = useOld && MediaQuery.sizeOf(context).width >= 480;
-    final bottom =
-        MediaQuery.paddingOf(context).bottom +
-        (showNavBar ? (legacy ? 76 : AndroidNavBar.height + 14) : 8);
-
-    return Stack(
-      children: [
-        pages,
-        if (showNavBar && legacy && !keyboardOpen)
-          FloatyBottomBar(
-            controller: ctrl,
-            accentColor: palette.accent,
-            backgroundColor: palette.sheet.withValues(
-              alpha: AppTokens.navFillAlpha,
-            ),
-            items: [
-              FloatyBarItem(title: loc.navHome, icon: Icons.home),
-              FloatyBarItem(title: loc.tabTerbaru, icon: Icons.update_rounded),
-              FloatyBarItem(
-                title: loc.navMusic,
-                icon: Icons.graphic_eq_rounded,
+    return NovaScaffold(
+      body: pages,
+      player: hasMusic
+          ? MusicMiniPlayer.docked
+          : showNavBar && tab != _Tab.home
+          ? const MiniResumePlayer()
+          : null,
+      navigation: !showNavBar
+          ? null
+          : legacy
+          ? FloatyBottomBar(
+              controller: ctrl,
+              accentColor: palette.accent,
+              backgroundColor: palette.sheet.withValues(
+                alpha: AppTokens.navFillAlpha,
               ),
-              FloatyBarItem(
-                title: loc.navLibrary,
-                icon: Icons.bookmark_rounded,
-              ),
-              FloatyBarItem(title: loc.libHistory, icon: Icons.history_rounded),
-            ],
-          )
-        else if (showNavBar && !keyboardOpen)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: AndroidNavBar(
+              items: [
+                FloatyBarItem(title: loc.navHome, icon: Icons.home),
+                FloatyBarItem(
+                  title: loc.tabTerbaru,
+                  icon: Icons.update_rounded,
+                ),
+                FloatyBarItem(
+                  title: loc.navMusic,
+                  icon: Icons.graphic_eq_rounded,
+                ),
+                FloatyBarItem(
+                  title: loc.navLibrary,
+                  icon: Icons.bookmark_rounded,
+                ),
+                FloatyBarItem(
+                  title: loc.libHistory,
+                  icon: Icons.history_rounded,
+                ),
+              ],
+            )
+          : AndroidNavBar(
               index: ctrl.currentIndex,
               onSelect: (index) => ctrl.currentIndex = index,
               items: [
@@ -367,20 +367,6 @@ class MainNavigatorState extends State<MainNavigator> {
                 ),
               ],
             ),
-          ),
-        if (hasMusic)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: bottom,
-            child: Offstage(
-              offstage: keyboardOpen,
-              child: const MusicMiniPlayer(),
-            ),
-          )
-        else if (showNavBar && tab != _Tab.home && !keyboardOpen)
-          MiniResumePlayer(bottomOffset: bottom),
-      ],
     );
   }
 }

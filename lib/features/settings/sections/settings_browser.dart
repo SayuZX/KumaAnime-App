@@ -216,7 +216,7 @@ class _SettingsBrowserState extends State<SettingsBrowser>
         AppSpacing.lg,
         0,
         AppSpacing.lg,
-        MediaQuery.paddingOf(context).bottom + (split ? AppSpacing.xxxl : 96),
+        NovaResponsive.shellBottomClearance(context),
       ),
       itemCount: groups.length + headerCount,
       itemBuilder: (context, index) {

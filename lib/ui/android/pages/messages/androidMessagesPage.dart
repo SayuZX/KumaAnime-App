@@ -25,7 +25,6 @@ import 'package:kumaanime/ui/android/pages/messages/androidPolicyPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatActivity.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatInbox.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/shell/androidShell.dart';
@@ -277,7 +276,7 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
                 onAction: _recheckRole,
               ),
               _supportEntry(loc),
-              const SizedBox(height: AndroidNavBar.height + AppSpacing.xl),
+              const SizedBox(height: AppSpacing.lg),
             ],
           ),
         );

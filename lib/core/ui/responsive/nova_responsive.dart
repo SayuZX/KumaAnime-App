@@ -34,12 +34,10 @@ abstract final class NovaResponsive {
   static double screenPadding(BuildContext context) =>
       AppSpacing.gutter(MediaQuery.sizeOf(context).width);
 
-  static double cardPadding(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
-    if (w < 360) return AppSpacing.itemLoose;
-    if (w >= expandedWidth) return AppSpacing.screenCompact;
-    return AppSpacing.cardPadding;
-  }
+  static double cardPadding(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < 360
+      ? AppSpacing.md
+      : AppSpacing.cardPadding;
 
   static int gridColumns(
     double width, {
@@ -48,29 +46,7 @@ abstract final class NovaResponsive {
     int maxColumns = 6,
   }) => (width / minTileWidth).floor().clamp(minColumns, maxColumns);
 
-  // In an extended Scaffold the system padding already includes the dock.
-  static double floatingPlayerClearance(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final text = scaler.scale(14) * 1.35 + scaler.scale(12) * 1.28;
-    final player = (text + AppSpacing.sm).clamp(64.0, double.infinity);
-    return player +
-        AppSpacing.xxxl +
-        (useSideRail(context) ? AppSpacing.navBottomGap : 0);
-  }
-
-  /// Clearance at the bottom of scrollable pages so content scrolls past
-  /// the compact floating capsule navbar and mini-player/resume bar.
-  static double shellBottomClearance(
-    BuildContext context, {
-    bool hasFloatingBar = true,
-  }) {
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    if (useSideRail(context)) {
-      return safeBottom + (hasFloatingBar ? 84 : 24);
-    }
-    return safeBottom +
-        AppSpacing.navBarHeight +
-        AppSpacing.navBottomGap +
-        (hasFloatingBar ? 82 : 24);
-  }
+  /// NovaScaffold reports the whole player/dock stack as the safe bottom inset.
+  static double shellBottomClearance(BuildContext context) =>
+      MediaQuery.paddingOf(context).bottom + AppSpacing.lg;
 }

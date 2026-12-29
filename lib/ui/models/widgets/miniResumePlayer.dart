@@ -16,9 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class MiniResumePlayer extends StatelessWidget {
-  final double bottomOffset;
-
-  const MiniResumePlayer({super.key, required this.bottomOffset});
+  const MiniResumePlayer({super.key});
 
   static void resume(BuildContext context, Map<String, dynamic> session) =>
       _resume(context, session);
@@ -110,29 +108,26 @@ class MiniResumePlayer extends StatelessWidget {
     return ValueListenableBuilder<Map<String, dynamic>?>(
       valueListenable: ResumeSession.notifier,
       builder: (context, session, _) {
-        return AnimatedPositioned(
-          duration: AppAnimations.disabled(context)
-              ? Duration.zero
-              : AppAnimations.normal,
-          curve: Curves.easeOutCubic,
-          left: 16,
-          right: 16,
-          bottom: session == null ? -(90 + bottomOffset) : bottomOffset,
-          child: AnimatedOpacity(
-            duration: AppAnimations.disabled(context)
-                ? Duration.zero
-                : AppAnimations.fast,
-            opacity: session == null ? 0 : 1,
-            child: session == null
-                ? const SizedBox.shrink()
-                : GestureDetector(
+        return AppAnimatedSize(
+          alignment: Alignment.bottomCenter,
+          duration: AppAnimations.normal,
+          child: session == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                  ),
+                  child: GestureDetector(
                     onVerticalDragEnd: (details) {
                       if ((details.primaryVelocity ?? 0) < -250)
                         _resume(context, session);
                     },
                     child: _bar(context, session),
                   ),
-          ),
+                ),
         );
       },
     );

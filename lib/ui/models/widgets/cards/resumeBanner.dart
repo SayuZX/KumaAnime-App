@@ -74,7 +74,13 @@ class ResumeCard extends StatelessWidget {
 
   static double height(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
-    return 36 + scaler.scale(14) * 2.5 + scaler.scale(12) * 1.3;
+    final lines =
+        2 * (scaler.scale(14) * 1.25).ceil() + (scaler.scale(12) * 1.25).ceil();
+    return AppSpacing.cardInsetsCompact.vertical +
+        lines +
+        AppSpacing.xs +
+        AppSpacing.itemTight +
+        3;
   }
 
   @override

@@ -8,7 +8,6 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
-import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 
 enum _NChatStep { loading, welcome, register }
 
@@ -49,8 +48,10 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
   Future<void> _pickPhoto() async {
     final loc = AppLocalizations.of(context);
     try {
-      final picked = await ImagePicker()
-          .pickImage(source: ImageSource.gallery, imageQuality: 100);
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 100,
+      );
       if (picked == null || !mounted) return;
       setState(() => _uploading = true);
       final result = await MediaUploadService.uploadAvatar(picked.path);
@@ -91,8 +92,8 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
         check.issue == UsernameIssue.reserved
             ? loc.usernameReserved
             : check.issue == UsernameIssue.inappropriate
-                ? loc.usernameInappropriate
-                : loc.nchatUsernameInvalid,
+            ? loc.usernameInappropriate
+            : loc.nchatUsernameInvalid,
       );
       return;
     }
@@ -155,7 +156,7 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16 + AndroidNavBar.height),
+            padding: AppSpacing.cardInsets,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Column(
@@ -167,10 +168,19 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
                         color: AppTokens.accentSoft,
                         border: false,
                         padding: const EdgeInsets.all(AppSpacing.md),
-                        child: AppIcon(AppIcons.message02, size: AppIconSize.lg, color: AppTokens.accent),
+                        child: AppIcon(
+                          AppIcons.message02,
+                          size: AppIconSize.lg,
+                          color: AppTokens.accent,
+                        ),
                       ),
                       const SizedBox(width: AppSpacing.md),
-                      Expanded(child: Text(loc.nchatWelcomeTitle, style: AppTypography.title)),
+                      Expanded(
+                        child: Text(
+                          loc.nchatWelcomeTitle,
+                          style: AppTypography.title,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -182,11 +192,20 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     child: Column(
                       children: [
-                        _WelcomeBenefit(icon: AppIcons.bubbleChat, label: loc.accountGuestBenefitChat),
+                        _WelcomeBenefit(
+                          icon: AppIcons.bubbleChat,
+                          label: loc.accountGuestBenefitChat,
+                        ),
                         const SizedBox(height: AppSpacing.md),
-                        _WelcomeBenefit(icon: AppIcons.cloudSavingDone01, label: loc.accountGuestBenefitSync),
+                        _WelcomeBenefit(
+                          icon: AppIcons.cloudSavingDone01,
+                          label: loc.accountGuestBenefitSync,
+                        ),
                         const SizedBox(height: AppSpacing.md),
-                        _WelcomeBenefit(icon: AppIcons.fileAdd, label: loc.accountGuestBenefitRequests),
+                        _WelcomeBenefit(
+                          icon: AppIcons.fileAdd,
+                          label: loc.accountGuestBenefitRequests,
+                        ),
                       ],
                     ),
                   ),
@@ -197,7 +216,8 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
                         ? AppIcons.arrowLeft01
                         : AppIcons.arrowRight01,
                     expand: true,
-                    onPressed: () => setState(() => _step = _NChatStep.register),
+                    onPressed: () =>
+                        setState(() => _step = _NChatStep.register),
                   ),
                 ],
               ),
@@ -225,74 +245,86 @@ class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
           constraints: const BoxConstraints(maxWidth: 560),
           child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24 + AndroidNavBar.height),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              NovaResponsive.shellBottomClearance(context),
+            ),
             children: [
-          Text(loc.nchatRegisterBody, style: AppTypography.bodySub),
-          const SizedBox(height: AppSpacing.xl),
-          Center(
-            child: Column(
-              children: [
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _nameCtrl,
-                  builder: (_, value, __) => FluentAvatar(
-                    avatar: _avatar,
-                    name: value.text.isEmpty ? 'N' : value.text,
-                    userId: SocialService.instance.uid,
-                    draftPhoto: true,
-                    onProfile: true,
-                    decorationId: SocialService.instance.profile.avatarDecorationId,
-                    frameId: SocialService.instance.profile.avatarFrameId,
-                    size: 76,
-                  ),
+              Text(loc.nchatRegisterBody, style: AppTypography.bodySub),
+              const SizedBox(height: AppSpacing.xl),
+              Center(
+                child: Column(
+                  children: [
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _nameCtrl,
+                      builder: (_, value, __) => FluentAvatar(
+                        avatar: _avatar,
+                        name: value.text.isEmpty ? 'N' : value.text,
+                        userId: SocialService.instance.uid,
+                        draftPhoto: true,
+                        onProfile: true,
+                        decorationId:
+                            SocialService.instance.profile.avatarDecorationId,
+                        frameId: SocialService.instance.profile.avatarFrameId,
+                        size: 76,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    AppButton.secondary(
+                      label: loc.nchatUploadPhoto,
+                      icon: AppIcons.image02,
+                      loading: _uploading,
+                      onPressed: _uploading ? null : _pickPhoto,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                AppButton.secondary(
-                  label: loc.nchatUploadPhoto,
-                  icon: AppIcons.image02,
-                  loading: _uploading,
-                  onPressed: _uploading ? null : _pickPhoto,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              AppTextField(
+                controller: _usernameCtrl,
+                label: loc.nchatUsername,
+                hint: loc.nchatUsernameHint,
+                prefixIcon: AppIcons.mailAtSign01,
+                maxLength: 20,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                controller: _nameCtrl,
+                label: loc.nchatDisplayName,
+                hint: loc.nchatDisplayName,
+                prefixIcon: AppIcons.userCircle,
+                maxLength: 24,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppSurface(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Row(
+                  children: [
+                    AppIcon(
+                      AppIcons.idea01,
+                      size: AppIconSize.inline,
+                      color: NChatTokens.accent,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        loc.nchatIdNote,
+                        style: AppTypography.caption,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          AppTextField(
-            controller: _usernameCtrl,
-            label: loc.nchatUsername,
-            hint: loc.nchatUsernameHint,
-            prefixIcon: AppIcons.mailAtSign01,
-            maxLength: 20,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppTextField(
-            controller: _nameCtrl,
-            label: loc.nchatDisplayName,
-            hint: loc.nchatDisplayName,
-            prefixIcon: AppIcons.userCircle,
-            maxLength: 24,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppSurface(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Row(
-              children: [
-                AppIcon(AppIcons.idea01,
-                    size: AppIconSize.inline, color: NChatTokens.accent),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(loc.nchatIdNote, style: AppTypography.caption),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xxl),
-          AppButton.primary(
-            label: loc.nchatFinish,
-            icon: AppIcons.tick02,
-            expand: true,
-            loading: _saving,
-            onPressed: _saving || _uploading ? null : _finish,
-          ),
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+              AppButton.primary(
+                label: loc.nchatFinish,
+                icon: AppIcons.tick02,
+                expand: true,
+                loading: _saving,
+                onPressed: _saving || _uploading ? null : _finish,
+              ),
             ],
           ),
         ),
@@ -305,10 +337,7 @@ class _WelcomeBenefit extends StatelessWidget {
   final Object icon;
   final String label;
 
-  const _WelcomeBenefit({
-    required this.icon,
-    required this.label,
-  });
+  const _WelcomeBenefit({required this.icon, required this.label});
 
   @override
   Widget build(BuildContext context) {
