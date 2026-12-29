@@ -1,0 +1,63 @@
+name: Nova World Resources
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Authorized resource release channel
+        type: choice
+        options: [stable, beta, nightly, internal]
+        required: true
+permissions:
+  contents: read
+concurrency: nova-world-${{ inputs.channel }}
+jobs:
+  version:
+    uses: ./.github/workflows/reserve-version.yml
+    permissions:
+      contents: write
+  resources:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment: nova-release
+    env:
+      NOVA_DISPLAY_VERSION: ${{ fromJSON(needs.version.outputs.version).displayVersion }}
+      NOVA_RELEASE_CHANNEL: ${{ inputs.channel }}
+      NOVA_API_BASE_URL: ${{ vars.NOVA_API_BASE_URL }}
+      NOVA_UPDATE_PUBLIC_KEY: ${{ vars.NOVA_UPDATE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Restore approved World inputs
+        env:
+          NOVA_BASELINE_URL: ${{ secrets.NOVA_BASELINE_URL }}
+          NOVA_BASELINE_SHA256: ${{ vars.NOVA_BASELINE_SHA256 }}
+        run: node tool/updates/prepare-ci.cjs world
+      - name: Build and test non-executable World resources
+        run: |
+          npm --prefix game_engine ci
+          npm --prefix game_engine run check
+          npm --prefix game_engine run resources
+          npm --prefix game_engine test
+          node -e 'console.log(require("./tool/updates/publish.cjs").changelog(process.env.NOVA_RELEASE_CHANNEL,"world"))' > build/release-notes.txt
+      - name: Sign World delta, promote on Nova VPS and re-download signed release
+        env:
+          NOVA_SSH_TARGET: ${{ vars.NOVA_SSH_TARGET }}
+          NOVA_SSH_PRIVATE_KEY: ${{ secrets.NOVA_SSH_PRIVATE_KEY }}
+          NOVA_SSH_KNOWN_HOSTS: ${{ vars.NOVA_SSH_KNOWN_HOSTS }}
+          NOVA_UPDATE_SIGNING_KEY: ${{ secrets.NOVA_UPDATE_SIGNING_KEY }}
+          NOVA_UPDATE_CDN: ${{ vars.NOVA_UPDATE_CDN }}
+          NOVA_MIN_APP_VERSION: ${{ vars.NOVA_WORLD_MIN_APP_VERSION }}
+          NOVA_INTERNAL_TOKEN: ${{ inputs.channel == 'internal' && secrets.NOVA_INTERNAL_TOKEN || '' }}
+        run: bash tool/updates/deploy.sh world
+      - name: Record verified release for the next changelog
+        if: inputs.channel != 'internal'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/nova-world-$NOVA_RELEASE_CHANNEL-$NOVA_DISPLAY_VERSION" -f sha="$GITHUB_SHA"

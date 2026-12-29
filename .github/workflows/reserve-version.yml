@@ -1,0 +1,35 @@
+name: Reserve Nova version
+on:
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.reserve.outputs.version }}
+permissions:
+  contents: write
+jobs:
+  reserve:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: nova-release
+    concurrency: nova-version-reservation
+    outputs:
+      version: ${{ steps.reserve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: reserve
+        name: Reserve the next UTC sequence with an immutable Git ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          floor=$(git tag -l 'nova-reserved-*' | grep -E '^nova-reserved-[0-9]{8}$' | sort | tail -1 || true)
+          export NOVA_VERSION_FLOOR=${floor#nova-reserved-}
+          version=$(node tool/updates/version.cjs)
+          id=$(jq -er .releaseId <<< "$version")
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/nova-reserved-$id" -f sha="$GITHUB_SHA"
+          echo "version=$version" >> "$GITHUB_OUTPUT"

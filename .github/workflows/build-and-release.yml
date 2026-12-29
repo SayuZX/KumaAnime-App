@@ -1,621 +1,214 @@
 name: Build and Release
-
 on:
   workflow_dispatch:
     inputs:
-      create_release:
-        description: 'Create GitHub Release'
-        required: false
+      channel:
+        description: Authorized Nova release channel
+        type: choice
+        options: [stable, beta, nightly, internal]
+        required: true
+      play_bundle:
+        description: Also prepare an AAB for Play Console submission (private repositories only)
         type: boolean
-        default: true
-  push:
-    tags:
-      - 'v*'
-
-env:
-  FLUTTER_VERSION: '3.41.6'
-  JAVA_VERSION: '17'
-  JAVA_DISTRIBUTION: 'temurin'
-
+        default: false
+permissions:
+  contents: read
+concurrency: nova-app-${{ inputs.channel }}
 jobs:
-  # Extract version from pubspec.yaml
-  extract-version:
-    name: Extract Version
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.get-version.outputs.version }}
-      version_code: ${{ steps.get-version.outputs.version_code }}
+  version:
+    uses: ./.github/workflows/reserve-version.yml
+    permissions:
+      contents: write
+  windows:
+    if: inputs.channel != 'internal'
+    needs: version
+    environment: nova-release
+    runs-on: windows-latest
+    env:
+      NOVA_DISPLAY_VERSION: ${{ fromJSON(needs.version.outputs.version).displayVersion }}
+      NOVA_RELEASE_CHANNEL: ${{ inputs.channel }}
+      NOVA_UPDATE_PUBLIC_KEY: ${{ vars.NOVA_UPDATE_PUBLIC_KEY }}
+      NOVA_API_BASE_URL: ${{ vars.NOVA_API_BASE_URL }}
     steps:
-      - name: Clone repository
-        uses: actions/checkout@v4
-        
-      - name: Extract version
-        id: get-version
-        run: |
-          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //; s/+.*//')
-          VERSION_CODE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "version_code=$VERSION_CODE" >> $GITHUB_OUTPUT
-          echo "Extracted version: $VERSION+$VERSION_CODE"
-
-  # ANDROID BUILDS
-  build-android-apk:
-    name: Android Build
-    runs-on: ubuntu-latest
-    needs: extract-version
-    steps:
-      - name: Clone repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
         with:
-          distribution: ${{ env.JAVA_DISTRIBUTION }}
-          java-version: ${{ env.JAVA_VERSION }}
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: 'stable'
-          cache: true
-
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Setup env File
+          node-version: 24
+      - name: Restore approved build inputs and check redistribution permissions
         env:
-          SIMKL_CLIENT_SECRET: ${{ secrets.SIMKL_CLIENT_SECRET }}
-          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
-        shell: bash
+          NOVA_BASELINE_URL: ${{ secrets.NOVA_BASELINE_URL }}
+          NOVA_BASELINE_SHA256: ${{ vars.NOVA_BASELINE_SHA256 }}
+          NOVA_AVATAR_APPROVED_SHA256: ${{ vars.NOVA_AVATAR_APPROVED_SHA256 }}
+        run: node tool/updates/prepare-ci.cjs app
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          channel: stable
+      - name: Build Windows app, installer and portable archive
+        shell: pwsh
         run: |
-          echo "SIMKL_CLIENT_SECRET=$SIMKL_CLIENT_SECRET" > .env
-          echo "SIMKL_CLIENT_ID=$SIMKL_CLIENT_ID" >> .env
-
-      - name: Decode and setup keystore
+          $parts = $env:NOVA_DISPLAY_VERSION.Split('.')
+          $version = "$($parts[0]).$($parts[1]).$($parts[2].Substring(0,4))"
+          $build = [int]($parts[2].Substring(4) + $parts[3])
+          (Get-Content pubspec.yaml) -replace '^version: .*', "version: $version+$build" | Set-Content pubspec.yaml
+          npm --prefix game_engine ci
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm --prefix game_engine run build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          flutter config --enable-windows-desktop
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          flutter build windows --release --no-pub "--dart-define=NOVA_DISPLAY_VERSION=$env:NOVA_DISPLAY_VERSION" "--dart-define=NOVA_RELEASE_CHANNEL=$env:NOVA_RELEASE_CHANNEL" "--dart-define=NOVA_UPDATE_PUBLIC_KEY=$env:NOVA_UPDATE_PUBLIC_KEY" "--dart-define=NOVA_API_BASE_URL=$env:NOVA_API_BASE_URL"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory release
+          7z a "release/nova-$env:NOVA_DISPLAY_VERSION-windows-x64-portable.zip" './build/windows/x64/runner/Release/*'
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build_installer.ps1 -SkipFlutter
+          $installer = Get-Item 'build/windows/x64/installer/Release/Nova-*Installer.exe'
+          if (!$installer) { throw 'Missing Windows installer' }
+          Copy-Item $installer.FullName "release/Nova-$env:NOVA_DISPLAY_VERSION-Installer.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: release/
+          retention-days: 2
+          if-no-files-found: error
+          compression-level: 0
+  android:
+    needs: [version, windows]
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      (inputs.channel == 'internal' || needs.windows.result == 'success')
+    permissions:
+      contents: write
+    environment: nova-release
+    runs-on: ubuntu-latest
+    env:
+      KUMA_ASSETS: apk
+      NOVA_DISPLAY_VERSION: ${{ fromJSON(needs.version.outputs.version).displayVersion }}
+      NOVA_RELEASE_CHANNEL: ${{ inputs.channel }}
+      NOVA_UPDATE_PUBLIC_KEY: ${{ vars.NOVA_UPDATE_PUBLIC_KEY }}
+      NOVA_API_BASE_URL: ${{ vars.NOVA_API_BASE_URL }}
+      NOVA_ANDROID_CERT_SHA256: ${{ vars.NOVA_ANDROID_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Restore approved build inputs and check redistribution permissions
+        env:
+          NOVA_BASELINE_URL: ${{ secrets.NOVA_BASELINE_URL }}
+          NOVA_BASELINE_SHA256: ${{ vars.NOVA_BASELINE_SHA256 }}
+          NOVA_AVATAR_APPROVED_SHA256: ${{ vars.NOVA_AVATAR_APPROVED_SHA256 }}
+        run: node tool/updates/prepare-ci.cjs app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          channel: stable
+      - name: Compile the bundled World executable and resolve locked dependencies
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          NOVA_KEYS_JSON: ${{ secrets.NOVA_KEYS_JSON }}
+        run: |
+          if [[ ! -f android/app/google-services.json ]]; then printf '%s' "${GOOGLE_SERVICES_JSON:?}" > android/app/google-services.json; fi
+          if [[ -n $NOVA_KEYS_JSON ]]; then mkdir -p assets/config; printf '%s' "$NOVA_KEYS_JSON" > assets/config/keys.json; fi
+          unset GOOGLE_SERVICES_JSON NOVA_KEYS_JSON
+          npm --prefix game_engine ci
+          npm --prefix game_engine run build
+          flutter pub get --enforce-lockfile
+          mkdir -p build release
+          node -e 'console.log(require("./tool/updates/publish.cjs").changelog(process.env.NOVA_RELEASE_CHANNEL,"app"))' > build/release-notes.txt
+      - name: Configure official Android signer (no debug fallback)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
-            echo "storePassword=$STORE_PASSWORD" > android/key.properties
-            echo "keyPassword=$KEY_PASSWORD" >> android/key.properties
-            echo "keyAlias=$KEY_ALIAS" >> android/key.properties
-            echo "storeFile=release-keystore.jks" >> android/key.properties
-            echo "Keystore configured for signing"
-          else
-            echo "No keystore configured - using debug signing"
-            echo "storePassword=" > android/key.properties
-            echo "keyPassword=" >> android/key.properties
-            echo "keyAlias=androiddebugkey" >> android/key.properties
-            echo "storeFile=/tmp/debug.keystore" >> android/key.properties
-            keytool -genkey -v -keystore /tmp/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          
-      - name: Build Universal APK
-        run: |
-          flutter build apk \
-            --release \
-            --build-number=${{ needs.extract-version.outputs.version_code }} \
-            --build-name=${{ needs.extract-version.outputs.version }}
-
-      - name: Build Split APKs
-        run: |
-          flutter build apk \
-            --release \
-            --split-per-abi \
-            --build-number=${{ needs.extract-version.outputs.version_code }} \
-            --build-name=${{ needs.extract-version.outputs.version }}
-
-      - name: Rename artifacts
-        run: |
-          cd build/app/outputs/flutter-apk
-          # Rename split + universal APKs
-          mv app-release.apk kumaanime-${{ needs.extract-version.outputs.version }}-universal.apk
-          mv app-armeabi-v7a-release.apk kumaanime-${{ needs.extract-version.outputs.version }}-armeabi-v7a.apk 2>/dev/null || true
-          mv app-arm64-v8a-release.apk kumaanime-${{ needs.extract-version.outputs.version }}-arm64-v8a.apk 2>/dev/null || true
-          mv app-x86_64-release.apk kumaanime-${{ needs.extract-version.outputs.version }}-x86_64.apk 2>/dev/null || true
-
-      - name: Upload Android artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-builds
-          path: |
-            build/app/outputs/flutter-apk/kumaanime-*.apk
-          retention-days: 30
-          
-  # LINUX BUILDS
-  build-linux:
-    if: false   # ⛔ Linux build disabled
-    name: Linux Build
-    runs-on: ubuntu-latest
-    needs: extract-version
-    steps:
-      - name: Clone repository
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: 'stable'
-          cache: true
-
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            clang \
-            cmake \
-            ninja-build \
-            pkg-config \
-            libgtk-3-dev \
-            liblzma-dev \
-            libstdc++-12-dev \
-            libsecret-1-dev \
-            libwebkit2gtk-4.1-dev \
-            flatpak-builder \
-            flatpak
-
-      - name: Get Flutter version
-        run: flutter --version
-
-      - name: Enable Linux desktop
-        run: flutter config --enable-linux-desktop
-
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Setup env File
+          umask 077
+          printf '%s' "${KEYSTORE_BASE64:?}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' "${STORE_PASSWORD:?}" "${KEY_PASSWORD:?}" "${KEY_ALIAS:?}" "$RUNNER_TEMP/release.jks" > android/key.properties
+      - name: Build independent APKs and optional Play-only bundle
         env:
-          SIMKL_CLIENT_SECRET: ${{ secrets.SIMKL_CLIENT_SECRET }}
-          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
-        shell: bash
+          BUILD_NAME: ${{ fromJSON(needs.version.outputs.version).semanticVersion }}
+          ANDROID_CODE: ${{ fromJSON(needs.version.outputs.version).androidCode }}
+          PLAY_BUNDLE: ${{ inputs.play_bundle }}
+          PRIVATE_REPO: ${{ github.event.repository.private }}
         run: |
-          echo "SIMKL_CLIENT_SECRET=$SIMKL_CLIENT_SECRET" > .env
-          echo "SIMKL_CLIENT_ID=$SIMKL_CLIENT_ID" >> .env
-
-      - name: Build Linux
-        run: |
-          flutter build linux \
-            --release \
-            --build-number=${{ needs.extract-version.outputs.version_code }} \
-            --build-name=${{ needs.extract-version.outputs.version }}
-
-      - name: Create deb package
-        run: |
-          # Install packaging tools
-          sudo apt-get install -y dpkg-dev
-
-          # Create package structure
-          PKGDIR="deb-package"
-          mkdir -p "$PKGDIR/DEBIAN"
-          mkdir -p "$PKGDIR/opt/kumaanime"
-          mkdir -p "$PKGDIR/usr/share/applications"
-          mkdir -p "$PKGDIR/usr/share/icons/hicolor/512x512/apps"
-
-          # Copy files
-          cp -r build/linux/x64/release/bundle/* "$PKGDIR/opt/kumaanime/"
-
-          # Create control file
-          cat > "$PKGDIR/DEBIAN/control" << EOF
-          Package: kumaanime
-          Version: ${{ needs.extract-version.outputs.version }}
-          Architecture: amd64
-          Maintainer: FrostNova
-          Description: A app made to stream and download anime
-           Kuma Anime is a Flutter project made to stream and download Anime.
-          Priority: optional
-          Section: video
-          EOF
-
-          # Create desktop file
-          cat > "$PKGDIR/usr/share/applications/kumaanime.desktop" << 'EOF'
-          [Desktop Entry]
-          Name=Kuma Anime
-          Exec=/opt/kumaanime/kumaanime
-          Icon=kumaanime
-          Type=Application
-          Categories=AudioVideo;Video;
-          EOF
-
-          # Copy icon
-          if [ -f "lib/assets/icons/logo.png" ]; then
-            cp lib/assets/icons/logo.png "$PKGDIR/usr/share/icons/hicolor/512x512/apps/kumaanime.png"
+          # Flutter regenerates the release registrant only when Pub is enabled.
+          args=(--release --tree-shake-icons --build-name="$BUILD_NAME" --build-number="$ANDROID_CODE"
+            --dart-define="NOVA_UPDATE_PUBLIC_KEY=${NOVA_UPDATE_PUBLIC_KEY:?}" --dart-define="NOVA_API_BASE_URL=${NOVA_API_BASE_URL:?}"
+            --dart-define="NOVA_RELEASE_CHANNEL=$NOVA_RELEASE_CHANNEL" --dart-define="NOVA_DISPLAY_VERSION=$NOVA_DISPLAY_VERSION")
+          flutter build apk "${args[@]}" --dart-define=NOVA_DISTRIBUTION=apk --split-debug-info=build/debug-info/universal
+          mv build/app/outputs/flutter-apk/app-release.apk "release/nova-$NOVA_DISPLAY_VERSION-universal.apk"
+          flutter build apk "${args[@]}" --dart-define=NOVA_DISTRIBUTION=apk --split-per-abi --split-debug-info=build/debug-info/split
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            mv "build/app/outputs/flutter-apk/app-$abi-release.apk" "release/nova-$NOVA_DISPLAY_VERSION-$abi.apk"
+          done
+          if [[ $PLAY_BUNDLE == true ]]; then
+            [[ $PRIVATE_REPO == true && $NOVA_RELEASE_CHANNEL != internal ]]
+            ORG_GRADLE_PROJECT_NovaDistribution=play flutter build appbundle "${args[@]}" --dart-define=NOVA_DISTRIBUTION=play --split-debug-info=build/debug-info/play
           fi
-
-          # Build deb
-          dpkg-deb --build "$PKGDIR" "kumaanime-${{ needs.extract-version.outputs.version }}-amd64.deb"
-
-      - name: Create rpm package
-        run: |
-          # Install rpmbuild
-          sudo apt-get install -y rpm
-
-          # Create build directories
-          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          mkdir -p rpmbuild-root/opt/kumaanime
-          mkdir -p rpmbuild-root/usr/share/applications
-          mkdir -p rpmbuild-root/usr/share/icons/hicolor/512x512/apps
-
-          # Copy files
-          cp -r build/linux/x64/release/bundle/* rpmbuild-root/opt/kumaanime/
-
-          # Create desktop file
-          cat > rpmbuild-root/usr/share/applications/kumaanime.desktop << 'EOF'
-          [Desktop Entry]
-          Name=Kuma Anime
-          Exec=/opt/kumaanime/kumaanime
-          Icon=kumaanime
-          Type=Application
-          Categories=AudioVideo;Video;
-          EOF
-
-          # Copy icon
-          if [ -f "lib/assets/icons/logo.png" ]; then
-            cp lib/assets/icons/logo.png rpmbuild-root/usr/share/icons/hicolor/512x512/apps/kumaanime.png
-          fi
-
-          # Create spec file
-          cat > ~/rpmbuild/SPECS/kumaanime.spec << EOF
-          Name:           kumaanime
-          Version:        ${{ needs.extract-version.outputs.version }}
-          Release:        1%{?dist}
-          Summary:        An app made to stream and download anime
-          License:        GPL-3.0
-          URL:            https://github.com/SayuZX/KumaAnime-App
-          BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root
-
-          %description
-          Kuma Anime is a Flutter project made to stream and download Anime.
-
-          %install
-          rm -rf \$RPM_BUILD_ROOT
-          mkdir -p \$RPM_BUILD_ROOT/opt/kumaanime
-          mkdir -p \$RPM_BUILD_ROOT/usr/share/applications
-          mkdir -p \$RPM_BUILD_ROOT/usr/share/icons/hicolor/512x512/apps
-
-          cp -r $PWD/rpmbuild-root/opt/kumaanime/* \$RPM_BUILD_ROOT/opt/kumaanime/
-          cp $PWD/rpmbuild-root/usr/share/applications/kumaanime.desktop \$RPM_BUILD_ROOT/usr/share/applications/
-          cp $PWD/rpmbuild-root/usr/share/icons/hicolor/512x512/apps/kumaanime.png \$RPM_BUILD_ROOT/usr/share/icons/hicolor/512x512/apps/ 2>/dev/null || true
-
-          %files
-          /opt/kumaanime/*
-          /usr/share/applications/kumaanime.desktop
-          /usr/share/icons/hicolor/512x512/apps/kumaanime.png
-          EOF
-
-          # Build rpm
-          rpmbuild -bb ~/rpmbuild/SPECS/kumaanime.spec
-          cp ~/rpmbuild/RPMS/x86_64/kumaanime-*.rpm ./kumaanime-${{ needs.extract-version.outputs.version }}-x86_64.rpm
-
-      - name: Create portable zip
-        run: |
-          cd build/linux/x64/release
-          zip -r ../../../kumaanime-${{ needs.extract-version.outputs.version }}-linux-x64.zip bundle/
-
-      - name: Create Flatpak
-        run: |
-          # Install Flatpak dependencies
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder imagemagick
-          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          sudo flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
-          
-          # Resize icon to 512x512 (Flatpak requirement)
-          convert lib/assets/icons/logo.png -resize 512x512 icon.png
-          
-          # Create desktop entry file
-          cat > com.example.kumaanime.desktop << 'EOF'
-          [Desktop Entry]
-          Name=Kuma Anime
-          Comment=Watch anime with multiple sources
-          Exec=kumaanime
-          Icon=com.example.kumaanime
-          Type=Application
-          Categories=AudioVideo;Video;Player;
-          EOF
-          
-          # Create AppStream metadata
-          cat > com.example.kumaanime.metainfo.xml << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <component type="desktop-application">
-            <id>com.example.kumaanime</id>
-            <name>Kuma Anime</name>
-            <summary>Watch anime from multiple sources</summary>
-            <metadata_license>CC0-1.0</metadata_license>
-            <project_license>MIT</project_license>
-            <description>
-              <p>Kuma Anime is a multi-source anime streaming application.</p>
-            </description>
-            <launchable type="desktop-id">com.example.kumaanime.desktop</launchable>
-            <provides>
-              <binary>kumaanime</binary>
-            </provides>
-          </component>
-          EOF
-          
-          # Create Flatpak manifest
-          cat > com.example.kumaanime.yaml << 'EOF'
-          app-id: com.example.kumaanime
-          runtime: org.freedesktop.Platform
-          runtime-version: '24.08'
-          sdk: org.freedesktop.Sdk
-          command: kumaanime
-          finish-args:
-            - --socket=wayland
-            - --socket=fallback-x11
-            - --share=ipc
-            - --share=network
-            - --device=dri
-            - --socket=pulseaudio
-            - --filesystem=xdg-download
-            - --filesystem=xdg-videos
-          modules:
-            - name: kumaanime
-              buildsystem: simple
-              build-commands:
-                - cp -r bundle /app/kumaanime
-                - mkdir -p /app/bin
-                - |
-                  cat > /app/bin/kumaanime << 'SCRIPT'
-                  #!/bin/bash
-                  exec /app/kumaanime/kumaanime "$@"
-                  SCRIPT
-                - chmod +x /app/bin/kumaanime
-                - install -Dm644 com.example.kumaanime.desktop /app/share/applications/com.example.kumaanime.desktop
-                - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/com.example.kumaanime.png
-                - install -Dm644 com.example.kumaanime.metainfo.xml /app/share/metainfo/com.example.kumaanime.metainfo.xml
-              sources:
-                - type: dir
-                  path: build/linux/x64/release/bundle
-                  dest: bundle
-                - type: file
-                  path: com.example.kumaanime.desktop
-                - type: file
-                  path: icon.png
-                - type: file
-                  path: com.example.kumaanime.metainfo.xml
-          EOF
-          
-          # Build Flatpak
-          flatpak-builder --force-clean --repo=flatpak-repo build-dir com.example.kumaanime.yaml
-          
-          # Create single-file bundle
-          flatpak build-bundle flatpak-repo kumaanime-${{ needs.extract-version.outputs.version }}-x86_64.flatpak com.example.kumaanime
-    
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-builds
-          path: |
-            kumaanime-*.deb
-            kumaanime-*.rpm
-            build/kumaanime-*-linux-x64.zip
-            kumaanime-*.flatpak
-          retention-days: 30
-
-  # WINDOWS BUILDS
-  build-windows:
-    name: Windows Build
-    runs-on: windows-latest
-    needs: extract-version
-    steps:
-      - name: Clone repository
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: 'stable'
-          cache: true
-
-      - name: Get Flutter version
-        run: flutter --version
-
-      - name: Enable Windows desktop
-        run: flutter config --enable-windows-desktop
-
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Setup env File
-        env:
-          SIMKL_CLIENT_SECRET: ${{ secrets.SIMKL_CLIENT_SECRET }}
-          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
-        shell: bash
-        run: |
-          echo "SIMKL_CLIENT_SECRET=$SIMKL_CLIENT_SECRET" > .env
-          echo "SIMKL_CLIENT_ID=$SIMKL_CLIENT_ID" >> .env
-
-      - name: Build Windows
-        shell: pwsh
-        run: flutter build windows --release --build-number=${{ needs.extract-version.outputs.version_code }} --build-name=${{ needs.extract-version.outputs.version }}
-
-      - name: Create portable zip
-        shell: pwsh
-        run: |
-          cd build/windows/x64/runner/Release
-          7z a ../../../kumaanime-${{ needs.extract-version.outputs.version }}-windows-x64-portable.zip .
-
-      - name: Create installer
-        shell: pwsh
-        run: dart run inno_bundle:build --release
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+          echo "$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1)" >> "$GITHUB_PATH"
+      - name: Remove Android credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" android/key.properties
+      - uses: actions/download-artifact@v4
+        if: inputs.channel != 'internal'
         with:
           name: windows-builds
-          path: |
-            build/windows/kumaanime-*-windows-x64-portable.zip
-            build/windows/x64/installer/Release/*.exe
-          retention-days: 30
-
-
-  # CREATE RELEASE
-  create-release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    needs:
-    - extract-version
-    - build-android-apk
-    # - build-linux    # ⛔ Linux build disabled
-    - build-windows
-    - post-release-notes 
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_release == true || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    steps:
-      - name: Clone repository
-        uses: actions/checkout@v4
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Display artifacts
-        run: |
-          echo "Downloaded artifacts:"
-          find artifacts -type f
-
-      - name: Collect release assets
-        run: |
-          mkdir release-files
-          find artifacts -type f \
-            \( -name "*.apk" -o -name "*.deb" -o -name "*.rpm" -o -name "*.zip" -o -name "*.exe" -o -name "*.flatpak" \) \
-            -exec cp {} release-files/ \;
-
-          echo "Release files:"
-          ls -lh release-files
-
-      - name: Download changelog
-        uses: actions/download-artifact@v4
-        with:
-          name: changelog
-          path: .
-          
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.extract-version.outputs.version }}
-          name: v${{ needs.extract-version.outputs.version }}
-          body_path: CHANGELOG.md
-          draft: false
-          prerelease: ${{ contains(needs.extract-version.outputs.version, '-') }}
-          files: release-files/*
+          path: release
+      - name: Verify signers, sign delta and promote on Nova VPS
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  post-release-notes:
-    runs-on: ubuntu-latest
-    needs: extract-version
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+          NOVA_SSH_TARGET: ${{ vars.NOVA_SSH_TARGET }}
+          NOVA_SSH_PRIVATE_KEY: ${{ secrets.NOVA_SSH_PRIVATE_KEY }}
+          NOVA_SSH_KNOWN_HOSTS: ${{ vars.NOVA_SSH_KNOWN_HOSTS }}
+          NOVA_UPDATE_SIGNING_KEY: ${{ secrets.NOVA_UPDATE_SIGNING_KEY }}
+          NOVA_UPDATE_CDN: ${{ vars.NOVA_UPDATE_CDN }}
+          NOVA_MIN_APP_VERSION: ${{ vars.NOVA_MIN_APP_VERSION }}
+          NOVA_AVATAR_APPROVED_SHA256: ${{ vars.NOVA_AVATAR_APPROVED_SHA256 }}
+          NOVA_MANDATORY_REASON: ${{ vars.NOVA_MANDATORY_REASON }}
+          NOVA_CRITICAL_UPDATE: ${{ vars.NOVA_CRITICAL_UPDATE }}
+          NOVA_INTERNAL_TOKEN: ${{ inputs.channel == 'internal' && secrets.NOVA_INTERNAL_TOKEN || '' }}
+        run: bash tool/updates/deploy.sh app
+      - uses: actions/upload-artifact@v4
+        if: github.event.repository.private && inputs.channel != 'internal'
         with:
-          fetch-depth: 0
-
-      - name: Clear existing CHANGELOG.md
+          name: private-release-files
+          path: |
+            build/debug-info/
+            build/app/outputs/mapping/release/mapping.txt
+            build/app/outputs/bundle/release/*.aab
+          retention-days: 30
+      - name: Publish public binaries and checksums only after VPS verification
+        id: publish
+        if: inputs.channel != 'internal'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "" > CHANGELOG.md
-
-      - name: Get previous tag
-        id: get_prev_tag
-        run: |
-          echo "Getting previous tag..."
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^2>/dev/null || echo "")
-          if [ -z "$PREV_TAG" ]; then
-            PREV_TAG=$(git rev-list --max-parents=0 HEAD)
-          fi
-          echo "prev_tag=$PREV_TAG" >> $GITHUB_ENV
-
-      - name: Get commit messages between tags
-        id: get_commits
-        run: |
-          COMMITS=$(git log ${{ env.prev_tag }}..HEAD --pretty=format:'%h %s' | tr '\n' '|')
-          echo "commits=$COMMITS" >> $GITHUB_ENV
-
-      - name: Categorize commits
-        id: categorize
-        run: |
-          echo "Categorizing commits..."
-          FEATURES=""
-          BUG_FIXES=""
-          REFACTORS=""
-          STYLE_CHANGES=""
-          PERFORMANCE=""
-          CHORES=""
-          REPO_URL="https://github.com/${{ github.repository }}"
-
-          IFS='|' read -ra COMMIT_LIST <<< "${{ env.commits }}"
-          echo "Commit list: ${COMMIT_LIST[@]}"
-          for LINE in "${COMMIT_LIST[@]}"; do
-            HASH=$(echo "$LINE" | awk '{print $1}')
-            MESSAGE=$(echo "$LINE" | cut -d' ' -f2-)
-            LINK="[$HASH]($REPO_URL/commit/$HASH)"
-
-            FORMATTED_COMMIT="* $LINK: $MESSAGE"
-            echo "Processing commit: $FORMATTED_COMMIT"
-            if [[ $MESSAGE == feat* ]]; then
-              FEATURES+="$FORMATTED_COMMIT\n"
-            elif [[ $MESSAGE == fix* || $MESSAGE == bug* || $MESSAGE == improvement* || $MESSAGE == patch* ]]; then
-              BUG_FIXES+="$FORMATTED_COMMIT\n"
-            elif [[ $MESSAGE == refactor* ]]; then
-              REFACTORS+="$FORMATTED_COMMIT\n"
-            elif [[ $MESSAGE == style* ]]; then
-              STYLE_CHANGES+="$FORMATTED_COMMIT\n"
-            elif [[ $MESSAGE == perf* ]]; then
-              PERFORMANCE+="$FORMATTED_COMMIT\n"
-            elif [[ $MESSAGE == chore* || $MESSAGE == docs* || $MESSAGE == build* || $MESSAGE == ci* ]]; then
-              CHORES+="$FORMATTED_COMMIT\n"
-            fi
-          done
-
-          # Write to CHANGELOG.md
-          if [ -n "$FEATURES" ]; then
-            echo "### 🎉 New Features" >> CHANGELOG.md
-            echo -e "$FEATURES" >> CHANGELOG.md
-          fi
-          if [ -n "$BUG_FIXES" ]; then
-            echo "### 🐛 Bug Fixes & Improvements" >> CHANGELOG.md
-            echo -e "$BUG_FIXES" >> CHANGELOG.md
-          fi
-          if [ -n "$REFACTORS" ]; then
-            echo "### 🔧 Refactors" >> CHANGELOG.md
-            echo -e "$REFACTORS" >> CHANGELOG.md
-          fi
-          if [ -n "$STYLE_CHANGES" ]; then
-            echo "### 🎨 Style Changes" >> CHANGELOG.md
-            echo -e "$STYLE_CHANGES" >> CHANGELOG.md
-          fi
-          if [ -n "$PERFORMANCE" ]; then
-            echo "### 🚀 Performance Improvements" >> CHANGELOG.md
-            echo -e "$PERFORMANCE" >> CHANGELOG.md
-          fi
-          if [ -n "$CHORES" ]; then
-            echo "### 🧹 Chores & Documentation" >> CHANGELOG.md
-            echo -e "$CHORES" >> CHANGELOG.md
-          fi
-
-          # Add footer
-          echo "---" >> CHANGELOG.md
-          echo "**Full Changelog**: $REPO_URL/compare/${{ env.prev_tag }}...v${{ needs.extract-version.outputs.version }}" >> CHANGELOG.md
-
-      - name: Upload changelog
-        uses: actions/upload-artifact@v4
-        with:
-          name: changelog
-          path: CHANGELOG.md
-
-      - name: Commit and push changelog
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
-          git diff --staged --quiet || git commit -m "docs: update changelog for v${{ needs.extract-version.outputs.version }}"
-          git push origin HEAD:${{ github.event.repository.default_branch }} || echo "No changes to push"
+          (cd release && sha256sum ./* > SHA256SUMS)
+          tag="v$NOVA_DISPLAY_VERSION"
+          flags=()
+          if [[ $NOVA_RELEASE_CHANNEL != stable ]]; then tag+="-$NOVA_RELEASE_CHANNEL"; flags+=(--prerelease); fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Nova $NOVA_DISPLAY_VERSION" --notes-file build/release-notes.txt "${flags[@]}" release/*
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/nova-app-$NOVA_RELEASE_CHANNEL-$NOVA_DISPLAY_VERSION" -f sha="$GITHUB_SHA"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+  notify:
+    if: inputs.channel != 'internal' && needs.android.result == 'success'
+    needs: android
+    uses: ./.github/workflows/Notify.yml
+    with:
+      tag: ${{ needs.android.outputs.tag }}
+    secrets:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
