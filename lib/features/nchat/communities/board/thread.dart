@@ -57,7 +57,7 @@ class _ThreadState extends State<_Thread> {
                   stream: active ? _stream : null,
                   builder: (context, snapshot) {
                     if (snapshot.hasError)
-                      return _Retry(() => setState(() => _stream = widget.post.snapshots()));
+                      return NovaErrorState(error: snapshot.error!, onRetry: () => setState(() => _stream = widget.post.snapshots()));
                     if (!snapshot.hasData) return const Center(child: AppLoading(size: 24));
                     final data = snapshot.data!.data();
                     if (data == null)

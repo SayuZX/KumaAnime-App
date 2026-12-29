@@ -73,7 +73,7 @@ class _DirectoryState extends State<_Directory> {
     return StreamBuilder<NovaSnapshot>(
       stream: widget.active ? _stream : null,
       builder: (context, snap) {
-        if (snap.hasError) return _Retry(() => setState(() => _stream = _watch()));
+        if (snap.hasError) return NovaErrorState(error: snap.error!, onRetry: () => setState(() => _stream = _watch()));
         if (!snap.hasData) return const Center(child: AppLoading(size: 24));
         final data = snap.data!.data();
         final categories = _ChannelInfo.list(data, 'categories');

@@ -158,10 +158,23 @@ class _ForwardPickerState extends State<_ForwardPicker> {
                   ModalRoute.of(context)?.isCurrent != true)
                 return;
               if (saved) {
-                AppNotification.success(loc.homeSaved);
+                if (NChatSettings.instance.syncing) {
+                  AppNotification.info(loc.nsOfflinePending);
+                } else {
+                  AppNotification.success(loc.homeSaved);
+                }
                 Navigator.of(context).pop();
               } else {
-                AppNotification.error(loc.ncActionFailed);
+                final error = NChatSettings.instance.syncError;
+                AppNotification.error(
+                  error == null
+                      ? loc.nchatAccountSaveFailed
+                      : novaErrorText(
+                          loc,
+                          error,
+                          fallback: loc.nchatAccountSaveFailed,
+                        ),
+                );
               }
             },
             senderNameOf: directory.senderName,

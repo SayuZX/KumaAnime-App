@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/intl.dart' show DateFormat;
-import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaSettingsCard;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
@@ -48,11 +47,8 @@ String backupFailureText(AppLocalizations loc, Object error) => switch (error) {
   GoogleSignInException _ => loc.nbAuth,
   FileSystemException e when e.osError?.errorCode == 28 => loc.nbDeviceSpace,
   FormatException _ => loc.nbCorrupt,
-  SocketException _ ||
-  HttpException _ ||
-  TimeoutException _ ||
-  FirebaseException _ => loc.nbNetworkError,
-  _ => loc.stateErrorGeneric,
+  SocketException _ || HttpException _ => loc.nbNetworkError,
+  _ => novaErrorText(loc, error, fallback: loc.nbUnavailable),
 };
 
 class ChatBackupPage extends StatefulWidget {

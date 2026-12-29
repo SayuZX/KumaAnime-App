@@ -308,34 +308,6 @@ class _BoardPanelState extends State<_BoardPanel> with WidgetsBindingObserver {
   }
 }
 
-class _Retry extends StatelessWidget {
-  const _Retry(this.retry);
-  final VoidCallback retry;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              loc.ncActionFailed,
-              style: context.appColors.typography.bodySub,
-            ),
-            AppButton.text(
-              label: loc.retry,
-              icon: AppIcons.refresh,
-              onPressed: retry,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 String _stamp(BuildContext context, DateTime date) {
   final loc = MaterialLocalizations.of(context);
   return '${loc.formatShortDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}';

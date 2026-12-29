@@ -28,7 +28,10 @@ class ConversationActions {
       await action();
     } catch (error) {
       Logs.messages.log('Conversation change failed: ${error.runtimeType}');
-      if (inbox.current) AppNotification.error(loc.ncActionFailed);
+      if (inbox.current)
+        AppNotification.error(
+          novaErrorText(loc, error, fallback: loc.ncActionFailed),
+        );
     } finally {
       _working.remove(key);
     }
@@ -43,8 +46,11 @@ class ConversationActions {
     if (!inbox.current) return;
     final pending = _pendingUndo.putIfAbsent(text, () => {});
     pending[key] = undo;
-    AppNotification.success(
-      text,
+    final notify = _settings.syncing
+        ? AppNotification.info
+        : AppNotification.success;
+    notify(
+      _settings.syncing ? loc.nsOfflinePending : text,
       actionLabel: loc.homeUndo,
       onAction: () async {
         if (identical(_pendingUndo[text], pending)) _pendingUndo.remove(text);

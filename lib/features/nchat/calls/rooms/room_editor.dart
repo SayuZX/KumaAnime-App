@@ -12,7 +12,9 @@ enum RoomMode { link, schedule, channel }
 
 String roomError(AppLocalizations loc, Object error) {
   if (error is FormatException) return loc.grNoAccess;
-  if (error is! NovaMemberException) return loc.ncCallUnavailable;
+  if (error is! NovaMemberException || error.message == 'unknown_endpoint') {
+    return novaErrorText(loc, error, fallback: loc.ncCallUnavailable);
+  }
   return switch (error.message) {
     'room_full' => loc.grFull,
     'room_early' => loc.grEarly,
@@ -25,9 +27,8 @@ String roomError(AppLocalizations loc, Object error) {
     _ => switch (error.code) {
       'not-found' => loc.grClosed,
       'permission-denied' || 'unauthenticated' => loc.grNoAccess,
-      'unavailable' || 'deadline-exceeded' => loc.grOffline,
       'resource-exhausted' => loc.grThrottled,
-      _ => loc.ncActionFailed,
+      _ => novaErrorText(loc, error, fallback: loc.ncCallUnavailable),
     },
   };
 }

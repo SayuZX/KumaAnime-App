@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
@@ -26,7 +27,7 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
   final _peers = <String, Map<String, String>>{};
   final _requests = <Conversation>[];
   bool _loading = true;
-  bool _error = false;
+  Object? _error;
   int _generation = 0;
   bool get _active =>
       mounted && widget.uid == _chat.uid && _settings.owner == widget.uid;
@@ -65,10 +66,11 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
     final generation = ++_generation;
     bool valid() => _active && generation == _generation;
     setState(() {
-      _error = false;
+      _error = null;
       _loading = true;
-      _requests.clear();
     });
+    final pending = <Conversation>[];
+    final peers = <String, Map<String, String>>{};
     try {
       final accepted = _settings.list('acceptedRequests').toSet();
       final rooms = (await _chat.fetchConversations())
@@ -93,19 +95,48 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
           },
         );
         if (!valid()) return;
-        final ids = (response['rooms'] as List).toSet();
+        final result = response['rooms'];
+        if (result is! List || result.any((id) => id is! String)) {
+          throw const FormatException('invalid_response');
+        }
+        final ids = result.toSet();
         final matches = batch.where((c) => ids.contains(c.id));
         final cards = await _chat.peerCards(
           matches.map((c) => c.otherParticipant(widget.uid)),
         );
         if (!valid()) return;
-        setState(() {
-          _peers.addAll(cards);
-          _requests.addAll(matches);
-        });
+        peers.addAll(cards);
+        pending.addAll(matches);
       }
-    } on Exception {
-      if (valid()) _error = true;
+      if (!valid()) return;
+      final current = _settings.list('acceptedRequests').toSet();
+      _peers
+        ..clear()
+        ..addAll(peers);
+      _requests
+        ..clear()
+        ..addAll(
+          pending.where(
+            (room) =>
+                !current.contains(room.id) &&
+                !_chat.archived.contains(room.id) &&
+                !_chat.blocked.contains(room.otherParticipant(widget.uid)),
+          ),
+        );
+    } on Exception catch (error) {
+      if (!valid()) return;
+      _error = error;
+      final denied = switch (error) {
+        NovaMemberException(code: 'unauthenticated' || 'permission-denied') ||
+        FirebaseException(
+          code: 'unauthenticated' || 'permission-denied',
+        ) => true,
+        _ => false,
+      };
+      if (denied) {
+        _peers.clear();
+        _requests.clear();
+      }
     } finally {
       if (valid()) setState(() => _loading = false);
     }
@@ -158,7 +189,19 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
             c.id,
           }.toList(),
         })) {
-          AppNotification.error(loc.ncActionFailed);
+          if (_active) {
+            final error = _settings.syncError;
+            AppNotification.error(
+              error == null
+                  ? loc.nchatAccountSaveFailed
+                  : novaErrorText(
+                      loc,
+                      error,
+                      fallback: loc.nchatAccountSaveFailed,
+                    ),
+            );
+            await _refresh();
+          }
           return;
         }
         if (_active)
@@ -168,9 +211,11 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
           );
       }
       if (_active) setState(() => _requests.remove(c));
-    } on Exception {
+    } on Exception catch (error) {
       if (_active) {
-        AppNotification.error(loc.ncActionFailed);
+        AppNotification.error(
+          novaErrorText(loc, error, fallback: loc.ncActionFailed),
+        );
         await _refresh();
       }
     }
@@ -212,13 +257,17 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
                         );
                       },
                     ),
-                    if (_loading)
+                    if (_loading && _requests.isEmpty)
                       const SliverToBoxAdapter(
                         child: NChatInboxSkeleton(rows: 3),
                       )
-                    else if (_error)
+                    else if (_error case final failure?)
                       SliverToBoxAdapter(
-                        child: AndroidStateView.offline(onAction: _refresh),
+                        child: NovaErrorState(
+                          error: failure,
+                          onRetry: _refresh,
+                          compact: _requests.isNotEmpty,
+                        ),
                       )
                     else if (_requests.isEmpty)
                       SliverToBoxAdapter(

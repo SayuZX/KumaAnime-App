@@ -96,8 +96,8 @@ class _AndroidPinnedMessagesPageState extends State<AndroidPinnedMessagesPage> {
           (message == null || widget.pins.messages.isEmpty) &&
           ModalRoute.of(context)?.isCurrent == true)
         Navigator.of(context).pop();
-    } catch (_) {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+    } catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncActionFailed));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

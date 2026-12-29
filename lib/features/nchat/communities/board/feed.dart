@@ -89,8 +89,17 @@ class _FeedState extends State<_Feed> {
       key: ValueKey((_history, _pages.length)),
       stream: _stream,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return _Retry(_refresh);
-        final page = snapshot.data;
+        final failure = snapshot.error;
+        final denied = failure is FirebaseException &&
+            const {'permission-denied', 'unauthenticated'}.contains(failure.code);
+        if (denied) {
+          _lastPage = null;
+          _rows.clear();
+        }
+        final page = snapshot.data ?? _lastPage;
+        if (failure != null && page == null) {
+          return NovaErrorState(error: failure, onRetry: denied ? null : _refresh);
+        }
         if (page == null) return const Center(child: AppLoading(size: 24));
         if (widget.active && widget.onVisible != null && _pages.isEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -137,7 +146,9 @@ class _FeedState extends State<_Feed> {
                         },
                       ),
                     ),
-                  if (page.fromCache)
+                  if (failure != null)
+                    NovaSyncIndicator(syncing: false, error: failure, onRetry: _refresh)
+                  else if (page.fromCache)
                     AppButton.text(
                       label: context.spaceText('Cached · Refresh', 'Dari cache · Muat ulang'),
                       icon: AppIcons.refresh,

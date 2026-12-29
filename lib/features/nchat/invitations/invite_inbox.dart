@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/database/nova_store.dart';
-import 'package:kumaanime/core/monetization/novaFunctions.dart' show NovaMemberException;
+import 'package:kumaanime/core/monetization/novaFunctions.dart'
+    show NovaMemberException;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
@@ -87,8 +88,7 @@ class _InviteInboxState extends State<InviteInbox> with WidgetsBindingObserver {
   late final _repo = InvitationRepository(widget.uid);
   int _limit = _page;
   bool _foreground = true;
-  late Stream<List<NovaRow>> _watch = _repo
-      .watch(_limit);
+  late Stream<List<NovaRow>> _watch = _repo.watch(_limit);
   String? _busy;
   bool get _current => mounted && ChatService.instance.uid == widget.uid;
 
@@ -133,8 +133,11 @@ class _InviteInboxState extends State<InviteInbox> with WidgetsBindingObserver {
         return;
       }
       await openChatInvite(context, room);
-    } on Exception {
-      if (_current) AppNotification.error(loc.ncActionFailed);
+    } on Exception catch (error) {
+      if (_current)
+        AppNotification.error(
+          novaErrorText(loc, error, fallback: loc.ncInviteInvalid),
+        );
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -281,9 +284,11 @@ class _InviteLinkActionState extends State<InviteLinkAction> {
         return;
       }
       await openChatInvite(context, room);
-    } on Exception {
+    } on Exception catch (error) {
       if (mounted && owner == ChatService.instance.uid)
-        AppNotification.error(loc.ncActionFailed);
+        AppNotification.error(
+          novaErrorText(loc, error, fallback: loc.ncInviteInvalid),
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -409,12 +414,14 @@ class _InvitationPreviewState extends State<InvitationPreview> {
         AppNotification.error(
           error.code == 'permission-denied'
               ? loc.ncChatNotAllowed
-              : loc.ncActionFailed,
+              : novaErrorText(loc, error, fallback: loc.ncInviteInvalid),
         );
       }
-    } on Exception {
+    } on Exception catch (error) {
       if (mounted && widget.uid == ChatService.instance.uid)
-        AppNotification.error(loc.ncActionFailed);
+        AppNotification.error(
+          novaErrorText(loc, error, fallback: loc.ncInviteInvalid),
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

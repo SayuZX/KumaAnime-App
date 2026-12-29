@@ -64,8 +64,8 @@ class _DiscoverySliverState extends State<DiscoverySliver> {
       return;
     try {
       await _controller.save(result);
-    } on Exception {
-      if (mounted) AppNotification.error(loc.ncActionFailed);
+    } on Exception catch (error) {
+      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncActionFailed));
     }
   }
 

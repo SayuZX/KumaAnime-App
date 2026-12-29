@@ -178,8 +178,8 @@ Future<bool> deleteNChatMedia(
       await chat.hideMessagesForMe(room.id, [message.id]);
     }
     return true;
-  } on Exception {
-    if (context.mounted) AppNotification.error(l.ncActionFailed);
+  } on Exception catch (error) {
+    if (context.mounted && chat.uid == uid) AppNotification.error(novaErrorText(l, error, fallback: l.nsMediaChangeFailed));
     return false;
   }
 }
@@ -291,8 +291,8 @@ Future<void> clearNChatDownload(
     return;
   try {
     await task.clear();
-  } on Exception {
-    AppNotification.error(l.ncActionFailed);
+  } on Exception catch (error) {
+    AppNotification.error(novaErrorText(l, error, fallback: l.nsMediaChangeFailed));
   }
 }
 
@@ -369,7 +369,7 @@ List<NChatMenuEntry> attachmentActions(
             await Clipboard.setData(ClipboardData(text: target));
             AppNotification.success(l.ncLinkCopied);
           } on PlatformException {
-            AppNotification.error(l.ncActionFailed);
+            AppNotification.error(l.novaClipboardFailed);
           }
         },
       ),

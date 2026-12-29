@@ -109,8 +109,8 @@ class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
         return;
       AppNotification.success(loc.directReminderSaved);
       await call.decline();
-    } on Exception {
-      if (mounted && !_left) AppNotification.error(loc.ncActionFailed);
+    } on Exception catch (error) {
+      if (mounted && !_left) AppNotification.error(novaErrorText(loc, error, fallback: loc.ncCallUnavailable));
     } finally {
       if (mounted) setState(() => _replying = false);
     }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/feedback/nova_error_state.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
@@ -32,13 +33,26 @@ abstract final class SavedMessages {
   ) async {
     final loc = AppLocalizations.of(context);
     final settings = NChatSettings.instance;
+    final owner = settings.owner;
+    if (owner == null) {
+      AppNotification.error(loc.ahSignInAgain);
+      return;
+    }
     final key = '$room/$message';
     final refs = settings.list('savedMessages').toList();
     final removed = refs.remove(key);
     if (!removed) refs.insert(0, key);
     final ok = await settings.update({'savedMessages': refs});
+    if (settings.owner != owner) return;
     if (!ok) {
-      AppNotification.error(loc.ncActionFailed);
+      final error = settings.syncError;
+      AppNotification.error(
+        error == null
+            ? loc.nchatAccountSaveFailed
+            : novaErrorText(loc, error, fallback: loc.nchatAccountSaveFailed),
+      );
+    } else if (settings.syncing) {
+      AppNotification.info(loc.nsOfflinePending);
     } else {
       AppNotification.success(removed ? loc.homeRemoved : loc.homeSaved);
     }
