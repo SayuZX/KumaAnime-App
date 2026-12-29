@@ -9,8 +9,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/core/data/hive.dart';
+import 'package:kumaanime/core/messages/deviceMediaService.dart';
+import 'package:kumaanime/features/nchat/media/local_media.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/features/nchat/media/coordinator.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
+import 'package:kumaanime/features/nchat/media/preferences.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import '../controllers/settings.dart';
 import 'cache.dart';
@@ -57,6 +67,11 @@ class NChatDownloads extends ChangeNotifier {
     if (_started || !FirebaseBootstrap.initialized) return;
     _started = true;
     _settings.addListener(_settingsChanged);
+    LocalMedia.changes.addListener(_originalChanged);
+    MediaCoordinator.instance.onPeerCommitted = (room, message, file) {
+      final download = task(room, message);
+      if (download.uid == storageOwner) unawaited(download._afterReceive(file));
+    };
     NChatUsage.instance.addListener(_networkChanged);
     FirebaseAuth.instance.userChanges().listen((_) => _sync());
     _sync();
@@ -112,7 +127,7 @@ class NChatDownloads extends ChangeNotifier {
     if (_background && !usage.background) _scheduleCleanup();
     _background = usage.background;
     for (final task in _tasks.values.where((t) => t.running).toList()) {
-      if (!task._permitted) task.pause();
+      if (!task._permitted) task._suspend();
     }
   }
 
@@ -148,6 +163,57 @@ class NChatDownloads extends ChangeNotifier {
     });
   }
 
+  void _originalChanged() {
+    final id = LocalMedia.changedId;
+    if (LocalMedia.changedOwner != _owner) return;
+    for (final task in _tasks.values) {
+      if (!task.original ||
+          task._direct ||
+          task.running ||
+          id != null && id != task._mediaId)
+        continue;
+      if (task._visible || task.file != null) unawaited(task.cached);
+    }
+  }
+
+  static String _held(String uid, String id) =>
+      'nchat_hold:${cacheDigest(uid)}:$id';
+
+  bool _onHold(String uid, String id) {
+    final name = HiveBox.kumaanime.boxName;
+    return Hive.isBoxOpen(name) && Hive.box(name).containsKey(_held(uid, id));
+  }
+
+  Future<void> holdOriginal(String uid, String id) async {
+    final box = await appBox();
+    await box.put(_held(uid, id), true);
+    for (final task
+        in _tasks.values
+            .where((t) => t.uid == uid && t.original && t._mediaId == id)
+            .toList()) {
+      task._held();
+    }
+  }
+
+  static String cacheId(
+    String uid,
+    String room,
+    ChatMessage message, {
+    int width = 0,
+  }) => cacheDigest(
+    jsonEncode([
+      uid,
+      room,
+      message.id,
+      message.mediaUrl,
+      message.deleted,
+      message.isHiddenFor(uid),
+      width,
+      if (width > 0) message.extras['thumbnailUrl'],
+      if (message.extras['state'] == 'direct') 'direct',
+    ]),
+  );
+
   NChatDownload task(
     String room,
     ChatMessage message, {
@@ -156,18 +222,7 @@ class NChatDownloads extends ChangeNotifier {
     _sync();
     final uid = downloadOwner(room) ?? '';
     final width = thumbnail ? thumbnailWidth(room) : 0;
-    final id = cacheDigest(
-      jsonEncode([
-        uid,
-        room,
-        message.id,
-        message.mediaUrl,
-        message.deleted,
-        message.isHiddenFor(uid),
-        width,
-        if (thumbnail) message.extras['thumbnailUrl'],
-      ]),
-    );
+    final id = cacheId(uid, room, message, width: width);
     final existing = _tasks[id];
     if (existing != null) return existing;
     if (_tasks.length >= 256) {
@@ -181,6 +236,8 @@ class NChatDownloads extends ChangeNotifier {
       }
     }
     final created = NChatDownload._(this, uid, room, message, id, width);
+    if (created.original && _onHold(uid, created._mediaId!))
+      created._paused = true;
     _tasks[id] = created;
     unawaited(created.cached);
     return created;

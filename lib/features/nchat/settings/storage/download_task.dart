@@ -34,6 +34,45 @@ class NChatDownload extends ChangeNotifier {
   bool get paused => _paused;
   bool _failed = false;
   bool get failed => _failed;
+  bool _expired = false;
+  bool get expired => _expired;
+  String? get _mediaId => mediaIdOf(message.mediaUrl);
+  bool get original => !thumbnail && _mediaId != null;
+  bool _direct = false;
+  bool get autoReceiveAllowed {
+    final settings = NChatSettings.instance;
+    if (!_valid ||
+        settings.owner != uid ||
+        uid != storageOwner ||
+        (original && _manager._onHold(uid, _mediaId!)))
+      return false;
+    final max = settings.number('maxDownloadMB', room: room) * mib;
+    if (max > 0 && nchatFileSizeOf(message) > max) return false;
+    return autoDownloadAllowed(
+      NChatUsage.instance.network,
+      wifi: settings.flag('autoWifi', room: room),
+      mobile: settings.flag('autoMobile', room: room),
+      roaming: settings.flag('autoRoaming', room: room),
+      saver: settings.flag('dataSaver'),
+      lowBandwidth: settings.flag('lowBandwidth'),
+      thumbnail: false,
+    );
+  }
+
+  Future<File?> resumePending({required bool direct}) {
+    if (_pending != null) return _pending!;
+    if (!autoReceiveAllowed) return Future.value(file);
+    _paused = _failed = false;
+    _direct = direct;
+    return start(automatic: true);
+  }
+
+  Future<void> requestResend() async {
+    if (!_valid || uid != storageOwner)
+      throw const NovaMemberException('unauthenticated', 'account_changed');
+    await MediaCoordinator.instance.requestResend(uid, room, message);
+  }
+
   bool _automatic = false;
   bool _playback = false;
   bool _stopped = false;
@@ -41,8 +80,16 @@ class NChatDownload extends ChangeNotifier {
   Future<File?>? _lookup;
   Future<File?>? _pending;
   HttpClient? _client;
+  bool get _visible => hasListeners;
+  void _held() {
+    _paused = true;
+    _file = null;
+    _progress = null;
+    notifyListeners();
+  }
+
   bool get _evictable =>
-      !hasListeners && _pending == null && !_paused && !_failed;
+      !hasListeners && _pending == null && (original || !_paused && !_failed);
   bool get _valid =>
       !_retired &&
       uid.isNotEmpty &&
@@ -67,6 +114,7 @@ class NChatDownload extends ChangeNotifier {
     if (usage.background &&
         (settings.flag('disableBackgroundDownloads') || saver || low))
       return false;
+    if (_automatic && original) return autoReceiveAllowed;
     return !_automatic ||
         autoDownloadAllowed(
           usage.network,
@@ -93,6 +141,22 @@ class NChatDownload extends ChangeNotifier {
   Future<File?> _find() async {
     if (!_valid) return null;
     try {
+      if (original) {
+        if (uid != storageOwner) return null;
+        final local = await MediaCoordinator.instance.local(uid, room, message);
+        if (!_valid) return null;
+        if (local == null) {
+          if (_file != null) _removed();
+          return null;
+        }
+        if (_file?.path != local.path) {
+          _file = local;
+          _progress = 1;
+          _expired = _failed = false;
+          notifyListeners();
+        }
+        return local;
+      }
       final cache = await _manager.cacheFor(uid);
       final existing = cache.get(record.id);
       if (existing == null ||
@@ -120,6 +184,8 @@ class NChatDownload extends ChangeNotifier {
     } on PlatformException {
       return null;
     } on HiveError {
+      return null;
+    } on NovaMemberException {
       return null;
     }
   }
@@ -160,11 +226,12 @@ class NChatDownload extends ChangeNotifier {
     }
     _manager._tasks[record.id] = this;
     _automatic = automatic;
-    _stopped = _failed = _paused = false;
+    _stopped = _failed = _paused = _expired = false;
     final work = _run(preview).whenComplete(() {
       _client?.close(force: true);
       _client = null;
       _pending = null;
+      _direct = false;
       notifyListeners();
       _manager._changed();
     });
@@ -176,16 +243,83 @@ class NChatDownload extends ChangeNotifier {
     return work;
   }
 
+  Future<File?> _receiveOriginal() async {
+    if (uid != storageOwner || _automatic && !autoReceiveAllowed) return null;
+    final coordinator = MediaCoordinator.instance;
+    final receive = _direct ? coordinator.acceptOffer : coordinator.receive;
+    final local = await receive(
+      uid,
+      room,
+      message,
+      allowed: () => _permitted && uid == storageOwner,
+      progress: (fraction) {
+        if (!_stopped) {
+          _progress = fraction;
+          notifyListeners();
+        }
+      },
+    );
+    if (!_valid || _stopped) return null;
+    if (_direct) return local;
+    _file = local;
+    _progress = 1;
+    unawaited(_afterReceive(local));
+    return local;
+  }
+
+  Future<void> _afterReceive(File local) async {
+    final visual =
+        message.type == MessageType.video ||
+        message.type == MessageType.image ||
+        message.type == MessageType.gif;
+    if (!visual || !_valid || message.expiresAt != null) return;
+    final thumb = _manager.task(room, message, thumbnail: true);
+    if (!thumb.running) await thumb.start();
+    if (!_valid ||
+        !(Platform.isAndroid || Platform.isIOS) ||
+        !MediaPreferences.saveToGallery(uid) ||
+        message.senderId == uid)
+      return;
+    try {
+      final grant = await PhotoManager.getPermissionState(
+        requestOption: const PermissionRequestOption(),
+      );
+      if (!grant.hasAccess || !_valid || !MediaPreferences.saveToGallery(uid))
+        return;
+      final title = local.uri.pathSegments.last;
+      if (message.type == MessageType.video) {
+        await PhotoManager.editor.saveVideo(local, title: title);
+      } else {
+        await PhotoManager.editor.saveImageWithPath(local.path, title: title);
+      }
+      DeviceMediaService.instance.invalidate();
+    } on PlatformException {
+      return;
+    } on FileSystemException {
+      return;
+    }
+  }
+
   Future<File?> _run(Uint8List? preview) async {
     try {
+      if (original && !_automatic && _manager._onHold(uid, _mediaId!)) {
+        await (await appBox()).delete(NChatDownloads._held(uid, _mediaId!));
+      }
       final cachedFile = await cached;
       if (cachedFile != null) return cachedFile;
       if (_automatic && NChatUsage.instance.network == NChatNetwork.unknown) {
         await NChatUsage.instance.refreshNetwork();
       }
       if (!_permitted) return null;
+      if (original) return await _receiveOriginal();
       final cache = await _manager.cacheFor(uid);
       final partial = cache.file(record, partial: true);
+      if (thumbnail && _mediaId != null && preview == null) {
+        final local = await _manager.task(room, message).cached;
+        if (local == null) return null;
+        preview = await MediaPreparation.thumbnail(local, message, _width);
+        if (preview == null) return null;
+      }
       final uri = thumbnail
           ? thumbnailUri(message, _width)
           : mediaUri(message.mediaUrl);
@@ -228,6 +362,9 @@ class NChatDownload extends ChangeNotifier {
       _progress = 1;
       _manager._scheduleCleanup();
       return local;
+    } on NovaMemberException catch (error) {
+      _expired = error.message == 'media_expired';
+      _failed = !_stopped && !_expired && error.code != 'cancelled';
     } on IOException {
       _failed = !_stopped;
     } on TimeoutException {
@@ -380,6 +517,21 @@ class NChatDownload extends ChangeNotifier {
 
   void pause() {
     if (!running) return;
+    if (original) unawaited(_hold());
+    _suspend();
+  }
+
+  Future<void> _hold() async {
+    try {
+      await _manager.holdOriginal(uid, _mediaId!);
+    } on HiveError {
+      _failed = true;
+    } on FileSystemException {
+      _failed = true;
+    }
+  }
+
+  void _suspend() {
     _paused = true;
     _interrupt();
     notifyListeners();
@@ -387,6 +539,7 @@ class NChatDownload extends ChangeNotifier {
   }
 
   void cancel() {
+    if (original && file == null) unawaited(_hold());
     _paused = _failed = false;
     _progress = file == null ? null : 1;
     _interrupt();
@@ -408,6 +561,10 @@ class NChatDownload extends ChangeNotifier {
         !_manager._removing.contains(record.id);
     if (!ownsPartial()) return;
     try {
+      if (original) {
+        await MediaCoordinator.instance.cancelDownload(uid, _mediaId!);
+        return;
+      }
       final cache = await _manager.cacheFor(uid);
       final partial = cache.file(record, partial: true);
       if (await partial.exists() && ownsPartial() && !running) {
@@ -423,7 +580,7 @@ class NChatDownload extends ChangeNotifier {
   }
 
   Future<void> clear() async {
-    if (!_valid || _manager.active(record.id)) return;
+    if (original || !_valid || _manager.active(record.id)) return;
     final cache = await _manager.cacheFor(uid);
     final items = await cache.scan(room: room);
     await _manager.remove(
@@ -441,7 +598,7 @@ class NChatDownload extends ChangeNotifier {
   void _removed() {
     _file = null;
     _progress = null;
-    _failed = _paused = false;
+    _failed = _paused = _expired = false;
     notifyListeners();
   }
 

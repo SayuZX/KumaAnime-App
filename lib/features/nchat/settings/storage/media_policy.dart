@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
 
 import 'usage.dart';
 
@@ -168,6 +169,7 @@ Future<ConnectionTask<Socket>> connectPublicMedia(
 }
 
 Uri? thumbnailUri(ChatMessage message, int width) {
+  if (mediaIdOf(message.mediaUrl) != null) return null;
   final explicit = message.extras['thumbnailUrl'];
   if (explicit is String && explicit.isNotEmpty) return mediaUri(explicit);
   final uri = mediaUri(message.mediaUrl);

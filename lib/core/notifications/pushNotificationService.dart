@@ -24,6 +24,7 @@ import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/media/sync.dart';
 import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/core/notifications/newsNotificationService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
@@ -365,6 +366,7 @@ class PushNotificationService {
     if (uid == null || uid == _suspendedUid || data['recipientUid'] != uid)
       return;
     final kind = data['kind'];
+    if (kind == 'message' || kind == 'nchat') MediaSync.instance.wake();
     // QuestCompletionListener and RequestNotifier consume these durable streams.
     if (kind == 'quest' || kind == 'request') return;
     try {
