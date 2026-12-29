@@ -7,6 +7,7 @@ import 'package:kumaanime/core/app/desktopStorageMigration.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/messages/telegramStickerService.dart';
+import 'package:kumaanime/core/update/storage/resource_assets.dart';
 
 class StickerDownloadResult {
   const StickerDownloadResult({required this.done, required this.failed});
@@ -72,6 +73,8 @@ class StickerCacheService {
 
   Future<String?> localPathFor(String fileId) async {
     if (fileId.isEmpty) return null;
+    final sticker = ResourceScope.file('stickers', '$fileId.webp');
+    if (sticker != null) return sticker.path;
     final manifest = await _loadManifest();
     final path = manifest[fileId];
     if (path == null) return null;

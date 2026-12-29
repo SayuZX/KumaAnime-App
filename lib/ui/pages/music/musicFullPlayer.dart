@@ -9,6 +9,7 @@ import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/update/storage/resource_assets.dart';
 import 'package:kumaanime/features/music/animations/music_player_route.dart';
 import 'package:kumaanime/features/music/audio/music_volume_bar.dart';
 import 'package:kumaanime/features/music/player/music_art_design.dart';
@@ -153,6 +154,11 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                 fit: StackFit.expand,
                 children: [
                   _Backdrop(music, track, visible: visible),
+                  if (!colors.isAmoled && background != MusicBackgroundStyle.amoled &&
+                      !MediaQuery.highContrastOf(context))
+                    if (ResourceScope.file('music', 'player.webp') case final artwork?)
+                      IgnorePointer(child: Image.file(artwork, fit: BoxFit.cover, cacheWidth: 1080,
+                          opacity: const AlwaysStoppedAnimation(.12), errorBuilder: (_, _, _) => const SizedBox.shrink())),
                   if (background != MusicBackgroundStyle.amoled &&
                       !colors.isAmoled &&
                       !MediaQuery.highContrastOf(context))

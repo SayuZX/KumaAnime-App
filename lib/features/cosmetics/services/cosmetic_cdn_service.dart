@@ -6,6 +6,8 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:kumaanime/core/update/storage/resource_assets.dart';
+import 'package:kumaanime/core/update/storage/resource_manager.dart';
 
 import '../cache/cosmetic_cache_manager.dart';
 import '../models/cosmetic_item.dart';
@@ -17,7 +19,7 @@ class NovaCosmeticCdnService {
     : _client = client ?? http.Client(),
       _cache = cache ?? NovaCosmeticCacheManager();
 
-  static final instance = NovaCosmeticCdnService();
+  static final instance = NovaCosmeticCdnService().._bindPacks();
   static const _defaultBase = String.fromEnvironment('NOVA_CDN_BASE_URL');
   static const _defaultPin = String.fromEnvironment('NOVA_CATALOG_SHA256');
   static const _manifest = 'manifests/catalog-v3.1.json';
@@ -28,6 +30,53 @@ class NovaCosmeticCdnService {
   final http.Client _client;
   final _loads = <String, Future<Uint8List>>{};
   final catalog = ValueNotifier<Map<String, CosmeticItem>>(const {});
+  Map<String, CosmeticItem> _remote = const {}, _local = const {};
+  ResourceManager? _packs;
+  int _revision = 0;
+
+  void _bindPacks() {
+    ResourceScope.current.addListener(_switchManager);
+    _switchManager();
+  }
+
+  void _switchManager() {
+    _packs?.removeListener(_loadPacks);
+    _packs = ResourceScope.current.value;
+    _packs?.addListener(_loadPacks);
+    unawaited(_loadPacks());
+  }
+
+  Future<void> _loadPacks() async {
+    final revision = ++_revision;
+    final next = <String, CosmeticItem>{};
+    for (final id in const ['avatar', 'effects', 'nameplates']) {
+      final manager = _packs;
+      final file = manager?.file(id, _manifest);
+      if (manager == null || file == null) continue;
+      try {
+        if (await file.length() > _maxCatalog) continue;
+        final bytes = await manager.read(id, _manifest);
+        final items = await compute(CosmeticItem.decode, bytes);
+        final hashes = manager.release(id)?.checksums;
+        for (final item in items.values) {
+          if (hashes?[item.motion.path] == item.motion.sha256 && hashes?[item.thumbnail.path] == item.thumbnail.sha256) {
+            next[item.id] = item;
+          }
+        }
+      } on Exception catch (error) {
+        debugPrint('Invalid cosmetic pack: ${error.runtimeType}');
+      }
+    }
+    if (revision == _revision && (next.isNotEmpty || _local.isNotEmpty)) {
+      _local = next;
+      _publish(_remote);
+    }
+  }
+
+  void _publish(Map<String, CosmeticItem> items) {
+    _remote = items;
+    catalog.value = _local.isEmpty ? items : Map.unmodifiable({...items, ..._local});
+  }
   Uri? _base;
   String _pin = '';
   int _generation = 0;
@@ -64,7 +113,7 @@ class NovaCosmeticCdnService {
     _loading = null;
     _expires = null;
     failed = false;
-    catalog.value = const {};
+    _publish(const {});
   }
 
   Future<void> refresh({bool force = false}) {
@@ -89,7 +138,7 @@ class NovaCosmeticCdnService {
         try {
           final items = await compute(CosmeticItem.decode, stored.data);
           if (generation != _generation) return;
-          catalog.value = items;
+          _publish(items);
           _expires = stored.stored.add(_ttl);
           if (!force && _expires!.isAfter(DateTime.now())) return;
         } on Object catch (error) {
@@ -101,7 +150,7 @@ class NovaCosmeticCdnService {
       if (generation != _generation) return;
       failed = false;
       _expires = DateTime.now().add(_ttl);
-      catalog.value = items;
+      _publish(items);
       await _cache.put(key, data);
     } catch (error) {
       if (generation != _generation) return;
@@ -126,6 +175,13 @@ class NovaCosmeticCdnService {
     if (hit != null && hit.length == asset.bytes) return Future.value(hit);
     return _loads.putIfAbsent(key, () async {
       try {
+        for (final id in const ['avatar', 'effects', 'nameplates']) {
+          if (_packs?.release(id)?.checksums[asset.path] != key) continue;
+          final bytes = await _packs!.read(id, asset.path);
+          if (bytes.length != asset.bytes || await _hash(bytes) != key) throw const FormatException('Invalid pack asset');
+          _cache.remember(key, bytes);
+          return bytes;
+        }
         final stored = await _cache.read(key, asset.bytes);
         final valid =
             stored != null &&
@@ -217,6 +273,9 @@ class NovaCosmeticCdnService {
   void dispose() {
     _generation++;
     _client.close();
+    _revision++;
+    _packs?.removeListener(_loadPacks);
+    ResourceScope.current.removeListener(_switchManager);
     _cache.dispose();
     catalog.dispose();
   }

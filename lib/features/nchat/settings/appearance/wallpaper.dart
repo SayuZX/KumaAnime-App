@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaEventContext;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/update/storage/resource_assets.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 
 import '../controllers/settings.dart';
@@ -151,6 +152,9 @@ class WallpaperSurface extends StatelessWidget {
     final localFile = kind == 'gallery'
         ? look.get<String>(look.darkPaper ? 'galleryDarkPath' : 'galleryPath')
         : '';
+    final skin = painted && !look.dataSaver
+        ? ResourceScope.file('nchat', 'wallpapers/$kind.webp')
+        : null;
     if (kind == 'gallery' && gallery == null && localFile.isEmpty) {
       wallpaper.add(
         NChatWallpaper.pattern('dots', look.accent.withValues(alpha: .06)),
@@ -166,6 +170,9 @@ class WallpaperSurface extends StatelessWidget {
           alignment: alignment,
         ),
       );
+    } else if (skin != null) {
+      wallpaper.add(Image.file(skin, fit: BoxFit.cover, alignment: alignment, cacheWidth: pixels,
+          errorBuilder: (_, _, _) => const SizedBox.expand()));
     } else if (event?.artwork != null && !look.dataSaver) {
       wallpaper.add(
         CachedNetworkImage(

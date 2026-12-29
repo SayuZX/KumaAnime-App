@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/monetization/remoteFlags.dart';
+import 'package:kumaanime/core/update/storage/resource_assets.dart';
+import 'package:kumaanime/core/update/storage/resource_manager.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 
 @immutable
@@ -154,6 +156,8 @@ class _NovaEventScopeState extends State<NovaEventScope>
   List<NovaEventDecoration> _events = const [];
   NovaEventDecoration? _active;
   String? _raw;
+  ResourceManager? _packs;
+  String? _scheduleOverride;
   bool _visible = true;
   bool _animate = true;
   @override
@@ -162,11 +166,38 @@ class _NovaEventScopeState extends State<NovaEventScope>
     WidgetsBinding.instance.addObserver(this);
     remote.revision.addListener(_load);
     settings.addListener(_schedule);
+    ResourceScope.current.addListener(_bindResources);
+    _bindResources();
+    _load();
+  }
+
+  void _bindResources() {
+    _packs?.removeListener(_readSchedule);
+    _packs = ResourceScope.current.value;
+    _packs?.addListener(_readSchedule);
+    unawaited(_readSchedule());
+  }
+
+  Future<void> _readSchedule() async {
+    final file = _packs?.file('themes', 'events.json');
+    String? value;
+    if (file != null) {
+      try {
+        if (await file.length() <= 128 << 10) {
+          final bytes = await _packs?.tryRead('themes', 'events.json');
+          if (bytes != null) value = utf8.decode(bytes);
+        }
+      } on Exception catch (error) {
+        debugPrint('Invalid seasonal schedule: ${error.runtimeType}');
+      }
+    }
+    if (!mounted || file?.path != _packs?.file('themes', 'events.json')?.path) return;
+    _scheduleOverride = value;
     _load();
   }
 
   void _load() {
-    final raw = remote.cardEvents;
+    final raw = _scheduleOverride ?? remote.cardEvents;
     if (_raw == raw) return;
     _raw = raw;
     _events = NovaEventDecoration.schedule(raw);
@@ -223,6 +254,8 @@ class _NovaEventScopeState extends State<NovaEventScope>
   void dispose() {
     _timer?.cancel();
     remote.revision.removeListener(_load);
+    ResourceScope.current.removeListener(_bindResources);
+    _packs?.removeListener(_readSchedule);
     settings.removeListener(_schedule);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
