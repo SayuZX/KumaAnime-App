@@ -132,10 +132,14 @@ function gateway({mode}) {
     const {uid} = token;
     if (mode !== 'active') throw new HttpsError('unavailable', 'rollout_pending');
     const name = req.params.name;
-    const kind = name !== 'data' ? 'command' : Object.hasOwn(data, 'writes') ? 'write' : Object.hasOwn(data, 'handle') ? 'lookup' : 'read';
+    const kind = name === 'data'
+      ? Object.hasOwn(data, 'writes') ? 'write' : Object.hasOwn(data, 'handle') ? 'lookup' : 'read'
+      : name === 'socialProfile' && socialProfile.isRead(data.action) ? 'read' : 'command';
     if (!allow(uid, kind)) throw new HttpsError('resource-exhausted', 'too_many_requests');
     let result;
-    if (kind === 'command') {
+    // Read quota is independent of dispatch. A profile read is still a member
+    // callable and must never be routed to the generic document endpoint.
+    if (name !== 'data') {
       const request = {auth: {uid, token}, data, rawRequest: req};
       requireSignedIn(request);
       if (data.owner !== uid) throw new HttpsError('permission-denied', 'account_changed');

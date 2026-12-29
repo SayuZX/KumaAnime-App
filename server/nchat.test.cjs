@@ -66,6 +66,33 @@ test('member and data endpoints require login and enforce payload boundaries', a
   assert.equal((await post('subscriptionCheckout', {})).status, 404);
 });
 
+test('authenticated socialProfile HTTP requests use the member envelope for both reads and writes',
+  {skip: !isolated, timeout: 10000}, async t => {
+    const {post} = await listen(t, 'active');
+    const [owner, visitor, guest] = await Promise.all([register(t), register(t), register(t, true)]);
+    const call = (account, action, body = {}) => post('socialProfile', {
+      owner: account.uid, uid: owner.uid, action, ...body,
+    }, account);
+    assert.equal((await call(guest, 'board')).status, 403);
+    assert.equal((await call(visitor, 'wishlist', {owner: owner.uid})).status, 403);
+    assert.deepEqual((await call(owner, 'board')).result, {items: [], next: null});
+    const saved = await call(owner, 'savePost', {
+      privacy: 'public', body: 'Berbagi film', pinned: false, media: null, shared: null,
+    });
+    assert.equal(saved.status, 200);
+    assert.equal((await call(visitor, 'board')).result.items[0].id, saved.result.id);
+    const wish = await call(owner, 'saveWish', {
+      privacy: 'private', favorite: true, collection: '', progress: 3, total: 12,
+      shared: {type: 'anime', ref: '11', title: 'River', poster: '', source: 'anilist', url: ''},
+    });
+    assert.equal(wish.status, 200);
+    assert.equal((await call(owner, 'wishlist', {favorite: true})).result.items[0].id, wish.result.id);
+    assert.deepEqual((await call(visitor, 'wishlist', {favorite: true})).result.items, []);
+    assert.equal((await call(visitor, 'deletePost', saved.result)).error.code, 'permission-denied');
+    assert.equal((await call(owner, 'deletePost', saved.result)).status, 200);
+    assert.deepEqual((await call(owner, 'board')).result.items, []);
+  });
+
 test('two Auth sessions: invitation, message retry, realtime delivery, receipt, push queue, revocation and World',
   {skip: !isolated, timeout: 15000}, async t => {
     const {post, address} = await listen(t, 'active');

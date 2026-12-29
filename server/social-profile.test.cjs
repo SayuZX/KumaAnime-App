@@ -31,6 +31,78 @@ async function setup(t) {
   return {seed, db, owner, reader, command};
 }
 
+test('reads require the actual member and never mutate versions or consume write limits', async t => {
+  const {db, owner, reader, command} = await setup(t);
+  await assert.rejects(runProfile(db, {}, {uid: 'a', owner: 'a', action: 'board'}), {code: 'unauthenticated'});
+  await denied(command('b', 'board', {owner: 'a'}));
+  await denied(command('b', 'wishlist', {owner: 'a', favorite: true}));
+  const p = await owner('savePost', post);
+  await owner('saveWish', {...wish, privacy: 'public'});
+  const user = db.doc('users/a');
+  const revision = (await user.get()).get('socialRevision');
+  const before = (await db.doc('nchat_limits/a').get()).data();
+  for (const call of [owner, reader]) {
+    assert.equal((await call('board')).items[0].id, p.id);
+    assert.deepEqual((await call('comments', {id: p.id})).items, []);
+    assert.equal((await call('wishlist', {favorite: true})).items[0].shared.title, shared.title);
+    assert.equal((await call('access')).wishlistPrivacy, true);
+  }
+  assert.deepEqual((await user.get()).get('socialRevision'), revision);
+  assert.deepEqual((await db.doc('nchat_limits/a').get()).data(), before);
+  assert.equal((await db.doc('nchat_limits/b').get()).exists, false);
+  await user.update({standing: 'suspended'});
+  await denied(owner('board'));
+  await denied(reader('wishlist'));
+});
+
+test('lost post acknowledgements can be retried without duplicates or overwriting a newer edit', async t => {
+  const {owner, reader, db} = await setup(t);
+  const draft = {...post, clientPostId: 'a'.repeat(20), body: '  Across the river  '};
+  const original = await owner('savePost', draft);
+  assert.deepEqual(await owner('savePost', draft), original);
+  await assert.rejects(owner('savePost', {...draft, privacy: 'private'}), {code: 'aborted'});
+  await invalid(owner('savePost', {...draft, clientPostId: '../invalid'}));
+  await denied(reader('savePost', draft));
+  const edit = {...post, ...original, body: 'Beyond the river', pinned: true};
+  const saved = await owner('savePost', edit);
+  assert.deepEqual(await owner('savePost', edit), saved);
+  assert.equal(saved.version, 2);
+  await assert.rejects(owner('savePost', draft), {code: 'aborted'});
+  const path = db.doc(`users/a/profileBoard/${original.id}`);
+  await path.update({privateNote: 'owner data'});
+  const rows = (await reader('board')).items;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].body, edit.body);
+  assert.equal(rows[0].privateNote, undefined);
+  await owner('deletePost', saved);
+  assert.deepEqual((await reader('board')).items, []);
+});
+
+test('wishlist sorting, favorites and status honor both profile and item visibility', async t => {
+  const {owner, reader, seed} = await setup(t);
+  for (const [ref, title, privacy, favorite] of [
+    ['1', 'Orchard', 'friends', true], ['2', 'River', 'public', false],
+    ['3', 'Alpine', 'public', true], ['4', 'Horizon', 'private', true],
+  ]) {
+    await owner('saveWish', {...wish, shared: {...shared, ref, title}, privacy, favorite, watchStatus: 'paused'});
+  }
+  await invalid(owner('wishlist', {sort: 'unexpected'}));
+  await invalid(owner('wishlist', {favorite: 'false'}));
+  await invalid(owner('saveWish', {...wish, watchStatus: 'reading'}));
+  const titles = async query => (await reader('wishlist', query)).items.map(item => item.shared.title);
+  assert.deepEqual(await titles({sort: 'titleDesc'}), ['River', 'Alpine']);
+  assert.deepEqual(await titles({favorite: true}), ['Alpine']);
+  await seed('users/a/friends/b', {status: 'accepted'});
+  assert.deepEqual(await titles({sort: 'title', favorite: true}), ['Alpine', 'Orchard']);
+  assert.equal((await reader('wishlist')).items[0].watchStatus, 'paused');
+  await seed('users/a/nchatSettings/account', {values: {wishlistPrivacy: 'nobody'}});
+  await denied(reader('wishlist', {favorite: true}));
+  assert.equal((await owner('wishlist', {favorite: true})).items.length, 3);
+  await seed('users/a/nchatSettings/account', {values: {wishlistPrivacy: 'everyone'}});
+  await seed('users/a/blocks/b', {createdAt: 12});
+  await denied(reader('wishlist', {sort: 'titleDesc'}));
+});
+
 test('a denied slot rolls back the profile and every cosmetic choice in the same commit', async t => {
   const {seed, db} = await setup(t);
   await seed('app_config/avatar_decorations', {items: {effect_test: {access: 'free'}, nameplate_test: {access: 'free'}}});

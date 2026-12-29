@@ -2,12 +2,13 @@
 
 const {createRequire} = require('node:module');
 const {resolve} = require('node:path');
+const {isDeepStrictEqual} = require('node:util');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {allow, bool, canChat, exact, fail, FieldValue, https, identity, integer, map, only, pick, Timestamp,
   session, text, uidKey, valid} = require('./nova-access-common.cjs');
 const {accessPolicy} = require('../functions/lib/src/nchat/privacy.js');
 const {mayAccess} = require('./nchat-privacy.cjs');
-const {editTrackedWish} = require('./content_engine/tracking.cjs');
+const {editTrackedWish, trackedWishId, validateStatus} = require('./content_engine/tracking.cjs');
 const {kinds, parseInput, safeUrl} = require('./content_engine/core/catalog.cjs');
 const {decorationRequest, decorationPolicy} = require('../functions/lib/src/avatarDecorations/policy.js');
 
@@ -130,6 +131,8 @@ async function feed(ctx, wishes) {
   let query = wishes ? ctx.wishes : ctx.posts;
   if (!self) query = query.where('privacy', 'in', friends ? ['public', 'friends'] : ['public']);
   if (wishes) {
+    valid(input.sort === undefined || ['recent', 'title', 'oldest', 'titleDesc'].includes(input.sort));
+    valid(input.favorite === undefined || bool(input.favorite));
     if (input.type !== undefined) {
       valid(types.includes(input.type));
       query = query.where('type', '==', input.type);
@@ -147,9 +150,10 @@ async function feed(ctx, wishes) {
       query = query.where('collection', '==', input.collection);
     }
   }
-  const alphabetical = wishes && input.sort === 'title';
+  const alphabetical = wishes && (input.sort === 'title' || input.sort === 'titleDesc');
+  const ascending = wishes && (input.sort === 'title' || input.sort === 'oldest');
   const order = wishes ? [alphabetical ? 'nameKey' : 'updatedAt', '__name__'] : ['pinnedAt', 'createdAt', '__name__'];
-  const {docs, next} = await page(ctx, query, order, alphabetical ? 'asc' : 'desc');
+  const {docs, next} = await page(ctx, query, order, ascending ? 'asc' : 'desc');
   const items = [];
   for (const doc of docs) {
     const data = doc.data();
@@ -158,7 +162,8 @@ async function feed(ctx, wishes) {
       items.push({id: doc.id, ...pick(data, ['shared', 'collection', 'privacy', 'progress', 'total', 'favorite', 'version', 'watchStatus'])});
     } else {
       const viewer = await tx.get(doc.ref.collection('reactions').doc(uid));
-      items.push({id: doc.id, ...data, reacted: viewer.exists});
+      items.push({id: doc.id, ...pick(data, ['body', 'shared', 'media', 'privacy', 'pinned', 'pinnedAt',
+        'createdAt', 'updatedAt', 'version', 'reactionCount', 'commentCount']), reacted: viewer.exists});
     }
   }
   return {items, next};
@@ -170,21 +175,44 @@ async function save(ctx, wishes) {
   const data = wishes ? wish(input) : post(input);
   const collection = wishes ? ctx.wishes : ctx.posts;
   const editing = input.id !== undefined;
-  valid(!editing || token(input.id));
-  const ref = collection.doc(input.id);
-  const before = editing ? (await tx.get(ref)).data() : null;
+  valid(!editing || token(input.id) && integer(input.version, 1, Number.MAX_SAFE_INTEGER));
+  const clientPost = input.clientPostId;
+  valid(clientPost === undefined || (!wishes && !editing && token(clientPost)));
+  const tracked = wishes && data.shared.type === 'nova';
+  const id = editing ? input.id : tracked ? trackedWishId(data.shared.ref) : clientPost;
+  const ref = id ? collection.doc(id) : collection.doc();
+  const before = id ? (await tx.get(ref)).data() : null;
+  if (wishes) {
+    const status = input.watchStatus === undefined ? before?.watchStatus ?? '' : input.watchStatus;
+    if (data.shared.type === 'music') valid(status === '');
+    else validateStatus(tracked ? data.shared.source : data.shared.type, status);
+    data.watchStatus = status;
+  }
+  // A lost HTTP acknowledgement must not duplicate a post. Reusing a draft
+  // key for a different payload must never overwrite an existing version.
+  if (!wishes && before && before.version === (editing ? input.version + 1 : 1) &&
+      isDeepStrictEqual(pick(before, Object.keys(data)), data)) {
+    return {id: ref.id, version: before.version};
+  }
   if (editing && (!before || input.version !== before.version)) fail('aborted', 'item_changed');
+  if (!editing && before) {
+    if (wishes) fail('already-exists', 'item_exists');
+    fail('aborted', 'item_changed');
+  }
   const now = Date.now();
   const patch = {...data, updatedAt: now, version: (before?.version ?? 0) + 1};
   if (wishes) {
     const {type, source, ref: key, title} = data.shared;
     const duplicateKey = JSON.stringify([type, source, key]);
-    if (type === 'nova' || before?.type === 'nova') {
-      valid(before?.type === 'nova' && before.duplicateKey === duplicateKey);
-      if (before.favorite !== data.favorite) await editTrackedWish(ctx, before, data.favorite);
+    if (editing && (tracked || before.type === 'nova')) {
+      valid(tracked && before.type === 'nova' && before.duplicateKey === duplicateKey &&
+        isDeepStrictEqual(before.shared, data.shared));
     }
     const duplicates = await tx.get(collection.where('duplicateKey', '==', duplicateKey).limit(1));
     if (duplicates.docs.some(item => item.id !== ref.id)) fail('already-exists', 'item_exists');
+    if (tracked && (!before || before.favorite !== data.favorite || before.watchStatus !== data.watchStatus)) {
+      await editTrackedWish(ctx, before, data);
+    }
     Object.assign(patch, {type, nameKey: title.toLowerCase(), duplicateKey});
   } else {
     patch.pinnedAt = data.pinned ? before?.pinnedAt || now : 0;
@@ -259,7 +287,7 @@ async function interact(ctx, wishes) {
         const data = doc.data();
         if (data.uid !== uid && (await ctx.data(`users/${uid}/blocks/${data.uid}`) ||
           await ctx.data(`users/${data.uid}/blocks/${uid}`))) continue;
-        items.push({id: doc.id, ...data});
+        items.push({id: doc.id, ...pick(data, ['uid', 'body', 'parent', 'createdAt'])});
       }
       return {items, next};
     }
@@ -343,5 +371,8 @@ async function runProfile(db, claims, input) {
   }, {readOnly: readers.has(action)});
 }
 
-const socialProfile = {run: request => runProfile(sdk('./lib/src/core/firebase.js').db, request.auth.token, request.data)};
+const socialProfile = {
+  isRead: action => readers.has(action),
+  run: request => runProfile(sdk('./lib/src/core/firebase.js').db, request.auth.token, request.data),
+};
 module.exports = {socialProfile, runProfile, applySelections};
