@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/monetization/referralModels.dart';
+import 'package:kumaanime/features/progression/progress_state.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 import '../quests/period.dart';
@@ -47,8 +48,17 @@ class RankEntry {
       position = data['position'] as int,
       movement = data['movement'] as int?,
       value = data['value'] as int,
-      avatar = MonetizationRead.str(data['avatar']),
-      frame = MonetizationRead.str(data['frame']),
+      avatarVisible = data['avatarVisible'] == true,
+      avatar = data['avatarVisible'] == false
+          ? ''
+          : MonetizationRead.str(data['avatar']),
+      frame = data['avatarVisible'] == false
+          ? ''
+          : MonetizationRead.str(data['frame']),
+      decoration = data['avatarVisible'] == false
+          ? ''
+          : MonetizationRead.str(data['decoration']),
+      rank = data['rank'] == null ? null : NovaRank.parse(data['rank']),
       handle = MonetizationRead.str(data['handle']),
       mine = data['mine'] == true,
       verified = data['verified'] == true,
@@ -57,8 +67,17 @@ class RankEntry {
       clanTag = MonetizationRead.str(data['clanTag']),
       badge = MonetizationRead.str(data['badge']);
 
-  final String id, name, avatar, frame, handle, role, clanTag, badge;
-  final bool mine, verified;
+  final String id,
+      name,
+      avatar,
+      frame,
+      decoration,
+      handle,
+      role,
+      clanTag,
+      badge;
+  final NovaRank? rank;
+  final bool mine, verified, avatarVisible;
   final int position, value, level;
   final int? movement;
 }
@@ -124,11 +143,14 @@ class RankRepository {
     try {
       final page = RankPage(result);
       if (page.rows.any((row) => row.id.isEmpty || row.position < 1) ||
-          page.next != null && (page.rows.isEmpty || page.next != offset + page.rows.length)) {
+          page.next != null &&
+              (page.rows.isEmpty || page.next != offset + page.rows.length)) {
         throw const NovaMemberException('internal', 'invalid_response');
       }
       return page;
     } on TypeError {
+      throw const NovaMemberException('internal', 'invalid_response');
+    } on FormatException {
       throw const NovaMemberException('internal', 'invalid_response');
     }
   }

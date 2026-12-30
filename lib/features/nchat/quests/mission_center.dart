@@ -8,6 +8,7 @@ import 'package:kumaanime/core/monetization/referralService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:material_ui/material_ui.dart';
@@ -255,6 +256,17 @@ class _MissionsState extends State<_Missions> with WidgetsBindingObserver {
       appBar: FluentAppBar(
         title: _history ? loc.novaQuestHistory : loc.ncQuests,
         actions: [
+          if (!_history)
+            AppIconButton(
+              icon: AppIcons.award01,
+              tooltip: loc.accountRankEntry,
+              onPressed: () async {
+                await Navigator.of(context).push<void>(MaterialPageRoute(
+                  builder: (_) => const AchievementCenter(section: ProgressSection.challenges),
+                ));
+                if (_current) await _load();
+              },
+            ),
           if (!_history && sponsors.isNotEmpty)
             AppIconButton(
               icon: AppIcons.filter,

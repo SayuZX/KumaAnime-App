@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
-import 'package:kumaanime/core/monetization/novaFunctions.dart' show NovaMemberException;
+import 'package:kumaanime/core/monetization/novaFunctions.dart'
+    show NovaMemberException;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -127,7 +128,9 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
   void _failed(Object error) {
     final denied = switch (error) {
       FirebaseException(code: 'permission-denied' || 'unauthenticated') ||
-      NovaMemberException(code: 'permission-denied' || 'unauthenticated') => true,
+      NovaMemberException(
+        code: 'permission-denied' || 'unauthenticated',
+      ) => true,
       _ => false,
     };
     setState(() {
@@ -286,7 +289,10 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
             }, entry.id),
           );
         } on FirebaseException catch (error) {
-          if (_current) AppNotification.error(novaErrorText(loc, error, fallback: loc.novaRankLoadFailed));
+          if (_current)
+            AppNotification.error(
+              novaErrorText(loc, error, fallback: loc.novaRankLoadFailed),
+            );
         }
     }
   }
@@ -346,10 +352,13 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
     final showPodium =
         podiumSize > 0 && MediaQuery.textScalerOf(context).scale(16) <= 24;
     final skip = showPodium ? podiumSize : 0;
-    final pin =
-        page != null &&
-        MediaQuery.viewInsetsOf(context).bottom == 0 &&
-        MediaQuery.sizeOf(context).height >= 540;
+    final pin = page != null && MediaQuery.viewInsetsOf(context).bottom == 0;
+    final compact =
+        MediaQuery.sizeOf(context).height < 540 ||
+        MediaQuery.textScalerOf(context).scale(16) > 22;
+    final season = _period == 'seasonal' && page != null
+        ? page.resetAt.toString()
+        : '';
     return Scaffold(
       appBar: FluentAppBar(
         title: loc.rankingTitle,
@@ -379,7 +388,13 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                     horizontal: AppSpacing.md,
                     vertical: AppSpacing.sm,
                   ),
-                  child: PersonalRank(page: page, digits: digits),
+                  child: PersonalRank(
+                    page: page,
+                    digits: digits,
+                    user: _kind == 'user',
+                    season: season,
+                    compact: compact,
+                  ),
                 ),
               ),
             )
@@ -473,7 +488,13 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                           ),
                           if (page != null) ...[
                             const SizedBox(height: AppSpacing.md),
-                            if (!pin) PersonalRank(page: page, digits: digits),
+                            if (!pin)
+                              PersonalRank(
+                                page: page,
+                                digits: digits,
+                                user: _kind == 'user',
+                                season: season,
+                              ),
                             if (page.resetAt > 0)
                               PeriodCountdown(
                                 clock: page.clock,
@@ -482,7 +503,11 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                           ],
                           if (_error case final error?)
                             AndroidStateView.error(
-                              body: novaErrorText(loc, error, fallback: loc.novaRankLoadFailed),
+                              body: novaErrorText(
+                                loc,
+                                error,
+                                fallback: loc.novaRankLoadFailed,
+                              ),
                               compact: true,
                               onAction: () {
                                 _subscribe();
@@ -503,6 +528,7 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                               ),
                               child: RankPodium(
                                 items: _entries.take(skip).toList(),
+                                season: season,
                                 user: _kind == 'user',
                                 digits: digits,
                                 onOpen: (item) => _visit(_open(item)),
@@ -533,8 +559,9 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                         itemCount: _entries.length - skip,
                         itemBuilder: (_, index) {
                           final item = _entries[index + skip];
-                          return RankLine(
+                          return NovaLeaderboardTile(
                             key: ValueKey(item.id),
+                            season: season,
                             entry: item,
                             digits: digits,
                             onOpen: () => _visit(_open(item)),
