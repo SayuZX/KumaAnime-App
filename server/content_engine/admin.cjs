@@ -3,6 +3,7 @@
 const {createHash} = require('node:crypto');
 const {allow, fail, integer, map, only, segment, text, valid} = require('../nova-access-common.cjs');
 const {fulfillRequests, verifyRequests, rulePath} = require('./request-matches.cjs');
+const {observeChapters} = require('../progression-activity.cjs');
 
 const queue = 'content_repairs';
 const rules = 'content_moderation';
@@ -212,6 +213,7 @@ async function observe(db, items) {
           status: 'open', createdAt: at, updatedAt: at});
       }
     }
+    for (const item of visible) if (readable.has(item.kind) && Array.isArray(item.units)) await observeChapters(db, tx, item);
     await fulfillRequests(db, tx, visible);
   });
 }

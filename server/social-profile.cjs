@@ -9,6 +9,7 @@ const {allow, bool, canChat, exact, fail, FieldValue, https, identity, integer, 
 const {accessPolicy, mutualContacts} = require('../functions/lib/src/nchat/privacy.js');
 const {mayAccess, profileAccess} = require('./nchat-privacy.cjs');
 const {editTrackedWish, trackedWishId, validateStatus} = require('./content_engine/tracking.cjs');
+const {collectTrack} = require('./progression-activity.cjs');
 const {kinds, parseInput, safeUrl} = require('./content_engine/core/catalog.cjs');
 const {decorationRequest, decorationPolicy} = require('../functions/lib/src/avatarDecorations/policy.js');
 
@@ -208,6 +209,7 @@ async function save(ctx, wishes) {
     }
     const duplicates = await tx.get(collection.where('duplicateKey', '==', duplicateKey).limit(1));
     if (duplicates.docs.some(item => item.id !== ref.id)) fail('already-exists', 'item_exists');
+    if (type === 'music' && !editing) await collectTrack(ctx, data.shared, now);
     if (tracked && (!before || before.favorite !== data.favorite || before.watchStatus !== data.watchStatus)) {
       await editTrackedWish(ctx, before, data);
     }
