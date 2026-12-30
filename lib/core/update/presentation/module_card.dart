@@ -12,7 +12,8 @@ class _ModuleCard extends StatelessWidget {
     final colors = context.appColors;
     final type = colors.typography;
     final core = module.id == 'core';
-    final current = core ? updates.currentVersion : module.installedVersion;
+    final current =
+        module.installedVersion ?? (core ? updates.currentVersion : null);
     final latest = module.latestVersion;
     final status = module.status;
     final active = module._transferring;
@@ -38,20 +39,31 @@ class _ModuleCard extends StatelessWidget {
       'themes' || 'world.textures' || 'world.hd' => AppIcons.paintBoard,
       _ => AppIcons.layers01,
     };
-    final version = [
-      if (current != null) current else l.updateNotInstalled,
-      if (!summary && latest != null && current != latest)
-        current == null ? latest : '${l.updateLatest}: $latest',
-    ].join(' · ');
-    final description = [
-      version,
-      if (summary) l.updateChannelName(updates.preferences.channel),
-      if (!summary && module.downloadSize > 0 && latest != current)
-        l._bytes(module.downloadSize)
-      else if (!summary && module.installedSize > 0)
-        l._bytes(module.installedSize),
-    ].join(' · ');
+    final description = summary
+        ? l.updateChannelName(updates.preferences.channel)
+        : [
+            current ?? l.updateNotInstalled,
+            if (latest != null && current != latest)
+              current == null ? latest : '${l.updateLatest}: $latest',
+            if ((!core || module.fullSize == 0) &&
+                module.downloadSize > 0 &&
+                latest != current)
+              l._bytes(module.downloadSize)
+            else if (module.installedSize > 0)
+              l._bytes(module.installedSize),
+          ].join(' · ');
     final actions = _actions(l);
+    final showNotes =
+        summary &&
+        module.notes.isNotEmpty &&
+        !updates.mandatory &&
+        status == UpdateStatus.available;
+    final package =
+        core &&
+        updates.externalUpdate == null &&
+        (module.patchCount > 0 || module.fullSize > 0) &&
+        (module._pending || module._inQueue);
+    final stage = checking ? l.updChecking : l._stage(module);
     return AppCard(
       key: ValueKey(module.id),
       shadowLevel: summary ? 1 : 0,
@@ -97,15 +109,12 @@ class _ModuleCard extends StatelessWidget {
             ],
           ),
           if (summary) ...[
-            const SizedBox(height: AppSpacing.lg),
-            if (latest != null)
+            const SizedBox(height: AppSpacing.md),
+            _Versions(current!, latest),
+            if (!package && module.downloadSize > 0 && current != latest)
               Text(
-                [
-                  '${l.updateLatest}: $latest',
-                  if (module.downloadSize > 0 && current != latest)
-                    l._bytes(module.downloadSize),
-                ].join(' · '),
-                style: type.body,
+                '${l.updateSize}: ${l._bytes(module.downloadSize)}',
+                style: type.bodySub,
               ),
           ],
           if (checking || showStatus)
@@ -113,16 +122,27 @@ class _ModuleCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Semantics(
                 liveRegion: true,
-                child: Text(
-                  checking ? l.updChecking : l.updateState(status),
-                  style: type.bodyStrong.copyWith(
-                    color: checking ? colors.accent : tint,
+                child: AnimatedSwitcher(
+                  duration: NovaMotion.duration(context, NovaMotion.micro),
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: AlignmentDirectional.centerStart,
+                    children: [...previous, ?current],
+                  ),
+                  child: Text(
+                    stage,
+                    key: ValueKey(stage),
+                    style: type.bodyStrong.copyWith(
+                      color: checking ? colors.accent : tint,
+                    ),
                   ),
                 ),
               ),
             ),
           if (module.error case final error?)
-            Text(l.updateError(error), style: type.bodySub),
+            Semantics(
+              liveRegion: true,
+              child: Text(l.updateError(error), style: type.body),
+            ),
           if (status == UpdateStatus.incompatible &&
               module.minAppVersion != null)
             Text(
@@ -131,17 +151,48 @@ class _ModuleCard extends StatelessWidget {
             ),
           if (active || status == UpdateStatus.paused)
             _TransferProgress(module),
+          if (package)
+            _PackageSummary(
+              module.downloadSize,
+              module.fullSize,
+              module.patchCount,
+            ),
+          if (showNotes) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(l.updateHighlights, style: type.bodyStrong),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              module.notes,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: type.bodySub,
+            ),
+          ],
           if (actions.isNotEmpty || summary) ...[
             const SizedBox(height: AppSpacing.md),
-            if (actions.length == 1 && summary)
-              actions.single
+            if (summary)
+              ...actions
             else if (actions.isNotEmpty)
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.xs,
                 children: actions,
               ),
-            if (summary && !updates.mandatory)
+            if (package && module.patchCount > 0 && !active) ...[
+              if (status == UpdateStatus.failed ||
+                  status == UpdateStatus.paused)
+                AppButton.secondary(
+                  expand: true,
+                  label: l._redownload,
+                  onPressed: updates.checking ? null : updates.redownloadPatch,
+                ),
+              AppButton.subtle(
+                expand: true,
+                label: l._downloadFull,
+                onPressed: updates.checking ? null : updates.downloadFullApk,
+              ),
+            ],
+            if (summary && !updates.mandatory && !active)
               _Check(updates, primary: actions.isEmpty),
           ],
         ],
@@ -152,16 +203,29 @@ class _ModuleCard extends StatelessWidget {
   List<Widget> _actions(AppLocalizations l) {
     final id = module.id;
     final status = module.status;
+    final external = id == 'core' ? updates.externalUpdate : null;
+    if (external != null) {
+      return [
+        AppButton.primary(
+          expand: true,
+          label: l._externalUpdate(external),
+          onPressed: updates.checking ? null : updates.openExternalUpdate,
+        ),
+      ];
+    }
     final canPause =
         status == UpdateStatus.queued || status == UpdateStatus.downloading;
     final paused = status == UpdateStatus.paused;
-    if (canPause || paused) {
+    if (canPause ||
+        paused ||
+        (id == 'core' && status == UpdateStatus.verifying)) {
       return [
-        AppButton.secondary(
-          label: paused ? l.dlResume : l.dlPause,
-          icon: paused ? AppIcons.play : AppIcons.pause,
-          onPressed: () => paused ? updates.resume(id) : updates.pause(id),
-        ),
+        if (canPause || paused)
+          AppButton.secondary(
+            label: paused ? l.dlResume : l.dlPause,
+            icon: paused ? AppIcons.play : AppIcons.pause,
+            onPressed: () => paused ? updates.resume(id) : updates.pause(id),
+          ),
         AppButton.subtleDanger(
           label: l.dlCancel,
           onPressed: () => updates.cancel(id),
@@ -171,6 +235,7 @@ class _ModuleCard extends StatelessWidget {
     final label = switch (status) {
       UpdateStatus.failed => l.dlRetry,
       UpdateStatus.restartRequired => l.usInstall,
+      UpdateStatus.available when id == 'core' => l._downloadLabel(module),
       UpdateStatus.available => module._installed ? l.updateNow : l.usDownload,
       _ => null,
     };
@@ -181,7 +246,7 @@ class _ModuleCard extends StatelessWidget {
         variant: summary
             ? AppButtonVariant.primary
             : AppButtonVariant.secondary,
-        expand: summary,
+        expand: id == 'core',
         onPressed: updates.checking ? null : () => updates.update(id),
       ),
       if (status == UpdateStatus.failed ||
@@ -351,7 +416,10 @@ Future<void> _details(
             for (final (label, value) in [
               (
                 l.updateCurrent,
-                module.installedVersion ?? l.updateNotInstalled,
+                module.installedVersion ??
+                    (id == 'core'
+                        ? updates.currentVersion
+                        : l.updateNotInstalled),
               ),
               (l.updateLatest, module.latestVersion ?? '—'),
               if (module.minAppVersion case final minimum?)
@@ -360,7 +428,8 @@ Future<void> _details(
                 (l.updateMaximum, maximum),
               if (module.releaseDate case final date?)
                 (l.updateDate, _date(context, date)),
-              (l.updateSize, l._bytes(module.downloadSize)),
+              if (module.patchCount == 0)
+                (l.updateSize, l._bytes(module.downloadSize)),
               (l.updateStorage, l._bytes(module.installedSize)),
             ])
               Padding(
@@ -373,6 +442,12 @@ Future<void> _details(
                     Text(value, style: type.bodyStrong),
                   ],
                 ),
+              ),
+            if (module.patchCount > 0)
+              _PackageSummary(
+                module.downloadSize,
+                module.fullSize,
+                module.patchCount,
               ),
             if (module.dependencies.isNotEmpty) ...[
               _Heading(l.updateDependencies),

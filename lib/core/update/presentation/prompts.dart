@@ -24,6 +24,7 @@ Future<void> showUpdatePrompts(
       module.status != UpdateStatus.restartRequired)
     return;
   final channel = updates.preferences.channel;
+  final external = updates.externalUpdate;
   final l = AppLocalizations.of(context);
   final type = context.appColors.typography;
   final action = await AppBottomSheet.show<_PromptAction>(
@@ -48,7 +49,7 @@ Future<void> showUpdatePrompts(
                       [
                         l.updateModuleName(module.id),
                         if (module.latestVersion case final version?) version,
-                        if (module.downloadSize > 0)
+                        if (module.downloadSize > 0 && module.fullSize == 0)
                           l._bytes(module.downloadSize),
                       ].join(' · '),
                       style: type.bodySub,
@@ -58,6 +59,12 @@ Future<void> showUpdatePrompts(
               ),
             ],
           ),
+          if (module.fullSize > 0)
+            _PackageSummary(
+              module.downloadSize,
+              module.fullSize,
+              module.patchCount,
+            ),
           if (module.notes.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
@@ -75,9 +82,11 @@ Future<void> showUpdatePrompts(
             const SizedBox(height: AppSpacing.lg),
           AppButton.primary(
             expand: true,
-            label: module.status == UpdateStatus.restartRequired
+            label: external != null
+                ? l._externalUpdate(external)
+                : module.status == UpdateStatus.restartRequired
                 ? l.usInstall
-                : l.updateNow,
+                : l._downloadLabel(module),
             onPressed: () => Navigator.pop(context, _PromptAction.update),
           ),
           AppButton.text(
@@ -90,6 +99,7 @@ Future<void> showUpdatePrompts(
     ),
   );
   if (updates.preferences.channel != channel ||
+      updates.externalUpdate != external ||
       updates.core.latestVersion != module.latestVersion)
     return;
   if (action == null) {
@@ -97,7 +107,13 @@ Future<void> showUpdatePrompts(
     return;
   }
   if (!context.mounted) return;
-  if (action == _PromptAction.update) unawaited(updates.update(module.id));
+  if (action == _PromptAction.update) {
+    if (external != null) {
+      await updates.openExternalUpdate();
+      return;
+    }
+    unawaited(updates.update(module.id));
+  }
   await _push<void>(
     context,
     UpdateCenterPage._(
@@ -135,6 +151,8 @@ class _MandatoryPage extends StatelessWidget {
           _ModuleCard(updates, core, summary: true),
           const SizedBox(height: AppSpacing.lg),
           _Group([
+            if (updates.canImportPatch) _ImportPatch(updates),
+            if (core.status == UpdateStatus.failed) _ClearCache(updates),
             _WifiOnly(updates),
             if (updates.preferences.chargingOnly)
               FluentSwitchTile(

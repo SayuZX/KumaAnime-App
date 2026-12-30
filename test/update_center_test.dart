@@ -35,6 +35,36 @@ const _hd = ModuleState(
   status: UpdateStatus.available,
 );
 
+const _patch = ModuleState(
+  id: 'core',
+  installedVersion: '5.0.261229.01',
+  latestVersion: '5.0.261230.01',
+  status: UpdateStatus.available,
+  patchCount: 1,
+  downloadSize: 3670016,
+  fullSize: 85983232,
+  notes:
+      'Resume an interrupted download from the last verified file.\n'
+      'Choose individual regions before entering Nova World.',
+);
+
+class _Preview extends Fake implements LocalPatchInfo {
+  @override
+  String get sourceVersion => _patch.installedVersion!;
+  @override
+  String get targetVersion => _patch.latestVersion!;
+  @override
+  String get architecture => 'arm64-v8a';
+  @override
+  int get steps => 1;
+  @override
+  String get notes => 'Local release notes.';
+  @override
+  int get size => _patch.downloadSize;
+  @override
+  int get fullSize => _patch.fullSize;
+}
+
 class _Updates extends Fake with ChangeNotifier implements UpdateController {
   @override
   ModuleState get core => modules.first;
@@ -45,7 +75,25 @@ class _Updates extends Fake with ChangeNotifier implements UpdateController {
   @override
   DateTime? lastChecked = DateTime(2026, 12, 29, 13, 25);
   @override
-  String get currentVersion => _core.installedVersion!;
+  String get currentVersion => core.installedVersion!;
+  @override
+  bool canImportPatch = false;
+  @override
+  String? externalUpdate;
+  @override
+  Future<void> openExternalUpdate() async =>
+      actions.add('external:$externalUpdate');
+  @override
+  Future<LocalPatchInfo?> pickLocalPatch() async => _Preview();
+  @override
+  Future<void> installLocalPatch(LocalPatchInfo info) async =>
+      actions.add('local:${info.targetVersion}');
+  @override
+  Future<void> discardLocalPatch() async => actions.add('discard');
+  @override
+  Future<void> downloadFullApk() async => actions.add('full');
+  @override
+  Future<void> redownloadPatch() async => actions.add('redownload');
   @override
   bool checking = false;
   @override
@@ -65,7 +113,7 @@ class _Updates extends Fake with ChangeNotifier implements UpdateController {
   @override
   int? availableStorage = 4294967296;
   @override
-  int get pendingBytes => _core.downloadSize;
+  int get pendingBytes => core.downloadSize;
   @override
   List<UpdateRecord> history = [];
 
@@ -217,6 +265,177 @@ Future<void> _tap(WidgetTester tester, String label) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadNovaFonts);
+  testWidgets('patch size and savings match the selected release', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..canImportPatch = true
+      ..modules = [_patch];
+    await _show(tester, updates);
+    expect(find.text('Save 78.5 MB · 95.7%'), findsOneWidget);
+    expect(find.text('82 MB'), findsOneWidget);
+    expect(find.text(_patch.notes), findsOneWidget);
+    await captureNova(tester, 'update-patch');
+    await _tap(tester, 'Download patch · 3.5 MB');
+    await _tap(tester, 'Download full APK');
+    expect(updates.actions, ['update:core', 'full']);
+  });
+
+  for (final (source, label) in [
+    ('play', 'Open Google Play'),
+    ('website', 'Update on Nova website'),
+  ]) {
+    testWidgets(
+      'a missing compatible APK opens $source instead of downloading',
+      (tester) async {
+        final updates = _Updates()
+          ..externalUpdate = source
+          ..modules = const [
+            ModuleState(id: 'core', installedVersion: '5.0.261229.01'),
+          ];
+        await _show(tester, updates);
+        expect(find.textContaining('Download patch'), findsNothing);
+        expect(find.text('Download full APK'), findsNothing);
+        expect(find.text('Install local patch'), findsNothing);
+        await _tap(tester, label);
+        expect(updates.actions, ['external:$source']);
+      },
+    );
+  }
+
+  testWidgets('a full APK fallback does not promise any patch savings', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..modules = const [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261229.01',
+          latestVersion: '5.0.261230.01',
+          downloadSize: 85983232,
+          fullSize: 85983232,
+          status: UpdateStatus.available,
+        ),
+      ];
+    await _show(tester, updates);
+    expect(find.text('82 MB'), findsOneWidget);
+    expect(find.textContaining('Save '), findsNothing);
+    expect(find.textContaining('Download patch'), findsNothing);
+    expect(find.text('Install local patch'), findsNothing);
+    await _tap(tester, 'Download full APK');
+    expect(updates.actions, ['update:core']);
+  });
+
+  testWidgets(
+    'local patch requires consent, including after a back dismissal',
+    (tester) async {
+      final updates = _Updates()
+        ..canImportPatch = true
+        ..modules = [_patch];
+      await _show(tester, updates, dark: true);
+      await _tap(tester, 'Install local patch');
+      expect(find.text('Nova · arm64-v8a'), findsOneWidget);
+      expect(find.text('Local release notes.'), findsOneWidget);
+      expect(updates.actions, isEmpty);
+      await captureNova(tester, 'update-local-patch');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(updates.actions, ['discard']);
+      await _tap(tester, 'Install local patch');
+      await _tap(tester, 'Apply patch');
+      expect(updates.actions, ['discard', 'local:5.0.261230.01']);
+    },
+  );
+
+  testWidgets('failed chain can be replaced at large Indonesian text sizes', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..modules = const [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261229.01',
+          latestVersion: '5.0.261230.01',
+          patchCount: 2,
+          downloadSize: 3670016,
+          fullSize: 85983232,
+          status: UpdateStatus.failed,
+          patchStage: 'verifyingApk',
+          error: 'verification',
+        ),
+      ];
+    await _show(
+      tester,
+      updates,
+      size: const Size(320, 568),
+      scale: 1.8,
+      locale: 'id',
+    );
+    expect(find.textContaining('Verifikasi gagal.'), findsOneWidget);
+    expect(find.text('Memverifikasi aplikasi'), findsNothing);
+    expect(find.text('Hemat 78,5 MB · 95,7%'), findsOneWidget);
+    await _tap(tester, 'Unduh ulang patch');
+    await _tap(tester, 'Unduh APK lengkap');
+    expect(updates.actions, ['redownload', 'full']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a running patch reports real transfer speed and time left', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..modules = const [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261229.01',
+          latestVersion: '5.0.261230.01',
+          patchCount: 1,
+          downloadSize: 3670016,
+          fullSize: 85983232,
+          status: UpdateStatus.downloading,
+          patchStage: 'downloading',
+          progress: .5,
+          bytesPerSecond: 131072,
+          remaining: Duration(seconds: 14),
+        ),
+      ];
+    await _show(tester, updates, locale: 'id');
+    expect(find.text('Mengunduh patch'), findsOneWidget);
+    expect(find.text('50% · 128 KB/s · 00:14 lagi'), findsOneWidget);
+    await captureNova(tester, 'update-patch-downloading');
+    await _tap(tester, 'Jeda');
+    expect(updates.actions, ['pause:core']);
+  });
+
+  testWidgets('rebuild hides stale speed and offers cancellation', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..modules = const [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261229.01',
+          latestVersion: '5.0.261230.01',
+          patchCount: 1,
+          downloadSize: 3670016,
+          fullSize: 85983232,
+          status: UpdateStatus.verifying,
+          patchStage: 'rebuilding',
+          progress: .625,
+          bytesPerSecond: 16384,
+          remaining: Duration(seconds: 96),
+        ),
+      ];
+    await _show(tester, updates, dark: true);
+    expect(find.text('Rebuilding application'), findsOneWidget);
+    expect(find.text('62%'), findsOneWidget);
+    expect(find.textContaining('KB/s'), findsNothing);
+    expect(find.textContaining('01:36'), findsNothing);
+    await captureNova(tester, 'update-rebuild');
+    await _tap(tester, 'Cancel');
+    expect(updates.actions, ['cancel:core']);
+  });
+
   testWidgets('the main page separates updates from uninstalled packs', (
     tester,
   ) async {
