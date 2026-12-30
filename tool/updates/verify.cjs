@@ -5,23 +5,20 @@ const {createReadStream, constants} = require('node:fs');
 const {lstat, readFile} = require('node:fs/promises');
 const {join} = require('node:path');
 const {parseArgs} = require('node:util');
-const {baseUrl, channels, check, maxEnvelope, publicKey, verifyManifest} = require('../../server/updates-manifest.cjs');
-
-const patchMagic = Buffer.from('HDIFFSF20&\0');
+const {baseUrl, channels, check, checkPatchHeader, maxEnvelope, maxPatchHeader, publicKey, verifyManifest} = require('../../server/updates-manifest.cjs');
 
 async function hash(stream, expectedSize, patch = false) {
   const hash = createHash('sha256');
+  const header = patch && Buffer.alloc(maxPatchHeader);
   let size = 0;
   for await (const bytes of stream) {
-    if (patch && size < patchMagic.length) {
-      const end = Math.min(size + bytes.length, patchMagic.length);
-      check(patchMagic.subarray(size, end).equals(bytes.subarray(0, end - size)), 'Invalid HDiffPatch format');
-    }
+    if (header && size < header.length) header.set(bytes.subarray(0, header.length - size), size);
     size += bytes.length;
     if (expectedSize != null) check(size <= expectedSize, 'Object too large');
     hash.update(bytes);
   }
-  check((expectedSize == null || size === expectedSize) && (!patch || size > patchMagic.length), 'Object truncated');
+  check(expectedSize == null || size === expectedSize, 'Object truncated');
+  if (header) checkPatchHeader(header.subarray(0, size), size, patch);
   return {size, sha256: hash.digest('hex')};
 }
 
@@ -69,9 +66,10 @@ async function verifyOnline(release, origin) {
   const manifest = await download(`${origin}/updates/manifest?channel=${channel}`, channel, origin);
   const expected = createHash('sha256').update(release.bytes).digest('hex');
   check((await hash(manifest.body, release.bytes.length)).sha256 === expected, 'Published manifest differs from signed release');
-  for (const {size, url, sha256, path} of files(release.payload)) {
+  for (const file of files(release.payload)) {
+    const {size, url, sha256, path} = file;
     const object = await download(url, channel, origin);
-    const patch = url.endsWith('.patch');
+    const patch = url.endsWith('.patch') && file;
     if (patch) check(object.headers.get('content-disposition') === `attachment; filename="${path}"` &&
       object.headers.get('etag') === `"${sha256}"`, 'Invalid patch download headers');
     check(object.headers.get('accept-ranges') === 'bytes' && (await hash(object.body, size, patch)).sha256 === sha256,
@@ -80,8 +78,9 @@ async function verifyOnline(release, origin) {
 }
 
 async function verifyLocal(dir, payload) {
-  for (const {sha256, size, url} of files(payload)) {
-    check((await fileHash(join(dir, 'objects', sha256), size, url.endsWith('.patch'))).sha256 === sha256, `Corrupt object: ${sha256}`);
+  for (const file of files(payload)) {
+    const {sha256, size, url} = file;
+    check((await fileHash(join(dir, 'objects', sha256), size, url.endsWith('.patch') && file)).sha256 === sha256, `Corrupt object: ${sha256}`);
   }
 }
 

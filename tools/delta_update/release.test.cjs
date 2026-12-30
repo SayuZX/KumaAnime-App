@@ -33,6 +33,10 @@ test('truncated, wrong-size and wrong-source patches cannot replace a verified t
   await reconstruct(source, patch, output, target, expected);
   await writeFile(wrong, Buffer.alloc(bytes.length));
   await assert.rejects(reconstruct(wrong, patch, join(dir, 'rejected'), target, expected), /digest mismatch/);
+  await assert.rejects(readFile(join(dir, 'rejected')), {code: 'ENOENT'});
+  await assert.rejects(fileHash(patch, identity.size, {sourceSize: bytes.length + 1, targetSize: bytes.length}), /size mismatch/);
+  await assert.rejects(fileHash(patch, identity.size, {sourceSize: bytes.length, targetSize: bytes.length + 1}), /size mismatch/);
+  await assert.rejects(fileHash(truncated, undefined, true), /stream bounds/);
   await assert.rejects(reconstruct(wrong, patch, output, target, expected), /nova-apply failed/);
   assert.deepEqual(await readFile(output), bytes);
 });
@@ -44,6 +48,8 @@ test('only retained versions and complete sequential edges survive the catalog w
   const retained = history(old, 3);
   assert.deepEqual(retained.releases.map(item => item.version), releases.slice(1).toReversed().map(item => item.version));
   assert.deepEqual(retained.patches, patches.slice(1));
+  retained.releases[0].updaterVersion = 0;
+  assert.equal(old.delta.releases[0].updaterVersion, undefined);
   assert.deepEqual(history(old, 1).patches, patches.slice(1));
   assert.throws(() => history(old, '1.5'), /NOVA_DELTA_PREVIOUS/);
   assert.throws(() => history(old, '9'), /NOVA_DELTA_PREVIOUS/);

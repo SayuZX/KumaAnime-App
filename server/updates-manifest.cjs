@@ -13,6 +13,30 @@ const suffixes = {universal: 0, 'armeabi-v7a': 1, 'arm64-v8a': 2, x86_64: 4};
 const stores = {play: 'play.google.com', appstore: 'apps.apple.com', testflight: 'testflight.apple.com'};
 const digest = /^[a-f0-9]{64}$/;
 const maxEnvelope = 4 * 1024 * 1024;
+const patchMagic = Buffer.from('HDIFFSF20&\0');
+// Six base-128 integers follow the algorithm and empty compressor name.
+const maxPatchHeader = patchMagic.length + 6 * 10;
+
+function checkPatchHeader(header, size, expected) {
+  check(header.subarray(0, patchMagic.length).equals(patchMagic), 'Invalid HDiffPatch format');
+  let cursor = patchMagic.length;
+  function read() {
+    let value = 0;
+    for (let i = 0; i < 10 && cursor < header.length; i++) {
+      const byte = header[cursor++];
+      value = value * 128 + (byte & 127);
+      check(Number.isSafeInteger(value), 'Invalid HDiffPatch integer');
+      if (!(byte & 128)) return value;
+    }
+    throw new Error('Invalid HDiffPatch header');
+  }
+  const target = read(), source = read(), covers = read(), step = read(), body = read(), compressed = read();
+  check(target > 0 && source > 0 && covers > 0 && covers <= body && step <= 256 * 1024 &&
+    !compressed && body === size - cursor, 'Invalid HDiffPatch stream bounds');
+  if (expected && expected !== true) {
+    check(target === expected.targetSize && source === expected.sourceSize, 'HDiffPatch source or target size mismatch');
+  }
+}
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -81,7 +105,8 @@ function validateDelta(entry, channel, key, object) {
     Array.isArray(releases) && releases.length && releases.length <= 256 &&
     Array.isArray(patches) && patches.length <= 4096, 'Invalid delta catalog');
   const builds = new Map(), configurations = new Set();
-  for (const {version, versionCode, parts} of releases) {
+  for (const {version, versionCode, parts, updaterVersion} of releases) {
+    check(updaterVersion === undefined || (Number.isSafeInteger(updaterVersion) && updaterVersion >= 0), 'Invalid APK updater version');
     const order = compare(version, entry.version);
     check(Number.isSafeInteger(versionCode) && versionCode > 0 && versionCode <= 2100000000 && order <= 0 &&
       Array.isArray(parts) && parts.length && parts.length <= 256 &&
@@ -212,4 +237,5 @@ function verifyManifest(bytes, channel, key, origin) {
   return validate(JSON.parse(payload), channel, origin, key);
 }
 
-module.exports = {baseUrl, channels, check, compare, digest, maxEnvelope, moduleKey, publicKey, resources, suffixes, verifyManifest, versionParts};
+module.exports = {baseUrl, channels, check, checkPatchHeader, compare, digest, maxEnvelope, maxPatchHeader,
+  moduleKey, publicKey, resources, suffixes, verifyManifest, versionParts};

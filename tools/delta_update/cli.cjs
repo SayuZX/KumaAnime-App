@@ -60,8 +60,9 @@ async function main() {
     const {identity, generation} = create ? await generate(source, target, patch, benchmark) : {identity: supplied};
     const output = join(dir, 'rebuilt.apk');
     const result = await reconstruct(source, patch, output, target, official, benchmark);
-    await inspect(output, to);
-    const report = {source: {...from, ...original}, target: {...to, ...official}, patch: identity,
+    const verified = await inspect(output, to);
+    const report = {source: {...from, ...original}, target: {...verified, ...official}, patch: identity,
+      inAppCompatible: from.updaterVersion >= 1 && verified.updaterVersion >= 1,
       reductionPercent: 100 * (1 - identity.size / official.size), generation, ...result};
     if (benchmark) {
       report.storage = await measureStorage(patch, output);

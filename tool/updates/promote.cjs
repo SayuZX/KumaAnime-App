@@ -40,8 +40,9 @@ function checkAdvance(previous, next) {
   }
 }
 
-async function installObject(source, target, temp, {sha256, size, url}) {
-  const patch = url.endsWith('.patch');
+async function installObject(source, target, temp, file) {
+  const {sha256, size, url} = file;
+  const patch = url.endsWith('.patch') && file;
   const destination = join(target, 'objects', sha256);
   try {
     check((await fileHash(destination, size, patch)).sha256 === sha256, `Corrupt immutable object: ${sha256}`);

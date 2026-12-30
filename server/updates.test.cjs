@@ -54,7 +54,7 @@ async function fixture(t, channel = 'stable') {
   return {dir, key, live, map, resources, stage, start, context, signingKey, temp};
 }
 
-async function deltaFixture(t, channel = 'stable') {
+async function deltaFixture(t, channel = 'stable', updaterVersion = 1) {
   const {context, dir, key, signingKey, start, temp} = await fixture(t, channel);
   const stage = join(temp, 'delta'), source = join(stage, channel);
   const objects = new Map();
@@ -70,10 +70,12 @@ async function deltaFixture(t, channel = 'stable') {
       bytes[0] = seq + 10 * names.length + index;
       return {name, ...object(bytes)};
     });
-    return {version: `5.0.261229.0${seq}`, versionCode: 261229000 + 10 * seq, parts};
+    return {version: `5.0.261229.0${seq}`, versionCode: 261229000 + 10 * seq, updaterVersion: 1, parts};
   }
   const singles = [1, 2].map(seq => release(seq, ['base']));
   const splits = [1, 2].map(seq => release(seq, ['base', 'config.en']));
+  if (updaterVersion === null) delete singles[0].updaterVersion;
+  else singles[0].updaterVersion = updaterVersion;
   const releaseDate = '2026-12-29T03:00:00.000Z';
   const identity = {applicationId: 'app.kumaanime', signerSha256: sha('certificate')};
   function edge([from, to]) {
@@ -130,6 +132,7 @@ test('signed delta rejects invalid part identities, cross-channel objects and in
     d => { d.patches.push({...d.patches[0], path: 'duplicate.patch'}); },
     d => { d.releases[2].parts.reverse(); },
     d => { d.releases[1].versionCode++; },
+    d => { d.releases[0].updaterVersion = -1; },
     d => { d.releases[0].parts[0].url = d.releases[0].parts[0].url.replace(origin, 'https://other.example'); },
   ]) {
     const candidate = structuredClone(delta);
@@ -164,8 +167,15 @@ test('discovery filters exact source identities and patch downloads use signed n
   assert.deepEqual(check.patches, [patch]);
   assert.equal(check.modules[0].version, core.version);
   assert.deepEqual((await (await request(`patches?sourceBase=${split[0].sourceBase}`)).json()).patches, split);
+  const cluster = await (await request(`check?sourceBase=${split[0].sourceBase}`)).json();
+  assert.deepEqual(cluster.modules[0].files.map(file => file.path), ['base', 'config.en']);
+  assert.deepEqual(cluster.modules[0].files.map(file => file.sha256), split.map(part => part.targetSha256));
+  const fallback = await (await request(`check?architecture=arm64-v8a&version=${floor}`)).json();
+  assert.equal(fallback.modules[0].architecture, 'universal');
+  assert.deepEqual(fallback.patches, []);
   for (const filter of ['signerSha256=' + 'f'.repeat(64), 'distribution=play', 'applicationId=other']) {
     assert.deepEqual((await (await request(`patches?${query}&${filter}`)).json()).patches, []);
+    assert.deepEqual((await (await request(`check?${query}&${filter}`)).json()).modules, []);
   }
   assert.equal((await request('check?version=bad')).status, 400);
   assert.equal((await (await request('latest')).json()).modules[0].files[0].sha256, patch.targetSha256);
@@ -178,6 +188,21 @@ test('discovery filters exact source identities and patch downloads use signed n
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), objects.get(patch.sha256).subarray(4));
   assert.equal((await request(path.slice(0, -6))).status, 404);
   assert.equal((await request(`files/stable/${patch.targetSha256}.patch`)).status, 404);
+});
+
+test('legacy release discovery requires a decoder and keeps a signed full installer available', async t => {
+  for (const support of [null, 0]) {
+    const {core, publish, start} = await deltaFixture(t, 'stable', support);
+    await publish();
+    const request = await start();
+    const [patch] = core.delta.patches;
+    const query = `sourceBase=${patch.sourceBase}&versionCode=${patch.sourceVersionCode}`;
+    const result = await (await request(`check?${query}`)).json();
+    assert.deepEqual(result.patches, []);
+    assert.equal(result.modules[0].files[0].sha256, patch.targetSha256);
+    const declared = await (await request(`check?${query}&updaterVersion=1`)).json();
+    assert.deepEqual(declared.patches, support === null ? [patch] : []);
+  }
 });
 
 test('private patch bytes and discovery views require an internal claim and never allow CDN storage', async t => {
@@ -301,6 +326,13 @@ test('gateway streams exact, open, suffix and conditional ranges; rejects invali
   const alias = 'f'.repeat(64);
   await symlink(join(dir, 'manifest.json'), join(dir, 'objects', alias));
   assert.equal((await request(`files/stable/${alias}`)).status, 404);
+  const orphan = createHash('sha256').update('unpublished').digest('hex');
+  await writeFile(join(dir, 'objects', orphan), 'unpublished');
+  assert.equal((await request(`files/stable/${orphan}`)).status, 404);
+  const signed = join(dir, 'objects', digest);
+  await rm(signed);
+  await writeFile(signed, 'truncated');
+  assert.equal((await request(path, {Range: 'bytes=0-1'})).status, 503);
   assert.equal((await request('files/stable/bad')).status, 400);
   assert.equal((await request('manifest?channel=stable&channel=internal')).status, 400);
   assert.equal((await request(path, {}, 'POST')).status, 404);

@@ -1,7 +1,7 @@
 'use strict';
 
 const {execFileSync, spawnSync} = require('node:child_process');
-const {copyFile, open, stat} = require('node:fs/promises');
+const {copyFile, open, rm, stat} = require('node:fs/promises');
 const {check} = require('../../server/updates-manifest.cjs');
 const {fileHash} = require('../../tool/updates/verify.cjs');
 
@@ -23,15 +23,21 @@ function run(command, args, benchmark) {
 
 async function generate(source, target, patch, benchmark) {
   const generation = run('hdiffz', ['-SD-256k', '-s-128', '-c-no', '-p-1', source, target, patch], benchmark);
-  return {generation, identity: await fileHash(patch)};
+  return {generation, identity: await fileHash(patch, undefined, true)};
 }
 
 async function reconstruct(source, patch, output, target, targetIdentity, benchmark) {
   const application = run('nova-apply', [source, patch, output, String(targetIdentity.size)], benchmark);
-  const reconstructed = await fileHash(output, targetIdentity.size);
-  check(reconstructed.sha256 === targetIdentity.sha256, 'Reconstructed APK digest mismatch');
-  if (target) execFileSync('cmp', ['-s', output, target], {env: {PATH: process.env.PATH}});
-  return {application, reconstructed};
+  try {
+    const reconstructed = await fileHash(output, targetIdentity.size);
+    check(reconstructed.sha256 === targetIdentity.sha256, 'Reconstructed APK digest mismatch');
+    if (target) execFileSync('cmp', ['-s', output, target], {env: {PATH: process.env.PATH}});
+    return {application, reconstructed};
+  } catch (error) {
+    // nova-apply only succeeds after exclusively creating this file.
+    await rm(output, {force: true});
+    throw error;
+  }
 }
 
 async function measureStorage(patch, output) {
