@@ -44,6 +44,19 @@ function setup(t) {
   return {db, seed, read, get, commit};
 }
 
+test('profile timing syncs to visitors without allowing an effect grant in the profile', async t => {
+  const {seed, get, commit} = setup(t);
+  await seed('users/alice', member('alice'));
+  await seed('users/bob', member('bob'));
+  const profileEffect = {seconds: 6, intensity: 0.6, reducedMotion: false, parallax: true, keepFrame: false};
+  const save = value => commit(alice, [update('users/alice', {profileEffect: value})]);
+  await save(profileEffect);
+  assert.deepEqual((await get('users/alice', bob)).data.profileEffect, profileEffect);
+  for (const changes of [{seconds: 7}, {seconds: 0}, {effectId: 'effect_unowned'}]) {
+    await assert.rejects(save({...profileEffect, ...changes}), {code: 'invalid-argument'});
+  }
+});
+
 test('guest registration, claim ownership, private login and atomic cooldown-protected rename', async t => {
   const {db, seed, get, commit} = setup(t);
   const guestAlice = {...visitor, uid: 'alice'};

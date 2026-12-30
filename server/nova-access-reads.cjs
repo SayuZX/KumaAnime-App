@@ -239,12 +239,8 @@ async function grant(ctx, keys, query = {}) {
       return {get: true, project: data => require('./nchat-security.cjs').sessionView(data, ctx.claims)};
     case 'avatar_decorations':
       return {get: true, project: async data => {
-        const result = pick(data, decorationFields);
-        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy', ctx.dependencies)) {
-          delete result.id;
-          delete result.validUntil;
-        }
-        return result;
+        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy', ctx.dependencies)) return {};
+        return pick(data, decorationFields);
       }};
     case 'avatar_favorites': case 'entitlements': case 'billing_avatar_memberships': case 'clan_cooldowns':
     case 'orb_wallets': case 'quest_states': case 'verified_claims':

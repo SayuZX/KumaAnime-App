@@ -141,7 +141,7 @@ const editable = {
   ...legacyFields, socialLinks: links, customStatus: v => text(v, 120), showStatus: bool, showSocialLinks: bool,
   online: bool, legacyUsername: bool, shareActivity: bool,
   bannerSeed: v => integer(v, 0, 0x7fffffff),
-  profileEffect: v => exact(v, effectFields) && integer(v.seconds, 1, 3) && Number.isFinite(v.intensity) &&
+  profileEffect: v => exact(v, effectFields) && integer(v.seconds, 1, 6) && Number.isFinite(v.intensity) &&
     v.intensity >= 0 && v.intensity <= 1 && bool(v.parallax) && bool(v.reducedMotion) && bool(v.keepFrame),
   usernameEffect: v => exact(v, styleFields) && (v.color === null || integer(v.color, 0, 0xffffffff)) && text(v.effectType, 64) && text(v.font, 64),
   nchatPrefs: v => only(v, preferences) && Object.entries(v).every(([key, value]) => key === 'presence' ?

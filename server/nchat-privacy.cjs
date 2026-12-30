@@ -11,7 +11,8 @@ function profileAccess(permits) {
 }
 
 const visibility = {
-  avatarPrivacy: ['avatar','avatarUrl','photoURL','avatarFrameId','avatarDecorationId','frame'],
+  avatarPrivacy: ['avatar','avatarUrl','photoURL','avatarFrameId','avatarDecorationId','frame',
+    'nameplate','nameplateId','nameplateValidUntil','profileEffect'],
   bannerPrivacy: ['banner','bannerUrl','bannerSeed'], bioPrivacy: ['bio','aboutMe','pronouns','country','countryCode'],
   activityPrivacy: ['customStatus'], watchingPrivacy: ['episodesWatched'], friendsPrivacy: ['mutualServers'],
   connectionsPrivacy: ['socialLinks','connections'], achievementPrivacy: ['badges','badge','xp','level','episodesWatched'],
