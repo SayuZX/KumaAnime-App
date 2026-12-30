@@ -3,56 +3,91 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
-import 'package:flutter/services.dart' show KeyboardInsertedContent, rootBundle;
+import 'package:flutter/services.dart' show KeyboardInsertedContent, PlatformException, rootBundle;
 import 'package:flutter_test/flutter_test.dart'
     show LiveWidgetController, Finder, find;
 import 'package:hive/hive.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:kumaanime/core/app/emojiFontService.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/app/launcherIconService.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/auth/providers/auth_provider.dart' as nova;
+import 'package:kumaanime/core/auth/repositories/auth_repository_impl.dart';
+import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/core/commons/systemBars.dart' as bars;
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
-import 'package:kumaanime/core/messages/chatService.dart';
-import 'package:kumaanime/core/messages/messageModels.dart';
-import 'package:kumaanime/core/messages/nchatModels.dart';
-import 'package:kumaanime/core/monetization/novaFunctions.dart';
-import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaEventScope;
+import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/messages/deviceMediaService.dart';
+import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/core/messages/supportChatService.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/core/notifications/pushNotificationService.dart';
+import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/chat/screens/group_info_screen.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_avatar_decoration.dart';
 import 'package:kumaanime/features/nchat/backup/backup.dart';
+import 'package:kumaanime/features/nchat/chat_info/pages/chat_info_page.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/recording_strip.dart';
+import 'package:kumaanime/features/nchat/home/pages/message_requests_page.dart';
+import 'package:kumaanime/features/nchat/leaderboard/leaderboard.dart';
 import 'package:kumaanime/features/nchat/media/coordinator.dart';
 import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/media/local_media.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/sync.dart';
-import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance_store.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/settings/navigation/about.dart';
+import 'package:kumaanime/features/nchat/settings/navigation/router.dart';
+import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
 import 'package:kumaanime/features/nchat/settings/security/devices_page.dart';
 import 'package:kumaanime/features/nchat/settings/security/session_client.dart';
 import 'package:kumaanime/features/nchat/settings/security/session_registry.dart';
-import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/recording_strip.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
-import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/admin_usage.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/storage_page.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/account/androidAccountPage.dart';
+import 'package:kumaanime/ui/android/pages/account/androidFriendsPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidClanDetailPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidClanInvitePage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRemoteSticker.dart';
+import 'package:kumaanime/ui/android/pages/settings/appIconSection.dart';
+import 'package:kumaanime/ui/models/notification.dart' show NotificationService;
+import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
+import 'package:kumaanime/ui/pages/settingPages/profileImage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:video_player/video_player.dart';
+
+part 'nchat_profile_coverage.dart';
+part 'nchat_platform_coverage.dart';
 
 // ADB reverse only. Faults interrupt real IO; no HTTP responses are synthesized.
 class _Transport extends HttpOverrides {
@@ -80,6 +115,11 @@ class _Loopback implements HttpClient {
   Future<HttpClientRequest> getUrl(Uri url) => openUrl('GET', url);
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    if (method == 'GET' && url.host == 'firebasestorage.googleapis.com' &&
+        url.path.startsWith('/v0/b/${FirebaseStorage.instance.bucket}/o/') &&
+        !_network.offline) {
+      return client.openUrl(method, url.replace(scheme: 'http', host: '127.0.0.1', port: 9199));
+    }
     if (url.host != 'nova.invalid' ||
         url.scheme != 'https' ||
         !url.path.startsWith('/nchat/v2/'))
@@ -173,6 +213,9 @@ Future<void> main() async {
     9099,
     automaticHostMapping: false,
   );
+  await FirebaseStorage.instance.useStorageEmulator(
+    '127.0.0.1', 9199, automaticHostMapping: false,
+  );
   FirebaseBootstrap.initialized = true;
   bridge.writeln(jsonEncode({'ready': true}));
   await for (final line
@@ -188,8 +231,17 @@ Future<void> main() async {
       bridge.writeln(
         jsonEncode({
           'failed': e.runtimeType.toString(),
-          'code': e is NovaMemberException ? e.code : null,
-          'reason': e is NovaMemberException ? e.message : null,
+          if (command.containsKey('step')) 'step': command['step'],
+          'code': switch (e) {
+            NovaMemberException(:final code) || FirebaseException(:final code) => code,
+            _ => null,
+          },
+          'reason': switch (e) {
+            NovaMemberException(:final message) => message,
+            StateError(:final message) when message.startsWith('Missing UI:') => message,
+            _ => null,
+          },
+          'errors': _errors,
           'at': trace.toString().split('\n').take(7).toList(),
         }),
       );
@@ -261,6 +313,10 @@ Future<_Data> _run(_Data command) async {
         'member': _uid == ChatService.instance.uid,
         'drive': ChatBackup.instance.account != null,
       };
+    case 'coverage':
+      return _coverage(command);
+    case 'platform':
+      return _platform(command);
     case 'sessions':
       final view = await _sessions.register(_uid);
       await _draw(const NChatDevicesPage());
@@ -611,6 +667,9 @@ Future<_Data> _run(_Data command) async {
       };
     case 'logout':
       await _draw(const Scaffold());
+      _authProvider?.dispose();
+      _authProvider = null;
+      _panels.clear();
       MediaSync.instance.bind(null);
       await _sessions.leave(_uid);
       _settings.detach();

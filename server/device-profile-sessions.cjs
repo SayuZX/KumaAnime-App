@@ -14,7 +14,8 @@ function picture(path, scale) {
   return url;
 }
 
-async function profileSessions({a,b,first,second,attach,until,db,capture}) {
+async function profileSessions(context) {
+  const {a,b,first,second,attach,until,db,capture,coverage} = context;
   const room = [a.uid, b.uid].sort().join('_');
   const ref = db.doc(`chats/${room}`);
   await ref.set({kind:'direct', participants:[a.uid,b.uid],unread:{[a.uid]:0,[b.uid]:0}});
@@ -36,6 +37,10 @@ async function profileSessions({a,b,first,second,attach,until,db,capture}) {
   assert.ok((await phone.call('privacy',{mode:'everyone'})).saved);
   await until('profile visibility restored',view,r => r.avatar === avatar && r.banner === banner);
   console.log('05 privacy redacted and restored on open visitor');
+  if (coverage) {
+    const {verifyProfiles} = require('./device-profile-coverage.cjs');
+    await verifyProfiles(context,phone,tablet,room);
+  }
   const saved = await phone.call('publish');
   assert.ok(saved.post && saved.wish);
   assert.ok((await phone.call('theme')).saved);
@@ -54,8 +59,17 @@ async function profileSessions({a,b,first,second,attach,until,db,capture}) {
   assert.equal(restored.swipe,false);
   assert.equal((await db.doc(`users/${a.uid}/nchatSettings/account`).get()).get('values').swipeReply,false);
   console.log('06 07 08 12 board, wishlist, bubble theme, wallpaper and queued settings after process restart');
+  if (coverage) {
+    const {verifyUnlock} = require('./device-profile-coverage.cjs');
+    await verifyUnlock(context,phone);
+  }
   await phone.call('room',{room,id:b.uid});
   await capture(phone,'composer');
+  if (coverage) {
+    const {verifyCamera} = require('./device-profile-coverage.cjs');
+    await verifyCamera(context,phone);
+    assert.equal((await ref.collection('messages').where('type','==','image').get()).size,0);
+  }
   async function message(type) {
     const latest = await until(type, async () => {
       const rows = await ref.collection('messages').where('type','==',type).get();
@@ -112,6 +126,13 @@ async function profileSessions({a,b,first,second,attach,until,db,capture}) {
   assert.equal(remote.swipe,false);
   assert.equal(remote.post,saved.post);
   assert.equal(remote.wish,saved.wish);
+  if (coverage) {
+    const note = await tablet.call('coverage',{step:'noteRead'});
+    assert.ok(note.saved && !note.local);
+    const lock = await tablet.call('coverage',{step:'restoredLock'});
+    assert.ok(!lock.locked && !lock.chat && !lock.secure);
+    console.log('Account-only note recovered; local locks absent on second installation');
+  }
   console.log('13 fresh sign-in recovered account settings and content without restoring revoked credentials');
   await Promise.all([phone.call('logout'),tablet.call('logout')]);
 }

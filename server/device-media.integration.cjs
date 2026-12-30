@@ -21,7 +21,11 @@ const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 assert.equal(emulator, '127.0.0.1:9099');
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-nova-nchat');
 assert.notEqual(first,second);
-const journey = source === '--profile-sessions';
+const platform = source === '--platform';
+const journey = source === '--profile-sessions' || platform;
+const coverage = journey && process.argv.includes('--coverage');
+const reversePorts = [38763,38766,9099,...(coverage ? [9199,38767] : [])];
+let billing;
 const files = journey ? [] : ['photo.jpg','trip.mp4','memo.m4a','motion.gif','notes.pdf','archive.zip','badge.png','sample.bin'];
 for(const name of files) assert.ok(statSync(join(source,name)).size>0);
 const dir = mkdtempSync(join(tmpdir(),'nova-media-devices-'));
@@ -80,8 +84,13 @@ async function attach(serial,credentials,restart=false){
   const connected=once(bridge,'connection',{signal:AbortSignal.timeout(120000)});
   let socket;
   try{
-    for(const [device,port] of [[38763,bridge.address().port],[38766,server.address().port],[9099,9099]])await adb(serial,'reverse',`tcp:${device}`,`tcp:${port}`);
-    await adb(serial,'shell','am','start','--user',user,'-S','-n','app.kumaanime/.MainActivity');
+    for (const device of reversePorts) {
+      const port = device === 38763 ? bridge.address().port : device === 38766 ? server.address().port :
+        device === 38767 ? billing.port : device;
+      await adb(serial,'reverse',`tcp:${device}`,`tcp:${port}`);
+    }
+    // An interrupted external picker can still own the task after force-stop.
+    await adb(serial,'shell','am','start','--user',user,'-S','-f','0x10008000','-n','app.kumaanime/.MainActivity');
     [socket]=await connected;
   }finally{bridge.close();}
   sockets.add(socket);
@@ -137,9 +146,18 @@ async function main(){
   await once(server,'listening');
   const [a,b]=await Promise.all([account(0),account(1)]);
   console.log('Two authenticated QA profiles, isolated chat and media stores');
+  if (platform) {
+    const {verifyPlatform} = require('./device-platform-coverage.cjs');
+    return verifyPlatform({a,b,first,second,attach,until,db,capture,adb,guard});
+  }
   if (journey) {
     const {profileSessions} = require('./device-profile-sessions.cjs');
-    return profileSessions({a,b,first,second,attach,until,db,capture});
+    if (coverage) {
+      const {startBilling} = require('./device-profile-coverage.cjs');
+      billing = await startBilling(dir,auth,a.uid);
+      await db.doc(`users/${a.uid}`).update({role:'moderator'});
+    }
+    return profileSessions({a,b,first,second,attach,until,db,capture,coverage,adb,guard});
   }
   const rooms=['direct','group','community','clan'];
   for(const room of rooms)await db.doc(`chats/${room}`).set({participants:[a.uid,b.uid],kind:room==='clan'?'group':room,name:room,ownerId:a.uid,...(room==='clan'?{clanId:'reading'}:{})});
@@ -253,9 +271,10 @@ main().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=
   for(const socket of sockets)socket.destroy();
   for(const [serial,user] of owners){
     if(await guard(serial).catch(()=>null)===user)await adb(serial,'shell','am','force-stop','--user',user,'app.kumaanime');
-    for(const port of [38763,38766,9099])await adb(serial,'reverse','--remove',`tcp:${port}`).catch(()=>{});
+    for(const port of reversePorts)await adb(serial,'reverse','--remove',`tcp:${port}`).catch(()=>{});
   }
   stopLive();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  if (billing) await billing.close();
   media.close();await db.terminate();
   for(const uid of accounts)await auth.deleteUser(uid);
   rmSync(dir,{recursive:true,force:true});
