@@ -7,13 +7,16 @@ const {allow, valid, fail, identity, member, segment, uidKey, canChat, text, boo
   FieldValue, session} = require('./nova-access-common.cjs');
 const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 const {groupPulse} = require('./progression-activity.cjs');
+const {requirePremium} = require('./together-access.cjs');
+const {bitrates, roomPolicy, visibleTo, options, inviteList} = require('./together-policy.cjs');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const token = () => randomBytes(24).toString('base64url');
 const isId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(value);
 const stamp = () => FieldValue.serverTimestamp();
 const day = 86400000;
 const ttl = 35000;
-const limit = room => room.video ? 12 : 32;
+const videoEnabled = room => room.video || room.together;
+const ticketLifetime = 5 * 60_000;
 const missing = () => fail('not-found', 'room_closed');
 const offline = () => Object.assign(new Error('sfu_unavailable'), {code: 'unavailable'});
 const sessionLost = () => fail('aborted', 'room_session_lost');
@@ -41,7 +44,7 @@ class VideoRoom {
     this.secret = token();
   }
 
-  async open(video) {
+  async open(room) {
     const socket = this.socket = new WebSocket(this.config.url, 'janus-protocol');
     socket.onmessage = message => this.receive(message.data);
     await new Promise((resolve, reject) => {
@@ -56,8 +59,10 @@ class VideoRoom {
     this.session = (await this.send('create')).data.id;
     this.control = await this.attach();
     await this.message(this.control, {request: 'create', room: this.id, pin: this.pin, secret: this.secret,
-      admin_key: this.config.admin, is_private: true, require_pvtid: true, lock_record: true, publishers: limit({video}),
-      bitrate: 850000, bitrate_cap: true, opus_dtx: true, opus_fec: true, audiolevel_event: true, audio_active_packets: 20});
+      description: room.together ? 'Nova Together' : 'Nova Direct', admin_key: this.config.admin,
+      is_private: true, require_pvtid: true, lock_record: true, publishers: room.limit,
+      bitrate: room.together ? bitrates[room.maxQuality] : 850000, bitrate_cap: true,
+      opus_dtx: true, opus_fec: true, audiolevel_event: true, audio_active_packets: 20, audio_level_average: 25});
     this.keep = setInterval(() => this.send('keepalive').catch(() => this.close()), 20000).unref();
   }
 
@@ -104,12 +109,21 @@ class VideoRoom {
   async publish(peer, sdp) {
     peer.publisher = await this.attachFor(peer);
     peer.audioMid = sdp.split(/^m=/m).find(section => section.startsWith('audio '))?.match(/^a=mid:([^\s]+)/m)?.[1];
+    peer.bitrate = peer.reduced ? 250000 : Math.min(850000, bitrates[peer.room.maxQuality]);
     const result = await this.message(peer.publisher, {request: 'joinandconfigure', ptype: 'publisher',
-      room: this.id, pin: this.pin, id: peer.feed, bitrate: peer.reduced ? 250000 : 850000},
+      room: this.id, pin: this.pin, id: peer.feed, bitrate: peer.bitrate},
     {type: 'offer', sdp, trickle: false});
     peer.privateId = result.plugindata.data.private_id;
     if (!peer.privateId || !result.jsep?.sdp || result.jsep.type !== 'answer') throw offline();
     return result.jsep.sdp;
+  }
+
+  async bandwidth(peer) {
+    const bitrate = peer.sharing ? bitrates[peer.quality] : peer.reduced ? 250000 :
+      Math.min(1800000, bitrates[peer.room.maxQuality]);
+    if (bitrate === peer.bitrate) return;
+    await this.message(peer.publisher, {request: 'configure', bitrate});
+    peer.bitrate = bitrate;
   }
 
   async mute(peer, muted) {
@@ -162,14 +176,16 @@ class VideoRoom {
       room: this.id, pin: this.pin, private_id: peer.privateId, use_msid: true, autoupdate: false, streams} :
       {request: 'subscribe', streams});
     if (answer.jsep?.type !== 'offer' || !answer.jsep.sdp) throw offline();
-    const bindings = {};
+    const bindings = {}, audioBindings = {};
     for (const row of answer.plugindata.data.streams) {
-      if (row.type === 'video' && row.active !== false && next.has(row.feed_id)) bindings[row.mid] = row.feed_id;
+      if (row.active === false || !next.has(row.feed_id)) continue;
+      if (row.type === 'video') bindings[row.mid] = row.feed_id;
+      if (row.type === 'audio') audioBindings[row.mid] = row.feed_id;
     }
     peer.visible = new Set(Object.values(bindings).filter(feed => !previous.has(feed) || peer.visible.has(feed)));
     peer.bindings = bindings;
     peer.pending = token();
-    return {offer: answer.jsep.sdp, revision: peer.pending, fresh, bindings};
+    return {offer: answer.jsep.sdp, revision: peer.pending, fresh, bindings, audioBindings};
   }
   async listen(peer, revision, sdp) {
     valid(peer.pending && revision === peer.pending);
@@ -214,6 +230,7 @@ async function access(ctx, convId, now) {
     !(chat.restrictedUntil?.[uid] > now) && !(await ctx.get(`chats/${convId}/bans/${uid}`)).exists);
   const profile = await ctx.profile();
   allow(canChat(profile) && !standingBlocks(profile, 'calls'));
+  if (chat.kind !== 'direct') await requirePremium(ctx, now);
   let manage = false;
   let moderator = false;
   if (chat.clanId) {
@@ -257,16 +274,20 @@ async function sendReminder(job, room) {
   if (!targets.length) return;
   const delivery = await deliverPush(targets, (id, locked) => ({...policy.settings, kind: callback ? 'callReminder' : 'roomReminder',
     ...(callback ? {conversationKind: 'direct'} : {roomId: job.roomId}), recipientUid: job.uid,
-    updateId: reminderId(callback ? `callback:${job.callId}` : job.roomId, job.uid),
+    updateId: reminderId(callback ? `callback:${job.callId}` : job.eventId ?? job.roomId, job.uid),
     conversationId: room.rootId, callType: room.video ? 'video' : 'voice', preview: String(policy.preview && !locked),
     title: !callback && policy.preview && !locked ? room.title : 'NChat', protected: String(locked),
     body: callback ? (id ? 'Pengingat telepon balik' : 'Callback reminder') :
+      job.together ? (id ? 'Temanmu memulai Watch Together' : 'A friend started Watch Together') :
       (id ? 'Panggilan terjadwal dimulai sekarang' : 'Your scheduled call is starting')}), 300000);
   if (delivery.transient) fail('unavailable', 'delivery_failed');
 }
 
-function createCallRooms({db, env = process.env, now = Date.now, notify = sendReminder}) {
+function createCallRooms({db, env = process.env, now = Date.now, notify = sendReminder, resolveMedia}) {
   const config = serverConfig(env);
+  const policy = roomPolicy(env);
+  const together = require('./together.cjs').createTogether({db, now, role, resolve: resolveMedia,
+    authorize: (ctx, id) => authorize(ctx, id, true), notify: notifyFriends});
   const rooms = db.collection('nchat_call_rooms');
   const reminders = db.collection('nchat_room_reminders');
   const presence = db.collection('nchat_room_presence');
@@ -276,6 +297,34 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
   const reminder = (id, uid) => reminders.doc(reminderId(id, uid));
   const history = (uid, id) => db.doc(`users/${uid}/roomCalls/${id}`);
   const watch = (claims, work) => db.runTransaction(async tx => work(await session(db, tx, claims)), {readOnly: true});
+
+  async function notifyFriends(peer) {
+    if (devices.get(peer.uid) !== peer || peer.hub.lastAlert > now() - 300000) return;
+    peer.hub.lastAlert = now();
+    const sender = (await db.doc(`users/${peer.uid}`).get()).data();
+    if (sender?.shareActivity !== true || sender.nchatPrefs?.presence === 'offline') return;
+    const friends = await db.collection(`users/${peer.uid}/friends`).where('status', '==', 'accepted').select().get();
+    const eventId = token();
+    const {mayAccess} = require('./nchat-privacy.cjs');
+    for (const {id: uid} of friends.docs) {
+      if (devices.get(peer.uid) !== peer) break;
+      if (peer.hub.people.has(uid) || !visibleTo(peer.room, uid, now())) continue;
+      try {
+        const claims = {uid, firebase: {sign_in_provider: 'notification'}};
+        const room = await watch(claims, async ctx => {
+          const {room} = await authorize(ctx, peer.hub.id, true);
+          await ctx.requireFeature('watch');
+          allow((await ctx.data(`users/${uid}/friends/${peer.uid}`))?.status === 'accepted' &&
+            !(await ctx.get(`users/${peer.uid}/blocks/${uid}`)).exists && !(await ctx.get(`users/${uid}/blocks/${peer.uid}`)).exists &&
+            await mayAccess(ctx.tx, db, peer.uid, uid, 'watchingPrivacy'));
+          return room;
+        });
+        await notify({uid, eventId, together: true, roomId: peer.hub.id}, {...room, creator: peer.uid});
+      } catch (error) {
+        if (!['permission-denied', 'not-found'].includes(error.code)) log(error);
+      }
+    }
+  }
 
   async function finish(uid, historyId, at) {
     await db.runTransaction(async tx => {
@@ -304,11 +353,23 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
   async function leave(peer, reconnect = false) {
     if (devices.get(peer.uid) !== peer) return;
     const {hub} = peer;
+    if (hub.together) together.leave(peer);
     devices.delete(peer.uid);
     hub.people.delete(peer.uid);
     hub.byFeed.delete(peer.feed);
     if (hub.spotlight === peer.feed) hub.spotlight = null;
-    if (hub.stage && ![...hub.people.values()].some(other => other.role === 'host')) {
+    if (!hub.closing && hub.together && hub.host === peer.uid) {
+      hub.host = null;
+      const current = active(hub.id);
+      const next = current.find(other => other.role === 'coHost') ?? current[0];
+      if (next) {
+        hub.host = next.uid;
+        next.role = 'host';
+        next.manualMute = false;
+        serialize(hub, () => restrict(next, false)).catch(() => hub.bridge.close());
+      }
+    }
+    if (!hub.closing && hub.stage && ![...hub.people.values()].some(other => other.role === 'host')) {
       serialize(hub, async () => {
         if ([...hub.people.values()].some(other => other.role === 'host')) return;
         for (const other of hub.people.values()) {
@@ -321,7 +382,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     if (!hub.people.size) {
       hubs.delete(hub.id);
       jobs.push(hub.bridge.destroy());
-    } else if (!hub.bridge.closed) {
+    } else if (!hub.closing && !hub.bridge.closed) {
       for (const handle of [peer.subscriber, peer.publisher]) {
         if (handle) jobs.push(hub.bridge.detach(handle).catch(() => hub.bridge.close()));
       }
@@ -332,16 +393,24 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     } else if (peer.recording) jobs.push(peer.recording);
     await Promise.all(jobs);
   }
+  async function closeHub(hub) {
+    if (!hub || hub.closing) return;
+    hub.closing = true;
+    await Promise.all([...hub.people.values()].map(peer => leave(peer)));
+  }
   function onEvent(hub, event) {
     const data = event.plugindata?.data;
+    if (event.janus === 'closed' || data?.videoroom === 'destroyed') {
+      closeHub(hub).catch(log);
+      return;
+    }
     if (data?.videoroom === 'talking' || data?.videoroom === 'stopped-talking') {
       const peer = hub.byFeed.get(data.id);
       if (peer) peer.speaking = data.videoroom === 'talking';
       return;
     }
     for (const peer of hub.people.values()) {
-      if (event.janus === 'closed' || data?.videoroom === 'destroyed' ||
-          (['hangup', 'detached'].includes(event.janus) && (peer.publisher === event.sender || peer.subscriber === event.sender))) {
+      if (['hangup', 'detached'].includes(event.janus) && (peer.publisher === event.sender || peer.subscriber === event.sender)) {
         leave(peer).catch(log);
       } else if (event.janus === 'webrtcup' && peer.publisher === event.sender) {
         peer.up = true;
@@ -350,14 +419,20 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     }
   }
 
+  function withPolicy(room, rights) {
+    const group = rights.chat.kind !== 'direct';
+    return {...room, together: group, maxQuality: group ? policy.maxQuality : 1,
+      limit: group ? Math.min(room.limit ?? policy.maxParticipants, policy.maxParticipants) : 2};
+  }
+
   async function authorize(ctx, id, joining = false) {
     valid(isId(id));
     const room = await ctx.data(rooms.doc(id).path);
     if (!room || room.expiresAt && room.expiresAt <= now()) missing();
     const rights = await access(ctx, room.rootId, now());
-    allow(await allowedDirect(ctx, rights.chat, room));
+    allow(visibleTo(room, ctx.uid, now()) && await allowedDirect(ctx, rights.chat, room));
     if (joining && room.startsAt > now()) fail('failed-precondition', 'room_early');
-    return {room, ...rights};
+    return {room: withPolicy(room, rights), ...rights};
   }
 
   async function callbackRoom(ctx, id) {
@@ -386,6 +461,10 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
   }
 
   function role(peer, rights) {
+    if (peer.hub.together) {
+      if (peer.hub.host === peer.uid) return 'host';
+      return peer.coHost || rights.moderator && !peer.demoted ? 'coHost' : 'member';
+    }
     if (peer.room.channel ? rights.manage : peer.room.creator === peer.uid || rights.moderator) return 'host';
     return peer.coHost ? 'coHost' : 'member';
   }
@@ -402,6 +481,10 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     const rights = await watch(claims, ctx => authorize(ctx, hub.id, true));
     if (devices.get(uid) !== peer || !peer.authorized || !peer.up || peer.expires <= now()) sessionLost();
     peer.role = role(peer, rights);
+    if (data.action === 'together') {
+      allow(hub.together);
+      return together.command(peer, data.operation);
+    }
     const {command, enable, feed} = data;
     if (command === 'hand') {
       valid(bool(enable));
@@ -436,17 +519,43 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
         else if (hub.spotlight === feed) hub.spotlight = null;
       } else {
         allow(target !== peer && target.role !== 'host');
-        if (command === 'coHost') {
+        if (command === 'transfer') {
+          allow(hub.together && peer.role === 'host' && enable);
+          await restrict(target, false);
+          if (devices.get(target.uid) !== target || devices.get(uid) !== peer) sessionLost();
+          hub.host = target.uid;
+          target.manualMute = false;
+          target.role = 'host';
+          peer.coHost = true;
+          peer.role = 'coHost';
+        } else if (command === 'kick') {
+          allow(hub.together && enable && (peer.role === 'host' || target.role === 'member'));
+          await db.runTransaction(async tx => {
+            const ctx = await session(db, tx, claims);
+            const current = await authorize(ctx, hub.id, true);
+            allow(devices.get(uid) === peer && devices.get(target.uid) === target &&
+              role(peer, current) !== 'member' && target.uid !== current.room.creator);
+            const kicked = Object.fromEntries(Object.entries(current.room.kicked ?? {}).filter(([, until]) => until > now()));
+            kicked[target.uid] = now() + 300000;
+            ctx.charge('roomKicks', 15);
+            await ctx.applyRates();
+            tx.update(rooms.doc(hub.id), {kicked});
+          });
+          await leave(target);
+        } else if (command === 'coHost') {
           allow(peer.role === 'host');
           await restrict(target, !enable && !!hub.stage);
           target.manualMute = false;
           target.coHost = enable;
+          target.demoted = !enable;
           target.role = enable ? 'coHost' : 'member';
         } else {
           valid(command === 'mute');
           allow(target.role === 'member');
           await restrict(target, enable);
           target.manualMute = enable;
+          if (enable) hub.muted.add(target.uid);
+          else hub.muted.delete(target.uid);
           if (!enable) target.hand = false;
         }
       }
@@ -460,9 +569,9 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
   }
 
   async function join(claims, data, room, profile) {
-    validateSdp(data.sdp, room.video);
+    validateSdp(data.sdp, videoEnabled(room));
     valid(isId(data.device) && bool(data.reduced));
-    if (!config) fail('failed-precondition', 'sfu_not_configured');
+    if (!config || room.together && !policy.measured) fail('failed-precondition', 'sfu_not_configured');
     const {uid} = claims;
     const old = devices.get(uid);
     const id = data.id;
@@ -479,17 +588,24 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     }
     let hub = hubs.get(id);
     if (!hub) {
-      hub = {id, people: new Map(), byFeed: new Map(), bridge: new VideoRoom(config, event => onEvent(hub, event))};
+      if (room.together && [...hubs.values()].filter(item => item.together).length >= policy.maxConcurrent) {
+        if (reconnect) await finish(uid, old.historyId, now());
+        fail('resource-exhausted', 'room_limit');
+      }
+      hub = {id, together: room.together, people: new Map(), byFeed: new Map(), muted: new Set(),
+        bridge: new VideoRoom(config, event => onEvent(hub, event))};
       hubs.set(id, hub);
-      hub.ready = hub.bridge.open(room.video);
+      hub.ready = hub.bridge.open(room).then(() => room.together && together.restore(hub));
     }
-    if (hub.people.size >= limit(room)) {
+    if (hub.people.size >= room.limit) {
       if (reconnect) await finish(uid, old.historyId, now());
       fail('resource-exhausted', 'room_full');
     }
     const name = [profile.displayName, profile.nickname, profile.username].find(value => text(value, 100) && value.trim()) ?? uid;
     const peer = {uid, hub, name, room, convId: room.rootId, clanId: profile.clanId, device: data.device,
-      reduced: data.reduced, ticket: token(), historyId: reconnect ? old.historyId : token(), recorded: !!reconnect,
+      reduced: data.reduced, ticket: token(), rotateAt: now() + ticketLifetime,
+      coHost: reconnect && old.coHost, demoted: reconnect && old.demoted, manualMute: hub.muted.has(uid),
+      historyId: reconnect ? old.historyId : token(), recorded: !!reconnect,
       feed: randomInt(1, 2 ** 46),
       claims, expires: now() + ttl, connectedBy: now() + ttl, mic: false, camera: false, feeds: new Set()};
     devices.set(uid, peer);
@@ -514,8 +630,9 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
           return current;
         });
         if (devices.get(uid) !== peer) sessionLost();
+        if (hub.together && !hub.host) hub.host = uid;
         peer.role = role(peer, rights);
-        if (hub.stage && peer.role === 'member') await restrict(peer, true);
+        if (peer.role === 'member' && (hub.stage || peer.manualMute)) await restrict(peer, true);
         if (devices.get(uid) !== peer) sessionLost();
         peer.authorized = true;
       });
@@ -531,22 +648,30 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
   async function signal(claims, data) {
     const {uid} = claims;
     const peer = devices.get(uid);
-    if (!peer || peer.hub.id !== data.id || !isId(data.ticket) || peer.ticket !== data.ticket ||
+    if (!peer || peer.hub.id !== data.id || !isId(data.ticket) ||
+        !(peer.ticket === data.ticket && (!peer.room.together || peer.rotateAt + ttl > now()) ||
+          peer.previousTicket === data.ticket && peer.previousUntil > now()) ||
         peer.claims.auth_time !== claims.auth_time || peer.claims.sessionKey !== claims.sessionKey) sessionLost();
     if (data.action === 'leave') { await leave(peer); return {}; }
-    if (data.action === 'control') {
+    if (peer.expires <= now()) sessionLost();
+    if (!peer.window || peer.window.until <= now()) peer.window = {until: now() + 10000, count: 0};
+    if (++peer.window.count > 65) fail('resource-exhausted', 'room_throttled');
+    if (data.action === 'control' || data.action === 'together') {
       if (peer.controlling) fail('aborted', 'signal_busy');
       peer.controlling = true;
-      try { return await serialize(peer.hub, () => control(peer, claims, data)); }
+      try {
+        if (data.action === 'together' && data.operation?.command === 'ready') return await control(peer, claims, data);
+        return await serialize(peer.hub, () => control(peer, claims, data));
+      }
       finally { peer.controlling = false; }
     }
     if (peer.busy) fail('aborted', 'signal_busy');
     peer.busy = true;
     try {
-      if (peer.expires <= now()) sessionLost();
       const rights = await watch(claims, ctx => authorize(ctx, data.id, true));
       const {room} = rights;
       if (devices.get(uid) !== peer) sessionLost();
+      if (peer.hub.together && !peer.hub.host && peer.up) peer.hub.host = uid;
       if (peer.role === 'host' && role(peer, rights) !== 'host') sessionLost();
       peer.role = role(peer, rights);
       if (!peer.up && peer.connectedBy <= now()) sessionLost();
@@ -554,28 +679,45 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
       peer.claims = claims;
       const {bridge} = peer.hub;
       if (data.action === 'listen') {
-        validateSdp(data.sdp, room.video, true);
+        validateSdp(data.sdp, videoEnabled(room), true);
         await bridge.listen(peer, data.revision, data.sdp);
         return {};
       }
       valid(data.action === 'sync' && bool(data.mic) && bool(data.camera) && bool(data.sharing) &&
-        (room.video || !data.camera && !data.sharing));
-      peer.mic = data.mic && !peer.restricted;
+        (videoEnabled(room) || !data.camera) && (!data.sharing || room.together && !data.camera) &&
+        bool(data.paused ?? false) && bool(data.deafened ?? false) && integer(data.quality ?? 1, 0, 4));
+      peer.deafened = data.deafened ?? false;
+      peer.mic = data.mic && !peer.restricted && !peer.deafened;
       peer.camera = data.camera;
       peer.sharing = data.sharing;
+      peer.paused = peer.sharing && data.paused === true;
+      peer.quality = Math.min(peer.reduced ? 0 : room.maxQuality, data.quality ?? 1);
+      if (room.together) await bridge.bandwidth(peer);
       await record(peer);
       const roster = active(data.id).filter(other => other !== peer);
       await groupPulse(db, peer, roster, rights.chat.kind !== 'direct', now());
+      const canWatch = room.together && !standingBlocks(rights.profile, 'watch');
+      if (canWatch) await together.pulse(peer);
+      else if (room.together) together.leave(peer);
       const subscription = await bridge.subscribe(peer, roster);
-      if (room.video && !subscription.offer && data.visible !== undefined) {
-        valid(Array.isArray(data.visible) && data.visible.length <= limit(room) && data.visible.every(Number.isSafeInteger));
+      if (videoEnabled(room) && !subscription.offer && data.visible !== undefined) {
+        valid(Array.isArray(data.visible) && data.visible.length <= room.limit && data.visible.every(Number.isSafeInteger));
         await bridge.visible(peer, data.visible);
       }
       if (devices.get(uid) !== peer) sessionLost();
+      if (room.together && peer.rotateAt <= now()) {
+        peer.previousTicket = peer.ticket;
+        peer.previousUntil = now() + 15000;
+        peer.ticket = token();
+        peer.rotateAt = now() + ticketLifetime;
+      }
       return {...subscription, active: !!peer.up, ...state(peer), stage: !!peer.hub.stage,
+        ...(peer.previousTicket === data.ticket ? {ticket: peer.ticket} : {}), speaking: !!peer.speaking && peer.mic,
+        togetherState: canWatch ? together.state(peer) : null,
         spotlight: peer.hub.spotlight ?? null, participants: roster.map(other => ({
         ...state(other), feed: other.feed, uid: other.uid, name: other.name, mic: other.mic, camera: other.camera,
         sharing: !!other.sharing, speaking: !!other.speaking && other.mic,
+        quality: other.quality ?? 0, paused: !!other.paused, deafened: !!other.deafened,
       }))};
     } catch (error) {
       await leave(peer);
@@ -584,7 +726,12 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
   }
 
   function describe(id, room, uid, rights, remind) {
+    const host = room.creator === uid || room.channel && rights.manage;
+    const {together, limit, maxQuality} = withPolicy(room, rights);
     return {id, convId: room.rootId, title: room.title, video: room.video, channel: room.channel,
+      host, creatorId: room.creator, together, limit, maxQuality, private: !!room.private, wallpaper: room.wallpaper ?? 'default',
+      ...(host && room.private ? {invitees: room.invitees} : {}),
+      ...(room.watchSeed && !standingBlocks(rights.profile, 'watch') ? {watchSeed: room.watchSeed} : {}),
       startsAt: room.startsAt, expiresAt: room.expiresAt, remind, count: active(id).length,
       close: (room.channel ? rights.manage : rights.moderator || room.creator === uid)};
   }
@@ -595,10 +742,14 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     const uid = identity(claims);
     allow(auth.uid === uid && claims.firebase.sign_in_provider !== 'anonymous' && data.owner === uid);
     const {action, id} = data;
-    if (['sync', 'listen', 'leave', 'control'].includes(action)) return signal(claims, data);
+    if (['sync', 'listen', 'leave', 'control', 'together'].includes(action)) return signal(claims, data);
     const result = await db.runTransaction(async tx => {
       const ctx = await session(db, tx, claims);
       allow(await ctx.chat());
+      if (action === 'premium') {
+        await requirePremium(ctx, now());
+        return {active: true, maxQuality: bitrates.length - 1};
+      }
       if (action === 'callback') {
         const {call} = await callbackRoom(ctx, id);
         const ref = reminder(`callback:${id}`, uid);
@@ -618,11 +769,19 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
           const entries = [];
           for (const row of rows) {
             const room = row.data();
-            if (!await allowedDirect(ctx, rights.chat, room)) continue;
+            if (!visibleTo(room, uid, now()) || !await allowedDirect(ctx, rights.chat, room)) continue;
             const remind = !!room.startsAt && (await ctx.get(reminder(row.id, uid).path)).exists;
             entries.push(describe(row.id, room, uid, rights, remind));
           }
-          return {rooms: entries, serverTime: now(), manage: rights.manage, enabled: !!config};
+          const group = rights.chat.kind !== 'direct';
+          return {rooms: entries, serverTime: now(), manage: rights.manage, together: group,
+            maxParticipants: group ? policy.maxParticipants : 2, maxQuality: group ? policy.maxQuality : 1,
+            canCreate: !group || policy.measured && (!policy.moderatorsOnly || rights.moderator || rights.manage),
+            enabled: !!config && (!group || policy.measured)};
+        }
+        if (rights.chat.kind !== 'direct') {
+          if (!policy.measured) fail('failed-precondition', 'sfu_not_configured');
+          if (policy.moderatorsOnly) allow(rights.moderator || rights.manage);
         }
         valid(bool(data.video) && bool(data.channel) && text(data.title, 64) && data.title.trim().length &&
           !/[\r\n\t]/u.test(data.title) && integer(data.startsAt, 0, now() + 366 * day));
@@ -632,8 +791,10 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
           fail('resource-exhausted', 'room_limit');
         }
         const ref = rooms.doc(token());
+        const settings = await options(ctx, data, rights, policy);
         const room = {rootId: data.convId, creator: uid, title: data.title.trim(), video: data.video, channel: data.channel,
-          createdAt: stamp(), startsAt: data.startsAt, expiresAt: data.channel ? null : data.startsAt ? data.startsAt + day : now() + 7 * day};
+          ...settings, createdAt: stamp(), startsAt: data.startsAt,
+          expiresAt: data.channel ? null : data.startsAt ? data.startsAt + day : now() + (settings.private ? 8 * 3600000 : 7 * day)};
         allow(await allowedDirect(ctx, rights.chat, room));
         ctx.charge('roomCreates', 8);
         await ctx.applyRates();
@@ -641,12 +802,27 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
         if (room.startsAt) tx.create(reminder(ref.id, uid), {uid, roomId: ref.id, dueAt: room.startsAt});
         return describe(ref.id, room, uid, rights, !!room.startsAt);
       }
-      const rights = await authorize(ctx, id, action === 'join');
+      const rights = await authorize(ctx, id, action === 'join' || action === 'ice');
       const {room} = rights;
+      if (action === 'ice') {
+        allow(room.together && policy.measured);
+        ctx.charge('roomIce', 30);
+        await ctx.applyRates();
+        return policy.ice(uid, now());
+      }
+      if (action === 'invite') {
+        allow(room.private && (room.creator === uid || room.channel && rights.manage));
+        const invitees = await inviteList(ctx, rights.chat, room, data.invitees);
+        ctx.charge('roomInvites', 15);
+        await ctx.applyRates();
+        tx.update(rooms.doc(id), {invitees});
+        return {};
+      }
       if (action === 'resolve') return {convId: room.rootId};
       if (action === 'close') {
         allow(room.channel ? rights.manage : room.creator === uid || rights.moderator);
         tx.delete(rooms.doc(id));
+        tx.delete(db.doc(`nchat_together/${id}`));
         return {};
       }
       if (action === 'remind') {
@@ -660,9 +836,9 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
       ctx.charge('roomJoins', 12);
       await ctx.applyRates();
       return rights;
-    }, {readOnly: action === 'list' || action === 'resolve'});
+    }, {readOnly: action === 'list' || action === 'resolve' || action === 'premium'});
     if (action === 'join') return join(claims, data, result.room, result.profile);
-    if (action === 'close') await Promise.all([...(hubs.get(id)?.people.values() ?? [])].map(peer => leave(peer)));
+    if (action === 'close') await closeHub(hubs.get(id));
     return result;
   }
 
@@ -692,12 +868,16 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     await row.ref.delete();
   }
   async function maintain() {
+    await together.maintain();
     const due = await reminders.where('dueAt', '<=', now()).limit(24).get();
     await Promise.all(due.docs.map(deliver));
     const expired = await rooms.where('expiresAt', '>', 0).where('expiresAt', '<=', now()).limit(32).get();
     if (!expired.empty) {
       const batch = db.batch();
-      for (const row of expired.docs) batch.delete(row.ref);
+      for (const row of expired.docs) {
+        batch.delete(row.ref);
+        batch.delete(db.doc(`nchat_together/${row.id}`));
+      }
       await batch.commit();
     }
   }
@@ -724,6 +904,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
         }
         if (!paths.some(path => path === '*' || path === `users/${uid}` || path === `nchat_call_rooms/${hub.id}` ||
           path === `chats/${convId}` || path === `chats/${convId}/bans/${uid}` || path === `nchat_security/${uid}` ||
+          path === `entitlements/${uid}` ||
           clanId && (path === `clans/${clanId}` || path === `clans/${clanId}/members/${uid}` ||
             path === `clans/${clanId}/bans/${uid}`))) continue;
         const check = paths.includes(`nchat_security/${uid}`) ?
@@ -736,16 +917,22 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
       clearTimeout(timer);
       clearInterval(sweep);
       unsubscribe();
-      for (const peer of devices.values()) leave(peer).catch(log);
+      for (const hub of hubs.values()) closeHub(hub).catch(log);
     };
   }
   return {run, start, maintain, busy: uid => devices.get(uid)?.expires > now()};
 }
 
 let handler;
-function service() {
-  return handler ??= createCallRooms({db: sdk('./lib/src/core/firebase.js').db});
+function service(catalog) {
+  if (handler) return handler;
+  const db = sdk('./lib/src/core/firebase.js').db;
+  return handler = createCallRooms({db, resolveMedia: async ({contentId, unitId}) => {
+    catalog ??= require('./content_engine/index.cjs').contentService(db);
+    const input = {action: 'resolve', id: contentId, unitId};
+    return (await catalog.read(input, AbortSignal.timeout(10000))).result;
+  }});
 }
 module.exports = {createCallRooms, nchatCallRoom: {
-  run: request => service().run(request), start: () => service().start(), busy: uid => handler?.busy(uid) ?? false,
+  run: request => service().run(request), start: catalog => service(catalog).start(), busy: uid => handler?.busy(uid) ?? false,
 }};

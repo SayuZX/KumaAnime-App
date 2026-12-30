@@ -225,7 +225,7 @@ async function main() {
     await recoverAccountDeletions();
     stops.push(sdk('./lib/src/nchat/outbox.js').startOutbox());
     stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker(settleMilestones));
-    stops.push(nchatCallRoom.start());
+    stops.push(nchatCallRoom.start(novaContent));
     stops.push(nchatLocation.maintain());
     stops.push(nchatStanding.start());
     stops.push(novaContent.start());
