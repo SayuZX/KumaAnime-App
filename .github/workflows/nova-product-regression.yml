@@ -1,0 +1,99 @@
+name: Nova Music and Registration
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check credential handling, environment selection and metadata gates
+        run: node --test tool/updates/music.test.cjs
+      - name: Reject retired providers in runtime code, dependency graphs or tests
+        run: |
+          if git grep -inE '(^|[^[:alpha:]])audius|isAudius|MusicSourcePicker|MusicSourceType' -- lib server test android/app/src ios/Runner pubspec.yaml pubspec.lock; then
+            exit 1
+          fi
+  product:
+    needs: source
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    environment: nova-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          channel: stable
+      - name: Restore approved build inputs
+        env:
+          NOVA_BASELINE_URL: ${{ secrets.NOVA_BASELINE_URL }}
+          NOVA_BASELINE_SHA256: ${{ vars.NOVA_BASELINE_SHA256 }}
+          NOVA_AVATAR_APPROVED_SHA256: ${{ vars.NOVA_AVATAR_APPROVED_SHA256 }}
+        run: node tool/updates/prepare-ci.cjs app
+      - name: Exercise the gateway against an isolated Firebase Auth emulator and SQLite
+        run: |
+          npm --prefix functions ci --ignore-scripts
+          npm --prefix functions run build
+          printf '%s\n' '{"emulators":{"auth":{"host":"127.0.0.1","port":9199},"ui":{"enabled":false}}}' > build-auth.json
+          npx --yes firebase-tools@16.0.1 emulators:exec --only auth --project demo-nova-nchat --config build-auth.json 'GCLOUD_PROJECT=demo-nova-nchat node --test server/registration*.test.cjs server/nchat.test.cjs server/nova-access.test.cjs server/nchat-settings.test.cjs server/nchat-notifications.test.cjs server/social-profile.test.cjs'
+      - name: Resolve pinned packages and exercise the two product flows
+        run: |
+          npm --prefix game_engine ci
+          npm --prefix game_engine run build
+          flutter pub get --enforce-lockfile
+          dart tool/obfuscate_assets.dart
+          flutter gen-l10n
+          flutter analyze --no-pub --no-fatal-infos lib test/registration test/music integration_test/nova_music_device_test.dart
+          flutter test --no-pub --timeout=60s test/registration test/registration_*_test.dart test/{auth_provider,session_page,nchat_vps,nchat_account,nchat_notification,nchat_backup_restore,nchat_call_routes}_test.dart test/music test/{music,audio_session_manager,nova_world_focus,home_feed,request_catalog}_test.dart
+      - name: Build the registered Android test identity and probe YouTube metadata
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          YOUTUBE_ANDROID_API_KEY_DEVELOPMENT: ${{ secrets.YOUTUBE_ANDROID_API_KEY_DEVELOPMENT }}
+          NOVA_DEBUG_KEYSTORE_BASE64: ${{ secrets.NOVA_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "${NOVA_DEBUG_KEYSTORE_BASE64:?Use a dedicated registered QA signing identity}" | base64 -d > "$HOME/.android/debug.keystore"
+          printf '%s' "${GOOGLE_SERVICES_JSON:?}" > android/app/google-services.json
+          unset GOOGLE_SERVICES_JSON NOVA_DEBUG_KEYSTORE_BASE64
+          flutter build apk --debug --target-platform=android-x64
+          export PATH="$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1):$PATH"
+          node tool/updates/music.cjs smoke android debug build/app/outputs/flutter-apk/app-debug.apk
+      - name: Allow the isolated Android emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-nova-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify installed client identity, live discovery and NChat input
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          YOUTUBE_ANDROID_API_KEY_DEVELOPMENT: ${{ secrets.YOUTUBE_ANDROID_API_KEY_DEVELOPMENT }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: flutter test --timeout=120s -d emulator-5554 integration_test/nova_music_device_test.dart
+      - if: always()
+        run: rm -f "$HOME/.android/debug.keystore" android/app/google-services.json build-auth.json

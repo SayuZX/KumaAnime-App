@@ -15,7 +15,11 @@ permissions:
   contents: read
 concurrency: nova-app-${{ inputs.channel }}
 jobs:
+  regression:
+    uses: ./.github/workflows/nova-product-regression.yml
+    secrets: inherit
   version:
+    needs: regression
     uses: ./.github/workflows/reserve-version.yml
     permissions:
       contents: write
@@ -46,6 +50,16 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           channel: stable
+      - name: Check YouTube public metadata with the desktop client configuration
+        shell: pwsh
+        env:
+          YOUTUBE_WINDOWS_API_KEY_PRODUCTION: ${{ secrets.YOUTUBE_WINDOWS_API_KEY_PRODUCTION }}
+          YOUTUBE_WINDOWS_API_KEY_STAGING: ${{ secrets.YOUTUBE_WINDOWS_API_KEY_STAGING }}
+        run: |
+          node tool/updates/music.cjs prepare windows release "$env:RUNNER_TEMP/music.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node tool/updates/music.cjs smoke windows release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Build Windows app, installer and portable archive
         shell: pwsh
         run: |
@@ -62,7 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dart tool/obfuscate_assets.dart
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          flutter build windows --release --no-pub "--dart-define=NOVA_DISPLAY_VERSION=$env:NOVA_DISPLAY_VERSION" "--dart-define=NOVA_RELEASE_CHANNEL=$env:NOVA_RELEASE_CHANNEL" "--dart-define=NOVA_UPDATE_PUBLIC_KEY=$env:NOVA_UPDATE_PUBLIC_KEY" "--dart-define=NOVA_API_BASE_URL=$env:NOVA_API_BASE_URL"
+          flutter build windows --release --no-pub "--dart-define-from-file=$env:RUNNER_TEMP/music.json" "--dart-define=NOVA_DISPLAY_VERSION=$env:NOVA_DISPLAY_VERSION" "--dart-define=NOVA_RELEASE_CHANNEL=$env:NOVA_RELEASE_CHANNEL" "--dart-define=NOVA_UPDATE_PUBLIC_KEY=$env:NOVA_UPDATE_PUBLIC_KEY" "--dart-define=NOVA_API_BASE_URL=$env:NOVA_API_BASE_URL"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory release
           7z a "release/nova-$env:NOVA_DISPLAY_VERSION-windows-x64-portable.zip" './build/windows/x64/runner/Release/*'
@@ -71,6 +85,10 @@ jobs:
           $installer = Get-Item 'build/windows/x64/installer/Release/Nova-*Installer.exe'
           if (!$installer) { throw 'Missing Windows installer' }
           Copy-Item $installer.FullName "release/Nova-$env:NOVA_DISPLAY_VERSION-Installer.exe"
+      - name: Remove temporary desktop configuration
+        if: always()
+        shell: pwsh
+        run: Remove-Item "$env:RUNNER_TEMP/music.json" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: windows-builds
@@ -79,11 +97,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   android:
-    needs: [version, windows]
+    needs: [regression, version, windows]
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
     if: >-
-      !cancelled() && needs.version.result == 'success' &&
+      !cancelled() && needs.regression.result == 'success' && needs.version.result == 'success' &&
       (inputs.channel == 'internal' || needs.windows.result == 'success')
     permissions:
       contents: write
@@ -142,6 +160,9 @@ jobs:
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' "${STORE_PASSWORD:?}" "${KEY_PASSWORD:?}" "${KEY_ALIAS:?}" "$RUNNER_TEMP/release.jks" > android/key.properties
       - name: Build independent APKs and optional Play-only bundle
         env:
+          YOUTUBE_ANDROID_API_KEY_PRODUCTION: ${{ secrets.YOUTUBE_ANDROID_API_KEY_PRODUCTION }}
+          YOUTUBE_ANDROID_API_KEY_STAGING: ${{ secrets.YOUTUBE_ANDROID_API_KEY_STAGING }}
+          NOVA_PLAY_CERT_SHA1: ${{ vars.NOVA_PLAY_CERT_SHA1 }}
           BUILD_NAME: ${{ fromJSON(needs.version.outputs.version).semanticVersion }}
           ANDROID_CODE: ${{ fromJSON(needs.version.outputs.version).androidCode }}
           PLAY_BUNDLE: ${{ inputs.play_bundle }}
@@ -161,7 +182,13 @@ jobs:
             [[ $PRIVATE_REPO == true && $NOVA_RELEASE_CHANNEL != internal ]]
             ORG_GRADLE_PROJECT_NovaDistribution=play flutter build appbundle "${args[@]}" --dart-define=NOVA_DISTRIBUTION=play --split-debug-info=build/debug-info/play
           fi
-          echo "$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1)" >> "$GITHUB_PATH"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1)
+          echo "$tools" >> "$GITHUB_PATH"
+          export PATH="$tools:$PATH"
+          artifacts=(release/*.apk)
+          if [[ $PLAY_BUNDLE == true ]]; then artifacts+=(build/app/outputs/bundle/release/*.aab); fi
+          node tool/updates/music.cjs smoke android release "${artifacts[@]}"
+          node tool/updates/registration-health.cjs
       - name: Remove Android credentials
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks" android/key.properties
