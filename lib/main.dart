@@ -17,6 +17,7 @@ import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/features/app_icons/controllers/app_icon_controller.dart';
+import 'package:kumaanime/features/badges/badges.dart' show BadgeController, NovaBadgeUnlock;
 import 'package:kumaanime/features/registration/checkpoint.dart';
 import 'package:kumaanime/features/registration/email_verification.dart';
 import 'package:kumaanime/features/registration/recovery.dart';
@@ -425,6 +426,7 @@ Future<void> _initBackgroundServices(
     final firebaseReady = await FirebaseBootstrap.ensureInitialized();
     if (FirebaseBootstrap.supportsMobile && firebaseReady) {
       AppIconController.instance.start();
+      BadgeController.instance.start();
       if (authProvider != null) {
         await authProvider.initialize();
         Logs.app.log(
@@ -846,13 +848,15 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
               child: MaterialUiCompatibilityBridge(
                 child: NChatProtection(
                   child: AppNotificationHost(
-                    child: NovaEventScope(
-                      child: QuestCompletionListener(
-                        child: FriendRequestListener(
-                          navigatorKey: KumaAnime.navigatorKey,
-                          child: CallSessionHost(
+                    child: NovaBadgeUnlock(
+                      child: NovaEventScope(
+                        child: QuestCompletionListener(
+                          child: FriendRequestListener(
                             navigatorKey: KumaAnime.navigatorKey,
-                            child: ResourceScope(child: child!),
+                            child: CallSessionHost(
+                              navigatorKey: KumaAnime.navigatorKey,
+                              child: ResourceScope(child: child!),
+                            ),
                           ),
                         ),
                       ),

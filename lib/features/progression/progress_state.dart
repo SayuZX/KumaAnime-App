@@ -6,18 +6,21 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 typedef _Data = Map<String, dynamic>;
 
 enum NovaRank {
-  bronze('Bronze'),
-  silver('Silver'),
-  gold('Gold'),
-  platinum('Platinum'),
-  diamond('Diamond'),
-  master('Master'),
-  grandmaster('Grandmaster'),
-  celestial('Celestial'),
-  legend('Nova Legend');
+  bronze('Nova Bronze', 'Nova Perunggu'),
+  silver('Nova Silver', 'Nova Perak'),
+  gold('Nova Gold', 'Nova Emas'),
+  platinum('Nova Platinum', 'Nova Platina'),
+  diamond('Nova Diamond', 'Nova Berlian'),
+  master('Nova Master', 'Nova Master'),
+  grandmaster('Nova Grandmaster', 'Nova Grandmaster'),
+  celestial('Nova Celestial', 'Nova Celestial'),
+  legend('Nova Legend', 'Nova Legenda'),
+  god('Nova God', 'Nova Dewa');
 
-  const NovaRank(this.title);
-  final String title;
+  const NovaRank(this.title, this._indonesian);
+  final String title, _indonesian;
+  String label(AppLocalizations loc) =>
+      loc.localeName.startsWith('id') ? _indonesian : title;
 
   static NovaRank parse(Object? value) {
     if (value is! int || value < 0 || value >= values.length) {
@@ -74,7 +77,8 @@ class ProgressItem {
   final ProgressReward reward;
   final ProgressRarity rarity;
   final _Data _text;
-  String title(AppLocalizations loc) => localizedQuestText(loc, _text, 'title');
+  String title(AppLocalizations loc) =>
+      rank?.label(loc) ?? localizedQuestText(loc, _text, 'title');
   String description(AppLocalizations loc) =>
       localizedQuestText(loc, _text, 'description');
 }
@@ -134,20 +138,27 @@ class ProgressState {
       achievements = _items(data['achievements']),
       missions = _items(data['missions']),
       ranks = _items(data['ranks']),
-      history = [
-        for (final row in (data['history'] as List).cast<_Data>())
-          (
-            rank: NovaRank.parse(row['rank']),
-            xp: row['xp'] as int,
-            at: row['at'] as int,
-            seasonId: row['seasonId'] as String,
-          ),
-      ],
+      history = _history(data['history']),
+      seasonHistory = _history(data['seasonHistory'] ?? const []),
+      multiplier = data['multiplier'] as num? ?? 1,
+      dailyXpLimit = data['dailyXpLimit'] as int? ?? 0,
       rewards = readRewardPage(data),
       report = {
         for (final entry in (data['report'] as _Data).entries)
           entry.key: Map<String, int>.from(entry.value as Map),
       } {
+    thresholds = data['thresholds'] == null
+        ? [for (final item in ranks) item.target]
+        : List<int>.from(data['thresholds'] as List);
+    if (thresholds.isNotEmpty &&
+        (thresholds.first != 0 ||
+            thresholds.length > NovaRank.values.length ||
+            rank.index >= thresholds.length ||
+            seasonRank.index >= thresholds.length ||
+            thresholds.indexed.skip(1).any((pair) =>
+                pair.$2 <= thresholds[pair.$1 - 1]))) {
+      throw const FormatException('invalid_rank_thresholds');
+    }
     if (uid.isEmpty ||
         resetAt <= clock.now ||
         levelEnd <= levelStart ||
@@ -159,6 +170,16 @@ class ProgressState {
       throw const FormatException('invalid_progress_state');
     }
   }
+
+  static List<RankPromotion> _history(Object? raw) => [
+    for (final row in (raw as List).cast<_Data>())
+      (
+        rank: NovaRank.parse(row['rank']),
+        xp: row['xp'] as int,
+        at: row['at'] as int,
+        seasonId: row['seasonId'] as String,
+      ),
+  ];
 
   static const maxPins = 3;
   static const visibility = ['everyone', 'friends', 'nobody'];
@@ -172,7 +193,10 @@ class ProgressState {
   final NovaRank rank, seasonRank;
   final List<String> pinned, badges, fresh;
   final List<ProgressItem> achievements, missions, ranks;
-  final List<RankPromotion> history;
+  final List<RankPromotion> history, seasonHistory;
+  late final List<int> thresholds;
+  final num multiplier;
+  final int dailyXpLimit;
   final RewardPage rewards;
   final Map<String, Map<String, int>> report;
 
@@ -187,6 +211,4 @@ class ProgressState {
       .followedBy(ranks)
       .where((item) => item.key == key)
       .firstOrNull;
-  ProgressItem? get promotion =>
-      ranks.where((item) => !item.completed).firstOrNull;
 }

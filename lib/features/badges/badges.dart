@@ -1,0 +1,13 @@
+export 'controllers/badge_controller.dart';
+export 'data/badge_registry.dart';
+export 'domain/badge_models.dart';
+export 'presentation/badge_collection_page.dart';
+export 'repositories/badge_repository.dart';
+export 'widgets/nova_badge.dart';
+export 'widgets/nova_badge_card.dart';
+export 'widgets/nova_badge_grid.dart';
+export 'widgets/nova_badge_preview.dart';
+export 'widgets/nova_badge_row.dart';
+export 'widgets/nova_badge_unlock.dart';
+export 'widgets/nova_rank_badge.dart';
+export 'widgets/nova_rank_progress.dart';

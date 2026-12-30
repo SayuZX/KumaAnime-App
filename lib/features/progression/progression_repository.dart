@@ -60,7 +60,7 @@ class ProgressionRepository {
     final data = await novaMemberCall(
       'novaProgression',
       const Duration(seconds: 20),
-      {'owner': owner, 'action': action, ...payload},
+      {'owner': owner, 'action': action, 'rankVersion': 2, ...payload},
     );
     final state = parse(data, uid: payload['uid'] as String? ?? owner);
     if (owner == state.uid && state.fresh.isNotEmpty) {

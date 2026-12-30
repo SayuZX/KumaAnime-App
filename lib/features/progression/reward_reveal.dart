@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
@@ -6,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/animations/badge_reveal.dart';
+import 'package:kumaanime/features/badges/presentation/badge_labels.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,14 +89,21 @@ class _NovaRewardRevealState extends State<NovaRewardReveal> {
     final colors = context.appColors;
     final type = colors.typography;
     final tint = item.rank == null
-        ? ProgressArt.rarityTint(item.rarity)
+        ? badgeRarityColor(context, item.rarity.name)
         : ProgressArt.rankTint(item.rank!);
     final animate =
         widget.celebrate && !_sharing && !AppAnimations.disabled(context);
     final art = AchievementArt(
       item: item,
       label: item.title(loc),
-      size: ProgressArt.reveal,
+      size: ProgressArt.hero,
+      motion: _sharing
+          ? BadgeMotion.still
+          : !animate
+          ? BadgeMotion.preview
+          : item.rank == null
+          ? BadgeMotion.unlock
+          : BadgeMotion.promotion,
     );
     final reward = loc.rewardLabel(item.reward);
     return Column(
@@ -124,26 +132,7 @@ class _NovaRewardRevealState extends State<NovaRewardReveal> {
                     style: type.overline,
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  if (animate)
-                    TweenAnimationBuilder<double>(
-                      duration: AppAnimations.slow * 3,
-                      tween: Tween(begin: 0, end: 1),
-                      child: art,
-                      builder: (context, t, child) => CustomPaint(
-                        foregroundPainter: _Sweep(t, tint),
-                        child: Transform.scale(
-                          scale:
-                              .65 +
-                              .35 *
-                                  Curves.easeOutBack.transform(
-                                    (t * 2).clamp(0.0, 1.0),
-                                  ),
-                          child: child,
-                        ),
-                      ),
-                    )
-                  else
-                    art,
+                  art,
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     item.title(loc),
@@ -203,51 +192,3 @@ class _NovaRewardRevealState extends State<NovaRewardReveal> {
   }
 }
 
-class _Sweep extends CustomPainter {
-  const _Sweep(this.progress, this.color);
-  final double progress;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (progress >= 1) return;
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2;
-    final particle = Paint()..color = color.withValues(alpha: 1 - progress);
-    for (var i = 0; i < 18; i++) {
-      final theta = i * math.pi / 9 + progress * .25;
-      final r = radius * (.45 + progress * (.88 + (i % 3) * .13));
-      canvas.drawCircle(
-        center + Offset.fromDirection(theta, r),
-        (1 - progress) * (i.isEven ? 4 : 2),
-        particle,
-      );
-    }
-    canvas.save();
-    canvas.clipPath(
-      Path()..addOval(Rect.fromCircle(center: center, radius: radius * .87)),
-    );
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(.45);
-    canvas.translate(radius * (progress * 3 - 1.5), 0);
-    final band = Rect.fromCenter(
-      center: Offset.zero,
-      width: radius * .7,
-      height: size.height,
-    );
-    final light = Paint()
-      ..shader = LinearGradient(
-        colors: [
-          Colors.transparent,
-          Colors.white.withValues(alpha: .58),
-          Colors.transparent,
-        ],
-      ).createShader(band);
-    canvas.drawRect(band, light);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_Sweep old) =>
-      old.progress != progress || old.color != color;
-}

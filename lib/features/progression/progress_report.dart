@@ -1,5 +1,7 @@
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
+import 'package:kumaanime/features/badges/presentation/badge_labels.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart'
     show NovaCosmeticPicker, DecorationSlot;
 import 'package:kumaanime/features/nchat/quests/period.dart';
@@ -9,7 +11,6 @@ import 'package:kumaanime/ui/android/pages/monetization/monetizationRoutes.dart'
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'art/emblem.dart';
 import 'frame_reward.dart';
 import 'progress_state.dart';
 import 'progress_text.dart';
@@ -53,10 +54,15 @@ class ClaimReceipt extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final type = context.appColors.typography;
+    final badge = BadgeRegistry.canonicalId(claim.reward.badge);
+    final rank = BadgeRegistry.rankIds.indexOf(badge);
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      leading: badge.isEmpty ? null : NovaBadge(id: badge, size: 48),
       title: Text(
-        loc.progressionText(claim.title, claim.titleId),
+        rank < 0
+            ? loc.progressionText(claim.title, claim.titleId)
+            : NovaRank.values[rank].label(loc),
         style: type.bodyStrong,
       ),
       subtitle: Text(
@@ -83,6 +89,7 @@ class ProgressReport extends StatefulWidget {
 
 class _ProgressReportState extends State<ProgressReport> {
   String _period = 'weekly';
+  bool _seasonal = false;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +97,7 @@ class _ProgressReportState extends State<ProgressReport> {
     final loc = AppLocalizations.of(context);
     final type = context.appColors.typography;
     final periods = rankingPeriods(loc);
+    final history = _seasonal ? state.seasonHistory : state.history;
     final labels = {
       'xp': loc.novaRankXp,
       'login': loc.progressionText('Days signed in', 'Hari masuk'),
@@ -155,18 +163,24 @@ class _ProgressReportState extends State<ProgressReport> {
         ),
         const SizedBox(height: AppSpacing.lg),
         Text(loc.rankHistory, style: type.title),
-        if (state.history.isEmpty) Text(loc.historyEmpty, style: type.bodySub),
-        for (final row in state.history)
+        NovaTabBar<bool>(
+          values: const [false, true],
+          selected: _seasonal,
+          labelOf: (season) => season ? loc.seasonLabel : BadgeLabels(loc).lifetime,
+          onChanged: (value) => setState(() => _seasonal = value),
+        ),
+        if (history.isEmpty) Text(loc.historyEmpty, style: type.bodySub),
+        for (final row in history)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: NovaRankEmblem(
-              rank: row.rank,
-              size: AppSpacing.touchTarget,
-              season: row.seasonId,
-            ),
-            title: Text(row.rank.title, style: type.subtitle),
+            leading: NovaRankBadge(rank: row.rank.index, size: 48),
+            title: Text(row.rank.label(loc), style: type.subtitle),
             subtitle: Text(
-              '${loc.dateAt(row.at)} · ${loc.number(row.xp)} XP',
+              [
+                if (_seasonal && row.seasonId.isNotEmpty) row.seasonId,
+                loc.dateAt(row.at),
+                '${loc.number(row.xp)} XP',
+              ].join(' · '),
               style: type.bodySub,
             ),
           ),

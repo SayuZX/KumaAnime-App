@@ -5,6 +5,8 @@ import 'package:kumaanime/core/design_system/design_system.dart'
 import 'package:kumaanime/core/monetization/referralService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
+import 'package:kumaanime/features/progression/art/emblem.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
@@ -29,14 +31,17 @@ Map<String, String> categories(AppLocalizations loc) => {
   'achievement': loc.novaQuestAchievement,
 };
 
-Object _icon(Mission item) => switch (item.category) {
-  'world' => AppIcons.gameController03,
-  'clan' => AppIcons.crown,
-  'community' || 'social' => AppIcons.userGroup,
-  'achievement' => item.verified ? AppIcons.checkmarkBadge01 : AppIcons.award01,
-  'event' => AppIcons.gift,
-  _ => AppIcons.calendar03,
-};
+String _missionArt(Mission item) {
+  if (item.verified) return 'nova_profile_verified';
+  if (item.referral) return 'nova_nchat_heart_to_heart';
+  return switch (item.objective) {
+    'watch' => 'nova_episode_explorer',
+    'message' => 'nova_nchat_messenger',
+    'streak' || 'checkin' => 'nova_achievements_on_fire',
+    'level' => 'nova_achievements_diamond',
+    _ => ProgressArt.missionId(item.category),
+  };
+}
 
 class MissionSummary extends StatelessWidget {
   const MissionSummary({
@@ -106,17 +111,8 @@ class MissionSummary extends StatelessWidget {
                 child: FluentPoster(url: artwork, radius: AppRadius.md),
               )
             else
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.sm),
-                decoration: BoxDecoration(
-                  color: theme.accentSoft,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: AppIcon(
-                  _icon(item),
-                  size: AppIconSize.lg,
-                  color: theme.accent,
-                ),
+              ExcludeSemantics(
+                child: NovaBadge(id: _missionArt(item), size: 48),
               ),
             const SizedBox(width: AppSpacing.md),
             Expanded(

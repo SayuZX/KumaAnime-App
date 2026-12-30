@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaRankCard, NovaQuestCard;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/nchat/quests/period.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,32 +58,75 @@ class RankSummary extends StatelessWidget {
   final bool compact;
 
   @override
+  Widget build(BuildContext context) => RankOverview(
+    xp: state.xp,
+    level: state.level,
+    levelStart: state.levelStart,
+    levelEnd: state.levelEnd,
+    rank: state.rank,
+    seasonRank: state.seasonRank,
+    seasonXp: state.seasonXp,
+    seasonEnd: state.seasonEnd,
+    clock: state.clock,
+    streak: state.streak,
+    memberDays: state.memberDays,
+    onTap: onTap,
+    compact: compact,
+  );
+}
+
+class RankOverview extends StatelessWidget {
+  const RankOverview({
+    super.key,
+    required this.xp,
+    required this.level,
+    this.levelStart,
+    this.levelEnd,
+    required this.rank,
+    required this.seasonRank,
+    required this.seasonXp,
+    required this.seasonEnd,
+    required this.clock,
+    required this.streak,
+    this.memberDays = 0,
+    this.onTap,
+    this.compact = false,
+  });
+
+  final int xp, level, seasonXp, seasonEnd, streak, memberDays;
+  final int? levelStart, levelEnd;
+  final NovaRank rank, seasonRank;
+  final ServerClock clock;
+  final VoidCallback? onTap;
+  final bool compact;
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final type = colors.typography;
     final loc = AppLocalizations.of(context);
-    final tint = ProgressArt.rankTint(state.rank);
+    final tint = ProgressArt.rankTint(rank);
     final large = MediaQuery.textScalerOf(context).scale(16) > 22;
-    final emblem = NovaRankEmblem(
-      rank: state.rank,
-      animate: true,
+    final next = levelEnd ?? (level + 1) * (level + 1) * 100;
+    final emblem = NovaRankBadge(
+      rank: rank.index,
       size: compact || large ? ProgressArt.profile : ProgressArt.hero,
     );
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${loc.ncLevel(state.level)}  ·  ${loc.number(state.xp)} XP',
+          '${loc.ncLevel(level)}  ·  ${loc.number(xp)} XP',
           style: type.bodySub,
         ),
         const SizedBox(height: AppSpacing.xs),
-        Text(state.rank.title, style: compact ? type.title : type.display),
+        Text(rank.label(loc), style: compact ? type.title : type.display),
         const SizedBox(height: AppSpacing.sm),
         NovaProgressIndicator(
-          value: state.xp,
-          start: state.levelStart,
-          target: state.levelEnd,
-          label: loc.toLevel(state.levelEnd - state.xp, state.level + 1),
+          value: xp,
+          start: levelStart ?? level * level * 100,
+          target: next,
+          label: loc.toLevel(next - xp, level + 1),
         ),
       ],
     );
@@ -119,9 +163,8 @@ class RankSummary extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  NovaRankEmblem(
-                    rank: state.seasonRank,
-                    season: state.seasonId,
+                  NovaRankBadge(
+                    rank: seasonRank.index,
                     size: ProgressArt.badge,
                   ),
                   const SizedBox(width: AppSpacing.sm),
@@ -131,7 +174,7 @@ class RankSummary extends StatelessWidget {
                       children: [
                         Text(loc.seasonLabel, style: type.caption),
                         Text(
-                          '${state.seasonRank.title} · ${loc.number(state.seasonXp)} XP',
+                          '${seasonRank.label(loc)} · ${loc.number(seasonXp)} XP',
                           style: type.bodyStrong,
                         ),
                       ],
@@ -141,16 +184,16 @@ class RankSummary extends StatelessWidget {
               ),
               if (compact)
                 Text(
-                  '${loc.memberDaysLabel}: ${loc.number(state.memberDays)}',
+                  '${loc.memberDaysLabel}: ${loc.number(memberDays)}',
                   style: type.caption,
                 )
               else
-                Text(loc.novaQuestStreak(state.streak), style: type.bodyStrong),
+                Text(loc.novaQuestStreak(streak), style: type.bodyStrong),
             ],
           ),
-          if (!compact && state.seasonEnd > 0) ...[
+          if (!compact && seasonEnd > 0) ...[
             const SizedBox(height: AppSpacing.sm),
-            PeriodCountdown(clock: state.clock, end: state.seasonEnd),
+            PeriodCountdown(clock: clock, end: seasonEnd),
           ],
         ],
       ),

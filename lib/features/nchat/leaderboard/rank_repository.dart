@@ -62,10 +62,8 @@ class RankEntry {
       handle = MonetizationRead.str(data['handle']),
       mine = data['mine'] == true,
       verified = data['verified'] == true,
-      role = MonetizationRead.str(data['role']),
       level = MonetizationRead.nonNeg(data['level']),
-      clanTag = MonetizationRead.str(data['clanTag']),
-      badge = MonetizationRead.str(data['badge']);
+      clanTag = MonetizationRead.str(data['clanTag']);
 
   final String id,
       name,
@@ -73,9 +71,7 @@ class RankEntry {
       frame,
       decoration,
       handle,
-      role,
-      clanTag,
-      badge;
+      clanTag;
   final NovaRank? rank;
   final bool mine, verified, avatarVisible;
   final int position, value, level;
@@ -132,6 +128,7 @@ class RankRepository {
       const Duration(seconds: 20),
       {
         'owner': owner,
+        'rankVersion': 2,
         'kind': query.kind,
         'period': query.period,
         'metric': query.metric,

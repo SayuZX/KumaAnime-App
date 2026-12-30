@@ -118,7 +118,7 @@ void main() {
     expect(board.rows.single.position, 42);
     expect(board.rows.single.movement, isNull);
     expect(board.rows.single.avatar, isEmpty);
-    expect(board.rows.single.rank?.title, 'Master');
+    expect(board.rows.single.rank?.title, 'Nova Master');
     expect(board.rows.single.decoration, 'golden');
     expect(board.personal?.position, 510);
     expect(board.personal?.movement, -7);

@@ -2,6 +2,7 @@ import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show NovaMemberException;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/content/browse/discovery.dart';
 import 'package:kumaanime/features/nchat/quests/mission_center.dart';
 import 'package:kumaanime/features/nchat/quests/mission_routes.dart';
@@ -10,6 +11,7 @@ import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/pages/music/musicPage.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'badge_destinations.dart';
 import 'progress_report.dart';
 import 'progress_state.dart';
 import 'progress_text.dart';
@@ -48,6 +50,14 @@ class _AchievementDetailState extends State<AchievementDetail> {
   Future<void> _go(String destination) async {
     try {
       switch (destination) {
+        case 'event' || 'seasonal':
+          await AndroidRoutes.push<void>(
+            context,
+            BadgeCollectionPage(
+              showEvents: destination == 'event',
+              showMissions: destination == 'seasonal',
+            ),
+          );
         case 'daily' || 'weekly' || 'monthly':
           await AndroidRoutes.push<void>(context, const MissionCenter());
         case 'anime' || 'movie' || 'manga':
@@ -103,8 +113,9 @@ class _AchievementDetailState extends State<AchievementDetail> {
           'music' ||
           'daily' ||
           'weekly' ||
-          'monthly' => item.category,
-          'event' => 'community',
+          'monthly' ||
+          'event' ||
+          'seasonal' => item.category,
           'social' => 'chat',
           _ => null,
         };
@@ -174,6 +185,8 @@ class _AchievementDetailState extends State<AchievementDetail> {
                   onPressed: () => openRewardCollection(context, item.reward),
                 ),
             ],
+            if (item.claimed && item.reward.badge.isNotEmpty)
+              BadgeDestinations(collectionOnly: true, onReturn: controller.refresh),
             if (widget.achievement && item.completed)
               if (!pinned && state.pinned.length == ProgressState.maxPins)
                 Text(loc.pinHint, style: type.bodySub)

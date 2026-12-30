@@ -11,6 +11,7 @@ import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'achievement_detail.dart';
+import 'badge_destinations.dart';
 import 'progress_cards.dart';
 import 'progress_report.dart';
 import 'progress_state.dart';
@@ -233,18 +234,16 @@ class _ProgressWorkspaceState extends State<ProgressWorkspace> {
 
   List<Widget> _content(ProgressState state, AppLocalizations loc) {
     final type = context.appColors.typography;
-    final next = state.promotion;
     final recommendation = state.achievement(state.recommended);
     switch (_section) {
       case ProgressSection.rank:
         return [
           RankSummary(state: state),
-          if (next != null)
+          if (state.ranks.where((item) => !item.completed).firstOrNull case final next?)
             NovaProgressIndicator(
               value: state.xp,
               target: next.target,
-              label:
-                  '${next.title(loc)}  ·  ${loc.ncXpProgress(state.xp, next.target)}',
+              label: '${next.title(loc)}  ·  ${loc.ncXpProgress(state.xp, next.target)}',
             )
           else
             Text(loc.rankMax, style: type.bodyStrong),
@@ -272,6 +271,7 @@ class _ProgressWorkspaceState extends State<ProgressWorkspace> {
             state: state,
             onSelect: (item) => _detail(item, achievement: true),
           ),
+          BadgeDestinations(collectionOnly: true, onReturn: _controller.refresh),
           AppButton.secondary(
             label: '${loc.showcaseLabel} · ${loc.audience(state.privacy)}',
             icon: AppIcons.pin,
@@ -322,6 +322,7 @@ class _ProgressWorkspaceState extends State<ProgressWorkspace> {
       case ProgressSection.challenges:
         return [
           Text(loc.novaQuestStreak(state.streak), style: type.title),
+          BadgeDestinations(onReturn: _controller.refresh),
           AppButton.secondary(
             label: '${loc.ncQuests} · ${loc.ncOrbs}',
             icon: AppIcons.checkList,

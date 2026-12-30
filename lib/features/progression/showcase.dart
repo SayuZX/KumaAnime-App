@@ -1,4 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -113,7 +114,7 @@ class _Badge extends StatelessWidget {
     final item =
         state.achievement(season != null ? 'seasonal' : id) ??
         state.ranks.where((rank) => rank.id == id).firstOrNull;
-    if (item == null) return const SizedBox.shrink();
+    if (item == null) return NovaBadge(id: BadgeRegistry.canonicalId(id), size: 48);
     final label = season != null
         ? '${loc.limited} · ${loc.dateAt(season)}'
         : item.title(loc);
@@ -228,7 +229,7 @@ class _ShowcaseEditorState extends State<ShowcaseEditor> {
                           }
                         }),
                 ),
-            if (expired && state != null)
+            if (expired)
               NovaFeedback(
                 message: loc.offerChanged,
                 actionLabel: loc.retry,

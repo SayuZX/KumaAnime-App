@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaRankCard;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/progression/art/emblem.dart';
 import 'package:kumaanime/features/progression/progress_state.dart';
@@ -73,14 +74,12 @@ class RankPodium extends StatelessWidget {
   const RankPodium({
     super.key,
     required this.items,
-    this.season = '',
     required this.digits,
     required this.onOpen,
     required this.user,
   });
   final bool user;
   final List<RankEntry> items;
-  final String season;
   final NumberFormat digits;
   final ValueChanged<RankEntry> onOpen;
 
@@ -143,13 +142,9 @@ class RankPodium extends StatelessWidget {
                                       ),
                                     ),
                                     if (item.rank case final rank?)
-                                      NovaRankEmblem(
-                                        rank: rank,
-                                        size: first
-                                            ? AppSpacing.touchTarget
-                                            : ProgressArt.badge,
-                                        season: season,
-                                        animate: first,
+                                      NovaRankBadge(
+                                        rank: rank.index,
+                                        size: first ? 32 : 28,
                                       ),
                                   ],
                                 ),
@@ -161,6 +156,14 @@ class RankPodium extends StatelessWidget {
                                   textAlign: TextAlign.center,
                                   style: colors.typography.bodyStrong,
                                 ),
+                                if (user)
+                                  NovaBadgeRow(
+                                    uid: item.id,
+                                    verified: item.verified,
+                                    size: 24,
+                                  )
+                                else if (item.verified)
+                                  const NChatVerifiedBadge(),
                                 Text(
                                   digits.format(item.value),
                                   textAlign: TextAlign.center,
@@ -227,13 +230,11 @@ class NovaLeaderboardTile extends StatelessWidget {
     required this.digits,
     required this.onOpen,
     required this.user,
-    this.season = '',
   });
   final RankEntry entry;
   final NumberFormat digits;
   final VoidCallback onOpen;
   final bool user;
-  final String season;
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +257,10 @@ class NovaLeaderboardTile extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(entry.name, style: type.bodyStrong),
-            if (entry.verified) const NChatVerifiedBadge(),
+            if (user)
+              NovaBadgeRow(uid: entry.id, verified: entry.verified, size: 24)
+            else if (entry.verified)
+              const NChatVerifiedBadge(),
             if (entry.mine && user) Text(loc.rankingYou, style: type.caption),
           ],
         ),
@@ -265,12 +269,8 @@ class NovaLeaderboardTile extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (entry.rank case final rank?) ...[
-              NovaRankEmblem(
-                rank: rank,
-                size: ProgressArt.micro,
-                season: season,
-              ),
-              Text(rank.title, style: type.caption),
+              NovaRankBadge(rank: rank.index, size: 24),
+              Text(rank.label(loc), style: type.caption),
             ],
             if (entry.clanTag.isNotEmpty)
               Text('[${entry.clanTag}]', style: type.caption),
@@ -281,9 +281,6 @@ class NovaLeaderboardTile extends StatelessWidget {
                 user ? '@${entry.handle}' : entry.handle,
                 style: type.caption,
               ),
-            if (NChatRoleBadge.hasBadge(entry.role))
-              NChatRoleBadge(role: entry.role),
-            if (entry.badge.isNotEmpty) Text(entry.badge, style: type.caption),
           ],
         ),
         if (stacked)
@@ -388,11 +385,9 @@ class PersonalRank extends StatelessWidget {
     super.key,
     required this.page,
     required this.digits,
-    this.season = '',
     this.user = true,
     this.compact = false,
   });
-  final String season;
   final bool user, compact;
   final RankPage page;
   final NumberFormat digits;
@@ -411,7 +406,7 @@ class PersonalRank extends StatelessWidget {
         if (me != null) ...[
           if (!compact) _Portrait(me, user: user, size: ProgressArt.badge),
           if (me.rank case final rank?)
-            NovaRankEmblem(rank: rank, size: ProgressArt.badge, season: season),
+            NovaRankBadge(rank: rank.index, size: ProgressArt.badge),
           Text(
             '#${digits.format(me.position)}',
             style: colors.typography.subtitle,
@@ -426,6 +421,8 @@ class PersonalRank extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: colors.typography.bodyStrong,
             ),
+          if (!compact && user)
+            NovaBadgeRow(uid: me.id, verified: me.verified, size: 24),
           Text(digits.format(me.value), style: colors.typography.bodyStrong),
         ] else
           Text(loc.novaRankMissing, style: colors.typography.bodyStrong),

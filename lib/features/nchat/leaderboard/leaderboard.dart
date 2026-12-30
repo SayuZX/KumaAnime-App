@@ -356,9 +356,6 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
     final compact =
         MediaQuery.sizeOf(context).height < 540 ||
         MediaQuery.textScalerOf(context).scale(16) > 22;
-    final season = _period == 'seasonal' && page != null
-        ? page.resetAt.toString()
-        : '';
     return Scaffold(
       appBar: FluentAppBar(
         title: loc.rankingTitle,
@@ -392,7 +389,6 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                     page: page,
                     digits: digits,
                     user: _kind == 'user',
-                    season: season,
                     compact: compact,
                   ),
                 ),
@@ -493,7 +489,6 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                                 page: page,
                                 digits: digits,
                                 user: _kind == 'user',
-                                season: season,
                               ),
                             if (page.resetAt > 0)
                               PeriodCountdown(
@@ -528,7 +523,6 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                               ),
                               child: RankPodium(
                                 items: _entries.take(skip).toList(),
-                                season: season,
                                 user: _kind == 'user',
                                 digits: digits,
                                 onOpen: (item) => _visit(_open(item)),
@@ -561,7 +555,6 @@ class _BoardState extends State<_Board> with WidgetsBindingObserver {
                           final item = _entries[index + skip];
                           return NovaLeaderboardTile(
                             key: ValueKey(item.id),
-                            season: season,
                             entry: item,
                             digits: digits,
                             onOpen: () => _visit(_open(item)),
