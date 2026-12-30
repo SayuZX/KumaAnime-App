@@ -224,6 +224,7 @@ flutter {
 dependencies {
     implementation platform('com.google.firebase:firebase-bom:34.15.0')
     implementation 'com.google.firebase:firebase-auth'
+    implementation 'androidx.media3:media3-exoplayer:1.9.2'
 }
 
 // Flutter's standard app-debug.apk is a working path. Keep each engine's

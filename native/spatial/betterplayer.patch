@@ -1,0 +1,40 @@
+diff --git a/android/src/main/kotlin/com/jhomlala/better_player/BetterPlayer.kt b/android/src/main/kotlin/com/jhomlala/better_player/BetterPlayer.kt
+--- a/android/src/main/kotlin/com/jhomlala/better_player/BetterPlayer.kt
++++ b/android/src/main/kotlin/com/jhomlala/better_player/BetterPlayer.kt
+@@ -88,3 +88,15 @@
+ 
++/** Optional host PCM pipeline. Instances and all callbacks belong to one player. */
++@UnstableApi
++abstract class PlayerAudioPipeline(context: Context) : DefaultRenderersFactory(context) {
++    companion object {
++        var create: ((Context) -> PlayerAudioPipeline)? = null
++    }
++
++    abstract fun bind(player: ExoPlayer)
++    abstract fun source(localProgressive: Boolean)
++    abstract fun close()
++}
++
+ @UnstableApi
+ internal class BetterPlayer(
+@@ -97,2 +109,3 @@
+     private val exoPlayer: ExoPlayer?
++    private val audioPipeline = PlayerAudioPipeline.create?.invoke(context)
+     private val eventSink = QueuingEventSink()
+@@ -129,3 +142,3 @@
+         // c2.android.* / OMX.google.* decoders) instead of failing playback.
+-        val renderersFactory = DefaultRenderersFactory(context)
++        val renderersFactory = (audioPipeline ?: DefaultRenderersFactory(context))
+             .setEnableDecoderFallback(true)
+@@ -135,2 +148,3 @@
+             .build()
++        exoPlayer?.let { audioPipeline?.bind(it) }
+         workManager = WorkManager.getInstance(context)
+@@ -436,2 +450,4 @@
+         }
++        audioPipeline?.source(type == CONTENT_TYPE_OTHER && drmSessionManager == null &&
++            uri.scheme == "file" && uri.authority.isNullOrEmpty() && uri.path?.startsWith('/') == true)
+         val mediaItemBuilder = MediaItem.Builder()
+@@ -850,1 +866,2 @@
+         exoPlayer?.release()
++        audioPipeline?.close()

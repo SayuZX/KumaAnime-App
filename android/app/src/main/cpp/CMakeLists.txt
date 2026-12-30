@@ -9,6 +9,9 @@ target_compile_options(nova_patch PRIVATE -O2 -fvisibility=hidden -ffunction-sec
 target_link_options(nova_patch PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
 target_link_libraries(nova_patch PRIVATE log)
 
+enable_language(CXX)
+add_subdirectory(spatial)
+
 add_library(kuma_security SHARED
     kuma_security.c
     kuma_asm.S)

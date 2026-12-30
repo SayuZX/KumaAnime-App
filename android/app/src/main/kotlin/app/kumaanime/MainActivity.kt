@@ -25,6 +25,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.kumaanime.spatial.SpatialChannel
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
@@ -58,6 +59,7 @@ class MainActivity: FlutterFragmentActivity() {
     private var novaWorldWindowChannel: MethodChannel? = null
     private var novaWorld: NovaWorldChannel? = null
     private var audioFxManager: AudioFxManager? = null
+    private var spatial: SpatialChannel? = null
     private var musicChannel: MusicChannel? = null
     private var voiceNoteAudio: VoiceNoteAudioChannel? = null
     private var readerBridge: NovaReaderBridge? = null
@@ -390,6 +392,9 @@ class MainActivity: FlutterFragmentActivity() {
         novaWorld = NovaWorldChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
             if (pipAutoEnter) updatePipAutoEnter(false)
         }
+        spatial?.dispose()
+        spatial = SpatialChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        audioFxManager?.dispose()
         audioFxManager = AudioFxManager(this, flutterEngine.dartExecutor.binaryMessenger)
         musicChannel?.dispose()
         musicChannel = MusicChannel(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -640,6 +645,10 @@ class MainActivity: FlutterFragmentActivity() {
         novaWorld = null
         novaWorldWindowChannel?.setMethodCallHandler(null)
         novaWorldWindowChannel = null
+        spatial?.dispose()
+        spatial = null
+        audioFxManager?.dispose()
+        audioFxManager = null
         musicChannel?.dispose()
         musicChannel = null
         voiceNoteAudio?.dispose()
@@ -657,6 +666,8 @@ class MainActivity: FlutterFragmentActivity() {
         nchatDevice?.close()
         nchatDevice = null
         stopCallSounds()
+        spatial?.dispose()
+        spatial = null
         audioFxManager?.dispose()
         audioFxManager = null
         launcherIconManager?.dispose()

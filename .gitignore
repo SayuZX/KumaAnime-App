@@ -96,5 +96,17 @@ functions/.secret*
 # Widget Preview related
 .widget_preview/
 
+# Spatial sources in partial Nova checkouts; keep build outputs private.
+!/native/
+/native/*
+!/native/spatial/
+!/android/app/src/main/cpp/
+/android/app/src/main/cpp/*
 !/android/app/src/main/cpp/nova_patch.c
 !/android/app/src/main/cpp/hdiff/
+!/android/app/src/main/cpp/spatial/
+!/android/app/src/main/kotlin/app/kumaanime/spatial/
+!/ios/Runner/SpatialAudio/
+!/game_engine/src/audio/spatial.ts
+!/game_engine/test/spatial.test.ts
+!/docs/nova-spatial-audio.md

@@ -1,0 +1,6 @@
+set(spatial_core "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../native/spatial")
+add_library(nova_spatial SHARED bridge.cpp "${spatial_core}/spatial.cpp")
+target_include_directories(nova_spatial PRIVATE "${spatial_core}")
+target_compile_features(nova_spatial PRIVATE cxx_std_17)
+target_compile_options(nova_spatial PRIVATE -O3 -fno-rtti -fno-exceptions -fvisibility=hidden -ffunction-sections -fdata-sections)
+target_link_options(nova_spatial PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-z,max-page-size=16384)
