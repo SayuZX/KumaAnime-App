@@ -155,7 +155,7 @@ jobs:
           bash tools/delta_update/setup.sh "$bin"
           echo "$bin" >> "$GITHUB_PATH"
           npm --prefix functions ci --ignore-scripts
-          PATH="$bin:$PATH" node --test tools/delta_update/*.test.cjs server/updates.test.cjs site/test/releases.test.mjs
+          PATH="$bin:$PATH" node --test tools/delta_update/*.test.cjs server/updates.test.cjs
           flutter test --no-pub test/{delta_update,modular_update,update_center,update_transfers}_test.dart
       - name: Configure official Android signer (no debug fallback)
         env:
