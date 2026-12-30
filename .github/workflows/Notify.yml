@@ -29,7 +29,8 @@ jobs:
               title: .name, url,
               description: .body[0:2500],
               color: (if .isPrerelease then 16744272 else 1754421 end),
-              fields: [.assets[] | {name: .name, value: ("[Download](" + .url + ") · " + ((.size / 1048576 * 100 | round) / 100 | tostring) + " MiB")}]
+              fields: ([.assets[] | select(.name | endswith(".patch") | not) | {name: .name, value: ("[Download](" + .url + ") · " + ((.size / 1048576 * 100 | round) / 100 | tostring) + " MiB")}]
+                + (if any(.assets[]; .name | endswith(".patch")) then [{name: "Incremental patches", value: ("[Choose your installed version](" + .url + ")")}] else [] end))
             }]
           }' release.json > notification.json
           curl --fail --silent --show-error --proto '=https' -H 'Content-Type: application/json' --data-binary @notification.json "$DISCORD_WEBHOOK_URL"
