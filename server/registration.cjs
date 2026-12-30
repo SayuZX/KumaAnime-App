@@ -3,37 +3,19 @@
 const {createHmac, randomInt, randomUUID, timingSafeEqual} = require('node:crypto');
 const {isIP} = require('node:net');
 const {exact, identity, fail, valid} = require('./nova-access-common.cjs');
+const {mailbox: validMailbox, registrationConfig} = require('./registration-mail.cjs');
+const {validityMinutes} = require('./registration-email.cjs');
 
 const minute = 60_000;
-const lifetime = 5 * minute;
+const lifetime = validityMinutes * minute;
 const proofLifetime = 15 * minute;
 const maxAttempts = 5;
 const collection = 'registration_challenges';
-const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
 function normalize(value) {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (email.length > 254 || !emailPattern.test(email) || email.startsWith('.') || email.includes('..') || email.includes('.@')) {
-    fail('invalid-argument', 'invalid_email');
-  }
+  if (!validMailbox(email)) fail('invalid-argument', 'invalid_email');
   return email;
-}
-
-function mailTransport(apiKey, from) {
-  if (!apiKey || !from || !emailPattern.test(from)) return null;
-  return async (email, code, locale, id) => {
-    const indonesian = locale === 'id';
-    const text = indonesian
-      ? `Kode verifikasi Nova Anda: ${code}\n\nKode berlaku 5 menit. Jangan bagikan kepada siapa pun. Jika Anda tidak meminta kode ini, abaikan email ini.`
-      : `Your Nova verification code: ${code}\n\nThe code expires in 5 minutes. Never share it with anyone. If you didn’t request it, ignore this email.`;
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
-      headers: {Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': id},
-      body: JSON.stringify({from: `Nova <${from}>`, to: [email], subject: indonesian ? 'Kode verifikasi Nova' : 'Nova verification code', text}),
-    });
-    await response.body?.cancel();
-    if (!response.ok) fail('unavailable', 'delivery_unavailable');
-  };
 }
 
 const sign = (secret, ...parts) => createHmac('sha256', secret).update(JSON.stringify(parts)).digest('hex');
@@ -41,7 +23,7 @@ const sign = (secret, ...parts) => createHmac('sha256', secret).update(JSON.stri
 async function assertRegistrationProven({db, tx, uid, claims}) {
   const email = normalize(claims.email);
   if (claims.email_verified === true) return;
-  const secret = process.env.NOVA_REGISTRATION_SECRET;
+  const {secret} = registrationConfig();
   if (!secret || Buffer.byteLength(secret) < 32) fail('failed-precondition', 'verification_required');
   const ref = db.collection(collection).doc(`proof_${sign(secret, 'account', uid)}`);
   const proof = (await tx.get(ref)).data();
@@ -50,24 +32,24 @@ async function assertRegistrationProven({db, tx, uid, claims}) {
   }
 }
 
-function createRegistration({db, auth, now = Date.now, secret = process.env.NOVA_REGISTRATION_SECRET,
-  deliver = mailTransport(process.env.NOVA_REGISTRATION_MAIL_KEY, process.env.NOVA_REGISTRATION_FROM)}) {
+function createRegistration({db, auth, now = Date.now, config = registrationConfig(), secret = config.secret,
+  deliver = config.mailer?.send}) {
   const rows = db.collection(collection);
   const digest = (...parts) => sign(secret, ...parts);
   const deny = retryAfter => { throw Object.assign(new Error('too_many_requests'), {code: 'resource-exhausted', retryAfter}); };
 
   async function send(uid, email, address, locale, ref, mailbox) {
-    if (!deliver) fail('unavailable', 'delivery_unavailable');
+    if (!await isReady()) fail('unavailable', 'delivery_unavailable');
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const id = randomUUID();
-    const scopes = [[digest('user', uid), 8], [mailbox, 5], [digest('network', address), 30]];
+    const scopes = [[digest('user', uid), 8], [mailbox, 5], [digest('network', address), 30], [digest('sender'), 300]];
     await db.runTransaction(async tx => {
       const time = now();
       const windows = await tx.getAll(...scopes.map(([key]) => rows.doc(`limit_${key}`)));
       const updates = windows.map((snapshot, index) => {
         const recent = (snapshot.get('times') ?? []).filter(t => t > time - 60 * minute);
         if (recent.length >= scopes[index][1]) deny(Math.ceil((recent[0] + 60 * minute - time) / 1000));
-        if (index !== 2 && recent.at(-1) > time - minute) deny(Math.ceil((recent.at(-1) + minute - time) / 1000));
+        if (index < 2 && recent.at(-1) > time - minute) deny(Math.ceil((recent.at(-1) + minute - time) / 1000));
         return {times: [...recent, time], expiresAt: time + 60 * minute};
       });
       windows.forEach((snapshot, i) => tx.set(snapshot.ref, updates[i]));
@@ -182,13 +164,16 @@ function createRegistration({db, auth, now = Date.now, secret = process.env.NOVA
       return expired.size;
     });
   }
-  return {run, sweep, ready: Boolean(deliver && secret && Buffer.byteLength(secret) >= 32)};
+  const ready = Boolean(deliver && secret && Buffer.byteLength(secret) >= 32);
+  const isReady = async () => ready && (config.mailer?.verify ? await config.mailer.verify() : true);
+  return {run, sweep, ready, isReady};
 }
 
 function mountRegistration(api, {express, authenticate, allow, ...options}) {
   const service = createRegistration(options);
-  api.get('/v2/registration', (_req, res) => {
-    res.status(service.ready ? 200 : 503).json({ready: service.ready, protocol: 1});
+  api.get('/v2/registration', async (_req, res) => {
+    const ready = await service.isReady();
+    res.status(ready ? 200 : 503).json({ready, protocol: 1});
   });
   api.post('/v2/registration', express.json({limit: '2kb', inflate: false}), async (req, res) => {
     const source = req.socket.remoteAddress;

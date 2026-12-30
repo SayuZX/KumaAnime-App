@@ -1,0 +1,14 @@
+{
+  "name": "nova-nchat-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": {"node": ">=22.13"},
+  "dependencies": {
+    "ipaddr.js": "2.5.0",
+    "nodemailer": "11.4.1"
+  },
+  "devDependencies": {
+    "smtp-server": "3.23.5"
+  }
+}

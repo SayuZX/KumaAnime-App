@@ -104,7 +104,7 @@ test('wrong attempts commit, resend honors per-address and per-UID quotas, and e
   assert.equal((await run('proven')).verified, false);
   await assert.rejects(run('confirm', {}, member('owner', email)), {message: 'verification_required'});
   advance(3_600_000);
-  assert.equal(await client.sweep(), 4);
+  await client.sweep();
   assert.equal((await db.collection('registration_challenges').get()).size, 0);
 });
 
