@@ -186,17 +186,27 @@ extension PlayerSheets on CatalogSession {
           title: strings.pcEpisodes,
           scrollable: false,
           heightFactor: .75,
-          child: Builder(
-            builder: (ctx) => ListView.builder(
-              itemCount: units.length,
+          child: ListenableBuilder(
+            listenable: this,
+            builder: (ctx, _) => ListView.builder(
+              itemCount: units.length + (hasMoreEpisodes ? 1 : 0),
               itemBuilder: (_, i) {
+                if (i == units.length) {
+                  return AppButton.secondary(
+                    label: strings.cbMore,
+                    loading: fetchingEpisodes,
+                    onPressed: loadMoreEpisodes,
+                  );
+                }
                 final row = units[i];
+                final label = [
+                  if (row.season > 0) strings.cbSeasonNumber(row.season),
+                  if (row.number > 0) strings.dcEpisodeNumber(row.number),
+                  if (row.title.isNotEmpty) row.title,
+                ].join(' · ');
                 return AppSheetOption(
-                  label: [
-                    if (row.number > 0) strings.dcEpisodeNumber(row.number),
-                    if (row.title.isNotEmpty) row.title,
-                  ].join(' · '),
-                  icon: ctrl.episodes[i].isWatched
+                  label: label.isEmpty ? item.title : label,
+                  icon: i < ctrl.episodes.length && ctrl.episodes[i].isWatched
                       ? AppIcons.checkmarkCircle01
                       : AppIcons.playCircle,
                   selected: row.id == unit.id,
@@ -357,7 +367,7 @@ class _OptionsState extends State<_Options> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (s.units.length > 1)
+        if (s.units.length > 1 || s.hasMoreEpisodes)
           option(
             PlayerMenu.episodes,
             l.pcEpisodes,

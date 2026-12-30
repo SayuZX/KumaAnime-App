@@ -215,10 +215,15 @@ class CatalogCaptions extends ChangeNotifier {
     final firstTracks = tracks.isEmpty;
     tracks = list;
     notifyListeners();
-    if (!firstTracks &&
-        !busy &&
-        (selected == 'off' || !tracks.any((track) => track.id == selected)))
+    if (firstTracks || busy || _savedTrack == 'off') return;
+    final currentTrack = tracks.where((t) => t.id == selected).firstOrNull;
+    if (currentTrack == null ||
+        currentTrack.isOff ||
+        _trackKey(currentTrack) != _savedTrack &&
+            subtitleLanguage(currentTrack) !=
+                languageCode(style.defaultLanguage)) {
       unawaited(_chooseDefault());
+    }
   }
 
   Future<void> _chooseDefault() async {
@@ -231,7 +236,8 @@ class CatalogCaptions extends ChangeNotifier {
     final preferred =
         available.where((t) => _trackKey(t) == saved).firstOrNull ??
         preferredSubtitle(available, style.defaultLanguage);
-    await select(preferred ?? tracks.first, remember: false);
+    final next = preferred ?? tracks.first;
+    if (selected != next.id) await select(next, remember: false);
   }
 
   String _trackKey(NovaSubtitleTrack track) =>
@@ -266,9 +272,7 @@ class CatalogCaptions extends ChangeNotifier {
       if (remember) {
         _savedTrack = _trackKey(track);
         if (!localStyle) _globalOff = track.isOff;
-        final language = languageCode(
-          track.language.isEmpty ? track.label : track.language,
-        );
+        final language = subtitleLanguage(track);
         if (!track.isOff && language.isNotEmpty) {
           style = style.copyWith(
             defaultLanguage: switch (language) {

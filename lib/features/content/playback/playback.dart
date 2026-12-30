@@ -29,6 +29,7 @@ class NovaPlaybackPage extends StatefulWidget {
     required this.units,
     this.nextPage,
     this.season,
+    this.repository,
     this.partySync,
     this.onPartyState,
   });
@@ -36,6 +37,7 @@ class NovaPlaybackPage extends StatefulWidget {
   final ContentUnit unit;
   final List<ContentUnit> units;
   final int? nextPage, season;
+  final ContentRepository? repository;
   final ValueListenable<PartyClock>? partySync;
   final PartyPublisher? onPartyState;
   @override
@@ -79,6 +81,7 @@ class _PlaybackState extends State<NovaPlaybackPage>
       episodes: widget.units,
       nextPage: widget.nextPage,
       season: widget.season,
+      repository: widget.repository,
       strings: AppLocalizations.of(context),
       sync: widget.partySync,
       publish: widget.onPartyState,

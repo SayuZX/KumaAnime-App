@@ -11,7 +11,7 @@ import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../browse/catalog.dart' show playableUnit, selectUnits;
+import '../browse/catalog.dart' show selectUnits;
 import '../content.dart';
 import '../downloads/downloads.dart' show ContentDownloads;
 import '../tracking/tracking.dart' show ContentTracking;
@@ -89,11 +89,15 @@ class CatalogSession extends ChangeNotifier {
     required List<ContentUnit> episodes,
     required this.strings,
     CatalogEngine? playbackEngine,
+    ContentRepository? repository,
+    ContentDownloads? downloads,
     int? nextPage,
     this.season,
     this.sync,
     this.publish,
   }) : engine = playbackEngine ?? CatalogEngine(),
+       _repository = repository ?? ContentRepository.instance,
+       _downloads = downloads ?? ContentDownloads.instance,
        unit = initial {
     final seen = <String>{};
     units = [
@@ -116,6 +120,10 @@ class CatalogSession extends ChangeNotifier {
   }
 
   void _ownerChanged() {
+    if (_tracking.owner != _owner || _tracking.ready || _tracking.diskError) {
+      _restoring?.complete();
+      _restoring = null;
+    }
     if (_disposed || _tracking.owner == _owner || failure == 'unauthenticated')
       return;
     _abort?.complete();
@@ -128,6 +136,8 @@ class CatalogSession extends ChangeNotifier {
   }
 
   final ContentItem item;
+  final ContentRepository _repository;
+  final ContentDownloads _downloads;
   ContentUnit unit;
   late final List<ContentUnit> units;
   final AppLocalizations strings;
@@ -141,10 +151,12 @@ class CatalogSession extends ChangeNotifier {
   final _owner = ContentTracking.instance.owner;
   int? _nextPage;
   bool _fetchingPage = false;
+  bool get fetchingEpisodes => _fetchingPage;
+  bool get hasMoreEpisodes => _nextPage != null;
   final _leave = Completer<void>();
   late final StreamSubscription<ContentFailure> _errors;
   WatchSessionTracker? _tracker;
-  Completer<void>? _abort;
+  Completer<void>? _abort, _restoring;
   Timer? _partyHeartbeat;
   bool _disposed = false, _presence = false, _pip = false, _opened = false;
   bool loading = true, hidden = false;
@@ -201,6 +213,11 @@ class CatalogSession extends ChangeNotifier {
       await captions.restore();
     } on Exception {
       if (isCurrent) AppNotification.warning(strings.nvpSaveFailed);
+    }
+    if (isCurrent && !party && _owner != null && !_tracking.ready &&
+        !_tracking.diskError && (currentUserSettings?.resumePlayback ?? true)) {
+      _restoring = Completer<void>();
+      await _restoring!.future;
     }
     if (!isCurrent) return;
     if (currentUserSettings?.playerOrientation == 'landscape') {
@@ -284,7 +301,7 @@ class CatalogSession extends ChangeNotifier {
           protectedMedia(unit.data))
         throw const ContentFailure('rights');
       if ((!refresh || offlineOnly) && (selected == null || offlineSelected)) {
-        final local = await ContentDownloads.instance.local(item.id, unit.id);
+        final local = await _downloads.local(item.id, unit.id);
         if (!isCurrent) return;
         if (local != null && local.id == unit.id) {
           if (await _attempt(local, offline: true, selected: selected)) {
@@ -317,7 +334,7 @@ class CatalogSession extends ChangeNotifier {
       }
       while (isCurrent) {
         if (resolve) {
-          final result = await ContentRepository.instance.resolve(
+          final result = await _repository.resolve(
             item.id,
             requested.id,
             refresh: refresh,
@@ -380,7 +397,8 @@ class CatalogSession extends ChangeNotifier {
   }) async {
     _offline = offline;
     if (protectedMedia(candidate.data) ||
-        candidate.provider.isNotEmpty && candidate.provider != item.provider) {
+        candidate.provider.isNotEmpty && candidate.provider != item.provider ||
+        candidate.release?.isAfter(DateTime.now()) == true) {
       failure = 'rights';
       return false;
     }
@@ -544,7 +562,7 @@ class CatalogSession extends ChangeNotifier {
     failure = null;
     loading = false;
     captions.configure(active!, offline: _offline);
-    if (index + 1 == units.length) unawaited(_extendEpisodes());
+    if (index + 1 == units.length) unawaited(loadMoreEpisodes());
     controls.showControls();
     notifyListeners();
     if (guest) {
@@ -581,52 +599,66 @@ class CatalogSession extends ChangeNotifier {
     );
   }
 
-  Future<void> _extendEpisodes() async {
-    if (_nextPage == null || _fetchingPage || !isCurrent) return;
+  Future<void> loadMoreEpisodes() async {
+    if (!hasMoreEpisodes || _fetchingPage || !isCurrent) return;
     _fetchingPage = true;
+    notifyListeners();
+    final ids = units.map((entry) => entry.id).toSet();
+    final scannedIds = <String>{};
+    var repeatedPages = 0;
     try {
-      while (_nextPage != null && index + 1 == units.length) {
+      // An embedded preview can overlap whole pages. Only stop prefetch when
+      // the provider repeatedly returns no new rows; retain the manual cursor.
+      while (_nextPage != null) {
         final page = _nextPage!;
-        final result = await ContentRepository.instance.units(
+        final result = await _repository.units(
           item.id,
           page: page,
           season: season,
           abortTrigger: _leave.future,
         );
         if (!isCurrent) return;
-        _nextPage = result.more && result.items.isNotEmpty ? page + 1 : null;
-        final ids = units.map((entry) => entry.id).toSet();
-        final additions = result.items
-            .where((entry) => playableUnit(item, entry) && ids.add(entry.id))
-            .toList();
-        if (additions.isEmpty &&
-            !result.items.any((entry) => ids.contains(entry.id)))
-          break;
-        if (additions.isNotEmpty) {
-          final ordered = selectUnits([...units, ...additions]);
-          units
-            ..clear()
-            ..addAll(ordered);
-          if (!loading && failure == null) {
-            _setEpisodes();
-            if (controls.snapshot.status == NovaPlaybackStatus.completed &&
-                controls.hasNextEpisode)
-              controls.startNextEpisodeCountdown();
-            notifyListeners();
+        _nextPage = result.more && page < 10000 ? page + 1 : null;
+        final additions = <ContentUnit>[];
+        final scanned = scannedIds.length;
+        for (final entry in result.items) {
+          scannedIds.add(entry.id);
+          if ((season == null || entry.seasonOrder == season) &&
+              playableEpisode(item, entry) &&
+              ids.add(entry.id)) {
+            additions.add(entry);
           }
-        } else if (page > 1) {
-          break;
         }
+        if (scannedIds.length != scanned) repeatedPages = 0;
+        if (additions.isEmpty) {
+          if (scannedIds.length == scanned && ++repeatedPages >= 3) break;
+          continue;
+        }
+        final ordered = selectUnits([...units, ...additions]);
+        units
+          ..clear()
+          ..addAll(ordered);
+        if (!loading && failure == null) {
+          _setEpisodes();
+          if (controls.snapshot.status == NovaPlaybackStatus.completed &&
+              controls.hasNextEpisode &&
+              !controls.nextEpisode.value.visible) {
+            controls.startNextEpisodeCountdown();
+          }
+        }
+        if (index + 1 < units.length) break;
       }
     } on ContentFailure {
-      if (isCurrent)
+      if (isCurrent) {
         AppNotification.warning(
           strings.nvpMaintenance,
           actionLabel: strings.retry,
-          onAction: _extendEpisodes,
+          onAction: loadMoreEpisodes,
         );
+      }
     } finally {
       _fetchingPage = false;
+      if (isCurrent) notifyListeners();
     }
   }
 
@@ -822,6 +854,7 @@ class CatalogSession extends ChangeNotifier {
     _disposed = true;
     _partyHeartbeat?.cancel();
     _abort?.complete();
+    _restoring?.complete();
     _leave.complete();
     sync?.removeListener(_follow);
     _tracking.removeListener(_ownerChanged);

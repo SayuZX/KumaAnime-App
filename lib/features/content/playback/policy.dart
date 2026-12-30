@@ -5,6 +5,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dar
 import 'package:kumaanime/features/player/models/player_models.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../browse/catalog.dart' show playableUnit;
 import '../content.dart';
 
 final _unsafe = RegExp(
@@ -56,6 +57,25 @@ bool protectedMedia(ContentData row) =>
     row['drm'] != null && row['drm'] != false ||
     row['encrypted'] == true ||
     row['playable'] == false;
+
+/// Metadata and source-page URLs are never playback grants. A resolvable
+/// episode still has to pass sourceRejection after the resolver responds.
+bool playableEpisode(ContentItem item, ContentUnit unit) {
+  if (item.readable ||
+      protectedMedia(item.data) ||
+      protectedMedia(unit.data) ||
+      unit.provider.isNotEmpty && unit.provider != item.provider ||
+      !playableUnit(item, unit)) {
+    return false;
+  }
+  if (unit.sources.isEmpty) return unit.pages.isEmpty;
+  return unit.sources.any((source) {
+    if (source.provider != item.provider) return false;
+    final rejection = sourceRejection(source, offline: false);
+    return rejection == null ||
+        rejection == 'expired' && unit.data['resolvable'] != false;
+  });
+}
 
 String? sourceRejection(ContentSource source, {required bool offline}) {
   if (source.license.isEmpty ||
@@ -122,6 +142,11 @@ String languageCode(String? value) {
   };
 }
 
+String subtitleLanguage(NovaSubtitleTrack track) {
+  final code = languageCode(track.language);
+  return code.isEmpty ? languageCode(track.label) : code;
+}
+
 NovaSubtitleTrack? preferredSubtitle(
   List<NovaSubtitleTrack> tracks,
   String preferred,
@@ -130,9 +155,7 @@ NovaSubtitleTrack? preferredSubtitle(
   final wanted = languageCode(preferred);
   for (final track in tracks) {
     if (track.isOff) continue;
-    final lang = languageCode(
-      track.language.isEmpty ? track.label : track.language,
-    );
+    final lang = subtitleLanguage(track);
     if (lang.isNotEmpty && lang == wanted) return track;
     if (fallback == null || lang == 'id') fallback = track;
   }

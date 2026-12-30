@@ -1,5 +1,12 @@
 import '../content.dart';
 
+extension DramaDetail on ContentItem {
+  bool get isDrama =>
+      kind == ContentKind.series &&
+      data['collections'] is List &&
+      (data['collections'] as List).contains('asian-drama');
+}
+
 const removedCodes = {'not-found', 'permission-denied'};
 const _temporary = {
   'unavailable',

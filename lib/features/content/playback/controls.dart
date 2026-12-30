@@ -168,8 +168,8 @@ class _CatalogControlsState extends State<CatalogControls> {
       );
     }
     final summary = [
-      if (session.units.length > 1 && session.unit.number > 0)
-        l.dcEpisodeNumber(session.unit.number),
+      if (session.unit.season > 0) l.cbSeasonNumber(session.unit.season),
+      if (session.unit.number > 0) l.dcEpisodeNumber(session.unit.number),
       ctrl.source.serverLabel,
       ctrl.source.qualityLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
@@ -276,7 +276,7 @@ class _CatalogControlsState extends State<CatalogControls> {
                   child: Row(
                     spacing: AppSpacing.sm,
                     children: [
-                      if (session.units.length > 1)
+                      if (session.units.length > 1 || session.hasMoreEpisodes)
                         pill(l.pcEpisodes, PlayerMenu.episodes),
                       pill(l.pcSubtitles, PlayerMenu.subtitles),
                       pill(ctrl.source.qualityLabel, PlayerMenu.quality),
