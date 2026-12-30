@@ -20,8 +20,6 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
-import 'package:kumaanime/ui/models/widgets/skeletons/offlineState.dart';
-import 'package:kumaanime/ui/models/widgets/skeletons/skeletons.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 
 class AndroidChatFoldersPage extends StatefulWidget {
@@ -231,7 +229,12 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
     if (!mounted || _uid != _chat.uid) return;
     try {
       await _chat.renameFolder(folder.id, name);
-      _syncFolders();
+      if (!mounted || _uid != _chat.uid) return;
+      if (_settings.syncing) {
+        AppNotification.info(loc.nsOfflinePending);
+      } else {
+        AppNotification.success(loc.ncFolderSaved);
+      }
     } on Exception catch (error) {
       if (mounted) AppNotification.error(novaErrorText(loc, _settings.syncError ?? error, fallback: loc.nchatAccountSaveFailed));
     }
@@ -270,7 +273,7 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
     } else if (_settings.syncing) {
       AppNotification.info(loc.nsOfflinePending);
     } else {
-      AppNotification.success(loc.ncDeleteFolder);
+      AppNotification.success('${folder.name} · ${loc.mlsEntryDeleted}');
     }
   }
 
@@ -356,10 +359,7 @@ class _AndroidChatFoldersPageState extends State<AndroidChatFoldersPage> {
               child: AndroidStateView.offline(onAction: _bootstrap),
             )
           else if (!_prefsLoaded)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: ConversationListSkeleton(itemCount: 4),
-            )
+            const SliverToBoxAdapter(child: NChatInboxSkeleton(rows: 4))
           else if (_folders.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -527,6 +527,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
   final _pendingPeers = <String>{};
   bool _loaded = false;
   bool _offline = false;
+  Timer? _timeout;
   bool _saving = false;
   bool _creatingLink = false;
 
@@ -556,20 +557,23 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
 
   @override
   void dispose() {
+    _timeout?.cancel();
     _sub?.cancel();
     _name.dispose();
     super.dispose();
   }
 
   void _listen() {
+    _timeout = Timer(const Duration(seconds: 5), _unavailable);
     _chat.cachedConversations().then((cached) {
-      if (!mounted || _conversations.isNotEmpty || cached.isEmpty) return;
+      if (!mounted || _loaded || _owner != _chat.uid || cached.isEmpty) return;
       setState(() => _conversations = cached);
       _resolvePeers(cached);
     });
     _sub = _chat.watchConversations().listen(
       (list) {
-        if (!mounted) return;
+        if (!mounted || _owner != _chat.uid) return;
+        _timeout?.cancel();
         setState(() {
           if (list.isNotEmpty || _chat.available) _conversations = list;
           _loaded = true;
@@ -578,30 +582,32 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
         _resolvePeers(list);
       },
       onError: (Object err) {
-        Logs.messages.log("folder detail watchConversations failed: $err");
-        if (mounted) setState(() => _loaded = true);
+        Logs.messages.log('Folder feed failed: ${err.runtimeType}');
+        _unavailable();
       },
     );
-    Future.delayed(const Duration(seconds: 5), () async {
-      if (!mounted || _loaded) return;
-      final online = _chat.available && await NetworkCheck.isOnline();
-      if (!mounted) return;
-      setState(() {
-        _loaded = true;
-        _offline = !online;
-      });
+  }
+
+  void _unavailable() {
+    _timeout?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _loaded = true;
+      _offline = true;
     });
   }
 
   Future<void> _retry() async {
-    final online = _chat.available && await NetworkCheck.isOnline();
-    if (!mounted || !online) return;
+    if (_owner == null || _owner != _chat.uid) {
+      AppNotification.error(AppLocalizations.of(context).ahSignInAgain);
+      return;
+    }
+    await _sub?.cancel();
+    if (!mounted || _owner != _chat.uid) return;
     setState(() {
       _offline = false;
       _loaded = false;
     });
-    await _sub?.cancel();
-    _sub = null;
     _listen();
   }
 
@@ -928,10 +934,7 @@ class _FolderDetailPageState extends State<_FolderDetailPage> {
               title: _isNew ? loc.ncNewFolder : loc.ncFolders,
               showBack: true,
             ),
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: ConversationListSkeleton(itemCount: 5),
-            ),
+            const SliverToBoxAdapter(child: NChatInboxSkeleton(rows: 5)),
           ],
         ),
       );

@@ -7,6 +7,9 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/ui/ui.dart' show AppColors;
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/home/models/folders.dart';
+import 'package:kumaanime/features/nchat/home/pages/message_requests_page.dart';
 import 'package:kumaanime/features/nchat/repositories/conversation_cache.dart';
 import 'package:kumaanime/features/nchat/home/models/search.dart';
 import 'package:kumaanime/features/nchat/home/services/saved_messages.dart';
@@ -162,6 +165,66 @@ void main() {
     prefs.attach(box, 'second');
     expect(await save(), isFalse);
     expect(prefs.list('savedMessages'), isEmpty);
+  });
+
+  test('request rollback restores the row; archive, pins and folder exclusions survive restart', () async {
+    const incoming = Conversation(id: 'dm', participants: ['first', 'other'], lastSenderId: 'other');
+    const team = Conversation(id: 'team', participants: ['first'], kind: 'group');
+    const folder = NChatFolder(
+      id: 'work', name: 'Work', conversationIds: ['dm'],
+      excludedConversationIds: ['team'],
+    );
+    List<Conversation> visible() => pendingRequests(const [incoming], prefs, {});
+    expect(visible(), [incoming]);
+    expect(pendingRequests(const [incoming], prefs, {'other'}), isEmpty);
+    server.reject = 'unavailable';
+    expect(await prefs.update({'acceptedRequests': ['dm']}), isTrue);
+    expect(prefs.waitingToSync, isTrue);
+    expect(visible(), isEmpty);
+    server.reject = 'permission-denied';
+    prefs.resume();
+    await pumpEventQueue();
+    expect(prefs.syncRejected, isTrue);
+    expect(visible(), [incoming]);
+    server.reject = null;
+    expect(await prefs.update({
+      'archived': ['dm'],
+      'pinned': ['a', 'dm', 'b'],
+      'folders': [folder.toMap()],
+      'folderTypes': ['work:group'],
+    }), isTrue);
+    expect(visible(), isEmpty);
+    final order = reorderVisible(prefs.list('pinned'), ['a', 'b'], 1, 0);
+    expect(await prefs.update({'pinned': order}), isTrue);
+    server.reject = 'permission-denied';
+    expect(await SavedMessages.addAll(
+      settings: prefs, owner: 'first', room: 'dm', messages: ['msg'],
+    ), isFalse);
+    expect(prefs.list('savedMessages'), isEmpty);
+    server.reject = null;
+    expect(await SavedMessages.addAll(
+      settings: prefs, owner: 'first', room: 'dm', messages: ['msg'],
+    ), isTrue);
+    prefs.detach();
+    await box.close();
+    box = await Hive.openBox(HiveBox.kumaanime.boxName);
+    prefs.attach(box, 'first');
+    expect(visible(), isEmpty);
+    expect(prefs.list('savedMessages'), ['dm/msg']);
+    expect(prefs.list('pinned'), ['b', 'dm', 'a']);
+    final restored = NChatFolder.fromMap((prefs.value('folders') as List).single);
+    final rule = FolderRule(restored, prefs.list('folderTypes'));
+    expect(rule.matches(incoming), isTrue);
+    expect(rule.automatic(team), isTrue);
+    expect(rule.matches(team), isFalse);
+    expect(await prefs.update({'archived': <String>[]}), isTrue);
+    expect(visible(), [incoming]);
+    expect(await prefs.update({'acceptedRequests': ['dm']}), isTrue);
+    expect(visible(), isEmpty);
+    prefs.attach(box, 'second');
+    for (final key in ['archived', 'pinned', 'folders', 'savedMessages', 'acceptedRequests']) {
+      expect(prefs.value(key), isEmpty, reason: key);
+    }
   });
 
   test('room reset inherits account; device photo and biometric preferences never leave device', () async {

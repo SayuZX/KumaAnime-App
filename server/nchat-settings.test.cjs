@@ -6,6 +6,7 @@ const {join} = require('node:path');
 const {tmpdir} = require('node:os');
 const {readData,commitData} = require('./nova-access.cjs');
 const {openStore} = require('./nova-store.cjs');
+const {search} = require('./nchat-search.cjs');
 const {Timestamp} = require('./nova-access-common.cjs');
 const actor = uid => ({uid,firebase:{sign_in_provider:'password'}});
 const doc = (owner,scope='account')=>`users/${owner}/nchatSettings/${scope}`;
@@ -33,6 +34,38 @@ test('private scopes, invalid device updates and stale cross-device writes remai
   assert.equal((await get('users/anna')).data.nchatPrefs.sendReadReceipts,false);
   assert.deepEqual((await get(doc('anna'))).data.values.pinned,['r2','r1']);
 });
+test('inbox references survive a rejected edit, retry and loss of access to saved content', async t => {
+  const {db, get, set} = await fixture(t);
+  const stamp = Timestamp.now();
+  await db.doc('chats/dm').set({kind: 'direct', participants: ['anna', 'bruno'],
+    lastSenderId: 'bruno', lastMessageAt: stamp});
+  await db.doc('chats/dm/messages/post').set({senderId: 'bruno', type: 'text', text: 'Meeting', createdAt: stamp});
+  const query = patch => search(db, actor('anna'), {owner: 'anna', ...patch});
+  const incoming = await query({action: 'requests', rooms: ['dm']});
+  assert.deepEqual(incoming.rooms, ['dm']);
+  const folder = {id: 'work', name: 'Work', color: 'teal', emoji: '',
+    conversationIds: ['dm'], excludedConversationIds: ['team']};
+  const values = {acceptedRequests: incoming.rooms, pinned: ['a', 'dm', 'b'],
+    archived: ['dm'], folders: [folder], folderTypes: ['work:group'], savedMessages: ['dm/post']};
+  await set(write('anna', 1, values));
+  const read = async () => (await get(doc('anna'))).data;
+  const before = await read();
+  assert.deepEqual(before.values, values);
+  const edit = {pinned: ['b', 'dm', 'a'], archived: []};
+  await assert.rejects(set(write('anna', 2, {...edit, savedMessages: ['dm/post/extra']})), {code: 'invalid-argument'});
+  assert.deepEqual(await read(), before);
+  await set(write('anna', 2, edit));
+  const restored = (await read()).values;
+  assert.deepEqual(restored, {...values, ...edit});
+  const saved = () => query({action: 'saved', refs: restored.savedMessages, kind: 'messages', query: ''});
+  assert.deepEqual((await saved()).hits.map(hit => hit.id), ['post']);
+  await db.doc('users/anna/blocks/bruno').set({createdAt: stamp});
+  assert.deepEqual((await saved()).hits, []);
+  assert.deepEqual((await query({action: 'requests', rooms: ['dm']})).rooms, []);
+  await set(write('anna', 3, {savedMessages: [], folders: [], folderTypes: [], acceptedRequests: [], pinned: []}));
+  assert.ok(Object.values((await read()).values).every(list => list.length === 0));
+});
+
 test('temporary and permanent mute mirror notification state and survive unrelated updates',async t=>{
   const {get,set}=await fixture(t);
   const until=Date.now()+900000;

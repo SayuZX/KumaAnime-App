@@ -14,6 +14,28 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/pages/messages/messageWidgets/chatCommon.dart';
 
+/// Keep server-confirmed candidates until refresh: optimistic membership can
+/// roll back after a rejected offline write, even while the sheet is closed.
+List<Conversation> pendingRequests(
+  List<Conversation> candidates,
+  NChatSettings settings,
+  Set<String> blocked,
+) {
+  final owner = settings.owner;
+  if (owner == null || candidates.isEmpty) return const [];
+  final excluded = {
+    ...settings.list('acceptedRequests'),
+    ...settings.list('archived'),
+  };
+  return [
+    for (final room in candidates)
+      if (room.participants.contains(owner) &&
+          !excluded.contains(room.id) &&
+          !blocked.contains(room.otherParticipant(owner)))
+        room,
+  ];
+}
+
 class MessageRequestsPage extends StatefulWidget {
   const MessageRequestsPage({super.key, required this.uid});
   final String uid;
@@ -26,7 +48,9 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
   final _settings = NChatSettings.instance;
   final _peers = <String, Map<String, String>>{};
   final _requests = <Conversation>[];
-  bool _loading = true;
+  final _reviewing = <String>{};
+  bool _loading = false;
+  bool _wasActive = false;
   Object? _error;
   int _generation = 0;
   bool get _active =>
@@ -36,21 +60,24 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
   void initState() {
     super.initState();
     _settings.addListener(_changed);
-    _refresh();
+    _wasActive = _active;
+    if (_wasActive) _refresh();
   }
 
   void _changed() {
     if (!mounted) return;
-    final accepted = _settings.list('acceptedRequests').toSet();
+    final active = _active;
+    final restored = active && !_wasActive;
+    _wasActive = active;
+    if (restored) {
+      _refresh();
+      return;
+    }
     setState(() {
-      if (!_active) {
+      if (!active) {
+        ++_generation;
         _requests.clear();
         _peers.clear();
-      } else {
-        _requests.removeWhere(
-          (room) =>
-              accepted.contains(room.id) || _chat.archived.contains(room.id),
-        );
       }
     });
   }
@@ -62,7 +89,10 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
   }
 
   Future<void> _refresh() async {
-    if (!_active) return;
+    if (!_active) {
+      if (mounted) AppNotification.error(AppLocalizations.of(context).ahSignInAgain);
+      return;
+    }
     final generation = ++_generation;
     bool valid() => _active && generation == _generation;
     setState(() {
@@ -72,15 +102,18 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
     final pending = <Conversation>[];
     final peers = <String, Map<String, String>>{};
     try {
+      final conversations = await _chat.fetchConversations();
+      if (!valid()) return;
       final accepted = _settings.list('acceptedRequests').toSet();
-      final rooms = (await _chat.fetchConversations())
+      final pendingEdits = _settings.syncing;
+      final rooms = conversations
           .where(
             (c) =>
                 c.kind == 'direct' &&
-                !_chat.archived.contains(c.id) &&
                 c.lastSenderId.isNotEmpty &&
                 c.lastSenderId != widget.uid &&
-                !accepted.contains(c.id),
+                (pendingEdits ||
+                    (!_chat.archived.contains(c.id) && !accepted.contains(c.id))),
           )
           .toList();
       for (var i = 0; i < rooms.length && valid(); i += 32) {
@@ -109,20 +142,12 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
         pending.addAll(matches);
       }
       if (!valid()) return;
-      final current = _settings.list('acceptedRequests').toSet();
       _peers
         ..clear()
         ..addAll(peers);
       _requests
         ..clear()
-        ..addAll(
-          pending.where(
-            (room) =>
-                !current.contains(room.id) &&
-                !_chat.archived.contains(room.id) &&
-                !_chat.blocked.contains(room.otherParticipant(widget.uid)),
-          ),
-        );
+        ..addAll(pending);
     } on Exception catch (error) {
       if (!valid()) return;
       _error = error;
@@ -143,6 +168,15 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
   }
 
   Future<void> _review(Conversation c, Map<String, String> peer) async {
+    if (!_active || !_reviewing.add(c.id)) return;
+    try {
+      await _choose(c, peer);
+    } finally {
+      _reviewing.remove(c.id);
+    }
+  }
+
+  Future<void> _choose(Conversation c, Map<String, String> peer) async {
     final loc = AppLocalizations.of(context);
     final action = await AppBottomSheet.show<String>(
       context,
@@ -166,7 +200,10 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
         ),
       ),
     );
-    if (action == null || !_active) return;
+    if (action == null || !_active || !_requests.contains(c) ||
+        _settings.list('acceptedRequests').contains(c.id) ||
+        _chat.archived.contains(c.id) ||
+        _chat.blocked.contains(c.otherParticipant(widget.uid))) return;
     try {
       if (action == 'block') {
         if (!await AppDialog.confirm(
@@ -180,8 +217,18 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
             !_active)
           return;
         await _chat.blockUser(c.otherParticipant(widget.uid), true);
+        if (_active) {
+          setState(() => _requests.removeWhere((room) => room.id == c.id));
+          AppNotification.success(loc.friendsBlockedDone);
+        }
       } else if (action == 'archive') {
         await _chat.setArchived(c.id, true);
+        if (!_active) return;
+        if (_settings.syncing) {
+          AppNotification.info(loc.nsOfflinePending);
+        } else {
+          AppNotification.success(loc.homeArchiveDone);
+        }
       } else {
         if (!await _settings.update({
           'acceptedRequests': {
@@ -204,13 +251,13 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
           }
           return;
         }
-        if (_active)
-          await NChatRoutes.push<void>(
-            context,
-            AndroidChatRoomPage(conversationId: c.id, peerInfo: peer),
-          );
+        if (!_active) return;
+        if (_settings.syncing) AppNotification.info(loc.nsOfflinePending);
+        await NChatRoutes.push<void>(
+          context,
+          AndroidChatRoomPage(conversationId: c.id, peerInfo: peer),
+        );
       }
-      if (_active) setState(() => _requests.remove(c));
     } on Exception catch (error) {
       if (_active) {
         AppNotification.error(
@@ -224,11 +271,12 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
+    final visible = pendingRequests(_requests, _settings, _chat.blocked);
     return Scaffold(
       backgroundColor: context.appColors.background,
       appBar: FluentAppBar(title: loc.homeRequests),
       body: !_active
-          ? const AndroidStateView.offline(onAction: null)
+          ? AndroidStateView.offline(onAction: _refresh, scrollable: true)
           : SafeArea(
               top: false,
               child: RefreshIndicator(
@@ -237,9 +285,9 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
                     SliverList.builder(
-                      itemCount: _requests.length,
+                      itemCount: visible.length,
                       itemBuilder: (_, i) {
-                        final room = _requests[i];
+                        final room = visible[i];
                         final id = room.otherParticipant(widget.uid);
                         final peer = _peers[id] ?? {'uid': id, 'nickname': id};
                         return NChatConversationTile(
@@ -257,7 +305,7 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
                         );
                       },
                     ),
-                    if (_loading && _requests.isEmpty)
+                    if (_loading && visible.isEmpty)
                       const SliverToBoxAdapter(
                         child: NChatInboxSkeleton(rows: 3),
                       )
@@ -266,10 +314,10 @@ class _MessageRequestsPageState extends State<MessageRequestsPage> {
                         child: NovaErrorState(
                           error: failure,
                           onRetry: _refresh,
-                          compact: _requests.isNotEmpty,
+                          compact: visible.isNotEmpty,
                         ),
                       )
-                    else if (_requests.isEmpty)
+                    else if (visible.isEmpty)
                       SliverToBoxAdapter(
                         child: AndroidStateView.empty(
                           title: loc.homeNoRequests,

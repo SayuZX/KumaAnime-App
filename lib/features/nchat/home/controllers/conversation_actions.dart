@@ -44,23 +44,23 @@ class ConversationActions {
     Future<void> Function() undo,
   ) {
     if (!inbox.current) return;
-    final pending = _pendingUndo.putIfAbsent(text, () => {});
+    final syncing = _settings.syncing;
+    final message = syncing ? '$text · ${loc.nsOfflinePending}' : text;
+    final pending = _pendingUndo.putIfAbsent(message, () => {});
     pending[key] = undo;
-    final notify = _settings.syncing
-        ? AppNotification.info
-        : AppNotification.success;
+    final notify = syncing ? AppNotification.info : AppNotification.success;
     notify(
-      _settings.syncing ? loc.nsOfflinePending : text,
+      message,
       actionLabel: loc.homeUndo,
       onAction: () async {
-        if (identical(_pendingUndo[text], pending)) _pendingUndo.remove(text);
+        if (identical(_pendingUndo[message], pending)) _pendingUndo.remove(message);
         for (final entry in pending.entries) {
           await _run(entry.key, loc, entry.value);
         }
       },
     );
     Future<void>.delayed(const Duration(seconds: 6), () {
-      if (identical(_pendingUndo[text], pending)) _pendingUndo.remove(text);
+      if (identical(_pendingUndo[message], pending)) _pendingUndo.remove(message);
     });
   }
 
