@@ -113,7 +113,40 @@ async function settingsWrite(ctx,write){
   data.values=next;
   ctx.charge('chatSettings',180);
 }
+const registrationPrivacyDefaults = Object.freeze({
+  messagePrivacy: 'friends', friendPrivacy: 'mutual',
+  avatarPrivacy: 'friends', bannerPrivacy: 'friends', bioPrivacy: 'friends',
+  friendsPrivacy: 'friends', boardPrivacy: 'friends', wishlistPrivacy: 'friends',
+  achievementPrivacy: 'friends', connectionsPrivacy: 'friends', activityPrivacy: 'friends',
+  onlinePrivacy: 'nobody', lastSeenPrivacy: 'nobody',
+  showOnline: false, showLastSeen: false, sendReadReceipts: false,
+});
+const registrationKeys = Object.keys(registrationPrivacyDefaults);
+
+async function assertSetupPrivacy(ctx) {
+  const path = `users/${ctx.uid}/nchatSettings/account`;
+  const saved = await ctx.data(path);
+  allow(!ctx.writes.has(path) && saved?.version === 1 && integer(saved.revision, 1, Number.MAX_SAFE_INTEGER) &&
+    map(saved.values) && registrationKeys.every(key => check(key, saved.values[key])));
+}
+
+// Profile upgrades and the first privacy record must become visible together.
+// In particular, a guest's selected avatar must never be briefly public while
+// the next registration screen loads. Never replace a legacy settings record.
+async function initializePrivacy(ctx, data, before) {
+  if (before.anonymous !== true) return;
+  const path = `users/${ctx.uid}/nchatSettings/account`;
+  allow(!ctx.writes.has(path));
+  if (await ctx.data(path)) return;
+  const prefs = {...before.nchatPrefs, ...data.nchatPrefs};
+  ctx.initialPrivacy = {path, values: registrationPrivacyDefaults};
+  ctx.chatPrefs = {...prefs, showOnline: false, showLastSeen: false, sendReadReceipts: false};
+}
 function projectSettings(ctx){
+  if (ctx.initialPrivacy) {
+    const {path, values} = ctx.initialPrivacy;
+    ctx.tx.create(ctx.db.doc(path), {version: 1, revision: 1, values});
+  }
   if(ctx.socialChanged || ctx.chatPrefs)ctx.tx.update(ctx.db.doc(`users/${ctx.uid}`),{
     ...(ctx.socialChanged && {socialRevision:FieldValue.serverTimestamp()}),
     ...(ctx.chatPrefs && {nchatPrefs:ctx.chatPrefs}),
@@ -123,4 +156,4 @@ function projectSettings(ctx){
     else ctx.tx.delete(ctx.db.doc(path));
   }
 }
-module.exports={settingsWrite,projectSettings};
+module.exports={settingsWrite,projectSettings,initializePrivacy,assertSetupPrivacy,registrationPrivacyDefaults};

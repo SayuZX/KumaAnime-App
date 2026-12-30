@@ -1,7 +1,7 @@
 'use strict';
 
 const {FieldValue, Timestamp, fail, allow, valid, list, map, text, integer, member, empty, bool, only, exact, pick, https,
-  serverTime, uidKey, roleOf, segment} = require('./nova-access-common.cjs');
+  serverTime, uidKey, roleOf, canChat, segment} = require('./nova-access-common.cjs');
 
 const publicFields = [
   'uid', 'username', 'nickname', 'displayName', 'anonymous', 'role', 'roles', 'edition', 'verified', 'badge', 'badges',
@@ -153,7 +153,38 @@ const editable = {
 const guestFields = ['uid', 'anonymous', 'role', 'edition', 'badge', 'badges', 'permissions', 'email', 'status', 'createdAt'];
 const upgradeFields = ['anonymous', 'role', 'edition', 'badges', 'email', 'provider'];
 const dateFields = ['updatedAt', 'lastActive', 'lastSeen', 'chatPolicyAcceptedAt', 'usernameChangedAt'];
-const profileFields = [...Object.keys(editable), 'username', ...dateFields];
+const profileFields = [...Object.keys(editable), 'username', ...dateFields, 'nchatSetup', 'nchatSetupHandle'];
+const setupStages = ['linking', 'profile', 'privacy', 'restore', 'permissions', 'welcome', 'complete'];
+
+// These fields are private to the account owner. A pre-link reservation must
+// survive a process exit between Firebase link and the Nova member transaction.
+async function setupTransition(ctx, before, data) {
+  if (data.chatPolicyVersion === 2) allow(ctx.registered && canChat(before));
+  if (!Object.hasOwn(data, 'nchatSetup')) {
+    allow(!Object.hasOwn(data, 'nchatSetupHandle'));
+    // An older client accepting the policy after rollout isn't a legacy member.
+    if (data.chatPolicyVersion === 2 && before?.chatPolicyVersion !== 2 && !before?.nchatSetup) {
+      data.nchatSetup = 'profile';
+    }
+    return;
+  }
+  const next = data.nchatSetup;
+  const current = before?.nchatSetup;
+  allow(before && setupStages.includes(next));
+  if (next === 'linking') {
+    allow(!ctx.registered && before.anonymous === true && (!current || current === next) &&
+      newHandle(data.nchatSetupHandle));
+    return;
+  }
+  allow(ctx.registered && before.anonymous === false && !Object.hasOwn(data, 'nchatSetupHandle'));
+  if (current === 'linking') {
+    allow(ctx.claims.email_verified === true && before.email && ctx.claims.email === before.email);
+    data.nchatSetupHandle = FieldValue.delete();
+  }
+  allow(current ? next === current || setupStages[setupStages.indexOf(current) + 1] === next : next === 'profile');
+  if (next !== 'profile') allow(canChat(before) && before.chatPolicyVersion === 2 && handleOf(before));
+  if (next === 'restore') await require('./nchat-settings.cjs').assertSetupPrivacy(ctx);
+}
 const photos = ['photoURL', 'avatarUrl', 'avatar'];
 const rankedFields = [...photos, 'displayName', 'nickname', 'username', 'avatarFrameId', 'countryCode'];
 
@@ -188,6 +219,11 @@ async function profileWrite(ctx, write) {
         before.verified !== true && empty(before.permissions ?? []) && empty(before.badges ?? []) &&
         data.role === 'member' && data.edition === 'Member' && list(data.badges, 1) && data.badges[0] === 'MEMBER' &&
         typeof ctx.claims.email === 'string' && data.email === ctx.claims.email && data.provider === ctx.provider);
+      if (before.nchatSetup === 'linking') {
+        allow(before.nchatSetupHandle === data.username);
+        await require('./registration.cjs').assertRegistrationProven(ctx);
+      }
+      await require('./nchat-settings.cjs').initializePrivacy(ctx, data, before);
     }
   }
   let retainedConnections;
@@ -216,6 +252,7 @@ async function profileWrite(ctx, write) {
     if (dateFields.includes(key)) data[key] = serverTime(value);
   }
   valid(('chatPolicyVersion' in data) === ('chatPolicyAcceptedAt' in data));
+  await setupTransition(ctx, before, data);
   if (retainedConnections) data.connections = retainedConnections;
   if (data.shareActivity === false && before?.liveActivity) data.liveActivity = {};
   syncAliases(data, before, photos);

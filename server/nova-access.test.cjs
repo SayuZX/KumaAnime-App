@@ -78,6 +78,51 @@ test('guest registration, claim ownership, private login and atomic cooldown-pro
   await denied(commit(alice, [update('users/alice', {usernameChangedAt: now})]));
 });
 
+test('registration resumes on the same verified UID, cannot skip privacy or disclose setup to other users', async t => {
+  const {get, commit} = setup(t);
+  const guestAlice = {...visitor, uid: alice.uid};
+  const verified = {...alice, email_verified: true};
+  const step = (actor, nchatSetup, extra) => commit(actor, [update('users/alice', {nchatSetup, ...extra})]);
+  await commit(guestAlice, [set('users/alice', guest('alice'))]);
+  await denied(step(guestAlice, 'complete'));
+  await denied(step(guestAlice, 'linking', {nchatSetupHandle: 'admin'}));
+  await step(guestAlice, 'linking', {nchatSetupHandle: 'sky_reader'});
+  await commit(guestAlice, [claim('alice', 'sky_reader')]);
+  await assert.rejects(commit(alice, [upgrade(alice, 'sky_reader')]), {code: 'failed-precondition'});
+  await commit(verified, [upgrade(verified, 'sky_reader')]);
+  assert.equal((await get('users/alice')).data.nchatSetupHandle, 'sky_reader');
+  const external = (await get('users/alice', bob)).data;
+  assert.equal(external.nchatSetup, undefined);
+  assert.equal(external.nchatSetupHandle, undefined);
+  await denied(step(bob, 'profile'));
+  await denied(step(alice, 'profile'));
+  await denied(step({...verified, email: bob.email}, 'profile'));
+  await denied(step(verified, 'privacy'));
+  await step(verified, 'profile');
+  assert.equal((await get('users/alice')).data.nchatSetupHandle, undefined);
+  await denied(step(verified, 'privacy'));
+  await commit(verified, [merge('users/alice', {chatPolicyVersion: 2, chatPolicyAcceptedAt: now})]);
+  await denied(step(verified, 'restore'));
+  for (const stage of ['privacy', 'restore', 'permissions', 'welcome', 'complete']) await step(verified, stage);
+  await step(verified, 'complete');
+  await denied(step(verified, 'profile'));
+  assert.equal((await get('users/alice')).data.nchatSetup, 'complete');
+});
+
+test('existing Nova members do not need a second email verification; accepting policy is not onboarding', async t => {
+  const {seed, get, commit} = setup(t);
+  await seed('users/alice', member('alice', {username: 'sky_reader'}));
+  await commit(alice, [merge('users/alice', {chatPolicyVersion: 2, chatPolicyAcceptedAt: now})]);
+  assert.equal((await get('users/alice')).data.nchatSetup, 'profile');
+  await denied(commit(alice, [update('users/alice', {nchatSetup: 'complete'})]));
+  await commit(alice, [update('users/alice', {nchatSetup: 'privacy'})]);
+  assert.equal((await get('users/alice')).data.nchatSetup, 'privacy');
+  await denied(commit(alice, [update('users/alice', {nchatSetup: 'restore'})]));
+  const {registrationPrivacyDefaults} = require('./nchat-settings.cjs');
+  await seed('users/alice/nchatSettings/account', {version: 1, revision: 1, values: registrationPrivacyDefaults});
+  await commit(alice, [update('users/alice', {nchatSetup: 'restore'})]);
+});
+
 test('mixed-case legacy names are protected and orphan reservations never identify an unrelated profile', async t => {
   const {db, seed, commit, read} = setup(t);
   await seed('users/alice', member('alice', {username: 'OldName', email: alice.email}));
