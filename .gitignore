@@ -136,3 +136,5 @@ functions/.secret*
 /functions/src/notifications/*
 !/functions/src/notifications/standing.ts
 !/docs/nova-qris.md
+
+!/functions/src/nchat/greetings.ts
