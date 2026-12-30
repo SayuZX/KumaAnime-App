@@ -4,6 +4,7 @@ import 'package:kumaanime/core/app/launcherIconService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/audio/audio_text.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart' show Color;
 
@@ -457,9 +458,11 @@ List<SettingsGroup> buildSettingsGroups(
         SettingsTarget.privacy,
         AppIcons.shieldKey,
         _green,
-        l.novaSettingsPrivacy,
+        PolicyText(l.localeName == 'id').center,
         description: member ? l.novaSettingsSecurityDetail : null,
         terms: [
+          l.novaSettingsPrivacy,
+          l.ncCommunityGuidelines,
           l.aiPrivacy,
           l.aiTerms,
           l.aiDmca,

@@ -65,43 +65,6 @@ String standingError(
   _ => saving ? l.caFailed : l.ncStandingFailed,
 };
 
-Future<void> openAppealPolicy(BuildContext context) {
-  final l = AppLocalizations.of(context);
-  return openStandingPolicy(context, l.ncStandingAppeal, [
-    (l.chatpSec4Title, l.chatpSec4Body),
-    (l.ncStandingSubmit, l.ncStandingAppealGuide),
-    (l.ncStandingRestrictions, l.ncStandingRestored),
-  ]);
-}
-
-Future<void> openStandingPolicy(
-  BuildContext context,
-  String title,
-  List<(String, String)> sections,
-) => Navigator.of(context).push<void>(
-  MaterialPageRoute<void>(
-    builder: (context) => HubScaffold(
-      title: title,
-      children: [
-        for (final (heading, body) in sections) ...[
-          const SizedBox(height: AppSpacing.lg),
-          if (heading != title) ...[
-            Semantics(
-              header: true,
-              child: Text(
-                heading,
-                style: context.appColors.typography.subtitle,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-          Text(body, style: context.appColors.typography.body),
-        ],
-      ],
-    ),
-  ),
-);
-
 class StandingView extends StatefulWidget {
   const StandingView({
     super.key,

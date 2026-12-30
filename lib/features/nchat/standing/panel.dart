@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
@@ -64,28 +65,17 @@ class StandingPanel extends StatelessWidget {
             HubRow(
               icon: AppIcons.shieldUser,
               title: l.ncCommunityGuidelines,
-              onTap: () =>
-                  openStandingPolicy(context, l.ncCommunityGuidelines, [
-                    (l.chatpSec1Title, l.chatpSec1Body),
-                    (l.chatpSec2Title, l.chatpSec2Body),
-                    (l.chatpSec3Title, l.chatpSec3Body),
-                    (l.chatpSec4Title, l.chatpSec4Body),
-                    (l.chatpSec5Title, l.chatpSec5Body),
-                    (l.chatpSec6Title, l.chatpSec6Body),
-                    (l.chatpSec7Title, l.chatpSec7Body),
-                  ]),
+              onTap: () => openNovaPolicy(context, 'guidelines'),
             ),
             HubRow(
               icon: AppIcons.file01,
               title: l.ncTermsOfService,
-              onTap: () => openStandingPolicy(context, l.ncTermsOfService, [
-                (l.aiTerms, l.aiTermsBody),
-              ]),
+              onTap: () => openNovaPolicy(context, 'terms'),
             ),
             HubRow(
               icon: AppIcons.userQuestion01,
-              title: l.ncStandingAppeal,
-              onTap: () => openAppealPolicy(context),
+              title: PolicyText.of(context).appeals,
+              onTap: () => openNovaPolicy(context, 'appeals'),
             ),
           ],
         ),

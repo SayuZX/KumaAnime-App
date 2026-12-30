@@ -1,4 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 /// One localized index powers the grouped menus, search results and safe links.
@@ -279,6 +280,8 @@ HubCatalog buildHubCatalog(
   );
   if (android) add('icon', AppIcons.image01, l.ncAppIcon, l.appIconDescription);
   add('advanced', AppIcons.settings02, l.ncAdvanced, l.settingsGeneral);
+  add('policies', AppIcons.shield01, PolicyText(l.localeName == 'id').center,
+      l.aiSectionPolicies, [l.aiPrivacy, l.ncTermsOfService, l.ncCommunityGuidelines, l.aiDmca]);
   add('issues', AppIcons.bug01, l.ahIssues);
   add('logs', AppIcons.file01, l.ncLogs, l.ahLogs);
   add('about', AppIcons.informationCircle, l.ahAbout, version, [

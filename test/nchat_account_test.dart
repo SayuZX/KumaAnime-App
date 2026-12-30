@@ -16,6 +16,7 @@ import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/member_account.dart';
@@ -360,16 +361,17 @@ void main() {
       tester.getTopLeft(find.text(l.ncStandingAllGood)).dx,
       lessThan(tester.getTopLeft(find.text(l.ncStandingSuspended)).dx),
     );
-    await _tap(tester, find.text(l.ncStandingAppeal));
-    expect(find.text(l.ncStandingAppealGuide), findsOneWidget);
+    await _tap(tester, find.text('How to appeal'));
+    expect(find.text('Appeals'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await _tap(tester, find.text(l.ncCommunityGuidelines));
-    expect(find.text(l.chatpSec1Body), findsOneWidget);
+    expect(find.byType(NovaPolicyReader), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await _tap(tester, find.text(l.ncTermsOfService));
-    expect(find.text(l.aiTermsBody), findsOneWidget);
+    expect(find.byType(NovaPolicyReader), findsOneWidget);
+    expect(find.text('Using Nova'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
 

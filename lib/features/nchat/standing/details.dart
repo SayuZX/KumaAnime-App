@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -103,9 +104,9 @@ class _StandingDetailsState extends State<StandingDetails> {
               onPressed: controller.loading ? null : () => _submit(controller),
             ),
             AppButton.text(
-              label: l.chatpSec4Title,
+              label: PolicyText.of(context).appeals,
               expand: true,
-              onPressed: () => openAppealPolicy(context),
+              onPressed: () => openNovaPolicy(context, 'appeals'),
             ),
           ],
         ),

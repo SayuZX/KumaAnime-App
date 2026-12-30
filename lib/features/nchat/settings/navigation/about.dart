@@ -4,6 +4,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidLogsPage.dart';
@@ -18,35 +19,6 @@ String buildLabel(PackageInfo? info) => info == null
     : info.buildNumber.isEmpty
     ? info.version
     : '${info.version} (${info.buildNumber})';
-
-Future<void> showCommunityGuidelines(BuildContext context) async {
-  final l = AppLocalizations.of(context);
-  final sections = [
-    (l.chatpSec1Title, l.chatpSec1Body),
-    (l.chatpSec2Title, l.chatpSec2Body),
-    (l.chatpSec3Title, l.chatpSec3Body),
-    (l.chatpSec4Title, l.chatpSec4Body),
-    (l.chatpSec5Title, l.chatpSec5Body),
-    (l.chatpSec6Title, l.chatpSec6Body),
-    (l.chatpSec7Title, l.chatpSec7Body),
-  ];
-  await AppBottomSheet.show<void>(
-    context,
-    title: l.ncCommunityGuidelines,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (title, detail) in sections) ...[
-          Text(title, style: AppTypography.bodyStrong),
-          const SizedBox(height: AppSpacing.xs),
-          Text(detail, style: AppTypography.bodySub),
-          const SizedBox(height: AppSpacing.lg),
-        ],
-      ],
-    ),
-  );
-}
 
 class NChatAboutPage extends StatefulWidget {
   const NChatAboutPage({super.key, this.package});
@@ -152,16 +124,12 @@ class _NChatAboutPageState extends State<NChatAboutPage> {
             HubRow(
               title: l.ncCommunityGuidelines,
               icon: AppIcons.shieldUser,
-              onTap: () => showCommunityGuidelines(context),
+              onTap: () => openNovaPolicy(context, 'guidelines'),
             ),
             HubRow(
               title: l.ncTermsOfService,
               icon: AppIcons.file01,
-              onTap: () => AppBottomSheet.show<void>(
-                context,
-                title: l.ncTermsOfService,
-                child: Text(l.aiTermsBody, style: AppTypography.bodySub),
-              ),
+              onTap: () => openNovaPolicy(context, 'terms'),
             ),
           ],
         ),

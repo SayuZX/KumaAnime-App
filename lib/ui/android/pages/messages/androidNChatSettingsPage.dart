@@ -285,6 +285,7 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
                                 'security',
                                 'blocked',
                                 'devices',
+                                'policies',
                               ]),
                               group(l.novaSettingsPreferences, [
                                 'appearance',
