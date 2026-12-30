@@ -353,6 +353,8 @@ class SocialService {
     final previous = mounted?.value;
     if (mounted != null && (previous == null ||
         previous.avatar != profile.avatar ||
+        previous.banner != profile.banner ||
+        previous.bannerSeed != profile.bannerSeed ||
         previous.avatarDecorationId != profile.avatarDecorationId ||
         previous.avatarFrameId != profile.avatarFrameId ||
         previous.resolvedName != profile.resolvedName)) {
@@ -426,6 +428,7 @@ class SocialService {
       ? _profile.resolvedName
       : _defaultNickname();
   String get avatar => _profile.avatarUrl;
+  String get googlePhotoUrl => UserRead.str(_account, 'googlePhotoUrl');
   String get username => _profile.username;
   DateTime? get accountCreatedAt => _createdAt;
   DateTime? get usernameChangedAt => _usernameChangedAt;
@@ -660,6 +663,7 @@ class SocialService {
               UserFields.showSocialLinks,
               UserFields.shareActivity,
               UserFields.socialLinks,
+              UserFields.bannerSeed,
             ]) {
               if (!cached.containsKey(key)) edits.remove(key);
             }

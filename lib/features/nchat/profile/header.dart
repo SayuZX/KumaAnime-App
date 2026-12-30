@@ -8,6 +8,7 @@ import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/profile/nova_banner_generator.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
@@ -148,7 +149,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         profile.avatarDecorationId;
     final plate = widget.selection?.call(DecorationSlot.nameplate);
     final effect = widget.selection?.call(DecorationSlot.effect);
-    final ring = profile.usernameEffect.colorValue ?? theme;
     final until = nchatOnlineUntil(doc);
     final online = until?.isAfter(DateTime.now()) == true;
     _schedulePresence(
@@ -165,7 +165,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             onProfile: true,
             size: diameter,
             imageUrl: profile.avatar,
-            ring: ring,
             decorationId: decoration,
           )
         : FluentAvatar(
@@ -175,7 +174,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             size: diameter,
             onProfile: true,
             draftPhoto: preview || doc.isEmpty,
-            ring: ring,
             frameId: profile.frame,
             online: online,
             decorationId: decoration,
@@ -262,7 +260,8 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     final body = NovaProfileHeader(
       banner: NovaProfileBanner(
         image: image,
-        label: preview ? loc.epChangeBanner : loc.clanBanner,
+        fallback: NovaBannerGenerator(uid: widget.uid, profile: profile),
+        label: preview ? loc.epChangeBanner : loc.nsBannerPrivacy,
         focalPoint: widget.focalPoint,
         accent: theme,
         tint: tint,
@@ -388,7 +387,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     if (!preview) return body;
     return NovaProfileEffectOverlay(
       effectId: effects ? effect : null,
-      playId: (effect, _replay, settings),
+      playId: (effect, _replay),
       duration: motion ? Duration(seconds: settings.seconds) : Duration.zero,
       intensity: settings.intensity,
       interactive: motion && settings.parallax,

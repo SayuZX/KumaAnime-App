@@ -16,29 +16,34 @@ class ArtworkPaletteService {
 
   Future<MusicArtworkPalette?> extract(String url) => _cache.getOrLoad(
     url,
-    () => _sample(url),
+    () => extractImage(CachedNetworkImageProvider(url)),
     shouldCache: (value) => value != null,
   );
 
-  Future<MusicArtworkPalette?> _sample(String url) async {
+  /// Local photo drafts must not become persistent cache keys. A preview
+  /// can be disposed or switch photos before the first frame arrives.
+  Future<MusicArtworkPalette?> extractImage(
+    ImageProvider image, {
+    Listenable? cancel,
+  }) async {
     final stream = ResizeImage(
-      CachedNetworkImageProvider(url),
+      image,
       width: 16,
       height: 16,
     ).resolve(ImageConfiguration.empty);
     final result = Completer<ImageInfo?>();
-    final listener = ImageStreamListener(
-      (frame, _) {
-        if (result.isCompleted) {
-          frame.dispose();
-        } else {
-          result.complete(frame);
-        }
-      },
-      onError: (Object error, StackTrace? stack) {
-        if (!result.isCompleted) result.complete(null);
-      },
-    );
+    void stop() {
+      if (!result.isCompleted) result.complete(null);
+    }
+
+    final listener = ImageStreamListener((frame, _) {
+      if (result.isCompleted) {
+        frame.dispose();
+      } else {
+        result.complete(frame);
+      }
+    }, onError: (Object error, StackTrace? stack) => stop());
+    cancel?.addListener(stop);
     stream.addListener(listener);
     ImageInfo? frame;
     try {
@@ -47,6 +52,7 @@ class ArtworkPaletteService {
         onTimeout: () => null,
       );
     } finally {
+      cancel?.removeListener(stop);
       stream.removeListener(listener);
     }
     if (frame == null) return null;

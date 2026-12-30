@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/nchat/profile/header.dart';
+import 'package:kumaanime/features/profile/profile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart' show NovaNameplate;
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
@@ -67,36 +68,23 @@ class _ProfileSummaryState extends State<ProfileSummary> {
     }
     final image = _image;
     final detail = widget.draftPhoto ? profile.visibleStatus : widget.detail;
-    final showBanner =
-        image != null ||
-        profile.themeId != 1 ||
-        profile.accentColor != null ||
-        (profile.effect.isNotEmpty && profile.effect != 'none');
     return AppSurface(
       border: false,
       radius: AppRadius.md,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (showBanner)
-            Container(
-              width: double.infinity,
-              height: 96,
-              color: profileTint(context, profile),
-              child: image == null
-                  ? null
-                  : Image(
-                      image: ResizeImage.resizeIfNeeded(
-                        (720 * MediaQuery.devicePixelRatioOf(context))
-                            .ceil()
-                            .clamp(1, 2048),
-                        null,
-                        image,
-                      ),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
+          SizedBox(
+            height: AppSpacing.touchTarget * 2,
+            child: NovaBannerArt(
+              image: image,
+              fallback: NovaBannerGenerator(
+                uid: widget.userId ?? '',
+                profile: profile,
+                avatar: widget.avatar,
+              ),
             ),
+          ),
           Padding(
             padding: AppSpacing.cardInsets,
             child: Row(
@@ -108,9 +96,6 @@ class _ProfileSummaryState extends State<ProfileSummary> {
                   avatar: widget.avatar,
                   name: widget.name,
                   size: 44,
-                  ring:
-                      profile.usernameEffect.colorValue ??
-                      profileThemeColor(context, profile.themeId),
                   decorationId: profile.avatarDecorationId,
                   frameId: profile.avatarFrameId,
                 ),

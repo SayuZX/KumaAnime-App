@@ -262,6 +262,12 @@ extension _ProfileEditorFields on _EditProfilePageState {
         FluentTileGroup(
           margin: EdgeInsets.zero,
           children: [
+            FluentTile(
+              title: loc.epChangeBanner,
+              icon: AppIcons.image01,
+              trailing: const AppIcon(AppIcons.arrowRight01),
+              onTap: _editBanner,
+            ),
             _slot(
               DecorationSlot.avatar,
               loc.epAvatarStyle,

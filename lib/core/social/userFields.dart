@@ -22,6 +22,7 @@ class UserFields {
   static const badge = 'badge';
   static const badges = 'badges';
   static const bannerUrl = 'bannerUrl';
+  static const bannerSeed = 'bannerSeed';
   static const bio = 'bio';
   static const countryCode = 'countryCode';
   static const customStatus = 'customStatus';
@@ -81,6 +82,7 @@ class UserFields {
     badge,
     badges,
     bannerUrl,
+    bannerSeed,
     bio,
     countryCode,
     customStatus,
