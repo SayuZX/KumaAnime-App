@@ -248,6 +248,7 @@ class ReaderBar extends StatelessWidget {
                     minHeight: AppSpacing.touchTarget,
                   ),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

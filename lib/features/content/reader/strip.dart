@@ -38,8 +38,13 @@ class ReaderStripState extends State<ReaderStrip> {
   late double _fraction = widget.reader.fraction;
   bool _restoring = true;
   final _ratios = <int, double>{};
+  final _captions = <int, ReaderCaption>{};
   double? _pending;
   bool _scheduled = false;
+
+  double _height(int page) =>
+      _layout.extent(page) -
+      (page == widget.urls.length - 1 ? 0 : widget.reader.settings.gap);
 
   @override
   void dispose() {
@@ -84,7 +89,11 @@ class ReaderStripState extends State<ReaderStrip> {
   void _measure(int page, double ratio) {
     if (!_scroll.hasClients || _ratios[page] == ratio) return;
     _ratios[page] = ratio;
-    final measured = widget.width * ratio;
+    final text = widget.reader.caption(page);
+    final caption = text.isEmpty ? null : ReaderCaption(text);
+    if (caption != null) _captions[page] = caption;
+    final measured = widget.width * ratio +
+        (caption?.height(context, widget.width) ?? 0);
     final size =
         measured +
         (page == widget.urls.length - 1 ? 0 : widget.reader.settings.gap);
@@ -153,7 +162,7 @@ class ReaderStripState extends State<ReaderStrip> {
               final current = _layout.pageAt(anchor);
               return Stack(
                 children: [
-                  for (var page = start; page <= last; page++)
+                  for (var page = start; page <= last; page++) ...[
                     Positioned(
                       key: ValueKey(page),
                       top: _layout.starts[page],
@@ -183,13 +192,19 @@ class ReaderStripState extends State<ReaderStrip> {
                               (_scroll.offset - y).abs() > .5)
                             return;
                           final fraction =
-                              ((y - _layout.starts[index]) /
-                                      (_ratios[index]! * widget.width))
+                              ((y - _layout.starts[index]) / _height(index))
                                   .clamp(0.0, 1.0);
                           widget.reader.viewed(index, fraction, atEnd: atEnd);
                         },
                       ),
                     ),
+                    if (_captions[page] case final caption?)
+                      Positioned(
+                        top: _layout.starts[page] + _ratios[page]! * widget.width,
+                        width: widget.width,
+                        child: caption,
+                      ),
+                  ],
                 ],
               );
             },

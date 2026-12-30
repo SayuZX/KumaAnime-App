@@ -7,6 +7,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tracking/tracking.dart';
 import 'controller.dart';
 import 'display.dart';
 import 'reading.dart';
@@ -187,6 +188,53 @@ class _ReaderPreferencesState extends State<ReaderPreferences> {
               }, (v) => _settings.quality = v),
             ],
           ),
+        ),
+        ListenableBuilder(
+          listenable: ContentTracking.instance,
+          builder: (context, _) {
+            final tracking = ContentTracking.instance;
+            final item = widget.reader.item;
+            if (tracking.owner != widget.reader.owner || !tracking.ready) {
+              return const SizedBox.shrink();
+            }
+            return NovaSettingsCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  SwitchListTile.adaptive(
+                    title: Text(loc.trackingHistory),
+                    subtitle: Text(
+                      tracking.member
+                          ? loc.trackingSyncHint
+                          : loc.trackingLocalHint,
+                    ),
+                    value: tracking.enabled,
+                    onChanged: tracking.diskError ? null : tracking.setHistory,
+                  ),
+                  if (tracking.member)
+                    SwitchListTile.adaptive(
+                      title: Text(loc.trackingFollow),
+                      value: tracking.following(item.id),
+                      onChanged: tracking.diskError
+                          ? null
+                          : (value) => tracking.follow(item, value),
+                    ),
+                  if (tracking.diskError || tracking.offline)
+                    ListTile(
+                      title: Text(
+                        tracking.diskError
+                            ? loc.trackingDiskError
+                            : loc.trackingOffline,
+                      ),
+                      trailing: TextButton(
+                        onPressed: tracking.syncing ? null : tracking.sync,
+                        child: Text(loc.readerRetry),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         ),
         Padding(
           padding: AppSpacing.cardInsets,

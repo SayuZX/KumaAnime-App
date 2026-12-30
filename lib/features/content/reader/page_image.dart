@@ -9,6 +9,41 @@ import 'package:material_ui/material_ui.dart';
 import 'images.dart';
 import 'reading.dart';
 
+/// Publisher text is separate from the illustration in some editions.
+class ReaderCaption extends StatelessWidget {
+  const ReaderCaption(this.text, {super.key});
+  final String text;
+  static const _padding = EdgeInsets.symmetric(horizontal: 20, vertical: 12);
+
+  TextSpan _span(BuildContext context) => TextSpan(
+    text: text,
+    style: context.appColors.typography.body.copyWith(fontSize: 17, height: 1.5),
+  );
+
+  double height(BuildContext context, double width) {
+    final painter = TextPainter(
+      text: _span(context),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: math.max(0, width - _padding.horizontal));
+    final extent = painter.height.ceilToDouble() + _padding.vertical;
+    painter.dispose();
+    return extent;
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.appColors.background,
+    child: Padding(
+      padding: _padding,
+      child: RichText(
+        text: _span(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      ),
+    ),
+  );
+}
+
 class PageImage extends StatefulWidget {
   const PageImage({
     super.key,

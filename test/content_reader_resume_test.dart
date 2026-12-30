@@ -41,12 +41,12 @@ class _Chapters extends ContentRepository {
     int page = 1,
     int? season,
     Future<void>? abortTrigger,
-  }) async => ContentUnits(items: [chapter(page)], more: page < 2);
+  }) async => ContentUnits(items: [chapter(page)], more: page < 4);
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('reader restores page, offset, mode and bookmark after reopening, and moves past an overlapping first page', () async {
+  test('reader restores page, offset, mode and bookmark and traverses overlapping API pages', () async {
     final root = await Directory.systemTemp.createTemp('nova-resume-');
     final paths = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _Paths(root.path);
@@ -67,8 +67,8 @@ void main() {
     });
     NovaReaderController open() => NovaReaderController(
       item: book,
-      units: [catalog.chapter(1)],
-      unit: catalog.chapter(1),
+      units: [for (var i = 1; i <= 3; i++) catalog.chapter(i)],
+      unit: catalog.chapter(3),
       nextPage: 1,
       repository: catalog,
     );
@@ -91,20 +91,72 @@ void main() {
     expect(restored.fraction, .51);
     expect(restored.marks, {484});
     await restored.adjacent(1);
-    expect(restored.active?.id, '2');
-    expect(restored.chapters.map((c) => c.id), ['1', '2']);
+    expect(restored.active?.id, '4');
+    expect(restored.chapters.map((c) => c.id), ['1', '2', '3', '4']);
+    expect(restored.next, isFalse);
     expect(restored.marks, isEmpty);
     expect(restored.index, 0);
     await restored.adjacent(-1);
     expect(restored.index, 483);
     expect(restored.fraction, .51);
     expect(restored.marks, {484});
-    await restored.open(ContentUnit.fromMap({'id': '1', 'pageCount': 602}));
+    await restored.open(ContentUnit.fromMap({'id': '3', 'pageCount': 602}));
     expect(restored.error, 'invalid_page');
     expect(restored.active, isNull);
-    await restored.open(catalog.chapter(1), refresh: true);
+    await restored.open(catalog.chapter(3), refresh: true);
     expect(restored.index, 483);
     expect(restored.fraction, .51);
     expect(restored.marks, {484});
+    await tracking.progress(
+      book,
+      catalog.chapter(3),
+      position: 484,
+      total: 601,
+      fraction: .73,
+    );
+    await restored.open(catalog.chapter(3));
+    expect(restored.fraction, .73, reason: 'A newer offset on the same page wins');
+    final spread = ContentUnit.fromMap({
+      'id': 'spread',
+      'license': 'CC0',
+      'pages': [for (var i = 1; i <= 4; i++) 'https://example.org/$i.jpg'],
+    });
+    restored.settings.mode = ReadingMode.spread;
+    await restored.open(spread);
+    restored.viewed(0, 0, atEnd: false);
+    restored.viewed(2, 0, atEnd: true);
+    restored.flush();
+    expect(tracking.position(book.id, spread.id), 4);
+    expect(tracking.completed(book.id, spread.id), isTrue);
+    final strip = ContentUnit.fromMap({
+      'id': 'strip',
+      'license': 'CC0',
+      'pages': ['https://example.org/strip.jpg'],
+    });
+    await restored.open(strip);
+    restored.viewed(0, 0, atEnd: true);
+    expect(tracking.position(book.id, strip.id), 1);
+    expect(tracking.completed(book.id, strip.id), isFalse);
+    restored.flush();
+    expect(tracking.completed(book.id, strip.id), isTrue);
+    await restored.open(catalog.chapter(3));
+    restored.viewed(490, .26, atEnd: false);
+    restored.viewed(520, .54, atEnd: false);
+    await tracking.setHistory(false);
+    await restored.toggleMark(484);
+    await restored.toggleMark(32);
+    expect(restored.marks, {32});
+    expect(tracking.bookmarks(book.id, '3')!['484'], isNegative);
+    await tracking.bookmark(book, '3', 12, true);
+    expect(restored.marks, {12, 32});
+    await tracking.setHistory(true);
+    restored.flush();
+    expect(tracking.position(book.id, '3'), 491);
+    await restored.open(ContentUnit.fromMap({
+      ...catalog.chapter(3).data,
+      'provider': 'another',
+    }));
+    expect(restored.error, 'rights');
+    expect(restored.active, isNull);
   });
 }

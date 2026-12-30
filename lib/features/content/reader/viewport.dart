@@ -151,6 +151,7 @@ class ReaderViewportState extends State<ReaderViewport> {
   }
 
   bool _scroll(ScrollNotification event) {
+    if (event.depth != 0) return false;
     if (event is OverscrollNotification &&
         event.dragDetails != null &&
         !_zoomed &&
@@ -169,6 +170,36 @@ class ReaderViewportState extends State<ReaderViewport> {
       _pull = 0;
     }
     return false;
+  }
+
+  Widget _page(int i) {
+    final image = PageImage(
+      url: widget.urls[i],
+      local: widget.local,
+      index: i,
+      crop: _settings.crop,
+      budget: widget.budget,
+      onVisible: (index) {
+        if (!mounted) return;
+        _decoded.add(index);
+        if (index ~/ _step == _selected ~/ _step) _seen();
+      },
+    );
+    final caption = widget.reader.caption(i);
+    if (caption.isEmpty) return image;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: image),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: _size.height * .45),
+          child: SingleChildScrollView(
+            primary: false,
+            child: ReaderCaption(caption),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _pages() => Directionality(
@@ -208,20 +239,7 @@ class ReaderViewportState extends State<ReaderViewport> {
               i++
             ) ...[
               if (i % _step != 0) SizedBox(width: _settings.gap),
-              Expanded(
-                child: PageImage(
-                  url: widget.urls[i],
-                  local: widget.local,
-                  index: i,
-                  crop: _settings.crop,
-                  budget: widget.budget,
-                  onVisible: (index) {
-                    if (!mounted) return;
-                    _decoded.add(index);
-                    if (group == _selected ~/ _step) _seen();
-                  },
-                ),
-              ),
+              Expanded(child: _page(i)),
             ],
           ],
         ),

@@ -28,7 +28,9 @@ class NovaReaderPage extends StatefulWidget {
     required this.unit,
     required this.units,
     this.nextPage,
+    this.repository,
   });
+  final ContentRepository? repository;
   final ContentItem item;
   final ContentUnit unit;
   final List<ContentUnit> units;
@@ -44,6 +46,7 @@ class _NovaReaderPageState extends State<NovaReaderPage>
     unit: widget.unit,
     units: widget.units,
     nextPage: widget.nextPage,
+    repository: widget.repository,
   );
   late final _display = ReaderDisplay(_step, () {
     if (mounted)
@@ -134,7 +137,7 @@ class _NovaReaderPageState extends State<NovaReaderPage>
         _reader.settings.autoNext &&
         _reader.next &&
         _reader.complete) {
-      unawaited(_reader.adjacent(1));
+      unawaited(_nextChapter());
       return;
     }
     _show(true);
@@ -143,6 +146,19 @@ class _NovaReaderPageState extends State<NovaReaderPage>
       AppNotification.info(
         _reader.complete ? loc.readerEnd : loc.readerPageError,
       );
+    }
+  }
+
+  Future<void> _nextChapter() async {
+    final chapter = _reader.active;
+    await _reader.adjacent(1);
+    if (!mounted || !_reading || _reader.active != chapter) return;
+    _show(true);
+    final loc = AppLocalizations.of(context);
+    if (_reader.moreFailed) {
+      AppNotification.error(loc.readerError);
+    } else if (!_reader.next) {
+      AppNotification.info(loc.readerEnd);
     }
   }
 
@@ -278,6 +294,9 @@ class _NovaReaderPageState extends State<NovaReaderPage>
       settings.gap,
       settings.crop,
       budget.pixels,
+      captionScale: unit.data['pageCaptions'] == null
+          ? null
+          : MediaQuery.textScalerOf(context),
     );
     if (_layout != layout) {
       _layout = layout;
@@ -307,12 +326,27 @@ class _NovaReaderPageState extends State<NovaReaderPage>
     );
   }
 
+  Widget _toolbar(Widget child, bool visible, bool reduce, {required bool top}) =>
+      Align(
+        alignment: top ? Alignment.topCenter : Alignment.bottomCenter,
+        child: IgnorePointer(
+          ignoring: !visible,
+          child: AnimatedSlide(
+            offset: visible ? Offset.zero : Offset(0, top ? -1 : 1),
+            duration: reduce ? Duration.zero : AppAnimations.normal,
+            curve: AppAnimations.curve,
+            child: child,
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final settings = _reader.settings;
     final colors = context.appColors;
     final ready = _reader.active != null;
     final visible = !ready || _chrome;
+    final illustrated = _reader.active?.data['pageCaptions'] != null;
     final reduce = AppAnimations.disabled(context);
     final paper = switch (settings.paper) {
       ReaderPaper.black => AppColors.amoled.background,
@@ -324,6 +358,18 @@ class _NovaReaderPageState extends State<NovaReaderPage>
       ReaderPaper.theme => colors.background,
     };
     final reverse = settings.reverse;
+    final bar = ReaderBar(
+      reader: _reader,
+      settings: _options,
+      hide: () => _show(false),
+    );
+    final footer = ReaderFooter(
+      key: ObjectKey(_reader.active),
+      reader: _reader,
+      elapsed: _elapsed,
+      step: _step,
+      jump: (index) => _view.currentState?.jump(index),
+    );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
@@ -353,59 +399,43 @@ class _NovaReaderPageState extends State<NovaReaderPage>
             _drawer = open;
             _sync();
           },
-          body: LayoutBuilder(
-            builder: (context, box) => Stack(
-              fit: StackFit.expand,
-              children: [
-                if (ready)
-                  _art(context, box.biggest, reduce)
-                else if (_reader.loading)
-                  const Center(child: AppLoading())
-                else
-                  _failure(context),
-                if (ready && settings.night)
-                  IgnorePointer(
-                    child: ColoredBox(
-                      color: AppColors.amoled.background.withValues(alpha: .34),
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: IgnorePointer(
-                    ignoring: !visible,
-                    child: AnimatedSlide(
-                      offset: visible ? Offset.zero : const Offset(0, -1),
-                      duration: reduce ? Duration.zero : AppAnimations.normal,
-                      curve: AppAnimations.curve,
-                      child: ReaderBar(
-                        reader: _reader,
-                        settings: _options,
-                        hide: () => _show(false),
-                      ),
-                    ),
-                  ),
-                ),
-                if (ready)
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: IgnorePointer(
-                      ignoring: !visible,
-                      child: AnimatedSlide(
-                        offset: visible ? Offset.zero : const Offset(0, 1),
-                        duration: reduce ? Duration.zero : AppAnimations.normal,
-                        curve: AppAnimations.curve,
-                        child: ReaderFooter(
-                          key: ObjectKey(_reader.active),
-                          reader: _reader,
-                          elapsed: _elapsed,
-                          step: _step,
-                          jump: (index) => _view.currentState?.jump(index),
+          body: Column(
+            children: [
+              if (illustrated) Offstage(offstage: !visible, child: bar),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (ready)
+                      LayoutBuilder(
+                        builder: (context, box) =>
+                            _art(context, box.biggest, reduce),
+                      )
+                    else if (_reader.loading)
+                      const Center(child: AppLoading())
+                    else
+                      _failure(context),
+                    if (ready && settings.night)
+                      IgnorePointer(
+                        child: ColoredBox(
+                          color: AppColors.amoled.background.withValues(alpha: .34),
                         ),
                       ),
-                    ),
+                    if (!illustrated) ...[
+                      _toolbar(bar, visible, reduce, top: true),
+                      if (ready) _toolbar(footer, visible, reduce, top: false),
+                    ],
+                  ],
+                ),
+              ),
+              if (illustrated && visible)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * .48,
                   ),
-              ],
-            ),
+                  child: footer,
+                ),
+            ],
           ),
         ),
       ),
