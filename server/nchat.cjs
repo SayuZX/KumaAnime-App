@@ -21,8 +21,10 @@ const {orbsUnlockCosmetic} = sdk('./lib/src/orbs/callables.js');
 const {avatarDecorationAccess, avatarDecorationApply} = sdk('./lib/src/avatarDecorations/callables.js');
 const {nchatClan} = require('./clan-api.cjs');
 const {novaLeaderboard} = require('./leaderboard.cjs');
+const {novaProgression, settleMilestones} = require('./progression.cjs');
 const {socialProfile} = require('./social-profile.cjs');
 const {nchatCallRoom} = require('./call-rooms.cjs');
+const nchatLocation = require('./nchat-location.cjs').createLocations(db);
 const {nchatSearch} = require('./nchat-search.cjs');
 const {nchatSecurity, bindSession, checkNChatSession, recoverAccountDeletions} = require('./nchat-security.cjs');
 const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
@@ -35,8 +37,8 @@ const {mountRecovery} = require('./recovery.cjs');
 const {mountGoogle} = require('./google-auth.cjs');
 const novaContent = require('./content_engine/index.cjs').contentService(db);
 
-const routes = {nchatSpace, nchatMessage, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
-  novaLeaderboard, socialProfile, nchatCallRoom, nchatSearch, nchatSecurity, novaContent,
+const routes = {nchatSpace, nchatMessage, nchatLocation, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
+  novaLeaderboard, novaProgression, socialProfile, nchatCallRoom, nchatSearch, nchatSecurity, novaContent,
   friendshipChange, friendshipDiscover, contentRequestChange, contentRequestComment, verifiedGetStatus,
   verifiedClaim, verifiedBotSeed, verifiedBotCommand, questGetState, questClaim, orbsUnlockCosmetic,
   avatarDecorationAccess, avatarDecorationApply};
@@ -191,8 +193,9 @@ async function main() {
     if (env.NOVA_NCHAT_OUTBOX !== '1' || !env.NOVA_REWARD_PROJECTION) throw new Error('missing_workers');
     await recoverAccountDeletions();
     stops.push(sdk('./lib/src/nchat/outbox.js').startOutbox());
-    stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker());
+    stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker(settleMilestones));
     stops.push(nchatCallRoom.start());
+    stops.push(nchatLocation.maintain());
     stops.push(novaContent.start());
     stops.push(require('./direct-call-expiry.cjs').startCallExpiry(db));
     stops.push(require('./watch-rewards.cjs').startWatchRewards(env.NOVA_REWARD_PROJECTION));
