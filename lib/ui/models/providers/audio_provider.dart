@@ -14,7 +14,9 @@ class AudioProvider extends ChangeNotifier {
   final AudioRepository _repository;
   StreamSubscription<List<AudioDevice>>? _sub;
 
-  List<AudioDevice> _devices = [];
+  int _revision = 0;
+  bool _disposed = false;
+  List<AudioDevice> _devices = const [];
   AudioDevice? _selectedDevice;
   bool _isAutoFollowDefault = true;
   double _volume = 1.0;
@@ -30,7 +32,7 @@ class AudioProvider extends ChangeNotifier {
   int get audioSyncDelayMs => _audioSyncDelayMs;
 
   AudioProvider({AudioRepository? repository})
-      : _repository = repository ?? WindowsAudioRepository() {
+    : _repository = repository ?? WindowsAudioRepository() {
     _loadSettings();
     _initDeviceListener();
   }
@@ -59,68 +61,97 @@ class AudioProvider extends ChangeNotifier {
   }
 
   void _initDeviceListener() {
-    refreshDevices();
-    _sub = _repository.watchAudioDevices().listen((deviceList) {
-      _devices = deviceList;
-      _updateDeviceSelection();
-      notifyListeners();
+    _sub = _repository.watchAudioDevices().listen((devices) {
+      _revision++;
+      _receive(devices);
     });
+    unawaited(refreshDevices());
   }
 
   Future<void> refreshDevices() async {
-    _devices = await _repository.getAudioDevices();
+    final request = ++_revision;
+    final devices = await _repository.getAudioDevices();
+    if (!_disposed && request == _revision) _receive(devices);
+  }
+
+  bool _same(AudioDevice? a, AudioDevice? b) =>
+      a == b &&
+      a?.name == b?.name &&
+      a?.status == b?.status &&
+      a?.type == b?.type &&
+      a?.isDefault == b?.isDefault;
+
+  void _receive(List<AudioDevice> devices) {
+    if (_devices.length == devices.length) {
+      var i = 0;
+      while (i < devices.length && _same(_devices[i], devices[i])) {
+        i++;
+      }
+      if (i == devices.length) return;
+    }
+    _devices = List.unmodifiable(devices);
     _updateDeviceSelection();
     notifyListeners();
   }
 
   void _updateDeviceSelection() {
-    if (_devices.isEmpty) return;
-
-    if (_isAutoFollowDefault) {
-      _selectedDevice = _devices.firstWhere(
-        (d) => d.isDefault,
-        orElse: () => _devices.first,
-      );
-    } else {
-      final savedId = currentUserSettings?.audioOutputDevice;
-      if (savedId != null && savedId.isNotEmpty) {
-        _selectedDevice = _devices.firstWhere(
-          (d) => d.id == savedId || d.name == savedId,
-          orElse: () => _devices.first,
-        );
-      } else {
-        _selectedDevice = _devices.firstWhere(
-          (d) => d.isDefault,
-          orElse: () => _devices.first,
-        );
-      }
+    final saved = currentUserSettings?.audioOutputDevice;
+    final available = _devices.where(
+      (d) => d.status != AudioDeviceStatus.disconnected,
+    );
+    AudioDevice? next;
+    if (!_isAutoFollowDefault &&
+        saved != null &&
+        saved.isNotEmpty &&
+        saved != 'default') {
+      // Older Windows builds persisted a PnP instance path or a friendly name.
+      final id = saved
+          .replaceFirst(RegExp(r'^SWD\\MMDEVAPI\\', caseSensitive: false), '')
+          .toLowerCase();
+      next =
+          available.where((d) => d.id.toLowerCase() == id).firstOrNull ??
+          available.where((d) => d.name == saved).singleOrNull;
     }
-    _applyAudioToPlayer();
-    AudioFxService.instance.onOutputDeviceChanged(_selectedDevice?.id ?? 'default');
+    next ??=
+        available.where((d) => d.isDefault).firstOrNull ??
+        available.firstOrNull;
+    if (_same(next, _selectedDevice)) return;
+    _selectedDevice = next;
+    final key = next?.id ?? 'default';
+    _activePlayer?.setAudioDevice(key);
+    AudioFxService.instance.onOutputDeviceChanged(key);
   }
 
-  void selectDevice(AudioDevice device) async {
-    if (!await saveSettings(SettingsModal(
-      audioOutputDevice: device.id,
-      autoFollowDefaultAudioDevice: device.isDefault,
-    ))) return;
-    _selectedDevice = device;
-    _isAutoFollowDefault = device.isDefault;
-    _applyAudioToPlayer();
-    AudioFxService.instance.onOutputDeviceChanged(device.id);
-    notifyListeners();
+  Future<void> selectDevice(AudioDevice device) async {
+    final current = _devices.where((d) => d.id == device.id).firstOrNull;
+    if (current == null || current.status == AudioDeviceStatus.disconnected)
+      return;
+    await _saveRoute(
+      SettingsModal(
+        audioOutputDevice: current.id,
+        autoFollowDefaultAudioDevice: current.isDefault,
+      ),
+    );
   }
 
-  void setAutoFollowDefault(bool follow) async {
-    if (!await saveSettings(SettingsModal(autoFollowDefaultAudioDevice: follow))) return;
-    _isAutoFollowDefault = follow;
+  Future<void> setAutoFollowDefault(bool follow) =>
+      _saveRoute(SettingsModal(autoFollowDefaultAudioDevice: follow));
+
+  Future<void> _saveRoute(SettingsModal settings) async {
+    if (!await saveSettings(settings) || _disposed) return;
+    _isAutoFollowDefault =
+        currentUserSettings!.autoFollowDefaultAudioDevice ?? true;
     _updateDeviceSelection();
     notifyListeners();
   }
 
   void setVolume(double vol) async {
     final next = vol.clamp(0.0, 1.0);
-    if (!await saveSettings(SettingsModal(audioVolume: next, isMuted: next == 0))) return;
+    if (!await saveSettings(
+          SettingsModal(audioVolume: next, isMuted: next == 0),
+        ) ||
+        _disposed)
+      return;
     _volume = next;
     _isMuted = next == 0;
     _applyAudioToPlayer();
@@ -129,55 +160,52 @@ class AudioProvider extends ChangeNotifier {
 
   void toggleMute() async {
     final next = !_isMuted;
-    if (!await saveSettings(SettingsModal(isMuted: next))) return;
+    if (!await saveSettings(SettingsModal(isMuted: next)) || _disposed) return;
     _isMuted = next;
     _applyAudioToPlayer();
     notifyListeners();
   }
 
   void setAudioSyncDelay(int delayMs) async {
-    if (!await saveSettings(SettingsModal(audioSyncDelay: delayMs))) return;
+    if (!await saveSettings(SettingsModal(audioSyncDelay: delayMs)) ||
+        _disposed)
+      return;
     _audioSyncDelayMs = delayMs;
     _applyAudioToPlayer();
     notifyListeners();
   }
 
   void resetToDefault() async {
-    if (!await saveSettings(SettingsModal(
-      audioOutputDevice: 'default',
-      autoFollowDefaultAudioDevice: true,
-      audioVolume: 1.0,
-      isMuted: false,
-      audioSyncDelay: 0,
-    ))) return;
+    if (!await saveSettings(
+          SettingsModal(
+            audioOutputDevice: 'default',
+            autoFollowDefaultAudioDevice: true,
+            audioVolume: 1.0,
+            isMuted: false,
+            audioSyncDelay: 0,
+          ),
+        ) ||
+        _disposed)
+      return;
     _loadSettings();
-    if (_devices.isEmpty) {
-      _applyAudioToPlayer();
-    } else {
-      _updateDeviceSelection();
-    }
+    _updateDeviceSelection();
+    _applyAudioToPlayer();
     notifyListeners();
   }
 
   void _applyAudioToPlayer() {
-    if (_activePlayer == null) return;
-    try {
-      _activePlayer!.setVolume(_volume);
-      _activePlayer!.setMute(_isMuted);
-      _activePlayer!.setAudioSyncDelay(_audioSyncDelayMs);
-
-      if (_selectedDevice != null) {
-        if (_selectedDevice!.isDefault || _selectedDevice!.id == 'default') {
-          _activePlayer!.setAudioDevice('default');
-        } else {
-          _activePlayer!.setAudioDevice(_selectedDevice!.name);
-        }
-      }
-    } catch (_) {}
+    final player = _activePlayer;
+    if (player == null) return;
+    player.setVolume(_volume);
+    player.setMute(_isMuted);
+    player.setAudioSyncDelay(_audioSyncDelayMs);
+    player.setAudioDevice(_selectedDevice?.id ?? 'default');
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _activePlayer = null;
     _sub?.cancel();
     _repository.dispose();
     super.dispose();

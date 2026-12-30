@@ -53,11 +53,12 @@ class AudioDevice {
 
   static AudioDeviceType parseType(String name, String instanceId) {
     final lowerName = name.toLowerCase();
+    if (lowerName.contains('bluetooth') || RegExp(r'\bbt\b').hasMatch(lowerName) ||
+        instanceId.toUpperCase().startsWith('BTH')) {
+      return AudioDeviceType.bluetooth;
+    }
     if (lowerName.contains("headphone") || lowerName.contains("headset") || lowerName.contains("earphone")) {
       return AudioDeviceType.headset;
-    }
-    if (lowerName.contains("bluetooth") || lowerName.contains("wireless") || lowerName.contains("bt")) {
-      return AudioDeviceType.bluetooth;
     }
     if (lowerName.contains("hdmi") || lowerName.contains("nvidia") || lowerName.contains("display") || lowerName.contains("tv") || lowerName.contains("monitor")) {
       return AudioDeviceType.hdmi;

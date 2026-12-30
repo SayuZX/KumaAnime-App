@@ -151,13 +151,11 @@ class FvpWrapper implements VideoController {
     );
   }
 
-  void setAudioDevice(String deviceIdOrName) {
-    _activeAudioDevice = deviceIdOrName;
-    if (controllerInitialized) {
-      if (deviceIdOrName != 'default' && deviceIdOrName.isNotEmpty) {
-        controller.setProperty("audio.device", deviceIdOrName);
-      }
-    }
+  void setAudioDevice(String endpointId) {
+    final next = endpointId == 'default' || endpointId.isEmpty ? null : endpointId;
+    if (_activeAudioDevice == next) return;
+    if (controllerInitialized) controller.setProperty('audio.device', next ?? '');
+    _activeAudioDevice = next;
   }
 
   void setAudioSyncDelay(int delayMs) {
@@ -310,11 +308,7 @@ class FvpWrapper implements VideoController {
       final player = controller;
       await player.setVolume(targetVolume);
       if (_disposed || !identical(player, controller)) return;
-      if (_activeAudioDevice != null &&
-          _activeAudioDevice != 'default' &&
-          _activeAudioDevice!.isNotEmpty) {
-        controller.setProperty("audio.device", _activeAudioDevice!);
-      }
+      if (_activeAudioDevice case final id?) controller.setProperty('audio.device', id);
       if (_audioSyncDelayMs != 0) {
         controller.setProperty("audio-delay", "${_audioSyncDelayMs / 1000.0}");
       }

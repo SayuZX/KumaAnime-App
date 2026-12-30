@@ -31,6 +31,8 @@ dependencies:
   url_launcher: ^6.3.1
   flutter_web_auth_2: ^6.1.0
   crypto: ^3.0.6
+  ffi: ^2.2.0
+  win32: ^6.4.0
   background_downloader: ^9.8.1
   connectivity_plus: ^6.1.5
   path: ^1.9.1

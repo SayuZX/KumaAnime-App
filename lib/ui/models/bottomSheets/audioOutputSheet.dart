@@ -55,22 +55,15 @@ class AudioOutputSheet extends StatelessWidget {
             children: [
               AppIcon(AppIcons.volumeHigh, color: palette.accent, size: AppIconSize.nav),
               const SizedBox(width: 10),
-              Text(
+              Expanded(child: Text(
                 loc.audioSettingsTitle,
-                style: TextStyle(
-                  color: palette.text,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () => audioProvider.resetToDefault(),
-                icon: AppIcon(AppIcons.refresh, size: AppIconSize.xs, color: palette.accent),
-                label: Text(
-                  loc.audioResetDefault,
-                  style: TextStyle(color: palette.accent, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
+                style: palette.typography.title,
+              )),
+              AppIconButton(
+                tooltip: loc.audioResetDefault,
+                onPressed: audioProvider.resetToDefault,
+                icon: AppIcons.refresh,
+                color: palette.accent,
               ),
             ],
           ),
@@ -213,16 +206,6 @@ class AudioOutputSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
 
-                  // Kuma Audio FX quick controls
-                  Text(
-                    loc.audioFxTitle,
-                    style: TextStyle(
-                      color: palette.text,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
                   const AudioFxPanel(compact: true),
                   const SizedBox(height: 16),
 
@@ -255,19 +238,24 @@ class AudioOutputSheet extends StatelessWidget {
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final device = audioProvider.devices[index];
-                        final isSelected = audioProvider.selectedDevice?.id == device.id ||
-                            (audioProvider.isAutoFollowDefault && device.isDefault);
+                        final connected = device.status != AudioDeviceStatus.disconnected;
+                        final isSelected = audioProvider.selectedDevice?.id == device.id;
 
                         String statusText = loc.audioStatusConnected;
-                        if (device.isDefault) {
-                          statusText = loc.audioStatusDefault;
-                        } else if (device.status == AudioDeviceStatus.disconnected) {
+                        if (!connected) {
                           statusText = loc.audioStatusDisconnected;
+                        } else if (device.isDefault) {
+                          statusText = loc.audioStatusDefault;
                         }
 
-                        return GestureDetector(
-                          onTap: () => audioProvider.selectDevice(device),
-                          child: Container(
+                        return Semantics(
+                          button: true,
+                          enabled: connected,
+                          selected: isSelected,
+                          child: InkWell(
+                            onTap: connected ? () => audioProvider.selectDevice(device) : null,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             decoration: BoxDecoration(
                               color: isSelected
@@ -324,6 +312,7 @@ class AudioOutputSheet extends StatelessWidget {
                                   ),
                               ],
                             ),
+                          ),
                           ),
                         );
                       },
