@@ -181,7 +181,13 @@ class _UpdateCenterPageState extends State<UpdateCenterPage> {
                 ),
             ],
             children: [
-              if (updates.error case final error?)
+              if (updates.error case final error?
+                  when error != updates.core.error ||
+                      !const {
+                        _Section.overview,
+                        _Section.available,
+                        _Section.downloads,
+                      }.contains(section))
                 _Failure(
                   l.updateError(error),
                   retry: updates.checking ? null : updates.check,

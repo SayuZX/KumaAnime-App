@@ -233,10 +233,30 @@ extension UpdateStrings on AppLocalizations {
       _id
           ? 'Akses ditolak. Pilih kanal lain.'
           : 'Access denied. Choose another channel.',
+    'installPermission' =>
+      _id
+          ? 'Di Setelan Android, cari “Instal aplikasi tidak dikenal”. Pilih Nova, aktifkan “Izinkan dari sumber ini”, lalu coba lagi.'
+          : 'In Android settings, find “Install unknown apps”. Select Nova, enable “Allow from this source”, then retry.',
+    'installBlocked' =>
+      _id
+          ? 'Android memblokir pemasangan. Periksa pembatasan perangkat atau hubungi administrator.'
+          : 'Android blocked installation. Check device restrictions or contact your administrator.',
+    'installConflict' =>
+      _id
+          ? 'Paket ini bentrok dengan aplikasi yang terpasang. Gunakan sumber instalasi awal tanpa menghapus Nova.'
+          : 'This package conflicts with an installed app. Update from the original source without uninstalling Nova.',
+    'installIncompatible' =>
+      _id
+          ? 'Paket ini tidak cocok dengan perangkat atau versi Android kamu.'
+          : 'This package is incompatible with your device or Android version.',
+    'installInvalid' =>
+      _id
+          ? 'Android menolak format paket ini. Gunakan APK lengkap yang sesuai untuk perangkatmu.'
+          : 'Android rejected this package format. Use the full APK for your device.',
     'install' =>
       _id
-          ? 'Pemasangan gagal. Periksa izin lalu coba lagi.'
-          : 'Installation failed. Check permissions and try again.',
+          ? 'Android tidak dapat menyelesaikan pemasangan. Coba lagi tanpa menghapus Nova.'
+          : 'Android couldn’t complete installation. Retry without uninstalling Nova.',
     'download' => usIssueDownloading,
     'background' =>
       _id

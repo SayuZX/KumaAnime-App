@@ -178,9 +178,22 @@ class _ModuleCard extends StatelessWidget {
                 runSpacing: AppSpacing.xs,
                 children: actions,
               ),
-            if (package && module.patchCount > 0 && !active) ...[
-              if (status == UpdateStatus.failed ||
-                  status == UpdateStatus.paused)
+            if (core &&
+                status == UpdateStatus.failed &&
+                updates.canUseWebsiteInstaller)
+              AppButton.secondary(
+                expand: true,
+                label: l._externalUpdate('website'),
+                onPressed: updates.checking ? null : updates.openExternalUpdate,
+              ),
+            if (package &&
+                module.patchCount > 0 &&
+                !active &&
+                (!updates.hasPreparedApk ||
+                    module.error == 'installInvalid')) ...[
+              if (!updates.hasPreparedApk &&
+                  (status == UpdateStatus.failed ||
+                      status == UpdateStatus.paused))
                 AppButton.secondary(
                   expand: true,
                   label: l._redownload,

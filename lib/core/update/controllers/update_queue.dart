@@ -24,7 +24,15 @@ String updateError(Object error) => switch (error) {
   http.ClientException() => 'offline',
   FormatException() => 'verification',
   PlatformException(:final code) => switch (code) {
-    'cancelled' || 'storage' || 'verification' || 'incompatible' => code,
+    'cancelled' ||
+    'storage' ||
+    'verification' ||
+    'incompatible' ||
+    'installPermission' ||
+    'installBlocked' ||
+    'installConflict' ||
+    'installIncompatible' ||
+    'installInvalid' => code,
     _ => 'install',
   },
   _ => 'download',

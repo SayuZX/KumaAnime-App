@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -159,7 +159,7 @@ class _Device extends DownloadManager {
     required String version,
     required List<Map<String, Object>> parts,
   }) async {
-    if (rejection case final reason?) throw UpdateFailure(reason);
+    if (rejection case final reason?) throw PlatformException(code: reason);
     launched = '$expectedBuild:${await file.readAsString()}';
   }
 }
@@ -548,7 +548,10 @@ void main() {
     expect(state('music').status, UpdateStatus.available);
   });
 
-  for (final failure in ['cancelled', 'install']) {
+  for (final failure in [
+    'cancelled', 'install', 'installPermission', 'installBlocked',
+    'installConflict', 'installIncompatible', 'installInvalid', 'storage',
+  ]) {
     test(
       'installer $failure keeps verified bytes, not a false success, across a reboot',
       () async {
@@ -564,12 +567,17 @@ void main() {
         expect(controller.core.error, failure);
         expect(controller.core.status, UpdateStatus.failed);
         expect(
+          controller.canUseWebsiteInstaller,
+          const {'install', 'installPermission', 'installInvalid'}.contains(failure),
+        );
+        expect(
           controller.history.where((r) => r.status == UpdateStatus.success),
           isEmpty,
         );
         controller.dispose();
         controller = open();
         await controller.initialize();
+        expect(controller.canUseWebsiteInstaller, isFalse);
         expect(controller.core.status, UpdateStatus.restartRequired);
         expect(await store.apk.readAsString(), 'package bytes');
         device.rejection = null;
@@ -580,6 +588,26 @@ void main() {
       },
     );
   }
+
+  test('permission retry reuses the verified APK and never starts a second download', () async {
+    wire = await signed([core()]);
+    await controller.check();
+    await controller.update('core');
+    await settle(controller, () => controller.core.status == UpdateStatus.restartRequired);
+    device.rejection = 'installPermission';
+    await controller.update('core');
+    expect(controller.core.error, 'installPermission');
+    expect(device.launched, isNull);
+    expect(controller.canImportPatch, isFalse);
+    expect(controller.hasPreparedApk, isTrue);
+    device.rejection = null;
+    await controller.update('core');
+    expect(controller.core.error, isNull);
+    expect(controller.canUseWebsiteInstaller, isFalse);
+    expect(device.launched, '261229022:package bytes');
+    expect(device.requests, hasLength(1));
+    expect(checks, 1);
+  });
 
   test(
     'unsupported Android split installs never receive a lone replacement base',

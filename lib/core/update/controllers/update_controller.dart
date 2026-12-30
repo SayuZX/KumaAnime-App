@@ -42,7 +42,12 @@ class UpdateController extends ChangeNotifier {
   UpdatePath? _path;
   bool _installing = false, _importing = false;
   bool get canImportPatch =>
-      _ready && _apps.delta.independent && externalUpdate == null;
+      _ready &&
+      _apps.delta.independent &&
+      externalUpdate == null &&
+      !_installing &&
+      _queue!.prepared == null &&
+      !_queue!.jobs.containsKey('core');
   String? get externalUpdate {
     if (!_ready) return null;
     if (_apps.platform['distribution'] == 'play' && _app == null) return 'play';
@@ -55,8 +60,23 @@ class UpdateController extends ChangeNotifier {
     return null;
   }
 
+  bool get hasPreparedApk => _queue?.prepared != null;
+  bool get canUseWebsiteInstaller =>
+      _ready &&
+      !_installing &&
+      _apps.delta.independent &&
+      !_apps.delta.split &&
+      preferences.channel == 'stable' &&
+      hasPreparedApk &&
+      const {
+        'install',
+        'installPermission',
+        'installInvalid',
+      }.contains(_errors['core']);
+
   Future<void> openExternalUpdate() => _guard(() async {
-    if (externalUpdate != null) await _apps.external();
+    if (externalUpdate != null || canUseWebsiteInstaller)
+      await _apps.external();
   });
   UpdateQueue? _queue;
   UpdateHistoryRepository? _history;
@@ -487,11 +507,10 @@ class UpdateController extends ChangeNotifier {
       if (_path == null) await check();
       await _guard(() async {
         final app = _app;
-        if (app == null ||
+        if (!canImportPatch ||
+            app == null ||
             app.distribution != 'apk' ||
-            _path == null ||
-            _queue!.jobs.containsKey('core') ||
-            _queue!.prepared != null) {
+            _path == null) {
           throw const UpdateFailure('incompatible');
         }
         error = null;
@@ -510,11 +529,7 @@ class UpdateController extends ChangeNotifier {
   Future<void> installLocalPatch(LocalPatchInfo info) =>
       _action('core', () async {
         final manifest = _manifest;
-        if (_installing ||
-            !canImportPatch ||
-            manifest == null ||
-            _queue!.jobs.containsKey('core') ||
-            _queue!.prepared != null) {
+        if (!canImportPatch || manifest == null) {
           await _apps.delta.discard();
           throw const UpdateFailure('incompatible');
         }

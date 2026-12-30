@@ -147,7 +147,8 @@ class _MandatoryPage extends StatelessWidget {
               style: type.subtitle,
             ),
           ),
-          if (updates.error case final error?) _Failure(l.updateError(error)),
+          if (updates.error case final error? when error != core.error)
+            _Failure(l.updateError(error)),
           _ModuleCard(updates, core, summary: true),
           const SizedBox(height: AppSpacing.lg),
           _Group([

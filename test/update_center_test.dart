@@ -81,8 +81,12 @@ class _Updates extends Fake with ChangeNotifier implements UpdateController {
   @override
   String? externalUpdate;
   @override
+  bool hasPreparedApk = false;
+  @override
+  bool canUseWebsiteInstaller = false;
+  @override
   Future<void> openExternalUpdate() async =>
-      actions.add('external:$externalUpdate');
+      actions.add('external:${externalUpdate ?? 'website'}');
   @override
   Future<LocalPatchInfo?> pickLocalPatch() async => _Preview();
   @override
@@ -377,6 +381,65 @@ void main() {
     await _tap(tester, 'Unduh ulang patch');
     await _tap(tester, 'Unduh APK lengkap');
     expect(updates.actions, ['redownload', 'full']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'installer permission recovery retries the package, not the manifest',
+    (tester) async {
+      final updates = _Updates()
+        ..hasPreparedApk = true
+        ..canUseWebsiteInstaller = true
+        ..error = 'installPermission'
+        ..modules = const [
+          ModuleState(
+            id: 'core',
+            installedVersion: '5.0.261229.01',
+            latestVersion: '5.0.261230.01',
+            downloadSize: 3670016,
+            fullSize: 85983232,
+            patchCount: 1,
+            status: UpdateStatus.failed,
+            error: 'installPermission',
+          ),
+        ];
+      await _show(tester, updates, locale: 'id');
+      expect(find.textContaining('Izinkan dari sumber ini'), findsOneWidget);
+      expect(find.text('Unduh ulang patch'), findsNothing);
+      expect(find.text('Unduh APK lengkap'), findsNothing);
+      await captureNova(tester, 'update-installer-permission');
+      await _tap(tester, 'Coba lagi');
+      await _tap(tester, 'Perbarui di situs Nova');
+      expect(updates.actions, ['update:core', 'external:website']);
+    },
+  );
+
+  testWidgets('a blocked mandatory install does not suggest changing sources', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..mandatory = true
+      ..error = 'installBlocked'
+      ..modules = const [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261229.01',
+          latestVersion: '5.0.261230.01',
+          status: UpdateStatus.failed,
+          error: 'installBlocked',
+        ),
+      ];
+    await _show(
+      tester,
+      updates,
+      dark: true,
+      size: const Size(320, 568),
+      scale: 1.5,
+    );
+    expect(find.textContaining('Android blocked installation'), findsOneWidget);
+    expect(find.text('Update on Nova website'), findsNothing);
+    await _tap(tester, 'Retry');
+    expect(updates.actions, ['update:core']);
     expect(tester.takeException(), isNull);
   });
 
