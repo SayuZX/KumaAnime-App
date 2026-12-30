@@ -201,6 +201,10 @@ function registrationConfig() {
   const secret = env.NOVA_REGISTRATION_SECRET;
   if (!provider) return {secret, mailer: null};
   try {
+    if (provider === 'cloudflare') {
+      installed = require('./cloudflare-mail.cjs').cloudflareConfig(env.CREDENTIALS_DIRECTORY, mailbox, mailer);
+      return installed;
+    }
     if (provider === 'direct') {
       const config = JSON.parse(readFileSync(join(env.CREDENTIALS_DIRECTORY, 'registration.json'), 'utf8'));
       if (typeof config.secret !== 'string' || Buffer.byteLength(config.secret) < 32) throw new Error('invalid_secret');

@@ -74,7 +74,7 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
   const owner = uid => rows.doc(`proof_${digest('account', uid)}`);
 
   async function send(uid, email, address, locale, ref, mailbox) {
-    if (!await isReady()) fail('unavailable', 'delivery_unavailable');
+    if (!await isReady(email)) fail('unavailable', 'delivery_unavailable');
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const id = randomUUID();
     const key = randomBytes(32);
@@ -238,7 +238,9 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     });
   }
   const ready = Boolean(deliver && secret && Buffer.byteLength(secret) >= 32);
-  const isReady = async () => ready && (config.mailer?.verify ? await config.mailer.verify() : true);
+  // A verified test inbox is not evidence that arbitrary users can register.
+  const isReady = async email => ready && (!config.accepts || config.accepts(email)) &&
+    (config.mailer?.verify ? await config.mailer.verify() : true);
   return {run, verifyLink, sweep, ready, isReady};
 }
 
