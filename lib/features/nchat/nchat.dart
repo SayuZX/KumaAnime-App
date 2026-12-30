@@ -13,6 +13,8 @@ export 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
 export 'package:kumaanime/ui/android/pages/messages/chatDiscussion.dart';
 
 export 'calls/rooms/call_rooms.dart';
+export 'calls/session/call_native.dart';
+export 'calls/session/call_notification.dart';
 export 'calls/session/call_session_manager.dart';
 export 'chat_info/chat_info.dart';
 export 'chat_room/chat_room.dart';

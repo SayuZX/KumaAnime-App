@@ -119,6 +119,13 @@ void main() {
         await tester.pumpWidget(app(page));
         await tester.pump(const Duration(milliseconds: 320));
         if (capture != 'before' && capture != 'after') return;
+        for (final element in find.byType(Image).evaluate()) {
+          final image = (element.widget as Image).image;
+          if (image is AssetImage) {
+            await tester.runAsync(() => precacheImage(image, element));
+          }
+        }
+        await tester.pump();
         final boundary =
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         await tester.runAsync(() async {
@@ -188,6 +195,13 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(loc.ncCallCalling), findsOneWidget);
+      expect(find.text('00:00'), findsNothing);
+      outgoing.lease.acknowledgeRing();
+      await render(AndroidCallPage(controller: outgoing), 'ringing');
+      expect(
+        find.text(locale == 'id' ? 'Berdering…' : 'Ringing…'),
+        findsOneWidget,
+      );
       expect(find.text('00:00'), findsNothing);
       outgoing.lease.release();
       await render(const CallsHome(owner: 'fixture'), 'history');

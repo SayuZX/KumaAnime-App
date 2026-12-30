@@ -52,6 +52,7 @@ Future<void> main() async {
   );
   void send(Map<String, dynamic> data) => socket.writeln(jsonEncode(data));
   CallEngine? engine;
+  NChatNativeCallService? nativeCall;
   AudioLease? focus;
   CallSessionLease? session;
   RemoteIceQueue? ice;
@@ -59,7 +60,8 @@ Future<void> main() async {
     ice?.close();
     await engine?.dispose();
     engine = null;
-    await CallNative.stopForeground();
+    await nativeCall?.stop();
+    nativeCall = null;
     await focus?.release();
     focus = null;
     session?.release();
@@ -91,8 +93,23 @@ Future<void> main() async {
           );
           if (session == null) throw StateError('session_busy');
           focus = await AudioSessionManager.instance.acquire(AudioUse.call);
-          if (focus == null ||
-              !await CallNative.foreground(title: 'NChat', video: video))
+          var muted = false;
+          final service = nativeCall = NChatNativeCallService(
+            lease: session!,
+            controls: () => (
+              muted: muted,
+              canMute: call.connected,
+              nextOutput: call.alternateOutput,
+            ),
+            toggleMic: () {
+              call.setMicMuted(muted = !muted);
+              nativeCall?.refresh();
+            },
+            selectOutput: call.selectOutput,
+            showPeer: () => true,
+          );
+          call.onMediaChanged = service.refresh;
+          if (focus == null || !await service.foreground(camera: video))
             throw StateError('audio_busy');
           call.onConnected = () {
             session?.connected();
@@ -144,6 +161,9 @@ Future<void> main() async {
           engine!.setMicMuted(true);
           engine!.setMicMuted(false);
           await engine!.selectOutput('speaker');
+          if (!await _waitForNotification(9314, true)) {
+            throw StateError('call_notification_missing');
+          }
           if (data['video']) {
             await engine!.setCameraOff(true);
             if (!engine!.cameraOff) throw StateError('camera_not_released');
@@ -158,9 +178,21 @@ Future<void> main() async {
             'route': engine!.route,
             'pip': await CallNative.supportsPip,
           });
+        case 'background':
+          final before = engine!.stats.sampleCount;
+          final deadline = DateTime.now().add(const Duration(seconds: 10));
+          while (engine!.stats.sampleCount < before + 2 || engine!.stats.down == 0 || engine!.stats.up == 0) {
+            if (DateTime.now().isAfter(deadline)) throw StateError('no_background_media');
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+          }
+          send({
+            'event': 'background',
+            'connected': engine!.connected,
+            'visible': await _waitForNotification(9314, true),
+          });
         case 'end':
           await release();
-          send({'event': 'ended'});
+          send({'event': 'ended', 'cleared': await _waitForNotification(9314, false)});
         case 'notify':
           final id = data['id'] as String;
           await native.pushMessageNotification(

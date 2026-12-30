@@ -82,6 +82,31 @@ test('caller cancellation, receiver decline and duplicate terminal updates prese
   assert.equal(declined.endedBy, 'b');
 });
 
+test('only a ringing recipient can acknowledge delivery, without answering or extending the deadline', async t => {
+  const {db, dial, write, get, answer} = await setup(t);
+  const path = 'calls/alert';
+  await dial('a', 'alert');
+  const created = (await get(path)).createdAt;
+  await denied(write('a', path, {calleeSeen: now}));
+  await denied(write('a', path, {callerSeen: now}));
+  await denied(write('c', path, {calleeSeen: now}));
+  await write('b', path, {calleeSeen: now});
+  const row = await get(path);
+  assert.ok(row.calleeSeen);
+  assert.deepEqual(row.createdAt, created);
+  assert.equal(row.status, 'ringing');
+  assert.equal(row.answeredAt, undefined);
+  await denied(write('b', path, {calleeSeen: now}));
+  await answer('alert');
+  assert.equal((await get(path)).calleeSeen, undefined);
+  await write('b', path, {calleeSeen: now});
+  await write('a', path, {status: 'ended', endedBy: 'a', endedAt: now});
+  await denied(write('b', path, {calleeSeen: now}));
+  await dial('a', 'expired');
+  await db.doc('calls/expired').update({createdAt: Timestamp.fromMillis(Date.now() - 46000)});
+  await denied(write('b', 'calls/expired', {calleeSeen: now}));
+});
+
 test('one of two receiver devices answers and stale decline cannot end the other device', async t => {
   const {dial, answer, get, write} = await setup(t);
   await dial('a', 'devices');

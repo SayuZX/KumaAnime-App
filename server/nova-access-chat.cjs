@@ -344,12 +344,15 @@ async function callWrite(ctx, write) {
         ctx.charge('callMedia', 90);
         return;
       }
-      allow(!ringing);
       if (exact(data, [seen])) {
+        if (ringing) {
+          allow(!caller && !before.calleeSeen && before.createdAt?.toMillis?.() > Date.now() - 45000);
+        }
         data[seen] = serverTime(data[seen]);
         ctx.charge('callPresence', 12);
         return;
       }
+      allow(!ringing);
       const offer = before.offerRevision ?? 0;
       const answer = before.answerRevision ?? 0;
       if (caller) {
@@ -368,6 +371,7 @@ async function callWrite(ctx, write) {
       allow(ringing && !caller && exact(data, ['status', 'answer', 'answeredAt']) && description(data.answer, 'answer'));
       allow(before.createdAt?.toMillis?.() >= Date.now() - 50000 && !await busy(before.callerId));
       data.answeredAt = serverTime(data.answeredAt);
+      if (before.calleeSeen) data.calleeSeen = FieldValue.delete();
       ctx.notifications.push(path);
       break;
     case 'busy': case 'declined':

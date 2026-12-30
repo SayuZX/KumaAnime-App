@@ -144,6 +144,8 @@ async function call(video) {
   );
   const incoming = await get(1);
   assert.equal(incoming.status, 'ringing');
+  await write(1, {calleeSeen: now});
+  assert.ok((await get(0)).calleeSeen);
   peers[1].send({action: 'start', caller: false, id, video, sdp: incoming.offer.sdp});
   offered = true;
   for (const candidate of pending) await relay(0, candidate);
@@ -171,12 +173,19 @@ async function call(video) {
     if (video) assert.ok(peer.remoteWidth > 0);
     assert.equal(peer.route, 'speaker');
   }
+  const first = peers[0];
+  adb(first.serial, 'shell', 'input', 'keyevent', 'KEYCODE_HOME');
+  first.send({action: 'background'});
+  const background = await read(0, 'background');
+  assert.equal(background.connected, true);
+  assert.equal(background.visible, true);
+  adb(first.serial, 'shell', 'am', 'start', '--user', first.owner, '-W', '-n', 'app.kumaanime/.MainActivity');
   await write(0, {status: 'ended', endedAt: now, endedBy: a});
   assert.equal((await get(1)).status, 'ended');
   await Promise.all(
     peers.map(async (p, i) => {
       p.send({action: 'end'});
-      await read(i, 'ended');
+      assert.equal((await read(i, 'ended')).cleared, true);
     })
   );
   console.log('RTC', video ? 'video' : 'voice', 'connected both; controls and teardown', details);

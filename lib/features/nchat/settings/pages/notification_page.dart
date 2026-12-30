@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/notifications/pushNotificationService.dart';
+import 'package:kumaanime/features/nchat/calls/widgets/full_screen_call_setting.dart';
 import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
@@ -140,7 +143,10 @@ class NChatNotificationSettings extends StatelessWidget {
         ),
         NChatSettingsSection(
           label: l.ncNoticeCalls,
-          children: switches(calls, room: room),
+          children: [
+            ...switches(calls, room: room),
+            if (room == null && Platform.isAndroid) const FullScreenCallSetting(),
+          ],
         ),
         NChatSettingsSection(
           label: l.ncmAudio,

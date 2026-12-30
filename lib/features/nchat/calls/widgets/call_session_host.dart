@@ -25,9 +25,32 @@ class CallSessionHost extends StatefulWidget {
   State<CallSessionHost> createState() => _CallSessionHostState();
 }
 
-class _CallSessionHostState extends State<CallSessionHost> {
+class _CallSessionHostState extends State<CallSessionHost>
+    with WidgetsBindingObserver {
   final _sessions = CallSessionManager.instance;
   Offset? _position;
+  bool _background = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _background = true;
+    } else if (state == AppLifecycleState.resumed && _background) {
+      _background = false;
+      final service = CallService.instance;
+      if (service.onPresent != null && service.available) {
+        unawaited(service.start());
+        unawaited(service.active.value?.resume());
+      }
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -38,6 +61,7 @@ class _CallSessionHostState extends State<CallSessionHost> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (NChatPermissionSheet.navigator == widget.navigatorKey) {
       NChatPermissionSheet.navigator = null;
     }

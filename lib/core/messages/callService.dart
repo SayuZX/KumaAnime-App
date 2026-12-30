@@ -166,6 +166,17 @@ class CallService {
     );
   }
 
+  static Future<void> acknowledgeRing(NovaDocument ref) async {
+    try {
+      await ref.update({'calleeSeen': NovaField.serverTimestamp()});
+    } on FirebaseException catch (error) {
+      // Another device can acknowledge, answer or decline first.
+      if (error.code != 'permission-denied') {
+        Logs.messages.log('Call alert delivery: ${error.code}');
+      }
+    }
+  }
+
   Future<void> _receive(
     NovaDocument ref,
     Map<String, dynamic> data, {
@@ -231,7 +242,12 @@ class CallService {
       if (!await controller.ring(call) || !controller.lease.current) return;
       onPresent?.call(controller);
       presented = true;
+      if (latest['calleeSeen'] == null &&
+          controller.phase == CallPhase.ringing) {
+        unawaited(acknowledgeRing(ref));
+      }
       if (!notify ||
+          controller.nativeIncoming ||
           controller.silenced ||
           controller.phase != CallPhase.ringing)
         return;
@@ -242,7 +258,7 @@ class CallService {
         callerName: name,
         callerAvatar: avatar,
         video: video,
-        silent: Platform.isAndroid,
+        silent: controller.ringtonePlaying,
         payload: foregroundPolicy({
           'kind': 'call',
           'callId': call.id,

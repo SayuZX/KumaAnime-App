@@ -323,12 +323,27 @@ class MainActivity: FlutterFragmentActivity() {
             }
         }
         calls = MethodChannel(messenger, "nova/nchat/calls").also { callChannel ->
-            CallForegroundService.onHangUp = { id -> callChannel.invokeMethod("hangUp", id) }
+            CallForegroundService.onAction = { command, id -> callChannel.invokeMethod(command, id) }
             callChannel.setMethodCallHandler { call, result ->
                 val pipSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
                 when (call.method) {
                     "bluetoothPermission" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                    "needsFullScreenPermission" -> result.success(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                            getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == false
+                    )
+                    "openFullScreenPermission" -> {
+                        val opened = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    android.net.Uri.fromParts("package", packageName, null)))
+                                true
+                            } catch (_: android.content.ActivityNotFoundException) { false }
+                            catch (_: SecurityException) { false }
+                        } else false
+                        result.success(opened)
+                    }
                     "supportsPip" -> result.success(pipSupported)
                     "autoPip" -> {
                         callPip = pipSupported && call.arguments == true
@@ -346,30 +361,17 @@ class MainActivity: FlutterFragmentActivity() {
                         if (!entered) inCallPip = false
                         result.success(entered)
                     }
-                    "foreground" -> {
-                        val ready = object : android.os.ResultReceiver(android.os.Handler(mainLooper)) {
-                            override fun onReceiveResult(code: Int, data: Bundle?) {
-                                result.success(code == 1)
-                            }
-                        }
-                        val service = Intent(this, CallForegroundService::class.java).apply {
-                            for (key in listOf("id", "title", "body", "end", "channel")) {
-                                putExtra(key, call.argument<String>(key))
-                            }
-                            putExtra("video", call.argument<Boolean>("video") == true)
-                            putExtra("projection", call.argument<Boolean>("projection") == true)
-                            putExtra("result", ready)
-                        }
-                        try {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service)
-                            else startService(service)
-                        } catch (_: RuntimeException) { result.success(false) }
-                    }
+                    "foreground" -> CallForegroundService.start(this, call, result)
+                    "update", "avatar" -> result.success(CallForegroundService.update(call))
                     "stop" -> {
-                        if (inCallPip) moveTaskToBack(true)
-                        if (callPip) updatePipAutoEnter(false)
-                        callPip = false
-                        result.success(stopService(Intent(this, CallForegroundService::class.java)))
+                        val stopped = CallForegroundService.stop(this, call.argument<String>("id"))
+                        if (stopped) {
+                            if (inCallPip) moveTaskToBack(true)
+                            if (callPip) updatePipAutoEnter(false)
+                            callPip = false
+                            inCallPip = false
+                        }
+                        result.success(stopped)
                     }
                     else -> result.notImplemented()
                 }
@@ -379,7 +381,7 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == CallForegroundService.RESTORE) {
+        if (intent.action == NChatCallNotification.RESTORE) {
             calls?.invokeMethod("restore", intent.getStringExtra("id"))
         }
     }
@@ -652,12 +654,12 @@ class MainActivity: FlutterFragmentActivity() {
         nchatDevice?.close()
         nchatDevice = null
         flutterEngine.renderer.removeIsDisplayingFlutterUiListener(frameListener)
-        CallForegroundService.onHangUp = null
+        CallForegroundService.onAction = null
         calls?.setMethodCallHandler(null)
         calls = null
         privacy?.setMethodCallHandler(null)
         privacy = null
-        stopService(Intent(this, CallForegroundService::class.java))
+        CallForegroundService.stop(this)
         novaWorld?.dispose()
         novaWorld = null
         novaWorldWindowChannel?.setMethodCallHandler(null)
