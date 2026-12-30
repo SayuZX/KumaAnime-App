@@ -33,6 +33,11 @@ import Network
       configureVoiceNotes(on: controller)
       configureChatClipboard(on: controller)
       nchatDeviceChannel = configureNChatDevice(on: controller, monitor: musicNetwork)
+      let account = FlutterMethodChannel(name: "nova/auth", binaryMessenger: controller.binaryMessenger)
+      account.setMethodCallHandler { call, result in
+        guard call.method == "openMail" else { result(FlutterMethodNotImplemented); return }
+        UIApplication.shared.open(URL(string: "message://")!, options: [:]) { opened in result(opened) }
+      }
       let channel = FlutterMethodChannel(
         name: "kumaanime.app/nova_world_window",
         binaryMessenger: controller.binaryMessenger

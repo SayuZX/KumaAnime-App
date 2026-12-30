@@ -92,6 +92,7 @@ functions/.secret*
 /server/.env
 /server/node_modules/
 /server/registration.json
+!/ios/Runner/Runner.entitlements
 /server/cloudflare-mail.json
 **/*-firebase-adminsdk-*.json
 # Widget Preview related

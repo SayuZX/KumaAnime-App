@@ -388,6 +388,20 @@ class MainActivity: FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.renderer.addIsDisplayingFlutterUiListener(frameListener)
         configureCalls(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nova/auth").setMethodCallHandler { call, result ->
+            if (call.method != "openMail") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            try {
+                startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL))
+                result.success(true)
+            } catch (_: android.content.ActivityNotFoundException) {
+                result.success(false)
+            } catch (_: SecurityException) {
+                result.success(false)
+            }
+        }
         novaWorld?.dispose()
         novaWorld = NovaWorldChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
             if (pipAutoEnter) updatePipAutoEnter(false)

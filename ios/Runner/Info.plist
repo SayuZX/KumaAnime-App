@@ -17,6 +17,8 @@
 				<array><string>kumaanime</string></array>
 			</dict>
 		</array>
+		<key>GIDServerClientID</key>
+		<string>$(NOVA_GOOGLE_CLIENT_ID)</string>
 		<key>GIDClientID</key>
 		<string>$(NOVA_DRIVE_CLIENT_ID)</string>
 		<key>CFBundleDisplayName</key>

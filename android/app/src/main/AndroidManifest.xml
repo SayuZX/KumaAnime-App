@@ -54,6 +54,13 @@
                     android:scheme="https"
                     android:host="dev-ywrjgp3xrbo1nafe.us.auth0.com" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <data android:scheme="https" android:host="nova.axiomcreative.xyz" android:path="/verify-email" />
+                <data android:scheme="https" android:host="nova.axiomcreative.xyz" android:path="/reset-password" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+            </intent-filter>
         </activity>
         <activity
             android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
