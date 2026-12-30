@@ -69,6 +69,17 @@ void main() {
     },
   );
 
+  test('detaching a restored player never calls it again on the next call', () async {
+    await (await claim(AudioUse.call)).release();
+    expect(media.activeOwner, MediaAudioOwner.music);
+    media.registerMusicPauser(null);
+    expect(media.activeOwner, MediaAudioOwner.none);
+    media.registerMusicPauser(() async => changes.add('pause new player'));
+    await (await claim(AudioUse.call)).release();
+    expect(changes, ['pause music', 'resume music', 'pause new player']);
+    expect(media.activeOwner, MediaAudioOwner.none);
+  });
+
   test(
     'call resumes the suspended note before returning focus to music',
     () async {

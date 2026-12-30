@@ -31,6 +31,11 @@ class MediaAudioCoordinator {
   bool get musicBlocked => _interrupted || _owner == MediaAudioOwner.video;
 
   void registerMusicPauser(_Action? pauser) {
+    if (pauser == null) {
+      final current = _pauseMusic;
+      if (current != null) unregisterMusicPauser(current);
+      return;
+    }
     cancelMusicResume();
     _pauseMusic = pauser;
   }
