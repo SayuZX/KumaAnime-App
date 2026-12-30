@@ -3,6 +3,11 @@ cmake_minimum_required(VERSION 3.10)
 project(kuma_security C ASM)
 
 enable_language(ASM)
+add_library(nova_patch SHARED nova_patch.c hdiff/patch.c)
+target_compile_definitions(nova_patch PRIVATE _IS_USED_MULTITHREAD=0 _FILE_OFFSET_BITS=64 NDEBUG)
+target_compile_options(nova_patch PRIVATE -O2 -fvisibility=hidden -ffunction-sections -fdata-sections)
+target_link_options(nova_patch PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
+target_link_libraries(nova_patch PRIVATE log)
 
 add_library(kuma_security SHARED
     kuma_security.c

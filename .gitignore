@@ -95,3 +95,6 @@ functions/.secret*
 **/*-firebase-adminsdk-*.json
 # Widget Preview related
 .widget_preview/
+
+!/android/app/src/main/cpp/nova_patch.c
+!/android/app/src/main/cpp/hdiff/
