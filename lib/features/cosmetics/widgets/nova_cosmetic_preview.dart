@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/profile/profile.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,10 +45,7 @@ class NovaCosmeticPreview extends StatelessWidget {
     final remote = item.remote;
     final previewName = name.trim().isEmpty ? profile.resolvedName : name;
     if (!live && remote != null && item.slot != DecorationSlot.avatar) {
-      return ColoredBox(
-        color: colors.layerAlt,
-        child: CosmeticArt(item: remote, thumbnail: true),
-      );
+      return CosmeticArt(item: remote, thumbnail: true);
     }
     final avatarId = item.slot == DecorationSlot.avatar
         ? item.id
@@ -101,16 +99,19 @@ class NovaCosmeticPreview extends StatelessWidget {
                   right: 0,
                   top: 0,
                   height: profilePreview ? 130 : bounds.maxHeight * .42,
-                  child: banner == null
-                      ? Image.asset(
+                  child: live
+                      ? NovaBannerArt(
+                          image: banner,
+                          fallback: NovaBannerGenerator(
+                            uid: SocialService.instance.uid ?? '',
+                            profile: profile,
+                            avatar: imageUrl,
+                          ),
+                        )
+                      : Image.asset(
                           item.collection.artwork,
                           fit: BoxFit.cover,
                           excludeFromSemantics: true,
-                        )
-                      : Image(
-                          image: ResizeImage.resizeIfNeeded(960, null, banner),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
                         ),
                 ),
                 if (profilePreview) ...[

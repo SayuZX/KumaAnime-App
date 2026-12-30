@@ -304,6 +304,8 @@ class _NChatForwardSheetState extends State<NChatForwardSheet> {
               avatar: FluentAvatar(
                 name: target.name,
                 avatar: target.avatar,
+                userId: target.peerUid.isEmpty ? null : target.peerUid,
+                inChat: true,
                 size: AppSpacing.xxxl,
               ),
               label: ConstrainedBox(

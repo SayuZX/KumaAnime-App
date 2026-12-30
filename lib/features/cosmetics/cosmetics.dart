@@ -10,4 +10,5 @@ export 'services/cosmetic_cdn_service.dart';
 export 'widgets/nova_avatar_decoration.dart';
 export 'widgets/nova_cosmetic_preview.dart';
 export 'widgets/nova_nameplate.dart';
+export 'widgets/nova_profile_effect_layer.dart';
 export 'widgets/nova_profile_effect_overlay.dart';

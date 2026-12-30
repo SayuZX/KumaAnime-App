@@ -6,6 +6,7 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/profile/nova_default_avatar.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 
 Widget _host(Widget child, {bool reducedMotion = false, bool ticking = true}) =>
@@ -107,7 +108,7 @@ void main() {
       userId: uid,
       decorationId: 'ring',
     )));
-    expect(find.text('N'), findsOneWidget);
+    expect(find.byType(NovaDefaultAvatar), findsOneWidget);
     expect(tester.binding.transientCallbackCount, greaterThan(0));
     social.rememberUserProfile(uid, {
       'displayName': 'Nova',
@@ -116,7 +117,7 @@ void main() {
     });
     await tester.pump();
     expect(tester.binding.transientCallbackCount, 0);
-    expect(find.text('N'), findsOneWidget);
+    expect(find.byType(NovaDefaultAvatar), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

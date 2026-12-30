@@ -15,6 +15,8 @@ import 'package:kumaanime/core/ui/theme/app_colors.dart';
 import 'package:kumaanime/core/ui/feedback/shimmer.dart';
 import 'package:kumaanime/ui/models/widgets/profile/wraithAvatarDecoration.dart';
 import 'package:kumaanime/features/avatar_decoration/models/decoration_model.dart';
+import 'package:kumaanime/features/avatar_decoration/widgets/presence_indicator.dart';
+import 'package:kumaanime/features/cosmetics/animation/cosmetic_frame.dart';
 import 'package:kumaanime/features/cosmetics/controllers/decoration_controller.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_avatar_decoration.dart';
 
@@ -325,7 +327,6 @@ class _FluentAvatarState extends State<FluentAvatar>
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appColors;
     final name = _profile?.resolvedName ?? widget.name;
     final selected = _selection?.value;
     if (selected != null && selected != 'none') {
@@ -337,7 +338,6 @@ class _FluentAvatarState extends State<FluentAvatar>
         decorationId: selected,
         showPresence: widget.online,
         isOnline: widget.online,
-        ring: widget.ring,
         inChat: widget.inChat,
         onProfile: widget.onProfile,
       );
@@ -362,88 +362,75 @@ class _FluentAvatarState extends State<FluentAvatar>
       child: AvatarPhoto(
         imageUrl: _avatar,
         name: name,
+        account: widget.userId != null || widget.onProfile,
         size: coreSize,
-        ring: widget.ring,
+        ring: decorated || _drawFrame || widget.onProfile ? null : widget.ring,
       ),
     );
     return SizedBox.square(
       dimension: widget.size,
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_drawFrame)
-              IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _FrameEffectPainter(
-                      id: _frameId,
-                      animation: _controller,
-                      baseSize: coreSize,
-                    ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.expand,
+        children: [
+          if (_drawFrame)
+            IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _FrameEffectPainter(
+                    id: _frameId,
+                    animation: _controller,
+                    baseSize: coreSize,
                   ),
                 ),
               ),
-            if (_wraith)
-              WraithAvatarDecoration(
-                size: widget.size,
-                animated:
-                    !widget.inChat &&
-                    !_static &&
-                    !_decorationsController.preferences.reduceMotion &&
-                    !_decorationsController.preferences.batterySaver &&
-                    !AppAnimations.disabled(context),
-                child: photo,
-              )
-            else
-              photo,
-            if (_decorationUrl.isNotEmpty)
-              IgnorePointer(
-                child: RepaintBoundary(
-                  child: Image(
-                    image: ResizeImage.resizeIfNeeded(
-                      (widget.size * MediaQuery.devicePixelRatioOf(context))
-                          .ceil()
-                          .clamp(1, 1024),
-                      null,
-                      CachedNetworkImageProvider(_decorationUrl),
-                    ),
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+          if (_wraith)
+            WraithAvatarDecoration(
+              size: widget.size,
+              animated:
+                  !widget.inChat &&
+                  !_static &&
+                  !_decorationsController.preferences.reduceMotion &&
+                  !_decorationsController.preferences.batterySaver &&
+                  !AppAnimations.disabled(context),
+              child: photo,
+            )
+          else
+            photo,
+          if (_decorationUrl.isNotEmpty)
+            IgnorePointer(
+              child: RepaintBoundary(
+                child: Image(
+                  image: ResizeImage.resizeIfNeeded(
+                    (widget.size * MediaQuery.devicePixelRatioOf(context))
+                        .ceil()
+                        .clamp(1, 1024),
+                    null,
+                    CachedNetworkImageProvider(_decorationUrl),
                   ),
+                  fit: BoxFit.contain,
+                  frameBuilder: CosmeticFrame.avatarFrame,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
-              )
-            else if (_drawDecoration)
-              IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _DecorationEffectPainter(
-                      id: _decorationId,
-                      animation: _controller,
-                      baseSize: coreSize,
-                    ),
+              ),
+            )
+          else if (_drawDecoration)
+            IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _DecorationEffectPainter(
+                    id: _decorationId,
+                    animation: _controller,
+                    baseSize: coreSize,
                   ),
                 ),
               ),
-            if (widget.online)
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    width: widget.size * 0.24,
-                    height: widget.size * 0.24,
-                    decoration: BoxDecoration(
-                      color: palette.success,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: palette.background, width: 2),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+            ),
+          if (widget.online)
+            PresenceIndicator(size: widget.size, isOnline: true),
+        ],
       ),
     );
   }
@@ -640,8 +627,11 @@ class _DecorationEffectPainter extends CustomPainter {
         final pulse = 0.5 + 0.5 * sin(t * 2 * pi);
         final glowPaint = Paint()
           ..color = AppTokens.accent.withValues(alpha: 0.35 + 0.25 * pulse)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10 + 6 * pulse);
-        canvas.drawCircle(center, r + 2, glowPaint);
+          ..maskFilter = MaskFilter.blur(
+            BlurStyle.outer,
+            baseSize * (.06 + .04 * pulse),
+          );
+        canvas.drawCircle(center, r, glowPaint);
         break;
       case 'crown':
         final bounce = sin(t * 2 * pi) * baseSize * 0.025;

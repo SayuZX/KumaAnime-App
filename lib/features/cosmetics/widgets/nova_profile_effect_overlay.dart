@@ -7,6 +7,7 @@ import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../animation/cosmetic_art.dart';
 import '../providers/cosmetic_provider.dart';
+import 'nova_profile_effect_layer.dart';
 
 /// Wrap the viewport, not the scrollable's children. Changing selections never
 /// replaces the profile or triggers a second entrance for the same opening.
@@ -120,40 +121,29 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
         onPointerHover: observe ? _point : null,
         onPointerUp: observe ? _release : null,
         onPointerCancel: observe ? _release : null,
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: [
-            widget.child,
-            if (visible && (widget.keepFrame || !_suppressed))
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: RepaintBoundary(
-                    child: CosmeticProvider(
-                      id: id,
-                      builder: (context, item) {
-                        if (item == null ||
-                            item.slot != DecorationSlot.effect) {
-                          return const SizedBox.shrink();
-                        }
-                        return ClipRect(
-                          child: Opacity(
-                            opacity: widget.intensity,
-                            child: CosmeticArt(
-                              item: item,
-                              animate: !_suppressed,
-                              showStill: widget.keepFrame,
-                              playId: widget.playId,
-                              duration: duration,
-                              parallax: observe ? _parallax : null,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+        child: NovaProfileEffectLayer(
+          effect: !visible || (!widget.keepFrame && _suppressed)
+              ? null
+              : CosmeticProvider(
+                  id: id,
+                  builder: (context, item) {
+                    if (item == null || item.slot != DecorationSlot.effect) {
+                      return const SizedBox.shrink();
+                    }
+                    return Opacity(
+                      opacity: widget.intensity,
+                      child: CosmeticArt(
+                        item: item,
+                        animate: !_suppressed,
+                        showStill: widget.keepFrame,
+                        playId: widget.playId,
+                        duration: duration,
+                        parallax: observe ? _parallax : null,
+                      ),
+                    );
+                  },
                 ),
-              ),
-          ],
+          child: widget.child,
         ),
       ),
     );

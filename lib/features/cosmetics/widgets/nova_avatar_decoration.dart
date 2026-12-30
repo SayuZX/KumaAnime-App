@@ -4,17 +4,20 @@ import 'package:kumaanime/core/ui/animations/app_animations.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/core/ui/media/image_provider.dart';
+import 'package:kumaanime/features/profile/nova_default_avatar.dart';
 import 'package:kumaanime/core/ui/theme/app_colors.dart';
 import 'package:kumaanime/ui/models/widgets/profile/wraithAvatarDecoration.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../animation/cosmetic_art.dart';
+import '../animation/cosmetic_frame.dart';
 import '../providers/cosmetic_provider.dart';
 import '../controllers/decoration_controller.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../avatar_decoration/services/decoration_cache.dart';
 import '../../avatar_decoration/widgets/presence_indicator.dart';
+import 'nova_profile_effect_layer.dart';
 
 /// [size] is the complete canvas. The photo occupies the central 240 / 288.
 class NovaAvatarDecoration extends StatefulWidget {
@@ -181,7 +184,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       final photo = AvatarPhoto(
         imageUrl: widget.imageUrl ?? '',
         name: widget.name,
-        ring: widget.ring,
+        ring: decorated || widget.onProfile ? null : widget.ring,
         size: side,
       );
       Widget result = SizedBox.square(
@@ -254,6 +257,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
 
 Widget _still(DecorationModel item, bool thumbnail) => Image.asset(
   thumbnail ? item.thumbnailAsset : item.staticAsset,
+  frameBuilder: CosmeticFrame.avatarFrame,
   fit: BoxFit.contain,
   excludeFromSemantics: true,
   errorBuilder: (_, _, _) =>
@@ -266,9 +270,11 @@ class AvatarPhoto extends StatefulWidget {
     required this.imageUrl,
     required this.name,
     required this.size,
+    this.account = true,
     this.ring,
   });
   final String imageUrl, name;
+  final bool account;
   final double size;
   final Color? ring;
   @override
@@ -288,56 +294,62 @@ class _AvatarPhotoState extends State<AvatarPhoto> {
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
-    final value = widget.imageUrl;
-    final emoji =
-        _image == null &&
-        value.isNotEmpty &&
-        !value.startsWith('http') &&
-        !value.startsWith('data:');
     final size = widget.size;
-    Widget fallback() => Center(
-      child: Text(
-        emoji
-            ? value
-            : (widget.name.isEmpty
-                  ? '?'
-                  : widget.name.characters.first.toUpperCase()),
-        maxLines: 1,
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontSize: size * (emoji ? .5 : .4),
-          fontWeight: FontWeight.w700,
-          color: palette.accent,
+    Widget fallback() {
+      final value = widget.imageUrl.trim();
+      final emoji = value.isNotEmpty && value.characters.take(2).length == 1;
+      if (widget.account && !emoji) {
+        return NovaDefaultAvatar(size: size, clip: false);
+      }
+      return ColoredBox(
+        color: palette.isDark
+            ? palette.accentSoft
+            : palette.scheme.surfaceContainerHighest,
+        child: Center(
+          child: Text(
+            emoji
+                ? value
+                : (widget.name.isEmpty
+                      ? '?'
+                      : widget.name.characters.first.toUpperCase()),
+            maxLines: 1,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontSize: size * (emoji ? .5 : .4),
+              fontWeight: FontWeight.w700,
+              color: palette.accent,
+            ),
+          ),
         ),
-      ),
-    );
-    return RepaintBoundary(
-      child: ClipOval(
-        child: Container(
-          width: size,
-          height: size,
-          color: palette.isDark
-              ? palette.accentSoft
-              : palette.scheme.surfaceContainerHighest,
-          foregroundDecoration: widget.ring == null
-              ? null
-              : BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: widget.ring!, width: 2),
-                ),
-          child: _image == null
-              ? fallback()
-              : Image(
-                  image: ResizeImage.resizeIfNeeded(
-                    (size * MediaQuery.devicePixelRatioOf(context))
-                        .ceil()
-                        .clamp(1, 1024),
-                    null,
-                    _image!,
+      );
+    }
+    return NovaProfileEffectLayer.protect(
+      context,
+      RepaintBoundary(
+        child: ClipOval(
+          child: Container(
+            width: size,
+            height: size,
+            foregroundDecoration: widget.ring == null
+                ? null
+                : BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: widget.ring!, width: 2),
                   ),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => fallback(),
-                ),
+            child: _image == null
+                ? fallback()
+                : Image(
+                    image: ResizeImage.resizeIfNeeded(
+                      (size * MediaQuery.devicePixelRatioOf(context))
+                          .ceil()
+                          .clamp(1, 1024),
+                      null,
+                      _image!,
+                    ),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => fallback(),
+                  ),
+          ),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/social/imageCompressor.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,6 +24,25 @@ class ProfileImage {
   late final preview = 'data:$_type;base64,${base64Encode(bytes)}';
   ({String owner, Reference ref})? _stored;
   UploadTask? _task;
+ 
+  static Future<ProfileImage?> pick(
+    BuildContext context, {
+    required bool banner,
+  }) async {
+    if (!await NChatPermissionSheet.choosePhotos(context) || !context.mounted) {
+      return null;
+    }
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      requestFullMetadata: false,
+    );
+    if (file == null || !context.mounted) return null;
+    return Navigator.of(context).push<ProfileImage>(
+      MaterialPageRoute(
+        builder: (_) => ProfileCropPage(file: file, banner: banner),
+      ),
+    );
+  }
 
   Future<void> cancelUpload() async {
     try {
