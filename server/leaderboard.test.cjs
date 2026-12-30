@@ -198,9 +198,36 @@ test('account edits invalidate live ranks, but presence does not and hidden phot
   await edit({displayName: 'Summer reader', avatarUrl: 'other'});
   assert.notDeepEqual(await revision(), first);
   assert.equal((await read()).name, 'Summer reader');
-  await db.doc(`users/${uid}/nchatSettings/account`).set({values: {avatarPrivacy: 'nobody'}});
+  const settings = (revision, values) => commitData(db, {uid, firebase: {sign_in_provider: 'password'}}, {
+    writes: [{op: 'set', path: `users/${uid}/nchatSettings/account`, data: {version: 1, revision, values}}],
+  });
+  const beforePrivacy = await revision();
+  await settings(1, {avatarPrivacy: 'nobody'});
+  assert.notDeepEqual(await revision(), beforePrivacy);
   assert.equal((await read()).avatar, '');
   assert.equal((await read()).frame, '');
+  const hidden = await revision();
+  await settings(2, {swipeReply: false});
+  assert.deepEqual(await revision(), hidden);
+  await settings(3, {avatarPrivacy: 'selected', selected: ['observer']});
+  assert.notDeepEqual(await revision(), hidden);
+  assert.equal((await read()).avatar, 'other');
+  await settings(4, {neverAllow: ['observer']});
+  assert.equal(await read(), undefined);
+  await settings(5, {neverAllow: [], avatarPrivacy: 'friends'});
+  const {friendshipChange} = sdk('./lib/src/friends/callables.js');
+  const change = (owner, peer, action) => friendshipChange.run(request(owner, {peer, action}));
+  const beforeFriend = await revision();
+  await change(uid, 'observer', 'send');
+  await change('observer', uid, 'accept');
+  assert.notDeepEqual(await revision(), beforeFriend);
+  assert.equal((await read()).avatar, 'other');
+  const beforeBlock = await revision();
+  await change(uid, 'observer', 'block');
+  assert.notDeepEqual(await revision(), beforeBlock);
+  assert.equal(await read(), undefined);
+  await change(uid, 'observer', 'unblock');
+  assert.equal((await read()).avatar, '');
   await db.doc(`users/${uid}`).delete();
 });
 

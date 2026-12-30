@@ -10,6 +10,7 @@ for(const field of accountProfile.slice(1))flags.add(field);
 roomKeys.add('archivedAt');
 flags.add('contentReleaseNotifications');
 const personal = new Set(['alwaysAllow','neverAllow','selected']);
+const rankVisibility = new Set(['avatarPrivacy','achievementPrivacy','activityPrivacy','watchingPrivacy','worldPrivacy',...personal]);
 const swipe = new Set(['read','pin','archive','mute']);
 const choices = {
   presence:new Set(['online','away','busy','offline']),
@@ -98,6 +99,7 @@ async function settingsWrite(ctx,write){
     const conflicts=new Set(next.neverAllow);
     valid(!next.alwaysAllow?.some(id=>conflicts.has(id)));
     if(touched.some(key=>privacy.has(key)||personal.has(key)))ctx.socialChanged=true;
+    if(touched.some(key=>rankVisibility.has(key)))ctx.rankVisibilityChanged=true;
     if(touched.some(key=>accountProfile.includes(key))){
       const profile = await ctx.profile();
       ctx.chatPrefs = {...profile.nchatPrefs};
@@ -143,6 +145,8 @@ async function initializePrivacy(ctx, data, before) {
   ctx.chatPrefs = {...prefs, showOnline: false, showLastSeen: false, sendReadReceipts: false};
 }
 function projectSettings(ctx){
+  // Do not leave an already-open board showing a photograph until the next quest rollup.
+  if(ctx.rankVisibilityChanged)ctx.tx.set(ctx.db.doc('nchat_meta/rank_user'),{updatedAt:FieldValue.serverTimestamp()});
   if (ctx.initialPrivacy) {
     const {path, values} = ctx.initialPrivacy;
     ctx.tx.create(ctx.db.doc(path), {version: 1, revision: 1, values});

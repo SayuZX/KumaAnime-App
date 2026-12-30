@@ -41,10 +41,13 @@ export const friendshipChange = onCall(guarded, async (request) => {
   const myBlock = block(uid, peer);
   const quota = db.collection("friend_request_limits").doc(uid);
   await db.runTransaction(async (tx) => {
+    const refreshRanks = () => tx.set(db.doc("nchat_meta/rank_user"), {updatedAt: FieldValue.serverTimestamp()});
     const invalidate = (user: DocumentSnapshot) => {
       if (user.exists) tx.update(user.ref, {socialRevision: FieldValue.serverTimestamp()});
     };
     if (data.action === "unblock") {
+      if (!(await tx.get(myBlock)).exists) return;
+      refreshRanks();
       tx.delete(myBlock);
       return;
     }
@@ -53,6 +56,7 @@ export const friendshipChange = onCall(guarded, async (request) => {
       if (!target.exists) throw new HttpsError("not-found", "friend_unavailable");
       invalidate(sender);
       if (link.get("status") === "accepted") invalidate(target);
+      refreshRanks();
       tx.set(myBlock, {createdAt: FieldValue.serverTimestamp()});
       tx.delete(mine);
       tx.delete(theirs);
@@ -63,6 +67,7 @@ export const friendshipChange = onCall(guarded, async (request) => {
     if (op === "delete") {
       if (a.get("status") === "accepted") {
         const [sender, target] = await tx.getAll(users.doc(uid), users.doc(peer));
+        refreshRanks();
         invalidate(sender);
         invalidate(target);
       }
@@ -78,6 +83,7 @@ export const friendshipChange = onCall(guarded, async (request) => {
       enqueueNotification(tx, theirs);
       tx.set(quota, {sends: recordSend(limit.get("sends"), peer, Date.now())});
     } else {
+      refreshRanks();
       invalidate(sender);
       invalidate(target);
     }
