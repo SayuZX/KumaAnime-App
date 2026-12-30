@@ -229,6 +229,7 @@ void main() {
       addTearDown(linked.dispose);
       await tester.pumpWidget(
         MaterialApp(
+          debugShowCheckedModeBanner: false,
           theme: AppTheme.build(appTheme),
           locale: const Locale('en'),
           supportedLocales: AppLocalizations.supportedLocales,
