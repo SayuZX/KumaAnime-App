@@ -70,13 +70,13 @@ async function destinations(dns, recipientDomain, ownAddress) {
   return hosts.flat();
 }
 
-function mailer(probe, deliver) {
+function mailer(probe, deliver, {readyMs = 900_000, timeoutMs = 9000} = {}) {
   let pending, validUntil = 0, available = false, inFlight = 0;
   function verify() {
     if (Date.now() < validUntil) return Promise.resolve(available);
     return pending ??= probe().catch(() => false).then(ok => {
       available = ok;
-      validUntil = Date.now() + (ok ? 900_000 : 60_000);
+      validUntil = Date.now() + (ok ? readyMs : 60_000);
       pending = null;
       return ok;
     });
@@ -85,7 +85,14 @@ function mailer(probe, deliver) {
     if (!mailbox(email) || inFlight >= 4) throw new Error('delivery_unavailable');
     inFlight++;
     try {
-      await deliver(email, message, id, AbortSignal.timeout(9000));
+      const remaining = await deliver(email, message, id, AbortSignal.timeout(timeoutMs));
+      if (remaining === 0) {
+        available = false;
+        validUntil = Date.now() + 60_000;
+      }
+    } catch (error) {
+      validUntil = 0;
+      throw error;
     } finally {
       inFlight--;
     }
@@ -201,6 +208,10 @@ function registrationConfig() {
   const secret = env.NOVA_REGISTRATION_SECRET;
   if (!provider) return {secret, mailer: null};
   try {
+    if (provider === 'apps-script') {
+      installed = require('./apps-script-mail.cjs').appsScriptConfig(env.CREDENTIALS_DIRECTORY, mailbox, mailer);
+      return installed;
+    }
     if (provider === 'cloudflare') {
       installed = require('./cloudflare-mail.cjs').cloudflareConfig(env.CREDENTIALS_DIRECTORY, mailbox, mailer);
       return installed;

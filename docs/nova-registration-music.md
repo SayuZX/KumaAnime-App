@@ -22,7 +22,20 @@ Aktifkan [YouTube Data API v3](https://developers.google.com/youtube/v3/getting-
 
 Username otomatis tidak membuktikan bahwa seseorang sudah menyelesaikan profil atau menyetujui kebijakan. Pengguna Nova yang sudah masuk memakai UID yang sama. Akun lama dengan username dan versi persetujuan yang sah tidak diminta mengulang onboarding. Registrasi baru menautkan email ke UID tamu, bukan membuat identitas kedua. Status privat `nchatSetup` memungkinkan pemulihan dari langkah terakhir. Hanya alamat dan batas waktu pengiriman ulang yang disimpan di penyimpanan aman perangkat; kode, bukti dan kata sandi tidak masuk draft.
 
-Pengiriman berjalan di VPS Nova tanpa akun email, API pengiriman, atau relay. Gateway menyerahkan pesan bertanda tangan DKIM langsung ke MX penerima melalui protokol antarserver pada TCP 25 keluar, dengan STARTTLS wajib. Tidak ada port masuk baru. Pasang modul `server/registration*.cjs` selain tes, akses profil dan aturan privasi bersama gateway. Pasang dependensi kandidat rilis dengan `npm --prefix server ci --omit=dev --ignore-scripts`.
+Firebase Authentication tetap mengelola identitas. Gateway Nova membuat dan memverifikasi tantangan; pilih satu pengirim sesuai infrastruktur. Pasang modul produksi `server/registration*.cjs`, `server/transactional-email.cjs`, modul pengirim, akses profil dan aturan privasi bersama gateway. Pasang dependensi kandidat rilis dengan `npm --prefix server ci --omit=dev --ignore-scripts`.
+
+### Lighthouse: pengiriman umum lewat Google Apps Script
+
+Gunakan `NOVA_MAIL_PROVIDER=apps-script` dan HTTPS keluar. Alamat pengirim adalah akun Google pemilik deployment, dengan nama tampilan Nova. Penerima tidak harus terdaftar di Cloudflare. [Kuota MailApp](https://developers.google.com/apps-script/guides/services/quotas) berlaku untuk seluruh pengiriman akun, termasuk kirim ulang OTP, pemulihan dan pemberitahuan keamanan. Bila kuota habis, jalur registrasi tidak siap sampai Google memulihkannya. Jangan alihkan otomatis ke penyedia lain.
+
+1. Tambahkan `tools/nova_mail.gs` ke proyek Apps Script yang dipilih. Di awal `doPost(event)` yang sudah ada, sebelum dispatcher lama, tambahkan `if (event && event.parameter && event.parameter.nova_mail === 'v1') return novaMail_(event);`. Pertahankan file dan rute lain. Tambahkan cakupan `https://www.googleapis.com/auth/script.send_mail` ke `oauthScopes` tanpa menghapus izin yang sudah dipakai. Jalankan `novaMailQuota` dari editor sebagai pemilik proyek untuk mengotorisasi pengiriman tanpa mengirim email.
+2. Buat kunci acak khusus 32 byte, dalam format 64 karakter heksadesimal huruf kecil. Pasang sebagai properti skrip `NOVA_MAIL_HMAC_V1`. Buat deployment web baru yang dijalankan sebagai pemilik dan menerima permintaan HTTPS tanpa login interaktif. Hanya permintaan bertanda tangan yang diterima oleh rute mail. Jangan mengubah versi deployment layanan lain.
+3. Simpan ID deployment (bukan ID proyek atau URL) dan kunci yang sama dalam `/etc/nova-nchat/apps-script-mail.json` dengan field `deployment` dan `key`. Izin `root:root 0600`. Pasang `server/apps-script-mail.cjs` dan `LoadCredential=apps-script-mail.json:/etc/nova-nchat/apps-script-mail.json` di layanan. Pertahankan `LoadCredential=registration.json:/etc/nova-nchat/registration.json` agar rahasia verifikasi tidak berubah. Jangan memasukkan kunci ke kode, aplikasi, log, atau argumen proses.
+4. Periksa `GET /nova-api/nchat/v2/registration` untuk `ready: true, protocol: 1`. Pemeriksaan hanya membaca kuota, dengan cache satu menit. Konfirmasi pengiriman lewat kotak masuk uji yang disetujui. Respons Google yang tidak pasti tidak memicu pengiriman ulang.
+
+### Server dengan TCP 25 keluar
+
+Mode `direct` menyerahkan pesan bertanda tangan DKIM langsung ke MX penerima dengan STARTTLS wajib. Tidak ada port masuk baru.
 
 Untuk instalasi baru, jalankan `node tool/updates/configure-registration.cjs init /etc/nova-nchat/registration.json mail.nova.axiomcreative.xyz "$NOVA_PUBLIC_IPV4"` sebagai root di VPS. Perintah membuat identitas baru dengan izin `0600` dan tidak menimpa file lama. Untuk melihat kembali hanya record DNS publik, gunakan `node tool/updates/configure-registration.cjs dns /etc/nova-nchat/registration.json`. Jangan menyalin file identitas ke aplikasi, repositori atau log.
 
