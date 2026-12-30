@@ -1,32 +1,37 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:image_picker/image_picker.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
-import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/music/services/playlist_view.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/musicAmbient.dart';
 import 'package:kumaanime/ui/pages/music/musicErrors.dart';
 import 'package:kumaanime/ui/pages/music/musicSheets.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
-part 'musicShelfRail.dart';
+part '../../../features/music/widgets/playlist_actions.dart';
 part '../../../features/music/widgets/playlist_editor.dart';
+part 'musicShelfRail.dart';
 
 class MusicArtistPage extends StatefulWidget {
   const MusicArtistPage({
     super.key,
     required this.artistId,
     required this.artistName,
-    this.source = MusicSourceType.youtube,
     this.thumbnail = '',
     this.artworkTag,
   });
 
   final String artistId;
   final String artistName;
-  final MusicSourceType source;
   final String thumbnail;
   final Object? artworkTag;
 
@@ -37,15 +42,12 @@ class MusicArtistPage extends StatefulWidget {
 class _MusicArtistPageState extends State<MusicArtistPage> {
   late Future<MusicArtist?> _artist = _load();
 
-  Future<MusicArtist?> _load() =>
-      context.read<MusicController>().repository.fetchArtist(
-        widget.artistId,
-        fallbackName: widget.artistName,
-        source: widget.source,
-      );
+  Future<MusicArtist?> _load() => context
+      .read<MusicController>()
+      .repository
+      .fetchArtist(widget.artistId, fallbackName: widget.artistName);
 
   List<MusicTrack> _savedTracks(MusicController music) {
-    final youtube = widget.source == MusicSourceType.youtube;
     final artist = widget.artistName.trim().toLowerCase();
     final seen = <String>{};
     return [
@@ -53,7 +55,7 @@ class _MusicArtistPageState extends State<MusicArtistPage> {
           in music.favorites
               .followedBy(music.history)
               .followedBy(music.playlists.values.expand((tracks) => tracks)))
-        if (track.isYouTube == youtube &&
+        if (track.isYouTube &&
             (widget.artistId.isNotEmpty && track.artistId != null
                 ? track.artistId == widget.artistId
                 : track.artist.trim().toLowerCase() == artist) &&
@@ -80,9 +82,7 @@ class _MusicArtistPageState extends State<MusicArtistPage> {
         final related = artist?.relatedArtists ?? const <MusicArtist>[];
         return _MusicDetail(
           title: artist?.name ?? widget.artistName,
-          subtitle: widget.source == MusicSourceType.audius
-              ? 'Audius'
-              : artist?.subscribers,
+          subtitle: artist?.subscribers,
           artworkTag: widget.artworkTag,
           thumbnail: artist != null && artist.thumbnail.isNotEmpty
               ? artist.thumbnail
@@ -120,7 +120,10 @@ class MusicCollectionPage extends StatefulWidget {
     required this.initialTitle,
     this.initialSubtitle,
     this.initialThumbnail = '',
+    this.initialCount,
     this.artworkTag,
+    this.accountBack,
+    this.accountActions = const [],
   });
 
   final String? browseId;
@@ -129,6 +132,9 @@ class MusicCollectionPage extends StatefulWidget {
   final String initialTitle;
   final String? initialSubtitle;
   final String initialThumbnail;
+  final int? initialCount;
+  final VoidCallback? accountBack;
+  final List<Widget> accountActions;
   final Object? artworkTag;
 
   @override
@@ -136,86 +142,53 @@ class MusicCollectionPage extends StatefulWidget {
 }
 
 class _MusicCollectionPageState extends State<MusicCollectionPage> {
-  late String _title = widget.localPlaylistName ?? widget.initialTitle;
-  bool _editing = false;
+  String get _title => widget.localPlaylistName ?? widget.initialTitle;
   late Future<MusicAlbum?> _album = _load();
 
-  Future<MusicAlbum?> _load() => context
+  Future<MusicAlbum?> _load({bool refresh = false}) => context
       .read<MusicController>()
       .repository
-      .fetchAlbumOrPlaylist(widget.browseId ?? '');
+      .fetchAlbumOrPlaylist(widget.browseId!, refresh: refresh);
 
   @override
   Widget build(BuildContext context) {
     if (widget.localPlaylistName != null) {
-      final music = context.read<MusicController>();
-      context.select((MusicController m) => m.playlistsRevision);
-      final tracks = music.playlists[_title] ?? const <MusicTrack>[];
-      final loc = AppLocalizations.of(context);
-      return _MusicDetail(
-        title: _title,
-        local: true,
-        tracks: tracks,
-        editing: _editing,
-        artworkTag: widget.artworkTag,
-        actions: [
-          if (_editing || tracks.isNotEmpty)
-            AppIconButton(
-              icon: _editing ? Icons.done_rounded : Icons.edit_note_rounded,
-              tooltip: _editing ? loc.sheetDone : loc.msgEdit,
-              isSelected: _editing,
-              onPressed: () => setState(() => _editing = !_editing),
-            ),
-          AppIconButton(
-            tooltip: loc.musicPlaylistRename,
-            icon: AppIcons.edit02,
-            onPressed: () async {
-              final next = await showCreatePlaylistDialog(
-                context,
-                music,
-                rename: _title,
-              );
-              if (!context.mounted || next == null) return;
-              music.renamePlaylist(_title, next);
-              setState(() => _title = next);
-            },
-          ),
-          AppIconButton(
-            tooltip: loc.dlDelete,
-            icon: AppIcons.delete02,
-            color: context.appColors.danger,
-            onPressed: () async {
-              final confirmed = await AppDialog.confirm(
-                context,
-                title: loc.musicPlaylistDelete,
-                body: _title,
-                confirmLabel: loc.dlDelete,
-                danger: true,
-              );
-              if (!context.mounted || !confirmed) return;
-              context.read<MusicController>().deletePlaylist(_title);
-              Navigator.of(context).pop();
-            },
-          ),
-        ],
-      );
+      return _LocalPlaylist(name: _title, artworkTag: widget.artworkTag);
     }
-    if (widget.initialTracks.isNotEmpty) {
+    if (widget.initialTracks.isNotEmpty || widget.browseId == null) {
       return _MusicDetail(
         title: _title,
         subtitle: widget.initialSubtitle,
+        thumbnail: widget.initialThumbnail,
+        total: widget.initialCount,
         tracks: widget.initialTracks,
-        collage: true,
+        collage: widget.accountBack == null,
         artworkTag: widget.artworkTag,
+        accountBack: widget.accountBack,
+        actions: widget.accountActions,
       );
     }
     return FutureBuilder<MusicAlbum?>(
       future: _album,
       builder: (context, snapshot) {
-        final album = snapshot.data;
+        final album = snapshot.connectionState == ConnectionState.done
+            ? snapshot.data
+            : null;
         return _MusicDetail(
           title: album != null && album.title.isNotEmpty ? album.title : _title,
-          subtitle: album?.subtitle ?? widget.initialSubtitle ?? album?.artist,
+          subtitle: album != null && album.artist.isNotEmpty
+              ? album.artist
+              : album?.subtitle ?? widget.initialSubtitle,
+          total: album?.trackCount ?? widget.initialCount,
+          actions: [
+            if (snapshot.connectionState == ConnectionState.done)
+              AppIconButton(
+                tooltip: AppLocalizations.of(context).plRefresh,
+                icon: AppIcons.refresh,
+                onPressed: () =>
+                    setState(() => _album = _load(refresh: true)..ignore()),
+              ),
+          ],
           thumbnail: album != null && album.thumbnail.isNotEmpty
               ? album.thumbnail
               : widget.initialThumbnail,
@@ -224,7 +197,7 @@ class _MusicCollectionPageState extends State<MusicCollectionPage> {
           loading: snapshot.connectionState != ConnectionState.done,
           error: snapshot.error,
           retry: () => setState(() {
-            _album = _load()..ignore();
+            _album = _load(refresh: true)..ignore();
           }),
         );
       },
@@ -243,6 +216,10 @@ class _MusicDetail extends StatelessWidget {
     this.savedArtistTracks = false,
     this.local = false,
     this.editing = false,
+    this.total,
+    this.accountBack,
+    this.controls,
+    this.view,
     this.collage = false,
     this.loading = false,
     this.error,
@@ -260,6 +237,10 @@ class _MusicDetail extends StatelessWidget {
   final bool savedArtistTracks;
   final bool local;
   final bool editing;
+  final int? total;
+  final VoidCallback? accountBack;
+  final Widget? controls;
+  final PlaylistView? view;
   final bool collage;
   final bool loading;
   final Object? error;
@@ -281,9 +262,15 @@ class _MusicDetail extends StatelessWidget {
         : artist
         ? 144.0
         : (size.width * .46).clamp(140.0, 196.0);
-    final byline =
-        subtitle ??
-        (tracks.firstOrNull?.isAudius == true ? 'Audius' : 'YouTube');
+    final byline = [
+      if (subtitle != null && subtitle!.isNotEmpty && subtitle != 'YouTube')
+        subtitle!,
+      'YouTube',
+    ].join(' · ');
+    final shown = view?.tracks ?? tracks;
+    final playable = shown.every((track) => track.isYouTube)
+        ? shown
+        : shown.where((track) => track.isYouTube).toList(growable: false);
     final seconds = tracks.fold<int>(
       0,
       (total, track) => total + track.seconds,
@@ -296,9 +283,25 @@ class _MusicDetail extends StatelessWidget {
             if (hours > 0) loc.musicHoursShort(hours),
             if (minutes > 0) loc.musicMinutesShort(minutes),
           ].join(' ');
-    final songCount = loc.musicSongCount(tracks.length);
-    final artwork = local || collage
-        ? PlaylistCollageCover(name: title, tracks: tracks, size: side)
+    final songCount = loc.musicSongCount(total ?? tracks.length);
+    final cover = local ? music.playlistDetails.cover(title) : null;
+    Widget collageCover() =>
+        PlaylistCollageCover(name: title, tracks: tracks, size: side);
+    final artwork = accountBack != null
+        ? MusicAccountCover(url: thumbnail, size: side)
+        : cover != null
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            child: Image.file(
+              File(cover),
+              width: side,
+              height: side,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => collageCover(),
+            ),
+          )
+        : local || collage
+        ? collageCover()
         : FluentPoster(
             url: thumbnail,
             width: side,
@@ -313,10 +316,12 @@ class _MusicDetail extends StatelessWidget {
             ? loc.musicPlaylists
             : loc.musicCollections,
         actions: actions,
+        onBack: accountBack,
       ),
       body: SafeArea(
         top: false,
         child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
@@ -358,13 +363,19 @@ class _MusicDetail extends StatelessWidget {
                         style: type.bodySub,
                         textAlign: TextAlign.center,
                       ),
-                    if (tracks.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                    if (tracks.isNotEmpty || total != null) ...[
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
-                        '$songCount${seconds > 0 && tracks.every((t) => t.seconds > 0) ? ' · $duration' : ''}',
+                        '$songCount${seconds > 0 && (total == null || total == tracks.length) && tracks.every((t) => t.seconds > 0) ? ' · $duration' : ''}',
                         style: type.caption,
                         textAlign: TextAlign.center,
                       ),
+                      if (!loading && total != null && total! > tracks.length)
+                        Text(
+                          loc.plPlayableOnly,
+                          style: type.caption,
+                          textAlign: TextAlign.center,
+                        ),
                     ],
                     if (local)
                       TextButton.icon(
@@ -372,13 +383,13 @@ class _MusicDetail extends StatelessWidget {
                         label: Text(loc.musicAddTracks),
                         onPressed: () => _addSongs(context, music, title),
                       ),
-                    if (!editing && tracks.isNotEmpty) ...[
+                    if (!editing && playable.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.sm),
                       LayoutBuilder(
                         builder: (context, bounds) {
                           final save = !local && !artist;
                           final stacked =
-                              bounds.maxWidth - (save ? 56 : 0) <
+                              bounds.maxWidth - (save ? 112 : 56) <
                               MediaQuery.textScalerOf(context).scale(14) * 18;
                           final shuffle = FilledButton.tonalIcon(
                             style: FilledButton.styleFrom(
@@ -397,7 +408,7 @@ class _MusicDetail extends StatelessWidget {
                               textAlign: TextAlign.center,
                             ),
                             onPressed: () =>
-                                music.playCollection(tracks, shuffled: true),
+                                music.playCollection(playable, shuffled: true),
                           );
                           return Row(
                             spacing: AppSpacing.sm,
@@ -409,31 +420,41 @@ class _MusicDetail extends StatelessWidget {
                                         CrossAxisAlignment.stretch,
                                     spacing: AppSpacing.sm,
                                     children: [
-                                      _CollectionPlay(tracks),
+                                      _CollectionPlay(playable),
                                       shuffle,
                                     ],
                                   ),
                                 )
                               else ...[
-                                Expanded(child: _CollectionPlay(tracks)),
+                                Expanded(child: _CollectionPlay(playable)),
                                 Expanded(child: shuffle),
                               ],
+                              AppIconButton(
+                                backgroundColor: context.appColors.layer,
+                                tooltip: loc.plAddAll,
+                                icon: Icons.playlist_add_rounded,
+                                onPressed: () async {
+                                  await music.appendAll(playable);
+                                  if (context.mounted)
+                                    AppNotification.success(loc.musicEnqueue);
+                                },
+                              ),
                               if (save)
                                 AppIconButton(
                                   backgroundColor: context.appColors.layer,
-                                  tooltip: loc.accountSave,
+                                  tooltip: loc.plSaveLocal,
                                   icon: NovaIcons.add,
                                   onPressed: () async {
                                     final name = await showCreatePlaylistDialog(
                                       context,
                                       music,
-                                      initialValue: title.characters
-                                          .take(60)
-                                          .toString(),
+                                      initialValue: accountBack == null
+                                          ? title.characters.take(60).toString()
+                                          : '',
                                     );
                                     if (!context.mounted || name == null)
                                       return;
-                                    music.createPlaylist(name, tracks);
+                                    music.createPlaylist(name, shown);
                                     AppNotification.success(
                                       '${loc.musicPlaylists} · $name',
                                     );
@@ -444,6 +465,7 @@ class _MusicDetail extends StatelessWidget {
                         },
                       ),
                     ],
+                    if (controls != null) controls!,
                   ],
                 ),
               ),
@@ -466,7 +488,7 @@ class _MusicDetail extends StatelessWidget {
                   ),
                 ),
               )
-            else if (error != null || (tracks.isEmpty && shelves.isEmpty))
+            else if (error != null || (shown.isEmpty && shelves.isEmpty))
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -477,14 +499,16 @@ class _MusicDetail extends StatelessWidget {
                     message: error != null
                         ? musicErrorMessage(loc, error)
                         : local
-                        ? (loc.musicEmptyPlaylist)
+                        ? (tracks.isEmpty
+                              ? loc.musicEmptyPlaylist
+                              : loc.plNoMatches)
                         : loc.musicEmpty,
                     actionLabel: retry == null ? null : loc.retry,
                     onAction: retry,
                   ),
                 ),
               ),
-            if (!loading && (tracks.isNotEmpty || shelves.isNotEmpty)) ...[
+            if (!loading && (shown.isNotEmpty || shelves.isNotEmpty)) ...[
               if (artist && tracks.isNotEmpty)
                 SliverToBoxAdapter(
                   child: AppSectionHeading(
@@ -499,13 +523,13 @@ class _MusicDetail extends StatelessWidget {
                 sliver: editing
                     ? _PlaylistEditor(name: title, tracks: tracks)
                     : SliverList.builder(
-                        itemCount: tracks.length,
+                        itemCount: shown.length,
                         itemBuilder: (context, i) => MusicTrackRow(
-                          tracks[i],
+                          shown[i],
                           playlistName: local ? title : null,
-                          playlistIndex: local ? i : null,
+                          playlistIndex: local ? view!.originalIndex(i) : null,
                           indexLabel: artist ? null : '${i + 1}',
-                          onTap: () => music.start(tracks, i),
+                          onTap: () => music.start(shown, i),
                         ),
                       ),
               ),
@@ -531,12 +555,10 @@ class _CollectionPlay extends StatelessWidget {
     final colors = context.appColors;
     final loc = AppLocalizations.of(context);
     final music = context.read<MusicController>();
-    final (playing, loading, index, _, shuffled) = context.select(
-      (MusicController m) =>
-          (m.playing, m.loading, m.index, m.queueRevision, m.shuffle),
+    final (playing, loading, index, _) = context.select(
+      (MusicController m) => (m.playing, m.loading, m.index, m.queueRevision),
     );
     final current =
-        !shuffled &&
         index >= 0 &&
         index < tracks.length &&
         music.queue.length >= tracks.length &&

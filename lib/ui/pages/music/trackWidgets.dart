@@ -1,57 +1,16 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/music/catalog.dart';
-import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
-import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
 import 'package:kumaanime/ui/pages/music/musicSheets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 String musicTime(int seconds) =>
     '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-
-class MusicSourcePicker extends StatelessWidget {
-  const MusicSourcePicker({
-    super.key,
-    required this.source,
-    required this.onChanged,
-  });
-  final MusicSourceType source;
-  final ValueChanged<MusicSourceType> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    return PopupMenuButton<MusicSourceType>(
-      tooltip: loc.musicSourcePicker,
-      initialValue: source,
-      style: IconButton.styleFrom(
-        minimumSize: const Size.square(AppSpacing.touchTarget),
-        visualDensity: VisualDensity.standard,
-      ),
-      icon: AppIcon(
-        source == MusicSourceType.audius
-            ? Icons.graphic_eq_rounded
-            : Icons.smart_display_outlined,
-        size: AppIconSize.md,
-        color: context.appColors.text,
-      ),
-      onSelected: onChanged,
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: MusicSourceType.youtube,
-          child: Text(loc.musicYoutubeVideo),
-        ),
-        PopupMenuItem(
-          value: MusicSourceType.audius,
-          child: const Text('Audius audio'),
-        ),
-      ],
-    );
-  }
-}
 
 class TrackCover extends StatelessWidget {
   const TrackCover(this.track, {super.key, required this.size, this.radius});
@@ -68,7 +27,7 @@ class TrackCover extends StatelessWidget {
             : size > 64
             ? AppRadius.lg
             : AppRadius.md);
-    if (track.art.isNotEmpty) {
+    if (track.isYouTube && track.art.isNotEmpty) {
       return FluentPoster(
         url: track.art,
         width: size,
@@ -125,6 +84,13 @@ class TrackFavorite extends StatelessWidget {
 }
 
 Future<void> openTrackSource(BuildContext context, MusicTrack track) async {
+  if (!track.isYouTube) {
+    return chooseMusicReplacement(
+      context,
+      context.read<MusicController>(),
+      track,
+    );
+  }
   try {
     if (await launchUrl(track.source, mode: LaunchMode.externalApplication)) {
       return;
@@ -190,13 +156,7 @@ class MusicTrackRow extends StatelessWidget {
     final (active, playing, loading, failed, seconds) = context.select(
       (MusicController m) =>
           m.current?.id == track.id && m.current?.provider == track.provider
-          ? (
-              true,
-              m.playing,
-              m.loading,
-              m.failed,
-              track.isYouTube ? track.seconds : m.duration ~/ 1000,
-            )
+          ? (true, m.playing, m.loading, m.failed, track.seconds)
           : (false, false, false, false, track.seconds),
     );
     final loc = AppLocalizations.of(context);
@@ -204,19 +164,24 @@ class MusicTrackRow extends StatelessWidget {
       transparentSurface: true,
       selectedColor: context.appColors.accentSoft,
       borderRadius: BorderRadius.circular(AppRadius.sm),
-      onTap: onTap,
-      onLongPress: track.isYouTube
-          ? null
-          : () => showTrackContextSheet(
+      onTap: track.isYouTube
+          ? onTap
+          : () => chooseMusicReplacement(
               context,
               context.read<MusicController>(),
               track,
-              playlistName: playlistName,
-              playlistIndex: playlistIndex,
             ),
+      onLongPress: () => showTrackContextSheet(
+        context,
+        context.read<MusicController>(),
+        track,
+        playlistName: playlistName,
+        playlistIndex: playlistIndex,
+      ),
       selected: active,
-      semanticsLabel:
-          '${active ? loc.musicNow : loc.musicPlay} · ${track.title}',
+      semanticsLabel: !track.isYouTube
+          ? '${loc.plUnavailable} · ${track.title} · ${loc.plReplace}'
+          : '${active ? loc.musicNow : loc.musicPlay} · ${track.title}',
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.itemTight),
       child: Row(
         children: [
@@ -249,9 +214,7 @@ class MusicTrackRow extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(2),
                       child: AppIcon(
-                        track.isYouTube
-                            ? AppIcons.audioWave01
-                            : failed
+                        failed
                             ? Icons.refresh_rounded
                             : loading
                             ? Icons.hourglass_top_rounded
@@ -279,7 +242,9 @@ class MusicTrackRow extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  seconds > 0
+                  !track.isYouTube
+                      ? '${loc.plUnavailable} · ${track.artist}'
+                      : seconds > 0
                       ? '${track.artist} · ${musicTime(seconds)}'
                       : track.artist,
                   style: context.appColors.typography.caption,
@@ -292,7 +257,17 @@ class MusicTrackRow extends StatelessWidget {
           if (trailing != null)
             trailing!
           else ...[
-            if (track.isYouTube || MediaQuery.sizeOf(context).width >= 350)
+            if (!track.isYouTube)
+              AppIconButton(
+                icon: Icons.find_replace_rounded,
+                tooltip: loc.plReplace,
+                onPressed: () => chooseMusicReplacement(
+                  context,
+                  context.read<MusicController>(),
+                  track,
+                ),
+              )
+            else if (MediaQuery.sizeOf(context).width >= 350)
               TrackFavorite(track),
             TrackMenu(
               track,

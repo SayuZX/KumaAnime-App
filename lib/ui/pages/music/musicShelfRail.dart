@@ -31,14 +31,13 @@ class MusicShelfRail extends StatelessWidget {
     final side = artists ? 104.0 : (width * .365).clamp(120.0, 156.0);
     final video = !albums && !artists && shelf.tracks.every((t) => t.isYouTube);
     final artHeight = video ? (side * 9 / 16).clamp(70.0, side) : side;
-    final loc = shelf.kind == null ? null : AppLocalizations.of(context);
+    final loc = AppLocalizations.of(context);
     return AppRail(
       title: switch (shelf.kind) {
-        MusicShelfKind.related => loc!.musicMoreFrom(shelf.title),
-        MusicShelfKind.audius => '${loc!.musicTrend} · Audius',
+        MusicShelfKind.related => loc.musicMoreFrom(shelf.title),
         MusicShelfKind.soundtrack => 'Anime OST',
-        MusicShelfKind.indonesia => '${loc!.musicTrend} · Indonesia',
-        MusicShelfKind.japan => '${loc!.musicTrend} · ${loc.musicJapan}',
+        MusicShelfKind.indonesia => '${loc.musicTrend} · Indonesia',
+        MusicShelfKind.japan => '${loc.musicTrend} · ${loc.musicJapan}',
         null => shelf.title,
       },
       subtitle: shelf.subtitle,
@@ -52,7 +51,14 @@ class MusicShelfRail extends StatelessWidget {
           return _ShelfItem(
             title: album.tracks.isEmpty ? album.title : album.artist,
             subtitle: album.tracks.isEmpty
-                ? album.subtitle ?? album.artist
+                ? [
+                    if (album.artist.isNotEmpty)
+                      album.artist
+                    else if (album.subtitle != null)
+                      album.subtitle!,
+                    if (album.trackCount case final count?)
+                      loc.musicSongCount(count),
+                  ].join(' · ')
                 : null,
             alignStart: album.tracks.isNotEmpty,
             side: side,
@@ -76,9 +82,8 @@ class MusicShelfRail extends StatelessWidget {
                   initialTracks: album.tracks,
                   artworkTag: tag,
                   initialTitle: album.title,
-                  initialSubtitle: album.id.startsWith('audius:')
-                      ? '${album.artist} · Audius'
-                      : album.subtitle ?? album.artist,
+                  initialSubtitle: album.subtitle ?? album.artist,
+                  initialCount: album.trackCount,
                   initialThumbnail: album.thumbnail,
                 ),
               ),
@@ -118,7 +123,7 @@ class MusicShelfRail extends StatelessWidget {
         final music = context.read<MusicController>();
         return _ShelfItem(
           title: track.title,
-          subtitle: track.artist,
+          subtitle: track.isYouTube ? track.artist : loc.plUnavailable,
           side: side,
           titleStyle: title,
           captionStyle: caption,
@@ -130,7 +135,9 @@ class MusicShelfRail extends StatelessWidget {
                   radius: AppRadius.sm,
                 )
               : TrackCover(track, size: side, radius: AppRadius.sm),
-          onTap: () => music.start(shelf.tracks, index),
+          onTap: () => track.isYouTube
+              ? music.start(shelf.tracks, index)
+              : chooseMusicReplacement(context, music, track),
           onLongPress: () => showTrackContextSheet(context, music, track),
         );
       },

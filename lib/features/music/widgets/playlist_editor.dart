@@ -28,7 +28,15 @@ class _PlaylistEditor extends StatelessWidget {
               color: colors.danger,
               onPressed: () => music.removePlaylistTrack(name, index),
             ),
-            Expanded(child: _SongLabel(track)),
+            Expanded(
+              child: track.isYouTube
+                  ? _SongLabel(track)
+                  : InkWell(
+                      onTap: () =>
+                          chooseMusicReplacement(context, music, track),
+                      child: _SongLabel(track),
+                    ),
+            ),
             if (tracks.length > 1)
               ReorderableDragStartListener(
                 index: index,
@@ -63,14 +71,31 @@ Future<void> _addSongs(
   String name,
 ) => Navigator.of(context).push<void>(
   MaterialPageRoute(
-    builder: (_) =>
-        ChangeNotifierProvider.value(value: music, child: _SongPicker(name)),
+    builder: (_) => ChangeNotifierProvider.value(
+      value: music,
+      child: _SongPicker(name: name),
+    ),
+  ),
+);
+
+Future<void> chooseMusicReplacement(
+  BuildContext context,
+  MusicController music,
+  MusicTrack old,
+) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => ChangeNotifierProvider.value(
+      value: music,
+      child: _SongPicker(replace: old),
+    ),
   ),
 );
 
 class _SongPicker extends StatefulWidget {
-  const _SongPicker(this.name);
-  final String name;
+  const _SongPicker({this.name, this.replace})
+    : assert((name == null) != (replace == null));
+  final String? name;
+  final MusicTrack? replace;
 
   @override
   State<_SongPicker> createState() => _SongPickerState();
@@ -79,12 +104,33 @@ class _SongPicker extends StatefulWidget {
 class _SongPickerState extends State<_SongPicker> {
   late final _music = context.read<MusicController>();
   late final _library = _libraryTracks();
-  MusicSourceType _source = MusicSourceType.youtube;
+  final _input = TextEditingController();
+  final _selected = <String, MusicTrack>{};
+  final _remote = <String, MusicTrack>{};
   String _query = '';
-  Future<List<MusicTrack>>? _request;
+  String? _next;
+  Completer<void>? _request;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final old = widget.replace;
+    if (old != null) {
+      _input.text = '${old.title} ${old.artist}'.trim();
+      _search(_input.text);
+    }
+  }
+
+  @override
+  void dispose() {
+    _request?.complete();
+    _input.dispose();
+    super.dispose();
+  }
 
   List<MusicTrack> _libraryTracks() {
-    final seen = <(String, String)>{};
+    final seen = <String>{};
     return [
       for (final song
           in _music.favorites
@@ -95,54 +141,122 @@ class _SongPickerState extends State<_SongPicker> {
                     .where((entry) => entry.key != widget.name)
                     .expand((entry) => entry.value),
               ))
-        if (seen.add((song.provider, song.id))) song,
+        if (song.isYouTube && seen.add(song.id)) song,
     ];
   }
 
-  List<MusicTrack> _matches(String text) {
-    final terms = text.toLowerCase().split(RegExp(r'\s+'));
-    return _library
-        .where((track) {
-          final name = '${track.title} ${track.artist}'.toLowerCase();
-          return terms.every(name.contains);
-        })
-        .toList(growable: false);
-  }
-
-  void _search(String text, {MusicSourceType? source, bool retry = false}) {
+  Future<void> _search(
+    String text, {
+    bool retry = false,
+    bool more = false,
+  }) async {
     final query = text.trim();
-    if (!retry && query == _query && (source == null || source == _source))
-      return;
+    if (!retry && !more && _query == query) return;
+    _request?.complete();
+    final request = Completer<void>();
     setState(() {
       _query = query;
-      if (source != null) _source = source;
-      _request = query.isEmpty
-          ? null
-          : _music.repository.loadShelfTracks(
-              query,
-              source: _source,
-              refresh: retry,
-            );
-      _request?.ignore();
+      _error = null;
+      if (!more) {
+        _next = null;
+        _remote.clear();
+      }
+      _request = query.isEmpty ? null : request;
     });
+    if (query.isEmpty) return;
+    try {
+      final page = await _music.repository.searchAll(
+        query,
+        pageToken: _next,
+        refresh: retry,
+        abortTrigger: request.future,
+      );
+      if (request.isCompleted) return;
+      _next = page.nextPageToken;
+      for (final track in page.allTracks) {
+        if (track.isYouTube) _remote[track.id] = track;
+      }
+    } on Exception catch (error) {
+      if (!request.isCompleted) _error = error;
+    } finally {
+      if (!request.isCompleted) setState(() => _request = null);
+    }
+  }
+
+  void _finish() {
+    if (_selected.isNotEmpty) {
+      _music.addPlaylistTracks(
+        widget.name!,
+        _selected.values.toList(growable: false),
+      );
+    }
+    Navigator.pop(context);
+  }
+
+  Future<void> _replace(MusicTrack old, MusicTrack next) async {
+    final loc = AppLocalizations.of(context);
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.plReplaceQuestion,
+      body:
+          '${old.title} — ${old.artist}\n→ ${next.title} — ${next.artist} · YouTube\n\n${loc.plReplaceHint}',
+      confirmLabel: loc.plReplaceAction,
+    );
+    if (!mounted || !confirmed) return;
+    _music.replaceUnavailable(old, next);
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
+    final old = widget.replace;
     context.select((MusicController m) => m.playlistsRevision);
-    final selected = {
-      for (final track in _music.playlists[widget.name]!)
-        (track.provider, track.id),
+    final saved = {
+      for (final track in _music.playlists[widget.name] ?? const <MusicTrack>[])
+        if (track.isYouTube) track.id,
     };
+    final loading = _request != null;
+    final fallback = _query.isNotEmpty && _remote.isEmpty && !loading;
+    final songs = _query.isEmpty
+        ? _library
+        : fallback
+        ? PlaylistView(_library, query: _query).tracks
+        : _remote.values.toList(growable: false);
+    final hasMore = _next != null && _next!.isNotEmpty;
+    final canSelect =
+        old == null && songs.any((track) => !saved.contains(track.id));
+    final allSelected =
+        canSelect &&
+        songs.every(
+          (track) =>
+              saved.contains(track.id) || _selected.containsKey(track.id),
+        );
     return Scaffold(
       appBar: FluentAppBar(
-        title: widget.name,
+        title: widget.name ?? loc.plReplace,
+        subtitle: _selected.isEmpty
+            ? null
+            : loc.musicSongCount(_selected.length),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(loc.sheetDone),
-          ),
+          if (canSelect && songs.length > 1)
+            AppIconButton(
+              tooltip: allSelected ? loc.plClearSelection : loc.plSelectAll,
+              icon: allSelected
+                  ? Icons.deselect_rounded
+                  : Icons.select_all_rounded,
+              onPressed: () => setState(() {
+                for (final track in songs) {
+                  if (allSelected) {
+                    _selected.remove(track.id);
+                  } else if (!saved.contains(track.id)) {
+                    _selected[track.id] = track;
+                  }
+                }
+              }),
+            ),
+          if (old == null)
+            TextButton(onPressed: _finish, child: Text(loc.sheetDone)),
         ],
       ),
       body: SafeArea(
@@ -152,112 +266,122 @@ class _SongPickerState extends State<_SongPicker> {
             constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppSearchField(
-                        margin: const EdgeInsetsDirectional.only(
-                          start: AppSpacing.md,
-                        ),
-                        hint: loc.musicSearch,
-                        onChanged: _search,
-                        onSubmitted: _search,
-                      ),
-                    ),
-                    MusicSourcePicker(
-                      source: _source,
-                      onChanged: (source) => _search(_query, source: source),
-                    ),
-                  ],
+                AppSearchField(
+                  controller: _input,
+                  hint: loc.musicSearch,
+                  onChanged: _search,
+                  onSubmitted: _search,
                 ),
                 Expanded(
-                  child: FutureBuilder<List<MusicTrack>>(
-                    future: _request,
-                    builder: (context, snapshot) {
-                      if (_request != null &&
-                          snapshot.connectionState != ConnectionState.done) {
-                        return const Center(child: AppLoading());
-                      }
-                      final failed = _request != null && snapshot.hasError;
-                      final local =
-                          _request != null && (snapshot.data?.isEmpty ?? true);
-                      final songs = _request == null
-                          ? _library
-                          : local
-                          ? _matches(_query)
-                          : snapshot.requireData;
-                      if (songs.isEmpty) {
-                        return Center(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: CustomScrollView(
+                    key: ValueKey(_query),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      if (!loading &&
+                          (songs.isEmpty || fallback || _error != null))
+                        SliverPadding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          sliver: SliverToBoxAdapter(
                             child: NovaFeedback(
-                              icon: NovaIcons.music,
-                              error: failed,
-                              message: _request == null
-                                  ? (loc.musicFindForPlaylist)
-                                  : failed
-                                  ? musicErrorMessage(loc, snapshot.error)
-                                  : loc.musicEmpty,
-                              actionLabel: failed ? loc.retry : null,
-                              onAction: failed
-                                  ? () => _search(_query, retry: true)
+                              title: fallback && songs.isNotEmpty
+                                  ? loc.musicLocalLibrary
                                   : null,
+                              icon: fallback && songs.isNotEmpty
+                                  ? NovaIcons.library
+                                  : NovaIcons.music,
+                              compact: songs.isNotEmpty,
+                              error: _error != null,
+                              message: _error != null
+                                  ? musicErrorMessage(loc, _error)
+                                  : _query.isEmpty
+                                  ? loc.musicFindForPlaylist
+                                  : songs.isEmpty
+                                  ? loc.musicEmpty
+                                  : loc.musicAddLocalTracks,
+                              actionLabel: _error == null ? null : loc.retry,
+                              onAction: _error == null
+                                  ? null
+                                  : () => _search(
+                                      _query,
+                                      retry: true,
+                                      more: hasMore,
+                                    ),
                             ),
                           ),
-                        );
-                      }
-                      return ListView.builder(
-                        key: ValueKey((_query, _source)),
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        ),
+                      SliverPadding(
                         padding: const EdgeInsets.all(AppSpacing.md),
-                        itemCount: songs.length + (local ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (local && index == 0) {
-                            return NovaFeedback(
-                              title: loc.musicLocalLibrary,
-                              icon: NovaIcons.library,
-                              compact: true,
-                              error: failed,
-                              message: failed
-                                  ? musicErrorMessage(loc, snapshot.error)
-                                  : '',
-                              actionIcon: failed ? AppIcons.refresh : null,
-                              actionLabel: failed ? loc.retry : null,
-                              onAction: failed
-                                  ? () => _search(_query, retry: true)
-                                  : null,
+                        sliver: SliverList.builder(
+                          itemCount: songs.length,
+                          itemBuilder: (context, index) {
+                            final track = songs[index];
+                            final inList = saved.contains(track.id);
+                            final selected =
+                                inList || _selected.containsKey(track.id);
+                            void choose() {
+                              _music.preferences.feedback();
+                              if (old != null) {
+                                _replace(old, track);
+                              } else if (inList) {
+                                _music.editPlaylist(
+                                  widget.name!,
+                                  track,
+                                  remove: true,
+                                );
+                              } else {
+                                setState(() {
+                                  if (selected) {
+                                    _selected.remove(track.id);
+                                  } else {
+                                    _selected[track.id] = track;
+                                  }
+                                });
+                              }
+                            }
+
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: choose,
+                                    child: _SongLabel(track),
+                                  ),
+                                ),
+                                AppIconButton(
+                                  icon: old != null
+                                      ? Icons.find_replace_rounded
+                                      : selected
+                                      ? Icons.check_circle_rounded
+                                      : Icons.add_circle_outline_rounded,
+                                  tooltip: old != null
+                                      ? loc.plReplaceAction
+                                      : selected
+                                      ? loc.musicUnsave
+                                      : loc.musicAdd,
+                                  isSelected: selected,
+                                  color: selected
+                                      ? context.appColors.accent
+                                      : null,
+                                  onPressed: choose,
+                                ),
+                              ],
                             );
-                          }
-                          final track = songs[index - (local ? 1 : 0)];
-                          final saved = selected.contains((
-                            track.provider,
-                            track.id,
-                          ));
-                          return Row(
-                            children: [
-                              Expanded(child: _SongLabel(track)),
-                              AppIconButton(
-                                icon: saved
-                                    ? Icons.check_circle_rounded
-                                    : Icons.add_circle_outline_rounded,
-                                tooltip: saved ? loc.musicUnsave : loc.musicAdd,
-                                isSelected: saved,
-                                color: saved ? context.appColors.accent : null,
-                                onPressed: () {
-                                  _music.preferences.feedback();
-                                  _music.editPlaylist(
-                                    widget.name,
-                                    track,
-                                    remove: saved,
-                                  );
-                                },
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    },
+                          },
+                        ),
+                      ),
+                      if (loading)
+                        const SliverToBoxAdapter(
+                          child: Center(child: AppLoading()),
+                        )
+                      else if (hasMore && _error == null)
+                        SliverToBoxAdapter(
+                          child: TextButton(
+                            onPressed: () => _search(_query, more: true),
+                            child: Text(loc.loadMore),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -293,7 +417,9 @@ class _SongLabel extends StatelessWidget {
                   style: type.bodyStrong,
                 ),
                 Text(
-                  '${track.artist} · ${track.isYouTube ? 'YouTube' : 'Audius'}',
+                  track.isYouTube
+                      ? '${track.artist} · YouTube'
+                      : '${AppLocalizations.of(context).plUnavailable} · ${track.artist}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: type.caption,

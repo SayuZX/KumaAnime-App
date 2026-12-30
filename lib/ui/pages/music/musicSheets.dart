@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:io';
+
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
@@ -7,6 +8,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 Future<void> showSleepTimerSheet(BuildContext context, MusicController music) {
@@ -77,17 +79,18 @@ Future<void> showSleepTimerSheet(BuildContext context, MusicController music) {
                 );
               },
             ),
-            ListenableBuilder(
-              listenable: music.preferences,
-              builder: (_, _) => FluentSwitchTile(
-                title: id ? 'Redupkan suara' : 'Wind down',
-                description: id
-                    ? 'Turunkan volume sebelum berhenti.'
-                    : 'Lower the volume before stopping.',
-                value: music.preferences.windDown,
-                onChanged: (v) => music.preferences.windDown = v,
+            if (Platform.isAndroid)
+              ListenableBuilder(
+                listenable: music.preferences,
+                builder: (_, _) => FluentSwitchTile(
+                  title: id ? 'Redupkan suara' : 'Wind down',
+                  description: id
+                      ? 'Turunkan volume sebelum berhenti.'
+                      : 'Lower the volume before stopping.',
+                  value: music.preferences.windDown,
+                  onChanged: (v) => music.preferences.windDown = v,
+                ),
               ),
-            ),
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -299,11 +302,9 @@ Future<void> showTrackContextSheet(
   int? playlistIndex,
 }) {
   final liked = music.liked(track);
-  final queued =
-      track.isAudius &&
-      music.queue.any(
-        (item) => item.id == track.id && item.provider == track.provider,
-      );
+  final queued = music.queue.any(
+    (item) => item.id == track.id && item.provider == track.provider,
+  );
   final id = Localizations.localeOf(context).languageCode == 'id';
   final loc = AppLocalizations.of(context);
 
@@ -312,7 +313,6 @@ Future<void> showTrackContextSheet(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Track header
         Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg,
@@ -336,7 +336,9 @@ Future<void> showTrackContextSheet(
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      track.artist,
+                      track.isYouTube
+                          ? '${track.artist} · YouTube'
+                          : '${loc.plUnavailable} · ${track.artist}',
                       style: context.appColors.typography.caption,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -352,164 +354,191 @@ Future<void> showTrackContextSheet(
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-          child: Row(
-            children: [
-              _QuickActionTile(
-                icon: liked
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                label: id
-                    ? (liked ? 'Disukai' : 'Suka')
-                    : (liked ? 'Liked' : 'Like'),
-                active: liked,
-                onTap: () {
-                  music.favorite(track);
-                  Navigator.of(context).pop();
-                },
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _QuickActionTile(
-                icon: Icons.playlist_play_rounded,
-                label: loc.musicNextInQueue,
-                onTap: () {
-                  music.playNext(track);
-                  Navigator.of(context).pop();
-                },
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _QuickActionTile(
-                icon: Icons.playlist_add_rounded,
-                label: loc.musicPlaylists,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  showPlaylistPickerSheet(context, music, track);
-                },
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _QuickActionTile(
-                icon: Icons.share_rounded,
-                label: id ? 'Bagikan' : 'Share',
-                onTap: () async {
-                  final box = context.findRenderObject() as RenderBox?;
-                  final origin = box == null
-                      ? null
-                      : box.localToGlobal(Offset.zero) & box.size;
-                  Navigator.of(context).pop();
-                  try {
-                    final result = await SharePlus.instance.share(
-                      ShareParams(
-                        text:
-                            '${track.title} — ${track.artist}\n${track.source}',
-                        sharePositionOrigin: origin,
-                      ),
-                    );
-                    if (result.status == ShareResultStatus.unavailable) {
+        if (!track.isYouTube) ...[
+          ListTile(
+            leading: const Icon(Icons.find_replace_rounded),
+            title: Text(loc.plReplace),
+            subtitle: Text(loc.plReplaceHint),
+            onTap: () {
+              Navigator.pop(context);
+              chooseMusicReplacement(context, music, track);
+            },
+          ),
+          if (liked)
+            ListTile(
+              leading: const Icon(Icons.favorite_border_rounded),
+              title: Text(loc.musicUnfavorite),
+              onTap: () {
+                Navigator.pop(context);
+                music.favorite(track);
+              },
+            ),
+        ] else ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            child: Row(
+              children: [
+                _QuickActionTile(
+                  icon: liked
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  label: id
+                      ? (liked ? 'Disukai' : 'Suka')
+                      : (liked ? 'Liked' : 'Like'),
+                  active: liked,
+                  onTap: () {
+                    music.favorite(track);
+                    Navigator.of(context).pop();
+                  },
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                _QuickActionTile(
+                  icon: Icons.playlist_play_rounded,
+                  label: loc.musicNextInQueue,
+                  onTap: () {
+                    music.playNext(track);
+                    Navigator.of(context).pop();
+                  },
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                _QuickActionTile(
+                  icon: Icons.playlist_add_rounded,
+                  label: loc.musicPlaylists,
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    showPlaylistPickerSheet(context, music, track);
+                  },
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                _QuickActionTile(
+                  icon: Icons.share_rounded,
+                  label: id ? 'Bagikan' : 'Share',
+                  onTap: () async {
+                    final box = context.findRenderObject() as RenderBox?;
+                    final origin = box == null
+                        ? null
+                        : box.localToGlobal(Offset.zero) & box.size;
+                    Navigator.of(context).pop();
+                    try {
+                      final result = await SharePlus.instance.share(
+                        ShareParams(
+                          text:
+                              '${track.title} — ${track.artist}\n${track.source}',
+                          sharePositionOrigin: origin,
+                        ),
+                      );
+                      if (result.status == ShareResultStatus.unavailable) {
+                        AppNotification.error(loc.musicLinkError);
+                      }
+                    } on Exception {
                       AppNotification.error(loc.musicLinkError);
                     }
-                  } on Exception {
-                    AppNotification.error(loc.musicLinkError);
-                  }
-                },
-              ),
-            ],
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-        const Divider(height: AppSpacing.lg),
-        ListTile(
-          leading: const Icon(Icons.radio_rounded),
-          title: Text(
-            id ? 'Mulai radio' : 'Start radio',
-            style: context.appColors.typography.body,
+          const Divider(height: AppSpacing.lg),
+          ListTile(
+            leading: const Icon(Icons.radio_rounded),
+            title: Text(
+              id ? 'Mulai radio' : 'Start radio',
+              style: context.appColors.typography.body,
+            ),
+            subtitle: Text(
+              id
+                  ? 'Antrekan lagu serupa secara otomatis'
+                  : 'Auto-queue similar tracks',
+              style: context.appColors.typography.caption,
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              music.startRadio(track);
+            },
           ),
-          subtitle: Text(
-            id
-                ? 'Antrekan lagu serupa secara otomatis'
-                : 'Auto-queue similar tracks',
-            style: context.appColors.typography.caption,
-          ),
-          onTap: () {
-            Navigator.of(context).pop();
-            music.startRadio(track);
-          },
-        ),
-        ListTile(
-          leading: Icon(
-            queued
-                ? Icons.playlist_add_check_rounded
-                : Icons.queue_music_rounded,
-          ),
-          enabled: !queued,
-          title: Text(
-            queued
-                ? (id ? 'Sudah dalam antrean' : 'Already in queue')
-                : loc.musicEnqueue,
-          ),
-          onTap: queued
-              ? null
-              : () {
-                  music.append(track);
-                  Navigator.of(context).pop();
-                  if (track.isAudius)
+          ListTile(
+            leading: Icon(
+              queued
+                  ? Icons.playlist_add_check_rounded
+                  : Icons.queue_music_rounded,
+            ),
+            enabled: !queued,
+            title: Text(
+              queued
+                  ? (id ? 'Sudah dalam antrean' : 'Already in queue')
+                  : loc.musicEnqueue,
+            ),
+            onTap: queued
+                ? null
+                : () {
+                    music.append(track);
+                    Navigator.of(context).pop();
                     AppNotification.success(
                       '${loc.musicQueue} · ${track.title}',
                     );
-                },
-        ),
-        ListTile(
-          leading: const Icon(Icons.person_outline_rounded),
-          title: Text(
-            loc.musicArtistPage,
-            style: context.appColors.typography.body,
+                  },
           ),
-          subtitle: Text(
-            track.artist,
-            style: context.appColors.typography.caption,
-          ),
-          onTap: () {
-            Navigator.of(context).pop();
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => MusicArtistPage(
-                  artistId: track.artistId ?? '',
-                  source: track.isYouTube
-                      ? MusicSourceType.youtube
-                      : MusicSourceType.audius,
-                  artistName: track.artist,
-                  thumbnail: track.art,
-                ),
-              ),
-            );
-          },
-        ),
-        if (track.albumId != null && track.albumId!.isNotEmpty)
           ListTile(
-            leading: const Icon(Icons.album_outlined),
+            leading: const Icon(Icons.person_outline_rounded),
             title: Text(
-              loc.musicAlbumPage,
+              loc.musicArtistPage,
               style: context.appColors.typography.body,
             ),
-            subtitle: track.albumTitle != null
-                ? Text(
-                    track.albumTitle!,
-                    style: context.appColors.typography.caption,
-                  )
-                : null,
+            subtitle: Text(
+              track.artist,
+              style: context.appColors.typography.caption,
+            ),
             onTap: () {
               Navigator.of(context).pop();
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => MusicCollectionPage(
-                    browseId: track.albumId!,
-                    initialTitle: track.albumTitle ?? 'Album',
-                    initialSubtitle: track.artist,
-                    initialThumbnail: track.art,
+                  builder: (_) => MusicArtistPage(
+                    artistId: track.artistId ?? '',
+                    artistName: track.artist,
+                    thumbnail: track.art,
                   ),
                 ),
               );
             },
           ),
+          if (track.albumId != null && track.albumId!.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.album_outlined),
+              title: Text(
+                loc.musicAlbumPage,
+                style: context.appColors.typography.body,
+              ),
+              subtitle: track.albumTitle != null
+                  ? Text(
+                      track.albumTitle!,
+                      style: context.appColors.typography.caption,
+                    )
+                  : null,
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MusicCollectionPage(
+                      browseId: track.albumId!,
+                      initialTitle: track.albumTitle ?? 'Album',
+                      initialSubtitle: track.artist,
+                      initialThumbnail: track.art,
+                    ),
+                  ),
+                );
+              },
+            ),
+          if (!track.madeForKids)
+            ListTile(
+              leading: const Icon(Icons.not_interested_rounded),
+              title: Text(loc.plNotInterested),
+              onTap: () {
+                Navigator.pop(context);
+                music.taste.notInterested(track);
+                AppNotification.success(loc.plNotInterestedSaved);
+              },
+            ),
+        ],
         if (playlistName != null)
           ListTile(
             leading: Icon(
@@ -531,7 +560,7 @@ Future<void> showTrackContextSheet(
               Navigator.of(context).pop();
             },
           ),
-        if (music.current != null)
+        if (track.isYouTube && music.current != null)
           ListTile(
             leading: const Icon(Icons.bedtime_outlined),
             title: Text(
@@ -543,17 +572,18 @@ Future<void> showTrackContextSheet(
               showSleepTimerSheet(context, music);
             },
           ),
-        ListTile(
-          leading: const Icon(Icons.open_in_new_rounded),
-          title: Text(
-            track.isYouTube ? loc.musicWatchYouTube : loc.musicSource,
-            style: context.appColors.typography.body,
+        if (track.isYouTube)
+          ListTile(
+            leading: const Icon(Icons.open_in_new_rounded),
+            title: Text(
+              loc.musicWatchYouTube,
+              style: context.appColors.typography.body,
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              openTrackSource(context, track);
+            },
           ),
-          onTap: () {
-            Navigator.of(context).pop();
-            openTrackSource(context, track);
-          },
-        ),
         const SizedBox(height: AppSpacing.md),
       ],
     ),
