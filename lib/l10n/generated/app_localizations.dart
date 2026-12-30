@@ -24542,6 +24542,180 @@ abstract class AppLocalizations {
   /// **'Checkout'**
   String get subCheckoutTitle;
 
+  /// No description provided for @subComparePlans.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare benefits'**
+  String get subComparePlans;
+
+  /// No description provided for @subQrisGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'How to pay'**
+  String get subQrisGuide;
+
+  /// No description provided for @subQrisInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider hasn’t activated QRIS for this merchant.'**
+  String get subQrisInactive;
+
+  /// No description provided for @subQrisOutage.
+  ///
+  /// In en, this message translates to:
+  /// **'QRIS is temporarily unavailable. If you’ve paid, don’t pay again.'**
+  String get subQrisOutage;
+
+  /// No description provided for @subQrisUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn’t verify this payment. If charged, contact support with your invoice ID.'**
+  String get subQrisUnverified;
+
+  /// No description provided for @subQrisPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Instructions unavailable. Nova will check again.'**
+  String get subQrisPending;
+
+  /// No description provided for @subQrisScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan QRIS in your banking app or e-wallet. On the same phone, download the code and select it from your gallery.'**
+  String get subQrisScan;
+
+  /// No description provided for @subQrisVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the merchant and amount. Confirm only once.'**
+  String get subQrisVerify;
+
+  /// No description provided for @subQrisMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get subQrisMerchant;
+
+  /// No description provided for @subQrisDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download QR code'**
+  String get subQrisDownload;
+
+  /// No description provided for @subQrisSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'QR code saved. Use it before the invoice expires.'**
+  String get subQrisSaved;
+
+  /// No description provided for @subQrisSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the QR code. Try again or scan it from another device.'**
+  String get subQrisSaveFailed;
+
+  /// No description provided for @subQrisCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel payment'**
+  String get subQrisCancel;
+
+  /// No description provided for @subQrisCancelTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel this checkout?'**
+  String get subQrisCancelTitle;
+
+  /// No description provided for @subQrisKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep invoice'**
+  String get subQrisKeep;
+
+  /// No description provided for @subQrisCancelWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Don’t use a saved code. If you’ve paid, check status instead. Cancelling won’t refund a transfer.'**
+  String get subQrisCancelWarning;
+
+  /// No description provided for @subQrisCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR code is no longer valid.'**
+  String get subQrisCancelled;
+
+  /// No description provided for @subQrisGenerate.
+  ///
+  /// In en, this message translates to:
+  /// **'Generate new QRIS'**
+  String get subQrisGenerate;
+
+  /// No description provided for @subQrisClosing.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment window closed. Don’t pay again. Waiting for final confirmation.'**
+  String get subQrisClosing;
+
+  /// No description provided for @subQrisAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Status updates automatically. Your receipt is in transaction history.'**
+  String get subQrisAuto;
+
+  /// No description provided for @subQrisChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking payment'**
+  String get subQrisChecking;
+
+  /// No description provided for @subQrisProcessing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing QRIS'**
+  String get subQrisProcessing;
+
+  /// No description provided for @subQrisReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment received. We’re checking your membership. Don’t pay again.'**
+  String get subQrisReceived;
+
+  /// No description provided for @subQrisReceipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment receipt'**
+  String get subQrisReceipt;
+
+  /// No description provided for @subQrisVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment verified.'**
+  String get subQrisVerified;
+
+  /// No description provided for @subQrisRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore membership'**
+  String get subQrisRestore;
+
+  /// No description provided for @subQrisWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Time left'**
+  String get subQrisWindow;
+
+  /// No description provided for @subQrisCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check status'**
+  String get subQrisCheck;
+
+  /// No description provided for @subQrisUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'We can’t open that invoice. Check your transaction history.'**
+  String get subQrisUnavailable;
+
   /// No description provided for @subChoose.
   ///
   /// In en, this message translates to:

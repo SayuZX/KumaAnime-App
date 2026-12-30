@@ -13484,6 +13484,106 @@ class AppLocalizationsEn extends AppLocalizations {
   String get subCheckoutTitle => 'Checkout';
 
   @override
+  String get subComparePlans => 'Compare benefits';
+
+  @override
+  String get subQrisGuide => 'How to pay';
+
+  @override
+  String get subQrisInactive =>
+      'The provider hasn’t activated QRIS for this merchant.';
+
+  @override
+  String get subQrisOutage =>
+      'QRIS is temporarily unavailable. If you’ve paid, don’t pay again.';
+
+  @override
+  String get subQrisUnverified =>
+      'We couldn’t verify this payment. If charged, contact support with your invoice ID.';
+
+  @override
+  String get subQrisPending =>
+      'Instructions unavailable. Nova will check again.';
+
+  @override
+  String get subQrisScan =>
+      'Scan QRIS in your banking app or e-wallet. On the same phone, download the code and select it from your gallery.';
+
+  @override
+  String get subQrisVerify =>
+      'Check the merchant and amount. Confirm only once.';
+
+  @override
+  String get subQrisMerchant => 'Merchant';
+
+  @override
+  String get subQrisDownload => 'Download QR code';
+
+  @override
+  String get subQrisSaved =>
+      'QR code saved. Use it before the invoice expires.';
+
+  @override
+  String get subQrisSaveFailed =>
+      'Couldn’t save the QR code. Try again or scan it from another device.';
+
+  @override
+  String get subQrisCancel => 'Cancel payment';
+
+  @override
+  String get subQrisCancelTitle => 'Cancel this checkout?';
+
+  @override
+  String get subQrisKeep => 'Keep invoice';
+
+  @override
+  String get subQrisCancelWarning =>
+      'Don’t use a saved code. If you’ve paid, check status instead. Cancelling won’t refund a transfer.';
+
+  @override
+  String get subQrisCancelled => 'This QR code is no longer valid.';
+
+  @override
+  String get subQrisGenerate => 'Generate new QRIS';
+
+  @override
+  String get subQrisClosing =>
+      'Payment window closed. Don’t pay again. Waiting for final confirmation.';
+
+  @override
+  String get subQrisAuto =>
+      'Status updates automatically. Your receipt is in transaction history.';
+
+  @override
+  String get subQrisChecking => 'Checking payment';
+
+  @override
+  String get subQrisProcessing => 'Preparing QRIS';
+
+  @override
+  String get subQrisReceived =>
+      'Payment received. We’re checking your membership. Don’t pay again.';
+
+  @override
+  String get subQrisReceipt => 'Payment receipt';
+
+  @override
+  String get subQrisVerified => 'Payment verified.';
+
+  @override
+  String get subQrisRestore => 'Restore membership';
+
+  @override
+  String get subQrisWindow => 'Time left';
+
+  @override
+  String get subQrisCheck => 'Check status';
+
+  @override
+  String get subQrisUnavailable =>
+      'We can’t open that invoice. Check your transaction history.';
+
+  @override
   String get subChoose => 'Choose plan';
 
   @override

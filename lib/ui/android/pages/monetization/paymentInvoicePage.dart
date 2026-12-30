@@ -1,17 +1,25 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:kumaanime/core/monetization/paymentController.dart';
+import 'package:kumaanime/core/monetization/paymentRepository.dart';
 import 'package:kumaanime/core/monetization/subscriptionModels.dart';
 import 'package:kumaanime/core/monetization/subscriptionService.dart';
-import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/monetization/billingWidgets.dart';
 import 'package:kumaanime/ui/android/pages/monetization/monetizationWidgets.dart';
 import 'package:kumaanime/ui/android/pages/monetization/paymentInstructions.dart';
+import 'package:material_ui/material_ui.dart';
 
 class PaymentInvoicePage extends StatefulWidget {
-  const PaymentInvoicePage({super.key, required this.service, required this.transactionId,
-      required this.allowPayment});
+  const PaymentInvoicePage({
+    super.key,
+    required this.service,
+    required this.transactionId,
+    required this.allowPayment,
+  });
   final bool allowPayment;
   final SubscriptionService service;
   final String transactionId;
@@ -20,101 +28,259 @@ class PaymentInvoicePage extends StatefulWidget {
   State<PaymentInvoicePage> createState() => _PaymentInvoicePageState();
 }
 
-class _PaymentInvoicePageState extends State<PaymentInvoicePage> with WidgetsBindingObserver {
-  late final StreamSubscription<void> _account;
-  StreamSubscription<InvoiceState>? _watch;
-  InvoiceState? _invoice;
-  Object? _error;
-  bool _checking = false;
-  bool _signedOut = false;
-  Timer? _cooldown;
+class _PaymentInvoicePageState extends State<PaymentInvoicePage>
+    with WidgetsBindingObserver {
+  late final PaymentController _controller;
+  (String, PaymentStatus)? _last;
+  String? _lastError;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _account = widget.service.accountChanges.listen((_) => _clear());
-    _listen();
+    _controller = PaymentController(
+      PaymentRepository(widget.service),
+      widget.transactionId,
+      allowPayment: widget.allowPayment,
+    )..addListener(_changed);
   }
 
-  void _clear([Object? error]) {
-    _watch?.cancel();
-    setState(() {
-      _signedOut = true;
-      _error = error;
-      _invoice = null;
-    });
-  }
-
-  void _listen() {
-    if (_signedOut) return;
-    _watch?.cancel();
-    final stream = widget.allowPayment ? widget.service.watchInvoice(widget.transactionId)
-        : widget.service.invoice(widget.transactionId).asStream();
-    _watch = stream.listen((value) {
-      if (!mounted || _signedOut) return;
-      setState(() {
-        _invoice = value;
-        _error = null;
-        _checking = false;
-      });
-    }, onError: (Object error) {
-      if (!mounted) return;
-      if (accountUnavailable(error)) {
-        _clear(error);
-        return;
+  void _changed() {
+    final tx = _controller.snapshot?.transaction;
+    final error = _controller.error;
+    final loc = AppLocalizations.of(context);
+    final reason = error == null ? null : billingReason(error);
+    if (error != null && reason != _lastError && !_controller.signedOut) {
+      AppNotification.error(loc.paymentError(error));
+    }
+    _lastError = reason;
+    if (tx != null && _controller.actionable && _last != (tx.id, tx.status)) {
+      _last = (tx.id, tx.status);
+      switch (tx.status) {
+        case PaymentStatus.paid:
+          AppNotification.success(loc.subQrisVerified);
+        case PaymentStatus.failed:
+          AppNotification.error(
+            tx.issue == null ? loc.subResultFailed : loc.paymentIssue(tx.issue),
+          );
+        case PaymentStatus.expired:
+          AppNotification.warning(loc.subResultExpired);
+        case PaymentStatus.cancelled:
+          AppNotification.info(loc.subQrisCancelled);
+        default:
+          break;
       }
-      setState(() {
-        if (billingReason(error) == 'not-found') _invoice = null;
-        _error = error;
-        _checking = false;
-      });
-    });
-  }
-
-  void _refresh() {
-    if (_checking || _cooldown != null || _signedOut) return;
-    setState(() => _checking = true);
-    _cooldown = Timer(const Duration(seconds: 8), () => setState(() => _cooldown = null));
-    _listen();
+    }
+    setState(() {});
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (widget.allowPayment && state == AppLifecycleState.resumed &&
-        _invoice?.transaction.status.terminal != true) {
-      _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _controller.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      _controller.pause();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _cooldown?.cancel();
-    _watch?.cancel();
-    _account.cancel();
+    _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _save(String qr) async {
+    if (_saving || !_controller.canSave(qr)) return;
+    final loc = AppLocalizations.of(context);
+    final id = _controller.snapshot!.transaction.id;
+    setState(() => _saving = true);
+    try {
+      final bytes = await qrisPng(qr);
+      if (!mounted || !_controller.canSave(qr)) return;
+      final uri = await FilePicker.saveFile(
+        fileName: 'Nova-QRIS-$id.png',
+        bytes: bytes,
+        mimeType: 'image/png',
+        dialogTitle: loc.subQrisDownload,
+      );
+      if (mounted && uri != null && _controller.active)
+        AppNotification.success(loc.subQrisSaved);
+    } on Exception {
+      if (mounted && _controller.active)
+        AppNotification.error(loc.subQrisSaveFailed);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _cancel() async {
+    final loc = AppLocalizations.of(context);
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.subQrisCancelTitle,
+      body: loc.subQrisCancelWarning,
+      danger: true,
+      confirmLabel: loc.subQrisCancel,
+      cancelLabel: loc.subQrisKeep,
+    );
+    if (mounted && confirmed) await _controller.cancel();
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
-    final snapshot = _invoice;
-    final refresh = _cooldown == null && !_checking ? _refresh : null;
+    final controller = _controller;
+    final snapshot = controller.snapshot;
+    final error = controller.error;
+    final refresh = controller.canCheck ? controller.check : null;
     if (snapshot == null) {
-      return BillingFrame(title: loc.subInvoice,
-        child: _signedOut ? BillingNotice(
-            _error == null ? loc.monErrAccountRequired : loc.paymentError(_error!), error: true)
-          : _error == null || _checking ? const MonoLoading(rows: 3, rowHeight: 120)
-          : BillingNotice(loc.paymentError(_error!), error: true, retry: refresh));
+      return BillingFrame(
+        title: loc.subInvoice,
+        child: controller.signedOut
+            ? BillingNotice(
+                error == null
+                    ? loc.monErrAccountRequired
+                    : loc.paymentError(error),
+                error: true,
+              )
+            : error == null || controller.busy
+            ? const MonoLoading(rows: 3, rowHeight: 120)
+            : BillingNotice(
+                loc.paymentError(error),
+                error: true,
+                retry: refresh,
+              ),
+      );
     }
     final tx = snapshot.transaction;
     final status = tx.status;
-    final actionable = widget.allowPayment && isAxiomInvoice(tx);
-    final retry = actionable && (status == PaymentStatus.failed ||
-        status == PaymentStatus.expired || status == PaymentStatus.cancelled);
-    final title = status == PaymentStatus.unknown ? loc.billing('Memeriksa pembayaran', 'Checking payment')
+    final actionable = controller.actionable;
+    final retry =
+        actionable &&
+        tx.issue != 'payment_unverified' &&
+        (status == PaymentStatus.failed ||
+            status == PaymentStatus.expired ||
+            status == PaymentStatus.cancelled);
+    final regenerate =
+        retry &&
+        status == PaymentStatus.expired &&
+        (error == null || !needsPlanReview(error));
+    final pending = actionable && status == PaymentStatus.pending;
+    final showInstructions = controller.canShowCode;
+    final paid = status == PaymentStatus.paid;
+    final checking = controller.action == InvoiceAction.check;
+    final footer = regenerate
+        ? BillingAction(
+            label: loc.subQrisGenerate,
+            busy: controller.busy,
+            onTap: controller.regenerate,
+          )
+        : actionable && tx.needsAccessSync
+        ? BillingAction(
+            label: loc.subQrisRestore,
+            busy: controller.busy,
+            onTap: controller.restore,
+          )
+        : !actionable || status.terminal
+        ? BillingAction(
+            label: retry ? loc.tryPayment : loc.billing('Selesai', 'Done'),
+            onTap: () => Navigator.pop(context, retry),
+          )
+        : BillingAction(
+            label: checking ? loc.subQrisChecking : loc.subQrisCheck,
+            busy: checking,
+            onTap: refresh,
+          );
+    return BillingFrame(
+      title: paid ? loc.subQrisReceipt : loc.subInvoice,
+      footer: footer,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Status(snapshot: snapshot, actionable: actionable),
+          if (error != null)
+            BillingNotice(loc.paymentError(error), error: true),
+          if (showInstructions) ...[
+            const SizedBox(height: AppSpacing.md),
+            PaymentInstructions(
+              snapshot: snapshot,
+              onElapsed: () => controller.check(elapsed: true),
+              saving: _saving,
+              onSave: _save,
+            ),
+          ],
+          if (pending &&
+              (controller.canCancel ||
+                  controller.action == InvoiceAction.cancel ||
+                  checking)) ...[
+            const SizedBox(height: AppSpacing.xs),
+            AppButton.subtleDanger(
+              key: const ValueKey('qris-cancel'),
+              label: loc.subQrisCancel,
+              icon: AppIcons.cancelCircle,
+              expand: true,
+              loading: controller.action == InvoiceAction.cancel,
+              onPressed: controller.canCancel && !_saving ? _cancel : null,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          _Receipt(tx),
+          if (regenerate)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: AppButton.text(
+                label: loc.tryPayment,
+                expand: true,
+                onPressed: controller.busy
+                    ? null
+                    : () => Navigator.pop(context, true),
+              ),
+            ),
+          if (tx.history.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              loc.billing('Aktivitas tagihan', 'Invoice activity'),
+              style: palette.typography.subtitle,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            for (final change in tx.history)
+              BillingLine(
+                MonoStatus.payment(loc, PaymentStatus.parse(change.status)).$1,
+                MonoFormat.dateTime(change.at, loc.localeName),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Status extends StatelessWidget {
+  const _Status({required this.snapshot, required this.actionable});
+  final InvoiceState snapshot;
+  final bool actionable;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appColors;
+    final loc = AppLocalizations.of(context);
+    final tx = snapshot.transaction;
+    final status = tx.status;
+    final preparing =
+        actionable &&
+        status == PaymentStatus.pending &&
+        tx.qrString == null &&
+        tx.issue == null &&
+        (tx.expiresAt?.isAfter(snapshot.serverTime) ?? true);
+    final title = status == PaymentStatus.unknown
+        ? loc.subQrisChecking
+        : preparing
+        ? loc.subQrisProcessing
         : MonoStatus.payment(loc, status).$1;
     final (icon, color) = switch (status) {
       PaymentStatus.paid => (AppIcons.checkmarkCircle02, palette.success),
@@ -127,95 +293,114 @@ class _PaymentInvoicePageState extends State<PaymentInvoicePage> with WidgetsBin
     final scheduled = tx.activeFrom?.isAfter(snapshot.serverTime) ?? false;
     final info = switch (status) {
       PaymentStatus.paid when tx.isDonation => loc.subResultPaid,
-      PaymentStatus.paid when !tx.entitlementApplied => loc.billing(
-        'Pembayaran diterima. Pulihkan keanggotaan jika paket belum muncul.',
-        'Payment received. Restore membership if your plan hasn’t appeared.'),
+      PaymentStatus.paid when tx.needsAccessSync => loc.subQrisReceived,
       PaymentStatus.paid when scheduled => loc.billing(
         '${loc.paymentLabel(tx)} dijadwalkan mulai ${MonoFormat.dateTime(tx.activeFrom, loc.localeName)}.',
-        '${loc.paymentLabel(tx)} starts on ${MonoFormat.dateTime(tx.activeFrom, loc.localeName)}.'),
-      PaymentStatus.paid => loc.billing('Pembayaran untuk ${loc.paymentLabel(tx)} sudah diverifikasi.',
-          'Payment for ${loc.paymentLabel(tx)} has been verified.'),
-      PaymentStatus.refunded => loc.billing('Pembayaran telah dikembalikan.', 'This payment was refunded.'),
-      _ when !actionable => loc.billing('Tagihan ini hanya untuk referensi. Jangan lakukan pembayaran.',
-          'This invoice is for reference only. Do not send payment.'),
-      PaymentStatus.expired => loc.billing('Jangan gunakan tagihan kedaluwarsa ini. Buat tagihan baru untuk membayar.',
-          'Do not pay this expired invoice. Create a new invoice to continue.'),
-      PaymentStatus.failed || PaymentStatus.cancelled => loc.billing(
-          'Jika saldo terpotong, hubungi dukungan dengan ID tagihan sebelum mencoba lagi.',
-          'If you were charged, contact support with the invoice ID before retrying.'),
-      _ => loc.billing('Status diperbarui otomatis. Jika sudah membayar, jangan bayar lagi.',
-          'Status updates automatically. If you’ve paid, don’t pay again.'),
+        '${loc.paymentLabel(tx)} starts on ${MonoFormat.dateTime(tx.activeFrom, loc.localeName)}.',
+      ),
+      PaymentStatus.paid => '',
+      PaymentStatus.refunded => loc.billing(
+        'Pembayaran telah dikembalikan.',
+        'This payment was refunded.',
+      ),
+      _ when !actionable => loc.billing(
+        'Tagihan ini hanya untuk referensi. Jangan lakukan pembayaran.',
+        'This invoice is for reference only. Do not send payment.',
+      ),
+      PaymentStatus.cancelled => loc.subQrisCancelled,
+      PaymentStatus.failed when tx.issue != null => loc.paymentIssue(tx.issue),
+      PaymentStatus.expired => loc.paymentLabel(tx),
+      PaymentStatus.failed => loc.billing(
+        'Jika saldo terpotong, hubungi dukungan dengan ID tagihan sebelum mencoba lagi.',
+        'If you were charged, contact support with the invoice ID before retrying.',
+      ),
+      PaymentStatus.pending => loc.paymentLabel(tx),
+      _ => loc.subQrisAuto,
     };
-    final total = MonoFormat.money(tx.amount, tx.currency, loc.localeName);
-    return BillingFrame(
-      title: loc.subInvoice,
-      footer: !actionable || status.terminal ? BillingAction(
-        label: retry ? loc.tryPayment : loc.billing('Selesai', 'Done'),
-        onTap: () => Navigator.pop(context, retry),
-      ) : BillingAction(label: loc.checkPayment, busy: _checking, onTap: refresh),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Semantics(liveRegion: true, child: AppSwap(
-          child: AppSurface(
-            key: ValueKey(status),
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            color: Color.alphaBlend(color.withValues(alpha: 0.10), palette.layer),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                AppIcon(icon, size: AppIconSize.lg, color: color),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(child: Text(title, style: palette.typography.subtitle)),
-              ]),
-              const SizedBox(height: AppSpacing.sm),
-              Text(info, style: palette.typography.bodySub),
-            ]),
-          ),
-        )),
-        if (_error != null) BillingNotice(loc.paymentError(_error!), error: true),
-        if (actionable && status == PaymentStatus.pending && _error == null) ...[
-          const SizedBox(height: AppSpacing.md),
-          PaymentInstructions(snapshot: snapshot, onElapsed: _refresh),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        AppSurface(padding: const EdgeInsets.all(16), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(loc.paymentLabel(tx), style: palette.typography.subtitle),
-            const SizedBox(height: 8),
-            BillingLine(loc.paymentMethod, loc.methodName(tx)),
-            if (tx.amount > 0) ...[
-              BillingLine(loc.planFee, MonoFormat.money(tx.fee, tx.currency, loc.localeName)),
-              BillingLine('Total', total, emphasis: true),
+    return Semantics(
+      liveRegion: true,
+      child: AppSwap(
+        child: AppEntrance(
+          key: ValueKey((status, preparing, tx.entitlementApplied)),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppIcon(icon, size: AppIconSize.lg, color: color),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: palette.typography.subtitle),
+                    if (info.isNotEmpty)
+                      Text(info, style: palette.typography.bodySub),
+                  ],
+                ),
+              ),
             ],
-            Divider(height: 24, color: palette.strokeStrong),
-            if (tx.createdAt != null) BillingLine(loc.billing('Dibuat', 'Created'),
-                MonoFormat.dateTime(tx.createdAt, loc.localeName)),
-            if (tx.paidAt != null) BillingLine(loc.billing('Waktu pembayaran', 'Payment date'),
-                MonoFormat.dateTime(tx.paidAt, loc.localeName)),
-            if (tx.expiresAt != null && status != PaymentStatus.paid)
-              BillingLine(loc.billing('Batas bayar', 'Pay before'), MonoFormat.dateTime(tx.expiresAt, loc.localeName)),
-            if (tx.activeFrom != null) BillingLine(loc.billing('Mulai', 'Period starts'),
-                MonoFormat.dateTime(tx.activeFrom, loc.localeName)),
-            if (tx.activeUntil != null) BillingLine(loc.billing('Berakhir', 'Period ends'),
-                MonoFormat.dateTime(tx.activeUntil, loc.localeName)),
-            Divider(height: 24, color: palette.strokeStrong),
-            PaymentReference(label: 'ID ${loc.subInvoice}', value: tx.id,
-                confirmation: loc.subInvoiceCopied),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Receipt extends StatelessWidget {
+  const _Receipt(this.tx);
+  final PaymentTransaction tx;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appColors;
+    final loc = AppLocalizations.of(context);
+    String money(int amount) =>
+        MonoFormat.money(amount, tx.currency, loc.localeName);
+    String date(DateTime? time) => MonoFormat.dateTime(time, loc.localeName);
+    return AppSurface(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (tx.isQris && tx.amount > 0 && tx.amount >= tx.fee)
+            BillingLine(loc.paymentLabel(tx), money(tx.amount - tx.fee))
+          else
+            Text(loc.paymentLabel(tx), style: palette.typography.subtitle),
+          BillingLine(loc.paymentMethod, loc.methodName(tx)),
+          if (tx.amount > 0) ...[
+            BillingLine(loc.planFee, money(tx.fee)),
+            BillingLine('Total', money(tx.amount), emphasis: true),
           ],
-        )),
-        if (tx.history.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Text(loc.billing('Aktivitas tagihan', 'Invoice activity'), style: palette.typography.subtitle),
-          const SizedBox(height: 8),
-          AppSurface(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final change in tx.history)
-                BillingLine(MonoStatus.payment(loc, PaymentStatus.parse(change.status)).$1,
-                    MonoFormat.dateTime(change.at, loc.localeName)),
-            ]),
+          Divider(height: AppSpacing.xxl, color: palette.strokeStrong),
+          if (tx.createdAt != null)
+            BillingLine(loc.billing('Dibuat', 'Created'), date(tx.createdAt)),
+          if (tx.paidAt != null)
+            BillingLine(
+              loc.billing('Waktu pembayaran', 'Payment date'),
+              date(tx.paidAt),
+            ),
+          if (tx.expiresAt != null && tx.status == PaymentStatus.pending)
+            BillingLine(
+              loc.billing('Batas bayar', 'Pay before'),
+              date(tx.expiresAt),
+            ),
+          if (tx.activeFrom != null)
+            BillingLine(
+              loc.billing('Mulai', 'Period starts'),
+              date(tx.activeFrom),
+            ),
+          if (tx.activeUntil != null)
+            BillingLine(
+              loc.billing('Berakhir', 'Period ends'),
+              date(tx.activeUntil),
+            ),
+          Divider(height: AppSpacing.xxl, color: palette.strokeStrong),
+          PaymentReference(
+            label: 'ID ${loc.subInvoice}',
+            value: tx.id,
+            confirmation: loc.subInvoiceCopied,
           ),
         ],
-      ]),
+      ),
     );
   }
 }

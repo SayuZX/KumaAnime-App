@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -12,6 +13,7 @@ class CheckoutRequests {
   CheckoutRequests(this._storage);
 
   final FlutterSecureStorage _storage;
+  static const _storageTimeout = Duration(seconds: 8);
   final _random = Random.secure();
   Future<void> _tail = Future.value();
   String? _key;
@@ -20,19 +22,30 @@ class CheckoutRequests {
   Future<String> reserve(String uid, SubscriptionTier tier) =>
       _update(uid, (orders) {
         final quote = jsonEncode(['axiom', 'qris', tier.id, tier.price]);
-        return orders.putIfAbsent(quote, () => base64Url.encode(
-              List.generate(24, (_) => _random.nextInt(256)),
-            ));
+        return orders.putIfAbsent(
+          quote,
+          () =>
+              base64Url.encode(List.generate(24, (_) => _random.nextInt(256))),
+        );
       });
 
   Future<void> settle(String uid, Iterable<PaymentTransaction> transactions) {
     final terminal = transactions
-        .where((t) => t.status.terminal && t.requestId.isNotEmpty &&
-            t.kind == 'subscription' && t.gateway == 'axiom' && t.method == 'qris')
+        .where(
+          (t) =>
+              t.status.terminal &&
+              t.requestId.isNotEmpty &&
+              t.kind == 'subscription' &&
+              t.gateway == 'axiom' &&
+              t.method == 'qris',
+        )
         .map((t) => t.requestId)
         .toSet();
     if (terminal.isEmpty) return Future.value();
-    return _update(uid, (orders) => orders.removeWhere((_, id) => terminal.contains(id)));
+    return _update(
+      uid,
+      (orders) => orders.removeWhere((_, id) => terminal.contains(id)),
+    );
   }
 
   Future<void> release(String uid, String requestId) =>
@@ -45,10 +58,14 @@ class CheckoutRequests {
       try {
         final key = 'nova.checkout.${sha256.convert(utf8.encode(uid))}';
         if (key != _key) {
-          final raw = await _storage.read(key: key);
+          final raw = await _storage.read(key: key).timeout(_storageTimeout);
           final decoded = raw == null ? <String, String>{} : jsonDecode(raw);
-          if (decoded is! Map || decoded.values.any((value) =>
-              value is! String || !RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(value))) {
+          if (decoded is! Map ||
+              decoded.values.any(
+                (value) =>
+                    value is! String ||
+                    !RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(value),
+              )) {
             throw const FormatException();
           }
           _requests = Map<String, String>.from(decoded);
@@ -59,14 +76,30 @@ class CheckoutRequests {
         if (count != _requests.length) {
           // Reload from storage after a failed write; never use an unpersisted ID.
           _key = null;
-          await _storage.write(key: key, value: _requests.isEmpty ? null : jsonEncode(_requests));
+          await _storage
+              .write(
+                key: key,
+                value: _requests.isEmpty ? null : jsonEncode(_requests),
+              )
+              .timeout(_storageTimeout);
           _key = key;
         }
         return value;
+      } on TimeoutException {
+        throw const MonetizationException(
+          'unavailable',
+          'checkout_storage_unavailable',
+        );
       } on PlatformException {
-        throw const MonetizationException('unavailable', 'checkout_storage_unavailable');
+        throw const MonetizationException(
+          'unavailable',
+          'checkout_storage_unavailable',
+        );
       } on FormatException {
-        throw const MonetizationException('internal', 'checkout_storage_invalid');
+        throw const MonetizationException(
+          'internal',
+          'checkout_storage_invalid',
+        );
       }
     });
     _tail = result.then<void>((_) {}, onError: (Object _) {});
