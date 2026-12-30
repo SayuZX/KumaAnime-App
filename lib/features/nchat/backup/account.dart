@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
+import 'package:kumaanime/core/auth/services/google_session.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart'
@@ -39,22 +39,12 @@ class BackupAccount {
       _secure.write(key: _accountKey(owner), value: jsonEncode([id, email]));
   static const _scopes = [driveScope];
   static final _google = GoogleSignIn.instance;
-  static Future<void>? _initialization;
-  static Future<void> _initialize() => _initialization ??= _configure();
-  static Future<void> _configure() async {
-    if (Platform.isIOS) {
-      const channel = MethodChannel('nova/nchat/backup');
-      try {
-        if (await channel.invokeMethod<bool>('configured') != true) {
-          throw const BackupFailure(BackupIssue.unsupported);
-        }
-      } on MissingPluginException {
-        throw const BackupFailure(BackupIssue.unsupported);
-      } on PlatformException {
-        throw const BackupFailure(BackupIssue.unsupported);
-      }
+  static Future<void> _initialize() async {
+    try {
+      await initializeNovaGoogle();
+    } on NovaGoogleUnavailable {
+      throw const BackupFailure(BackupIssue.unsupported);
     }
-    await _google.initialize();
   }
 
   static bool get supported => Platform.isIOS || Platform.isAndroid;
