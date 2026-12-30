@@ -232,6 +232,7 @@ dependencies {
 // Flutter's standard app-debug.apk is a working path. Keep each engine's
 // installable outputs separately, including split-per-ABI builds.
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.manifests.addStaticManifestFile('src/nchat/AndroidManifest.xml')
     variant.sources.manifests.addStaticManifestFile("src/${distribution}/AndroidManifest.xml")
     if (!benchmarkVersion) {
         // Run after Flutter's per-ABI callback: +1000/+2000/+4000 would skip future releases.
