@@ -31,6 +31,12 @@ test('a denied Firebase deletion stays locked without preventing other users fro
   const profile = db.doc(`users/${uid}`);
   await state.set({deleting: true});
   await profile.set({active: true});
+  const progression = db.doc(`nova_progression/${uid}`);
+  const receipt = progression.collection('claims').doc('rank_1');
+  const ledger = db.doc(`orb_wallets/${uid}/ledger/progression_rank_1`);
+  await progression.create({pinned: ['anime']});
+  await receipt.create({id: 'rank_1'});
+  await ledger.create({amount: 1});
   let denied = true;
   const report = t.mock.method(console, 'error', () => {});
   t.mock.method(auth, 'deleteUser', async id => {
@@ -41,6 +47,7 @@ test('a denied Firebase deletion stays locked without preventing other users fro
   assert.equal(report.mock.callCount(), 1);
   assert.equal((await state.get()).get('deleting'), true);
   assert.equal((await profile.get()).exists, true);
+  assert.equal((await receipt.get()).exists, true);
   await assert.rejects(checkNChatSession(claims(uid, now)), {code: 'unauthenticated'});
   const other = await register(claims('unaffected-login', now));
   assert.equal(other.rows[0].current, true);
@@ -48,6 +55,9 @@ test('a denied Firebase deletion stays locked without preventing other users fro
   await recoverAccountDeletions();
   assert.deepEqual((await state.get()).data(), {deleted: true});
   assert.equal((await profile.get()).exists, false);
+  assert.equal((await progression.get()).exists, false);
+  assert.equal((await receipt.get()).exists, false);
+  assert.equal((await ledger.get()).get('amount'), 1);
 });
 test('revoking disconnects the live socket and a refreshed token stays revoked', async t => {
   const old = claims('alice', now - 3600);

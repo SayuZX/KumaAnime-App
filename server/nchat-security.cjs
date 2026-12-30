@@ -219,6 +219,7 @@ async function finishAccountDeletion(ref) {
   }
   // Shared messages, billing ledgers and other users' records are retained.
   await db.recursiveDelete(db.doc(`users/${uid}`));
+  await db.recursiveDelete(db.doc(`nova_progression/${uid}`));
   await db.runTransaction(async tx => {
     const handles = await tx.get(db.collection('usernames').where('uid', '==', uid));
     const tokens = await tx.get(db.collection('nchat_push_owners').where('uid', '==', uid));
