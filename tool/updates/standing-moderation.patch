@@ -68,7 +68,8 @@
      const room = (await tx.get(rooms.doc(id))).data();
 --- a/functions/src/nchat/messages.ts
 +++ b/functions/src/nchat/messages.ts
-@@ -15,2 +15,3 @@
+@@ -14,3 +14,4 @@
+ import {recordProgress} from "../quests/progress";
 -import {addActivity, assertAllowed, canChat, checkMessageText, guardRate, member, permits, requireSpaceCaller, roomKinds, text, validId} from "./policy";
 +import {addActivity, assertAllowed, canChat, checkMessageText, guardRate, member, permits, requireParticipation, requireSpaceCaller, roomKinds, text, validId} from "./policy";
 +import {standingBlocks} from "./standing";

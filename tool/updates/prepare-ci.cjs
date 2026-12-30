@@ -56,6 +56,10 @@ async function main() {
     }
     check(!/^\s*-\s*assets\/(profile_effects|nameplates)\//m.test(pubspec), 'Do not package protected profile effects and nameplates; see NOTICE');
     check((await lstat('betterplayer/pubspec.yaml')).isFile(), 'The approved Nova Better Player fork is required');
+    const progress = 'functions/src/quests/progress.ts';
+    if (sha && !(await readFile(progress, 'utf8')).includes('export function recordMilestones(')) {
+      execFileSync('git', ['apply', '--unidiff-zero', 'tool/updates/registration-progress.patch'], {stdio:'inherit'});
+    }
     if (sha && !(await readFile('functions/src/nchat/policy.ts', 'utf8')).includes('export async function requireParticipation(')) {
       execFileSync('git', ['apply', '--unidiff-zero', 'tool/updates/standing-moderation.patch'], {stdio:'inherit'});
     }

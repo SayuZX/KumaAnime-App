@@ -33,7 +33,8 @@ node --check "$stage/server/nchat.cjs"
 cp "$root/server/"{package.json,package-lock.json,nchat.nginx} "$stage/server/"
 cp "$root/server/"{google-auth,recovery,registration,registration-email,transactional-email}.cjs "$root/server/"*-mail.cjs "$stage/server/"
 cp "$root/server/"{nchat-security,nchat-notifications,nchat-settings,nchat-privacy,nova-access,nova-access-profiles,nova-access-reads,nova-access-chat,nova-live,social-profile,sticker-pack,call-rooms}.cjs "$stage/server/"
-cp "$root/server/"{nova-access-common,nchat-standing,direct-call-expiry,nova-membership,clan-api,clans,nova-integrations}.cjs "$stage/server/"
+cp "$root/server/"{nova-access-common,nchat-location,progression,progression-activity,progression-catalog,progression-rewards,progression-state,leaderboard,watch-rewards,reward-projection,updates,updates-manifest}.cjs "$stage/server/"
+cp "$root/server/"{nchat-standing,direct-call-expiry,nova-membership,clan-api,clans,nova-integrations}.cjs "$stage/server/"
 cp "$root/server/media/"{access,registry,revocation,publication}.cjs "$stage/server/media/"
 for dir in content_engine content_engine/{core,providers,providers/cinema,schedulers}; do
   mkdir -p "$stage/server/$dir"
@@ -41,9 +42,9 @@ for dir in content_engine content_engine/{core,providers,providers/cinema,schedu
     [[ $file == *.test.cjs ]] || cp "$file" "$stage/server/$dir/"
   done
 done
-for module in nchat/{privacy,outbox,notifications,messages,standing,policy,board,callables,guild} \
+for module in nchat/{privacy,outbox,notifications,greetings,messages,standing,policy,board,callables,guild} \
   notifications/{center,policy,messageNotifications,contentRelease,push,standing} requests/{notifications,access,comments} \
-  friends/callables quests/dispatch; do
+  friends/callables quests/{dispatch,missions,progress} watch/callables; do
   dest="functions/lib/src/$module.js"
   mkdir -p "$stage/${dest%/*}"
   cp "$root/$dest" "$stage/$dest"
