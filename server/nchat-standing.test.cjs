@@ -19,6 +19,7 @@ const {nchatClan} = require('./clan-api.cjs');
 const {createStanding} = require('./nchat-standing.cjs');
 const {checkNChatSession} = require('./nchat-security.cjs');
 const {createCallRooms} = require('./call-rooms.cjs');
+const {createLocations} = require('./nchat-location.cjs');
 const {readData, commitData} = require('./nova-access.cjs');
 const {registry} = require('./media/registry.cjs');
 const {access} = require('./media/access.cjs');
@@ -274,7 +275,8 @@ test('standing follows the account across sessions and protects media, alternate
     forward: {conversationId: direct, messageId: sent.id}})));
   await denied(db.runTransaction(tx => mediaAccess.snapshot(tx, {uid}, direct), {readOnly: true}));
   await denied(db.runTransaction(tx => mediaAccess.check(tx, {room: direct, sender: uid}, 'peer', true), {readOnly: true}));
-  await denied(send('location', {type: 'text', subtype: 'location', location: {lat: 1, lng: 1}}));
+  await denied(createLocations(db).run(request(uid, 'start', {id: 'x'.repeat(20), room: direct,
+    minutes: 1, recipients: ['peer'], point: {lat: 1, lng: 1, accuracy: 4}})));
   await denied(content.run(request(uid, 'partyCreate', {roomId: direct, contentId: 'anime:1', unitId: 'ep1'})));
   await dial('peer', uid, 'active');
   await write('peer', 'calls/active/callerCandidates/ice', {candidate: 'ice', sdpMid: null, sdpMLineIndex: 0}, 'set');
