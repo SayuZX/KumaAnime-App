@@ -135,6 +135,9 @@ functions/.secret*
 !/tools/nova-billing-server/
 /tools/nova-billing-server/*
 !/tools/nova-billing-server/store.mjs
+!/android/app/src/nchat/
+/android/app/src/nchat/*
+!/android/app/src/nchat/AndroidManifest.xml
 !/android/app/src/main/kotlin/app/kumaanime/CallForegroundService.kt
 !/android/app/src/main/kotlin/app/kumaanime/NChatCallNotification.kt
 !/android/app/src/main/kotlin/app/kumaanime/NChatLocation.kt
