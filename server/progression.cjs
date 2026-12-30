@@ -9,12 +9,17 @@ const {recordMilestones, windowAt} = require('../functions/lib/src/quests/progre
 const {allow, canChat, fail, FieldValue, list, only, text, uidKey, valid} = require('./nova-access-common.cjs');
 const {catalog} = require('./progression-catalog.cjs');
 const {dailyXp, configure, rewards} = require('./progression-rewards.cjs');
-const {notify} = require('./progression-activity.cjs');
+const {notify, badgeActivity} = require('./progression-activity.cjs');
+const {settings, metrics, collection, badgeRows} = require('./badge-service.cjs');
+const {mediaAction} = require('./badge-media.cjs');
+const {xpPolicy, rewardXp} = require('./badge-rank.cjs');
 const {count, totals, increment, progress, unlock, view, history} = require('./progression-state.cjs');
 
 const members = db.collection('users');
 const accounts = db.collection('nova_progression');
-const actions = {state: ['uid'], login: [], claim: ['key'], showcase: ['pinned', 'privacy'], history: ['before'], configure: ['config']};
+const collectionActions = {badges: [], equipBadges: ['equipped'], claimBadgeEvent: ['key'], ackBadges: ['ids']};
+const actions = {...collectionActions, badgeMedia: ['media'], badgeRows: ['uids'], state: ['uid', 'rankVersion'],
+  login: [], claim: ['key', 'rankVersion'], showcase: ['pinned', 'privacy', 'rankVersion'], history: ['before'], configure: ['config']};
 const privacy = ['everyone', 'friends', 'nobody'];
 const loginXp = 2;
 const member = (user, uid) => canChat(user) && !user.deletedAt && (!user.uid || user.uid === uid) && uid !== 'orbs-verified-bot';
@@ -54,9 +59,10 @@ function persist(tx, uid, account, changed, patch, counters, now) {
 async function settleMilestones(tx, uid, user, completions, at) {
   if (!member(user, uid)) return;
   const now = Date.now();
-  const {definitions, windows} = catalog(now);
+  const {config, prepared} = await settings(tx, now);
+  const {definitions, windows} = catalog(now, config, prepared);
   const account = accountData(await tx.get(accounts.doc(uid)), user);
-  const source = await totals(tx, uid, windows, true);
+  const source = await metrics(tx, uid, user, account, now, prepared, await totals(tx, uid, windows, true));
   if (completions) {
     for (const [period, row] of Object.entries(source)) {
       if (at >= windows[period].start) row.completion = count(row.completion) + completions;
@@ -70,14 +76,17 @@ async function settleMilestones(tx, uid, user, completions, at) {
   }
 }
 
-function checkIn(account, user, now, day, patch, counters) {
+async function checkIn(tx, uid, account, user, now, day, patch, counters, config) {
   const last = count(account.lastLogin);
   if (last >= day) return false;
   const {streak} = loginStreak(last, count(account.streak), now, true);
   Object.assign(account, {lastLogin: day, streak, bestStreak: Math.max(count(account.bestStreak), streak)});
   counters.login = 1;
-  counters.earned = loginXp;
-  patch.xp = user.xp = count(user.xp) + loginXp;
+  const daily = await tx.get(db.doc(`nova_rank/user/daily/${day}_${uid}`));
+  const remaining = xpPolicy(config, now).dailyXpLimit - count(daily.get('earned'));
+  counters.earned = Math.min(rewardXp(loginXp, config, now), Math.max(0, remaining));
+  if (counters.earned) patch.xp = user.xp = count(user.xp) + counters.earned;
+  await badgeActivity(tx, uid, now, {login:true});
   return true;
 }
 
@@ -103,7 +112,9 @@ async function claim(ctx) {
   if (progress(item, account, totals, user.xp) < item.target) fail('failed-precondition', 'progression_locked');
   const offer = shop.quote(item);
   const {xp, badge} = offer.reward;
-  if (count(totals.daily.rewardXp) + xp > dailyXp) fail('resource-exhausted', 'daily_xp_limit');
+  if (xp && count(totals.daily.earned) + xp > xpPolicy(ctx.config, now).dailyXpLimit) {
+    fail('resource-exhausted', 'daily_xp_limit');
+  }
   const receipt = await shop.pay(item, offer, root.collection('claims').doc(item.key), patch, user);
   if (badge) {
     account.badges ??= [];
@@ -119,7 +130,7 @@ async function claim(ctx) {
   return receipt;
 }
 
-async function run(tx, uid, input) {
+async function run(tx, uid, input, verified) {
   const now = Date.now();
   const {action, uid: target = uid} = input;
   const self = target === uid;
@@ -132,30 +143,43 @@ async function run(tx, uid, input) {
     fail('failed-precondition', 'invalid_xp');
   }
   if (action === 'history') return history(tx, root, input.before);
-  if (action === 'configure') return configure(tx, uid, user, input, catalog(now).definitions, now);
+  if (action === 'badgeRows') return badgeRows(tx, uid, input.uids, now);
+  if (action === 'badgeMedia') return mediaAction(tx, uid, input);
+  const {config, prepared} = await settings(tx, now);
   const account = accountData(state, user);
+  if (Object.hasOwn(collectionActions, action)) {
+    return collection({tx, uid, now, root, account, user, input, config, prepared, verified});
+  }
+  if (action === 'configure') return configure(tx, uid, user, input, catalog(now, config, prepared).definitions, now);
   const permits = self ? null : await audience(tx, uid, target, account);
   const patch = {}, counters = {};
   const day = windowAt('daily', now);
-  let changed = self && (action === 'state' || action === 'login') && checkIn(account, user, now, day.start, patch, counters);
+  let changed = self && (action === 'state' || action === 'login') &&
+    await checkIn(tx, uid, account, user, now, day.start, patch, counters, config);
   if (changed) tx.set(db.doc(`quest_pending/${day.start}_${uid}`), {uid, at: now});
+  if (self && verified && !account.verifiedAccount) {
+    account.verifiedAccount = true;
+    changed = true;
+  }
   if (action === 'login') {
     persist(tx, uid, account, changed, patch, counters, now);
     return {now, resetAt: day.end, streak: account.streak};
   }
-  const {definitions, windows} = catalog(now);
-  const source = await totals(tx, target, windows, self);
-  if (changed) increment(source, counters);
-  const ctx = {tx, input, root, now, uid: target, self, user, patch, counters, account, totals: source, definitions, windows,
+  const {definitions, windows} = catalog(now, config, prepared);
+  const base = await totals(tx, target, windows, self);
+  if (changed) increment(base, counters);
+  const source = self ? await metrics(tx, uid, user, account, now, prepared, base) : base;
+  const ctx = {tx, input, root, now, uid: target, self, user, patch, counters, account, totals: source, definitions, windows, config,
     permits, receipts: new Map(), page: {claims: [], claimsMore: false}};
   if (!self) return view(ctx);
-  ctx.shop = await rewards(tx, uid, definitions, now);
+  ctx.shop = await rewards(tx, uid, definitions, now, config);
   const records = await tx.getAll(...definitions.map(item => root.collection('claims').doc(item.key)));
   for (const doc of records) if (doc.exists) ctx.receipts.set(doc.id, doc.data());
   const receipt = action === 'claim' ? await claim(ctx) : undefined;
   const unlocked = unlock(definitions, account, source, count(user.xp), now);
   if (unlocked.achievements) counters.achievements = unlocked.achievements;
   const selected = action === 'showcase' && showcase(input, account, definitions);
+  if (selected) tx.set(db.doc('nchat_meta/rank_user'), {updatedAt:FieldValue.serverTimestamp()});
   if (unlocked.changed || selected || receipt) {
     changed = true;
     patch.socialRevision = FieldValue.serverTimestamp();
@@ -171,12 +195,14 @@ async function run(tx, uid, input) {
 }
 
 const novaProgression = {async run(request) {
-  const {uid} = requireSignedIn(request);
+  const {uid, emailVerified} = requireSignedIn(request);
   const input = request.data;
   allow(uidKey(uid) && input?.owner === uid);
   valid(typeof input.action === 'string' && Object.hasOwn(actions, input.action) && only(input, ['owner', 'action', ...actions[input.action]]));
-  const readOnly = input.action === 'history' || input.action === 'state' && input.uid !== undefined && input.uid !== uid;
-  return db.runTransaction(tx => run(tx, uid, input), {readOnly});
+  valid(input.rankVersion === undefined || input.rankVersion === 2);
+  const readOnly = input.action === 'history' || input.action === 'badgeRows' ||
+    input.action === 'state' && input.uid !== undefined && input.uid !== uid;
+  return db.runTransaction(tx => run(tx, uid, input, emailVerified), {readOnly});
 }};
 
 module.exports = {novaProgression, settleMilestones};

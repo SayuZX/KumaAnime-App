@@ -201,6 +201,7 @@ class ContentEngine {
         );
       const candidates = await this.#review(pages.flatMap((page) => page.items));
       const {items, more} = aggregate([{items: candidates, more: pages.some((page) => page.more)}], input);
+      if (this.observe) await require('../../progression-activity.cjs').observeCinemaPage(this.db, items);
       result = {items, more, unavailable, stale};
       if (unavailable.length) ttl = 0;
     } else {

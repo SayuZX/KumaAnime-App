@@ -108,7 +108,7 @@
 +          throw new HttpsError('permission-denied', 'not_allowed');
 +        }
 +      }
-+      if (name === 'novaContent' && !(typeof data.action === 'string' && (data.action.startsWith('track.') || data.action === 'admin.access' || data.action === 'admin.providers'))) {
++      if (name === 'novaContent' && !(typeof data.action === 'string' && (data.action.startsWith('track.') || ['admin.access', 'admin.providers', 'report.create', 'admin.queue', 'admin.review'].includes(data.action)))) {
 +        throw new HttpsError('invalid-argument', 'unknown_action');
 +      }
        if (name === 'nchatMessage' && data.action === 'send' && data.forward) {

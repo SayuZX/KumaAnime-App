@@ -3,7 +3,7 @@
 const {createHash} = require('node:crypto');
 const {allow, fail, integer, map, only, segment, text, valid} = require('../nova-access-common.cjs');
 const {fulfillRequests, verifyRequests, rulePath} = require('./request-matches.cjs');
-const {observeChapters} = require('../progression-activity.cjs');
+const {observeChapters, observeCinema, notify} = require('../progression-activity.cjs');
 
 const queue = 'content_repairs';
 const rules = 'content_moderation';
@@ -63,6 +63,12 @@ async function review(ctx, {id, version, status, resolution = ''}) {
   if (!previous) fail('not-found', 'report_missing');
   checkVersion(version, previous);
   valid(status !== previous.status);
+  if (status === 'resolved' && previous.reporterId && previous.reporterId !== ctx.uid && !previous.detected) {
+    const {reporterId} = previous;
+    ctx.tx.set(ctx.db.doc(`nova_badge_evidence/${reporterId}`),
+      {bugHunter: {at: Date.now(), report: id, approvedBy: ctx.uid}}, {merge: true});
+    notify(ctx.tx, ctx.db, reporterId);
+  }
   ctx.tx.update(ref, {status, resolution: resolution.trim(), reviewedBy: ctx.uid,
     updatedAt: Date.now(), version: version + 1});
   return {id, status};
@@ -213,7 +219,11 @@ async function observe(db, items) {
           status: 'open', createdAt: at, updatedAt: at});
       }
     }
-    for (const item of visible) if (readable.has(item.kind) && Array.isArray(item.units)) await observeChapters(db, tx, item);
+    for (const item of visible) {
+      if (readable.has(item.kind)) {
+        if (Array.isArray(item.units)) await observeChapters(db, tx, item);
+      } else await observeCinema(db, tx, item);
+    }
     await fulfillRequests(db, tx, visible);
   });
 }

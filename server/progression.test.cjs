@@ -26,7 +26,7 @@ const day = 86400000;
 const request = (uid, fields) => ({auth: {uid, token: {uid, firebase: {sign_in_provider: 'password'}}}, data: {owner: uid, ...fields}});
 const run = (uid, action = 'state', input = {}) => novaProgression.run(request(uid, {action, ...input}));
 const claim = (uid, item) => run(uid, 'claim', {key: item.key});
-const member = (uid, data = {}) => db.doc(`users/${uid}`).create({uid, role: 'member', username: uid, createdAt: now - 9 * day, ...data});
+const member = (uid, data = {}) => db.doc(`users/${uid}`).create({uid, role: 'member', emailVerified: true, username: uid, createdAt: now - 9 * day, ...data});
 const get = async path => (await db.doc(path).get()).data();
 const board = (uid, data = {}) => novaLeaderboard.run(request(uid, {kind: 'user', metric: 'xp', period: 'all', scope: 'global', ...data}));
 const achievement = (state, id) => state.achievements.find(item => item.id === id);
@@ -86,7 +86,9 @@ test('daily login and claims serialize across devices without replacing legacy X
   assert.deepEqual((await get('quest_states/returning')).progressionAt, before);
   await Promise.all([claim('returning', welcome), claim('returning', welcome)]);
   const second = await run('returning');
-  assert.equal(second.rank, 1);
+  assert.equal(second.rank, 0);
+  assert.equal(second.ranks[1].progress, 100);
+  assert.equal(second.ranks[1].target, 500);
   assert.equal(second.xp, 100);
   assert.equal(second.level, 1);
   assert.equal(second.levelStartXp, 100);
@@ -94,7 +96,7 @@ test('daily login and claims serialize across devices without replacing legacy X
   assert.equal(second.claims.length, 1);
   assert.equal(second.claims[0].reward.xp, 5);
   assert.deepEqual(second.badges, ['start']);
-  assert.deepEqual(second.history.map(row => row.rank), [1, 0]);
+  assert.deepEqual(second.history.map(row => row.rank), [0]);
   assert.equal(second.report.weekly.xp, 7);
   assert.equal(second.report.all.xp, 100);
   assert.equal((await get('users/returning')).orbs, 77);
@@ -111,17 +113,38 @@ test('daily login and claims serialize across devices without replacing legacy X
   assert.equal((await run('returning')).streak, 1);
 });
 
-test('the hidden streak unlock survives a missed day without exposing the secret in advance', async t => {
+test('login and state race credit a single night of activity, even at the daily XP ceiling', async t => {
+  const uid = 'night';
+  await member(uid, {xp: 250});
+  t.mock.timers.tick(3600000);
+  const start = windowAt('daily', Date.now()).start;
+  const path = `nova_rank/user/daily/${start}_${uid}`;
+  await db.doc(path).create({entity: uid, at: start, earned: 250});
+  await Promise.all([run(uid, 'login'), run(uid), run(uid, 'login')]);
+  assert.equal((await get(`users/${uid}`)).xp, 250);
+  assert.equal((await get(path)).login, 1);
+  assert.equal((await get(path)).nightDays, 1);
+  assert.equal((await get(`nova_rank/user/total/${uid}`)).nightDays, 1);
+  t.mock.timers.tick(day);
+  const next = await run(uid);
+  assert.equal(next.streak, 2);
+  assert.equal(next.xp, 252);
+  assert.equal((await get(`nova_rank/user/total/${uid}`)).nightDays, 2);
+});
+
+test('a streak alone cannot award the hidden badge; the secret mission unlock survives a missed day', async t => {
   const uid = 'regular';
   await member(uid);
   for (let i = 0; i < 29; i++) {
     await run(uid, 'login');
     t.mock.timers.tick(day);
   }
-  const state = await run(uid);
-  const secret = achievement(state, 'hidden');
-  assert.equal(state.streak, 30);
-  assert.equal(secret.title, 'Thirty sunrises');
+  const streak = await run(uid);
+  assert.equal(streak.streak, 30);
+  assert.equal(achievement(streak, 'hidden').completed, false);
+  await db.doc(`nova_progression/${uid}`).update({eventBadges: {nova_hidden_achievement: {at: Date.now(), key: 'secret'}}});
+  const secret = achievement(await run(uid), 'hidden');
+  assert.equal(secret.title, 'Nova Hidden Achievement');
   assert.equal(secret.unlockedAt, now + day * 29);
   t.mock.timers.tick(2 * day);
   const next = await run(uid);
@@ -161,17 +184,25 @@ test('quest settlement, streak and seasonal boundaries award one scoped mission 
   const dayStart = windowAt('daily', now).start;
   await questClaim.run(request(uid, {action: 'checkin', day: dayStart}));
   await db.runTransaction(async tx => {
-    recordProgress(tx, uid, 'watch', now, {xp: 500});
+    recordProgress(tx, uid, 'watch', now - 2 * day, {xp: 250});
+    recordProgress(tx, uid, 'watch', now - day, {xp: 250});
     recordProgress(tx, uid, 'clan', now, {amount: 50, clan: 'captains'});
     recordProgress(tx, uid, 'event', now, {community: 'club'});
     for (let i = 0; i < 5; ++i) recordProgress(tx, uid, 'message', now, {community: 'club'});
   });
   await db.runTransaction(async tx => settleMilestones(tx, uid, (await tx.get(db.doc(`users/${uid}`))).data(), 0, now));
+  const rsvp = await run(uid);
+  assert.equal(achievement(rsvp, 'event').completed, false);
+  assert.equal(achievement(rsvp, 'seasonal').completed, false);
+  await db.doc(`nova_progression/${uid}`).update({eventBadges: {
+    nova_on_the_guest_list: {at: now, key: 'official'}, nova_season_star: {at: now, key: 'season'},
+  }});
   const state = await run(uid);
   assert.equal(state.report.daily.completion, 1);
   assert.deepEqual(state.missions.filter(m => m.completed).map(m => m.id), ['daily', 'clan', 'community']);
   assert.equal(state.seasonXp, 507);
-  assert.equal(state.seasonRank, 2);
+  assert.equal(state.seasonRank, 1);
+  assert.equal(state.seasonHistory[0].rank, 1);
   assert.ok(state.fresh.includes('event'));
   assert.ok(state.fresh.includes('seasonal'));
   const daily = state.missions.find(m => m.id === 'daily');
@@ -185,6 +216,8 @@ test('quest settlement, streak and seasonal boundaries award one scoped mission 
   const next = await run(uid);
   assert.equal(next.seasonXp, 2);
   assert.equal(next.seasonRank, 0);
+  assert.equal(next.seasonHistory[0].seasonId, next.seasonId);
+  assert.ok(next.seasonHistory.some(row => row.seasonId === state.seasonId && row.rank === 1));
   assert.equal(achievement(next, 'seasonal').completed, false);
   assert.equal(next.claims.length, 2);
   assert.deepEqual(next.badges, paid.badges);
@@ -192,11 +225,11 @@ test('quest settlement, streak and seasonal boundaries award one scoped mission 
 
 test('showcase intersects pinned IDs, topic privacy, reciprocal friendship, blocks and access changes', async () => {
   const uid = 'curator', peer = 'reader';
-  await member(uid, {xp: 401, avatarFrameId: 'sakura', avatar: 'member.png', clanTag: 'CLB', clanId: 'club'});
+  await member(uid, {xp: 1501, avatarFrameId: 'sakura', avatar: 'member.png', clanTag: 'CLB', clanId: 'club'});
   await member(peer, {xp: 1});
   await db.doc('avatar_decorations/curator').set({id: 'twinkle', validUntil: now + 500});
   await db.runTransaction(async tx => {
-    for (let i = 0; i < 3; ++i) recordProgress(tx, uid, 'watch', now, {xp: 5, watchKind: 'anime'});
+    for (let i = 0; i < 10; ++i) recordProgress(tx, uid, 'watch', now, {xp: 5, watchKind: 'anime'});
   });
   const result = await run(uid);
   assert.deepEqual(result.history, []);
@@ -214,6 +247,8 @@ test('showcase intersects pinned IDs, topic privacy, reciprocal friendship, bloc
   assert.deepEqual(publicView.badges, ['anime']);
   assert.equal(publicView.achievements.length, 2);
   assert.deepEqual(publicView.claims, []);
+  assert.deepEqual(publicView.history, []);
+  assert.deepEqual(publicView.seasonHistory, []);
   assert.equal(publicView.claimsMore, false);
   assert.equal(publicView.privacy, '');
   assert.deepEqual(publicView.report, {});
@@ -276,7 +311,8 @@ test('licensed, paced, distinct server syncs and saved music count; invented cha
   await save('abcdefghi04');
   const state = await run(uid);
   assert.equal(state.report.all.music, 3);
-  assert.equal(achievement(state, 'music').claimable, true);
+  assert.equal(achievement(state, 'music').progress, 0);
+  assert.equal(achievement(state, 'music').claimable, false);
   assert.equal(state.xp, 2);
 });
 
@@ -311,11 +347,12 @@ test('additive watch evidence migration preserves historical rows and scopes cla
   await sync();
   await sync();
   const state = await run(uid);
-  assert.equal(state.report.all.watch, 5);
+  assert.equal(state.report.all.watch, 3);
+  assert.equal((await get(`users/${uid}`)).episodesWatched, 3);
   assert.equal(achievement(state, 'movie').claimable, true);
   assert.equal(achievement(state, 'anime').progress, 1);
   assert.equal(state.balance, 25);
-  assert.equal(state.xp, 27);
+  assert.equal(state.xp, 17);
   assert.equal(ledger.prepare('SELECT count(*) AS total FROM watch_evidence').get().total, 3);
   assert.equal(ledger.prepare('SELECT count(*) AS total FROM watch_rewards').get().total, 6);
 });
@@ -334,9 +371,128 @@ test('a daily XP ceiling postpones an unpaid achievement without losing the rece
   const fresh = await run(uid);
   assert.equal(achievement(fresh, 'start').claimable, true);
   const paid = await claim(uid, reward);
-  assert.equal(paid.xp, 319);
+  assert.equal(paid.xp, 318);
   assert.equal(paid.report.daily.xp, 7);
   assert.equal(paid.claims.length, 1);
+});
+
+test('Vol. 02 uses verified activity, same-day film counts and translated rule overrides without reissuing claims', async t => {
+  const uid = 'rule_change';
+  const config = db.doc('app_config/nova_badges');
+  t.after(() => config.delete());
+  await member(uid, {xp: 50});
+  const start = windowAt('daily', now).start;
+  await db.doc(`nova_rank/user/daily/${start - day}_${uid}`).create({entity: uid, at: start - day, movie: 1});
+  await db.doc(`nova_rank/user/daily/${start}_${uid}`).create({entity: uid, at: start, movie: 1});
+  await db.doc(`nova_rank/user/total/${uid}`).create({entity: uid, movie: 2, anime: 9, reading: 24,
+    music: 100, message: 1, community: 11, callMillis: 599999});
+  const before = await run(uid);
+  assert.equal(achievement(before, 'movie').progress, 1);
+  assert.equal(achievement(before, 'anime').completed, false);
+  assert.equal(achievement(before, 'manga').completed, false);
+  assert.equal(achievement(before, 'music').completed, false);
+  assert.equal(achievement(before, 'social').completed, true);
+  assert.equal(achievement(before, 'community').progress, 599);
+  const requirement = {en: 'Finish nine episodes.', id: 'Selesaikan sembilan episode.'};
+  await config.set({badges: {nova_episode_explorer: {target: 9, requirement}}});
+  await db.doc(`nova_rank/user/daily/${start}_${uid}`).update({movie: 2});
+  await db.doc(`nova_rank/user/total/${uid}`).update({movie: 3, callMillis: 600000, reading: 25});
+  const changed = await run(uid);
+  assert.equal(achievement(changed, 'movie').completed, true);
+  assert.equal(achievement(changed, 'manga').completed, true);
+  assert.equal(achievement(changed, 'community').completed, true);
+  const award = achievement(changed, 'anime');
+  assert.equal(award.descriptionId, requirement.id);
+  assert.equal(award.target, 9);
+  const paid = await claim(uid, award);
+  await config.delete();
+  const restored = await claim(uid, award);
+  assert.equal(restored.xp, paid.xp);
+  assert.equal(achievement(restored, 'anime').target, 10);
+  assert.equal(achievement(restored, 'anime').claimed, true);
+  assert.equal(restored.claims.length, 1);
+});
+
+test('rank capabilities, multi-tier promotions and prior receipts survive ladder migrations', async () => {
+  const uid = 'migrated';
+  await member(uid, {xp: 199998});
+  const ref = db.doc(`nova_progression/${uid}`);
+  await ref.create({schema: 1, baselineXp: 100, unlocks: {
+    achievement_anime: {key: 'achievement_anime_0', at: now - day},
+    rank_1: {key: 'rank_1', xp: 100, at: now - day},
+  }});
+  await ref.collection('claims').doc('rank_1').create({key: 'rank_1', id: 'rank_1', title: 'Silver', titleId: 'Perak',
+    at: now - day, reward: {xp: 0, badge: 'rank_1', orbs: 0, cosmetic: '', slot: ''}});
+  const modern = await run(uid, 'state', {rankVersion: 2});
+  assert.equal(modern.xp, 200000);
+  assert.equal(modern.rank, 9);
+  assert.equal(modern.ranks[9].title, 'Nova God');
+  assert.deepEqual(modern.thresholds, [0, 500, 1500, 3500, 7500, 15000, 30000, 60000, 100000, 200000]);
+  assert.deepEqual(modern.ranks.map(row => row.target), modern.thresholds);
+  assert.equal(modern.ranks[1].claimed, true);
+  assert.equal(modern.ranks[1].claimable, false);
+  assert.equal(modern.history[0].rank, 9);
+  assert.equal(modern.history.at(-1).xp, 100);
+  assert.equal(achievement(modern, 'anime').unlockedAt, now - day);
+  assert.equal(achievement(modern, 'anime').claimable, true);
+  const old = await run(uid);
+  assert.equal(old.rank, 8);
+  assert.equal(old.ranks.length, 9);
+  assert.ok(old.history.every(row => row.rank <= 8));
+  await claim(uid, modern.ranks[9]);
+  const paid = await claim(uid, achievement(modern, 'anime'));
+  assert.equal(paid.xp, 200015);
+  assert.equal(paid.claims.length, 3);
+  assert.deepEqual((await run(uid, 'state', {rankVersion: 2})).history, modern.history);
+});
+
+test('an obsolete rank unlock cannot claim above the new threshold; cosmetics cannot promote a member', async () => {
+  const uid = 'legacy_silver';
+  await member(uid, {xp: 200, emailVerified: false});
+  await db.doc(`nova_progression/${uid}`).create({schema: 1, baselineXp: 0,
+    unlocks: {rank_1: {key: 'rank_1', xp: 100, at: now - day}}});
+  await db.doc(`nova_badge_grants/${uid}`).create({badges: {nova_god: now, nova_first_light: now}});
+  const state = await run(uid, 'state', {rankVersion: 2});
+  assert.equal(state.rank, 0);
+  assert.equal(state.ranks[1].completed, false);
+  assert.equal(state.ranks[1].claimable, false);
+  assert.equal(achievement(state, 'start').completed, false);
+  await assert.rejects(claim(uid, state.ranks[1]), /progression_locked/);
+});
+
+test('overlapping XP campaigns never stack, the limit is shared and threshold changes apply to both ladders', async t => {
+  const uid = 'bonus';
+  const config = db.doc('app_config/nova_badges');
+  t.after(() => config.delete());
+  await member(uid, {xp: 490});
+  const thresholds = [0, 5, 20, 495, 500, 510, 1000, 1500, 2000, 2100];
+  await config.set({thresholds, dailyXpLimit: 20, multipliers: [
+    {start: now, end: now + 1000, multiplier: 3}, {start: now, end: now + day, multiplier: 2},
+  ]});
+  const state = await run(uid, 'state', {rankVersion: 2});
+  assert.equal(state.xp, 496);
+  assert.equal(state.seasonXp, 6);
+  assert.equal(state.rank, 3);
+  assert.equal(state.seasonRank, 1);
+  assert.equal(state.ranks[4].progress, 496);
+  assert.equal(state.ranks[4].target, 500);
+  const bonus = achievement(state, 'start');
+  assert.equal(bonus.reward.xp, 15);
+  assert.equal(bonus.claimable, false);
+  await assert.rejects(claim(uid, bonus), /daily_xp_limit/);
+  t.mock.timers.tick(1000);
+  const offer = achievement(await run(uid), 'start');
+  assert.equal(offer.reward.xp, 10);
+  const [paid, replay] = await Promise.all([claim(uid, offer), claim(uid, offer)]);
+  assert.equal(paid.xp, 506);
+  assert.equal(replay.xp, 506);
+  assert.equal(replay.rank, 4);
+  assert.equal(replay.seasonXp, 16);
+  assert.equal(replay.claims.length, 1);
+  t.mock.timers.tick(day);
+  const expired = await run(uid);
+  assert.equal(expired.xp, 508);
+  assert.equal(expired.claims[0].reward.xp, 10);
 });
 
 test('reward history preserves equal timestamps, opaque offer versions and archived periods', async () => {
@@ -362,7 +518,7 @@ test('reward history preserves equal timestamps, opaque offer versions and archi
 
 test('admin schedules gate audited Orbs, legacy frame and real cosmetic grants with all-or-nothing claim replay', async t => {
   const uid = 'rewards';
-  await member(uid, {xp: 455, ownedCosmetics: ['neon']});
+  await member(uid, {xp: 1555, ownedCosmetics: ['neon']});
   await member('operator', {role: 'admin'});
   await db.doc(`orb_wallets/${uid}`).create({uid, balance: 41, locked: 9, lifetimeEarned: 50, lifetimeRedeemed: 0});
   await db.doc(`entitlements/${uid}`).create({tierId: 'silver', avatarDecorationGrants: {other: {kind: 'event'}}});
@@ -388,7 +544,7 @@ test('admin schedules gate audited Orbs, legacy frame and real cosmetic grants w
   const orphan = db.doc(`orb_wallets/${uid}/ledger/progression_achievement_start_0`);
   await orphan.create({amount: 3});
   await assert.rejects(claim(uid, item), /progression_ledger_conflict/);
-  assert.equal((await run(uid)).xp, 457);
+  assert.equal((await run(uid)).xp, 1557);
   await orphan.delete();
   await db.doc(`orb_wallets/${uid}`).update({balance: '41'});
   await assert.rejects(claim(uid, item), /invalid_wallet/);

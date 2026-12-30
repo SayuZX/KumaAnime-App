@@ -305,6 +305,11 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       doc_id TEXT PRIMARY KEY REFERENCES watch_rewards(doc_id),
       kind TEXT NOT NULL CHECK (kind IN ('anime', 'movie'))
     );
+    CREATE TABLE IF NOT EXISTS watch_catalog (
+      doc_id TEXT PRIMARY KEY REFERENCES watch_rewards(doc_id),
+      catalog_hash TEXT NOT NULL,
+      episode_index INTEGER NOT NULL
+    );
   `);
 
   withImmediateTx(() => {
@@ -1129,9 +1134,17 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         db.prepare("INSERT INTO watch_rewards(doc_id, uid, created_at) VALUES(?, ?, ?)").run(rewardId, caller.uid, now);
         // The historical receipt has no trustworthy genre. Only classify new,
         // paced completions, never short clips or instantaneous seek-to-end.
-        if ((s.content_kind === "anime" || s.content_kind === "movie" && s.episode_index === 0) && s.total_duration_ms >= 60000 &&
+        if ((s.content_kind === "anime" || s.content_kind === "movie") && s.total_duration_ms >= 60000 &&
             now - s.created_at >= Math.max(30000, played / 3)) {
-          db.prepare("INSERT INTO watch_evidence(doc_id, kind) VALUES(?, ?)").run(rewardId, s.content_kind);
+          if (s.content_kind === "anime" || s.episode_index === 0) {
+            db.prepare("INSERT INTO watch_evidence(doc_id, kind) VALUES(?, ?)").run(rewardId, s.content_kind);
+          }
+          // Series playback uses the movie transport. An index above zero
+          // requires an independently observed catalog series before credit.
+          if (s.content_id.includes(":")) {
+            db.prepare("INSERT INTO watch_catalog(doc_id, catalog_hash, episode_index) VALUES(?, ?, ?)")
+              .run(rewardId, sha256(s.content_id), s.episode_index);
+          }
         }
         return { awarded: true, xpAwarded: XP_PER_EPISODE, orbsAwarded: ORBS_PER_EPISODE };
       });

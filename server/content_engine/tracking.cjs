@@ -3,7 +3,7 @@
 const {allow, valid, bool, exact, only, text, list, integer, FieldValue} = require('../nova-access-common.cjs');
 const {digest} = require('./core/request.cjs');
 const {parseInput, kinds, safeUrl} = require('./core/catalog.cjs');
-const {readingProgress} = require('../progression-activity.cjs');
+const {readingProgress, collectCinema} = require('../progression-activity.cjs');
 
 const pageSize = 48;
 const preferences = new Set(['enabled', 'personalized', 'share', 'reset', 'genres']);
@@ -111,6 +111,7 @@ async function projectWish(ctx, row, {metadata, progressChanged}) {
   if (!metadata && old.progress === progress && old.total === total) return false;
   const shared = {type: 'nova', ref: item.id, source: item.kind, title: item.title, poster: item.poster, url: ''};
   const now = Date.now();
+  if (metadata && item.kind === 'movie') await collectCinema(ctx, shared, old?.collection, now);
   tx.set(ref, {
     createdAt: now, privacy: 'private', collection: '', total, progress,
     ...old, ...(progressChanged && old?.privacy === 'private' ? {progress, total} : {}), shared,

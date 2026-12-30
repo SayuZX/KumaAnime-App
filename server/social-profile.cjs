@@ -9,7 +9,7 @@ const {allow, bool, canChat, exact, fail, FieldValue, https, identity, integer, 
 const {accessPolicy, mutualContacts} = require('../functions/lib/src/nchat/privacy.js');
 const {mayAccess, profileAccess} = require('./nchat-privacy.cjs');
 const {editTrackedWish, trackedWishId, validateStatus} = require('./content_engine/tracking.cjs');
-const {collectTrack} = require('./progression-activity.cjs');
+const {collectTrack, collectCinema, prepareReaction} = require('./progression-activity.cjs');
 const {kinds, parseInput, safeUrl} = require('./content_engine/core/catalog.cjs');
 const {decorationRequest, decorationPolicy} = require('../functions/lib/src/avatarDecorations/policy.js');
 
@@ -213,6 +213,7 @@ async function save(ctx, wishes) {
     if (tracked && (!before || before.favorite !== data.favorite || before.watchStatus !== data.watchStatus)) {
       await editTrackedWish(ctx, before, data);
     }
+    if (type !== 'music') await collectCinema(ctx, data.shared, data.collection, now);
     Object.assign(patch, {type, nameKey: title.toLowerCase(), duplicateKey});
     if (tracked && draft) patch.clientWishId = draft;
   } else {
@@ -275,7 +276,10 @@ async function interact(ctx, wishes) {
         if (exists) tx.delete(reaction);
         else {
           if (item.reactionCount >= reactionLimit) fail('resource-exhausted', 'reaction_limit');
-          tx.create(reaction, {createdAt: Date.now()});
+          const now = Date.now();
+          const award = await prepareReaction(tx, uid, ctx.target, ref.path, now, ctx.db);
+          award();
+          tx.create(reaction, {createdAt: now});
         }
         tx.update(ref, {reactionCount: item.reactionCount + (exists ? -1 : 1)});
       }

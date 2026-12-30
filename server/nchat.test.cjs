@@ -129,6 +129,9 @@ test('progression HTTP claims are owner-bound and cross-device replay cannot awa
     assert.equal((await invoke('state', {}, guest)).status, 403);
     assert.equal((await invoke('state', {owner: guest.uid})).status, 403);
     assert.equal((await invoke('login')).result.streak, 1);
+    const unverified = await invoke('state');
+    assert.equal(unverified.result.achievements.find(item => item.id === 'start').claimable, false);
+    await db.doc(`users/${owner.uid}`).update({emailVerified: true});
     const first = await invoke('state');
     assert.equal(first.status, 200);
     const welcome = first.result.achievements.find(item => item.id === 'start');

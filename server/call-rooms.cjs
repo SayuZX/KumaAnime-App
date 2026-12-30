@@ -6,6 +6,7 @@ const {randomBytes, randomInt, createHash} = require('node:crypto');
 const {allow, valid, fail, identity, member, segment, uidKey, canChat, text, bool, integer, Timestamp,
   FieldValue, session} = require('./nova-access-common.cjs');
 const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
+const {groupPulse} = require('./progression-activity.cjs');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const token = () => randomBytes(24).toString('base64url');
 const isId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(value);
@@ -564,6 +565,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
       peer.sharing = data.sharing;
       await record(peer);
       const roster = active(data.id).filter(other => other !== peer);
+      await groupPulse(db, peer, roster, rights.chat.kind !== 'direct', now());
       const subscription = await bridge.subscribe(peer, roster);
       if (room.video && !subscription.offer && data.visible !== undefined) {
         valid(Array.isArray(data.visible) && data.visible.length <= limit(room) && data.visible.every(Number.isSafeInteger));

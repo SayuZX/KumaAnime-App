@@ -12,6 +12,7 @@ const {send} = functions('./lib/src/nchat/messages.js');
 const {guildLevel, guildMission, hallTier} = functions('./lib/src/nchat/guild.js');
 const {recordProgress} = functions('./lib/src/quests/progress.js');
 const {ClanPolicy} = require('../tools/clan_api.gs');
+const {foundClan} = require('./progression-activity.cjs');
 const {standingBlocks} = functions('./lib/src/nchat/standing.js');
 
 const days = seasonDays(process.env.NOVA_SEASON_DAYS);
@@ -372,6 +373,7 @@ function clanBridge(root) {
         tx.create(data.nameRef, {clanId: id, name: clan.name});
         tx.create(data.tagRef, {clanId: id, tag: clan.tag});
         tx.create(ref, clan);
+        foundClan(tx, db, clan.createdBy, +now);
         tx.create(chat, {...room, ...roomFields(clan, room, roster)});
         addActivity(tx, chat.id, clan.createdBy, 'guild.found');
       } else {

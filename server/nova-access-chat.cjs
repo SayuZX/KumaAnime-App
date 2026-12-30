@@ -6,6 +6,7 @@ const {FieldValue, Timestamp, allow, valid, integer, list, text, bool, empty, me
 const {participant, supportAccess, callAccess} = require('./nova-access-reads.cjs');
 const {mayAccess: mayMessage} = require('./nchat-privacy.cjs');
 const {isNovaGreeting} = require('../functions/lib/src/nchat/greetings.js');
+const {directPulse} = require('./progression-activity.cjs');
 const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 async function checkPeer(ctx, peer) {
@@ -357,6 +358,7 @@ async function callWrite(ctx, write) {
           allow(!caller && !before.calleeSeen && before.createdAt?.toMillis?.() > Date.now() - 45000);
         }
         data[seen] = serverTime(data[seen]);
+        if (!ringing) await directPulse(ctx, before, Date.now());
         ctx.charge('callPresence', 12);
         return;
       }

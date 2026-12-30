@@ -13,12 +13,14 @@ const {readWallet, applyLedger} = functions('./lib/src/orbs/ledger.js');
 const {contribute, guildFor} = functions('./lib/src/nchat/guild.js');
 const {validId} = functions('./lib/src/nchat/policy.js');
 const {recordProgress} = functions('./lib/src/quests/progress.js');
+const {prepareWatchActivity} = functions('./lib/src/quests/badgeActivity.js');
+const {activityXp} = functions('./lib/src/quests/xp.js');
 
 const checkpoint = db.doc('nchat_checkpoints/watch_rewards');
 const users = db.collection(Collections.users);
 const rewards = db.collection('watch_rewards');
 const batchSize = 20;
-const xpAwarded = 5;
+const watchXp = 5;
 const orbsAwarded = 5;
 
 // The exporter can atomically replace the file. Never pin an old inode or hold a
@@ -27,8 +29,9 @@ const orbsAwarded = 5;
 function readPage(path, cursor) {
   const source = new DatabaseSync(path, {readOnly: true});
   try {
-    const evidence = source.prepare("SELECT 1 FROM pragma_table_info('watch_rewards') WHERE name='kind'").get();
-    const select = `SELECT rowid AS rowid, doc_id AS id, uid, created_at AS createdAt${evidence ? ', kind' : ''} FROM watch_rewards`;
+    const fields = new Set(source.prepare("SELECT name FROM pragma_table_info('watch_rewards')").all().map(row => row.name));
+    const select = `SELECT rowid AS rowid, doc_id AS id, uid, created_at AS createdAt${fields.has('kind') ? ', kind' : ''}
+      ${fields.has('catalog_hash') ? ', catalog_hash AS catalogId, episode_index AS episodeIndex' : ''} FROM watch_rewards`;
     if (!cursor) return source.prepare(`${select} ORDER BY rowid DESC LIMIT 1`).all();
     const anchored = cursor.rowid > 0;
     const rows = source.prepare(`${select} WHERE rowid >= ? ORDER BY rowid LIMIT ?`)
@@ -43,7 +46,7 @@ function readPage(path, cursor) {
   }
 }
 
-async function project(tx, {rowid, id, uid, createdAt, kind}) {
+async function project(tx, {rowid, id, uid, createdAt, kind, catalogId, episodeIndex}) {
   if (!/^[0-9a-f]{64}$/.test(id) || !Number.isSafeInteger(createdAt) || createdAt > Date.now()) {
     throw Error('invalid_watch_projection');
   }
@@ -55,7 +58,8 @@ async function project(tx, {rowid, id, uid, createdAt, kind}) {
     readWallet(tx, uid, [entryId]),
   ]);
   const seen = wallet.entriesSeen.has(entryId);
-  if (seen && wallet.exists && receipt.get('uid') === uid && receipt.get('xpAwarded') === xpAwarded &&
+  const paidXp = receipt.get('xpAwarded');
+  if (seen && wallet.exists && receipt.get('uid') === uid && Number.isSafeInteger(paidXp) && paidXp >= 0 &&
       receipt.get('orbsAwarded') === orbsAwarded) return;
 
   const audit = {category: 'entitlement', actorType: 'system', actorUid: null, subjectUid: uid, refPath: reward.path};
@@ -68,16 +72,22 @@ async function project(tx, {rowid, id, uid, createdAt, kind}) {
     return;
   }
 
-  const guild = await guildFor(tx, uid, asString(user.get('clanId')));
-  const xp = asNonNegInt(user.get('xp')) + xpAwarded;
   const settledAt = Date.now();
   const watchKind = kind === 'anime' || kind === 'movie' ? kind : null;
-  recordProgress(tx, uid, 'watch', settledAt, {xp: xpAwarded, watchKind});
+  const activity = await prepareWatchActivity(tx, uid, createdAt, watchKind ?? undefined, catalogId, episodeIndex);
+  // A legacy projection has no kind column. Current projections must supply
+  // paced evidence or a verified catalog series, even when XP is exhausted.
+  const eligible = kind === undefined || !!activity;
+  const xpAwarded = eligible ? await activityXp(tx, db, uid, watchXp, settledAt) : 0;
+  const guild = xpAwarded ? await guildFor(tx, uid, asString(user.get('clanId'))) : null;
+  const xp = asNonNegInt(user.get('xp')) + xpAwarded;
+  activity?.();
+  if (eligible) recordProgress(tx, uid, 'watch', settledAt, {xp: xpAwarded});
   tx.create(reward, {id, uid, xpAwarded, orbsAwarded, source: 'nova_billing', watchKind,
     completedAt: Timestamp.fromMillis(createdAt), awardedAt: FieldValue.serverTimestamp()});
   applyLedger(tx, wallet, {uid, entryId, kind: 'watch_reward', amount: orbsAwarded, lockedDelta: 0,
     eventId: null, refType: 'watch_reward', refId: id, actorUid: uid});
-  tx.update(profile, {xp, level: calculateLevel(xp), episodesWatched: FieldValue.increment(1),
+  if (eligible) tx.update(profile, {xp, level: calculateLevel(xp), episodesWatched: FieldValue.increment(1),
     updatedAt: FieldValue.serverTimestamp()});
 
   const joined = asMillis(guild?.member.joinedAt);
