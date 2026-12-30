@@ -41,6 +41,8 @@ const _patch = ModuleState(
   latestVersion: '5.0.261230.01',
   status: UpdateStatus.available,
   patchCount: 1,
+  apkArchitecture: 'arm64-v8a',
+  androidVersionCode: '261229012',
   downloadSize: 3670016,
   fullSize: 85983232,
   notes:
@@ -276,6 +278,8 @@ void main() {
       ..canImportPatch = true
       ..modules = [_patch];
     await _show(tester, updates);
+    expect(find.text('Stable · arm64-v8a'), findsOneWidget);
+    expect(find.text('Android build 261229012'), findsOneWidget);
     expect(find.text('Save 78.5 MB · 95.7%'), findsOneWidget);
     expect(find.text('82 MB'), findsOneWidget);
     expect(find.text(_patch.notes), findsOneWidget);
@@ -350,6 +354,39 @@ void main() {
       expect(updates.actions, ['discard', 'local:5.0.261230.01']);
     },
   );
+
+  testWidgets('an unavailable patch requires consent for the larger fallback', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..modules = const [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261229.01',
+          latestVersion: '5.0.261230.01',
+          apkArchitecture: 'arm64-v8a',
+          androidVersionCode: '261229012',
+          downloadSize: 85983232,
+          fullSize: 85983232,
+          status: UpdateStatus.failed,
+          error: 'patch',
+        ),
+      ];
+    await _show(
+      tester,
+      updates,
+      dark: true,
+      locale: 'id',
+      size: const Size(320, 640),
+    );
+    expect(find.textContaining('Hemat'), findsNothing);
+    expect(find.text('82 MB'), findsOneWidget);
+    expect(updates.actions, isEmpty);
+    await captureNova(tester, 'update-full-fallback');
+    await _tap(tester, 'Unduh APK lengkap');
+    expect(updates.actions, ['update:core']);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('failed chain can be replaced at large Indonesian text sizes', (
     tester,

@@ -40,7 +40,8 @@ static hpatch_BOOL read_at(const hpatch_TStreamInput *stream, hpatch_StreamPos_t
 static hpatch_BOOL append(const hpatch_TStreamOutput *stream, hpatch_StreamPos_t offset,
                           const unsigned char *data, const unsigned char *end) {
     Output *out = stream->streamImport;
-    if (offset != out->written || (size_t)(end - data) > stream->streamSize - offset) return 0;
+    if (offset != out->written || offset > stream->streamSize ||
+        (size_t)(end - data) > stream->streamSize - offset) return 0;
     while (data < end) {
         const ssize_t count = write(out->fd, data, end - data);
         if (count < 0 && errno == EINTR) continue;
@@ -73,7 +74,7 @@ static int reconstruct(const char *source, const char *patch, const char *target
     if (!getSingleCompressedDiffInfo(&header, &delta, 0) || header.compressedSize || header.compressType[0] ||
         header.oldDataSize != original.streamSize || header.newDataSize != (uint64_t)size ||
         header.diffDataPos > delta.streamSize || header.uncompressedSize != delta.streamSize - header.diffDataPos ||
-        header.stepMemSize > 256 * 1024 || header.coverCount > header.uncompressedSize) goto done;
+        header.stepMemSize > 256 * 1024 || !header.coverCount || header.coverCount > header.uncompressedSize) goto done;
 
     // No output file is opened until header bounds agree with the signed sizes.
     out->fd = open(target, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
@@ -96,6 +97,12 @@ done:
 }
 
 #ifdef __ANDROID__
+JNIEXPORT jint JNICALL Java_app_kumaanime_NativePatchEngine_version(JNIEnv *env, jobject engine) {
+    (void)env;
+    (void)engine;
+    return 1;
+}
+
 JNIEXPORT jboolean JNICALL Java_app_kumaanime_NativePatchEngine_apply(
     JNIEnv *env, jobject engine, jstring source, jstring patch, jstring target, jlong size) {
     jclass cls = (*env)->GetObjectClass(env, engine);

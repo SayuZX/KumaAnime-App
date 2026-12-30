@@ -59,6 +59,31 @@ class NovaPackageInstallerTest {
         assertThrows(UpdateError::class.java) { staging.checkedBase(base.path) }
     }
 
+    @Test fun aSuccessfulSessionMustInstallTheExactExpectedBuildVersionAndSigner() {
+        val expected = InstalledRelease(261230102, "5.0.261230.10", "a".repeat(64))
+        assertEquals(true, expected.copy().matches(expected))
+        val legacy = expected.copy(version = null, signer = null)
+        assertEquals(true, expected.matches(legacy))
+        assertEquals(false, expected.copy(build = expected.build + 10).matches(legacy))
+        assertEquals(false, expected.matches(legacy.copy(version = expected.version)))
+        for (actual in listOf(
+            expected.copy(build = expected.build - 10), expected.copy(build = expected.build + 10),
+            expected.copy(version = "5.0.261230.09"), expected.copy(signer = "b".repeat(64)),
+            expected.copy(signer = null),
+        )) assertEquals(false, actual.matches(expected))
+    }
+
+    @Test fun patchStreamRefusesApkBytesAndCompressedHeadersEvenWithTheirOwnChecksums() {
+        for (bytes in listOf("PK\u0003\u0004signed package", "HDIFFSF20&zlib\u0000contents")) {
+            val patch = folder.newFile()
+            patch.writeText(bytes)
+            val hash = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()).joinToString("") { "%02x".format(it) }
+            assertThrows(UpdateError::class.java) {
+                patch.canonicalFile.streamArtifact(ByteArray(3), Artifact(patch.length(), hash), patchMagic)
+            }
+        }
+    }
+
     @Test fun systemFailuresDoNotMasqueradeAsMissingPermissionOrSuccess() {
         assertNull(installError(PackageInstaller.STATUS_SUCCESS))
         assertEquals("cancelled", installError(PackageInstaller.STATUS_FAILURE_ABORTED))

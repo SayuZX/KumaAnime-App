@@ -109,6 +109,7 @@ class _Device extends DownloadManager {
   String? rejection;
   bool online = true, wifi = true, onPower = true;
   bool hasSplits = false;
+  final metadata = <String, String>{};
   int free = 1 << 30;
   void provide(String body) {
     final bytes = utf8.encode(body);
@@ -133,6 +134,7 @@ class _Device extends DownloadManager {
     'buildNumber': '261229012',
     'packageName': 'app.kumaanime',
     'hasSplits': hasSplits.toString(),
+    ...metadata,
   };
   @override
   Future<void> download({
@@ -395,6 +397,54 @@ void main() {
     }
   });
 
+  test(
+    'an incompatible build cannot mask an installable ABI or universal variant',
+    () async {
+      final manifest = await verifier.verify(
+        await signed([
+          {...core(), 'version': '5.0.261229.03', 'buildNumber': '261229011'},
+          core(arch: 'universal'),
+        ]),
+        'stable',
+      );
+      final apps = AppUpdateService(
+        device,
+        store,
+        VersionManager.fromPackage(app, '261229012'),
+        await device.platformInfo(),
+      );
+      expect(apps.select(manifest)!.architecture, 'universal');
+    },
+  );
+
+  test('Android package identity wins over stale build defines', () async {
+    device.metadata.addAll({
+      'version': next,
+      'buildNumber': '261229022',
+      'apkArchitecture': 'universal',
+    });
+    wire = await signed([core()]);
+    await controller.check();
+    expect(controller.currentVersion, next);
+    expect(controller.core.status, UpdateStatus.current);
+    expect(controller.core.apkArchitecture, 'universal');
+    expect(controller.core.androidVersionCode, '261229022');
+    expect(controller.canImportPatch, isFalse);
+  });
+
+  test('failed post-install identity verification cannot publish success or release notes', () async {
+    await store.open();
+    await UpdateHistoryRepository(store).open(app, '');
+    final history = UpdateHistoryRepository(store);
+    await history.open(next, 'Different build', installError: 'installInvalid');
+    expect(history.unread, isNull);
+    expect(history.records.single.status, UpdateStatus.failed);
+    final reopened = UpdateHistoryRepository(store);
+    await reopened.open(next, 'Different build');
+    expect(reopened.unread, isNull);
+    expect(reopened.records.single.status, UpdateStatus.failed);
+  });
+
   test('no unrequested packs; changed files only; corrupt update and rollback preserve previous files and user state', () async {
     final save = File('${root.path}/world-save');
     const progress = '{"clan":"Nova","inventory":[1],"quest":10,"level":52}';
@@ -549,8 +599,14 @@ void main() {
   });
 
   for (final failure in [
-    'cancelled', 'install', 'installPermission', 'installBlocked',
-    'installConflict', 'installIncompatible', 'installInvalid', 'storage',
+    'cancelled',
+    'install',
+    'installPermission',
+    'installBlocked',
+    'installConflict',
+    'installIncompatible',
+    'installInvalid',
+    'storage',
   ]) {
     test(
       'installer $failure keeps verified bytes, not a false success, across a reboot',
@@ -568,7 +624,11 @@ void main() {
         expect(controller.core.status, UpdateStatus.failed);
         expect(
           controller.canUseWebsiteInstaller,
-          const {'install', 'installPermission', 'installInvalid'}.contains(failure),
+          const {
+            'install',
+            'installPermission',
+            'installInvalid',
+          }.contains(failure),
         );
         expect(
           controller.history.where((r) => r.status == UpdateStatus.success),
@@ -589,11 +649,168 @@ void main() {
     );
   }
 
+  test('a missing native decoder offers the signed full package after restart without auto-downloading it', () async {
+    final signer = 'c' * 64;
+    device.metadata.addAll({
+      'version': app,
+      'updaterVersion': '1',
+      'signerSha256': signer,
+      'apkArchitecture': 'arm64-v8a',
+    });
+    final before = List.filled(64, 65), after = [66, ...before.skip(1)];
+    final difference = [
+      ...ascii.encode('HDIFFSF20&\x00'),
+      64,
+      64,
+      1,
+      4,
+      7,
+      0,
+      3,
+      1,
+      1,
+      1,
+      63,
+      63,
+      66,
+    ];
+    Map<String, Object> artifact(List<int> bytes, {bool patch = false}) {
+      final hash = sha256.convert(bytes).toString();
+      device.data[hash] = bytes;
+      return {
+        'sha256': hash,
+        'size': bytes.length,
+        'url': '$origin/updates/files/stable/$hash${patch ? '.patch' : ''}',
+      };
+    }
+
+    final source = artifact(before),
+        target = artifact(after),
+        patch = artifact(difference, patch: true);
+    final sourceSet = {
+      'version': app,
+      'versionCode': 261229012,
+      'parts': [
+        {'name': 'base', ...source},
+      ],
+    };
+    final targetSet = {
+      'version': next,
+      'versionCode': 261229022,
+      'parts': [
+        {'name': 'base', ...target},
+      ],
+    };
+    final signature = await _signer.sign(
+      sha256.convert(difference).bytes,
+      keyPair: _identity,
+    );
+    final identity = {'applicationId': 'app.kumaanime', 'signerSha256': signer};
+    final entry = core();
+    entry['files'] = [
+      {'path': 'nova.apk', ...target},
+    ];
+    entry['delta'] = {
+      ...identity,
+      'releases': [sourceSet, targetSet],
+      'patches': [
+        {
+          ...identity,
+          ...patch,
+          'part': 'base',
+          'path': 'nova.patch',
+          'id': '${source['sha256']}:${target['sha256']}:base',
+          'sourceBase': source['sha256'],
+          'targetBase': target['sha256'],
+          'sourceSha256': source['sha256'],
+          'targetSha256': target['sha256'],
+          'sourceSize': before.length,
+          'targetSize': after.length,
+          'sourceVersion': app,
+          'targetVersion': next,
+          'sourceVersionCode': 261229012,
+          'targetVersionCode': 261229022,
+          'architecture': 'arm64-v8a',
+          'channel': 'stable',
+          'algorithm': 'hdiff-sf20',
+          'minUpdaterVersion': 1,
+          'signature': base64Encode(signature.bytes),
+          'notes': '',
+          'releaseDate': _date.toIso8601String(),
+        },
+      ],
+    };
+    wire = await signed([entry]);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(DownloadManager.platformChannel, (
+      call,
+    ) async {
+      if (call.method == 'readInstalled')
+        return {...identity, ...sourceSet, 'architecture': 'arm64-v8a'};
+      expect(call.method, 'applyPatch');
+      throw PlatformException(code: 'incompatible');
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        DownloadManager.platformChannel,
+        null,
+      ),
+    );
+    await controller.check();
+    expect(controller.core.patchCount, 1);
+    await controller.update('core');
+    await settle(
+      controller,
+      () => controller.core.status == UpdateStatus.failed,
+    );
+    expect(device.requests, [patch['sha256']]);
+    expect(controller.core.error, 'patch');
+    expect(controller.core.patchCount, 0);
+    expect(controller.core.downloadSize, after.length);
+    expect(await store.partial(patch['sha256'] as String).exists(), isFalse);
+    expect(device.launched, isNull);
+    controller.dispose();
+    controller = open();
+    await controller.initialize();
+    expect(controller.core.error, 'patch');
+    expect(device.requests, [patch['sha256']]);
+    await controller.update('core');
+    await settle(controller, () => controller.hasPreparedApk);
+    expect(device.requests, [patch['sha256'], target['sha256']]);
+    expect(await store.apk.readAsBytes(), after);
+    expect(device.launched, isNull);
+    await controller.update('core');
+    expect(device.launched, '261229022:${ascii.decode(after)}');
+  });
+
+  test(
+    'corrupt staging is not advertised as ready after process restart',
+    () async {
+      wire = await signed([core()]);
+      await controller.check();
+      await controller.update('core');
+      await settle(controller, () => controller.hasPreparedApk);
+      controller.dispose();
+      await store.apk.writeAsString('package bytex');
+      controller = open();
+      await controller.initialize();
+      expect(controller.hasPreparedApk, isFalse);
+      expect(controller.core.status, UpdateStatus.available);
+      expect(await store.apk.exists(), isFalse);
+      expect(device.requests, hasLength(1));
+      expect(device.launched, isNull);
+    },
+  );
+
   test('permission retry reuses the verified APK and never starts a second download', () async {
     wire = await signed([core()]);
     await controller.check();
     await controller.update('core');
-    await settle(controller, () => controller.core.status == UpdateStatus.restartRequired);
+    await settle(
+      controller,
+      () => controller.core.status == UpdateStatus.restartRequired,
+    );
     device.rejection = 'installPermission';
     await controller.update('core');
     expect(controller.core.error, 'installPermission');

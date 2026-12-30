@@ -17,6 +17,7 @@ internal object NativePatchEngine {
         System.loadLibrary("nova_patch")
     }
 
+    external fun version(): Int
     external fun apply(source: String, patch: String, output: String, targetSize: Long): Boolean
 
     // JNI calls back synchronously on the serial update worker.

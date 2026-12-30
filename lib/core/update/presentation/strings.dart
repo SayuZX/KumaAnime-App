@@ -52,6 +52,8 @@ extension UpdateStrings on AppLocalizations {
   String _externalUpdate(String source) => source == 'play'
       ? (_id ? 'Buka Google Play' : 'Open Google Play')
       : (_id ? 'Perbarui di situs Nova' : 'Update on Nova website');
+  String _apkBuild(String code) =>
+      _id ? 'Build Android $code' : 'Android build $code';
   String get _fullApk => _id ? 'APK lengkap' : 'Full APK';
   String get _downloadFull => _id ? 'Unduh APK lengkap' : 'Download full APK';
   String get _redownload => _id ? 'Unduh ulang patch' : 'Redownload patch';

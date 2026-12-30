@@ -18,7 +18,7 @@ class AppUpdateService {
   final UpdateStore store;
   final VersionManager version;
   final Map<String, String> platform;
-  late final delta = DeltaUpdateService(store, downloads, platform);
+  late final delta = NovaDeltaUpdateEngine(store, downloads, platform);
 
   ModuleRelease? select(UpdateManifest? manifest) {
     if (manifest == null ||
@@ -35,10 +35,27 @@ class AppUpdateService {
               installed != item.architecture &&
               platform['architecture'] != item.architecture))
         continue;
-      if (best == null ||
-          VersionComparator.compare(item.version, best.version) > 0 ||
-          (item.version == best.version && item.architecture == installed))
-        best = item;
+      if (item.distribution == 'apk' &&
+          delta.split &&
+          item.architecture != installed)
+        continue;
+      if (item.distribution == 'apk' &&
+          item.delta != null &&
+          platform['signerSha256'] != null &&
+          platform['signerSha256'] != item.delta!.signerSha256) {
+        continue;
+      }
+      if (best != null) {
+        final advances = newer(item), bestAdvances = newer(best);
+        if (advances != bestAdvances) {
+          if (advances) best = item;
+          continue;
+        }
+        final order = VersionComparator.compare(item.version, best.version);
+        if (order < 0 || (order == 0 && item.architecture != installed))
+          continue;
+      }
+      best = item;
     }
     return best;
   }

@@ -102,7 +102,7 @@ class UpdateQueue {
   final ResourceManager resources;
   final UpdateHistoryRepository history;
   final VoidCallback notify;
-  final DeltaUpdateService delta;
+  final NovaDeltaUpdateEngine delta;
   UpdateStore get store => service.store;
   final jobs = <String, Transfer>{};
   final _writers = <String, Transfer>{};
@@ -133,8 +133,12 @@ class UpdateQueue {
     _prefs = prefs;
     _manifest = manifest;
     final data = await store.load('queue');
-    if (app != null && data['apk'] == app.base && await store.apk.exists()) {
+    if (app != null &&
+        data['apk'] == app.base &&
+        data['channel'] == manifest?.channel &&
+        await delta.storage.verified(app)) {
       prepared = data['full'] == true ? app.full : app;
+      await delta.storage.removePatches(app);
     }
     await delta.storage.clear(keep: prepared);
     final saved = data['jobs'] as Map?;
@@ -157,6 +161,13 @@ class UpdateQueue {
         if (prepared != null || app == null) continue;
         final hashes = (row['files'] as List?)?.cast<String>().toSet();
         if (hashes == null || hashes.contains(app.base)) {
+          if (local ||
+              (hashes != null &&
+                  (hashes.length != app.artifacts.length ||
+                      !app.artifacts.every(
+                        (part) => hashes.contains(part.sha256),
+                      ))))
+            continue;
           restored = app.full;
         } else {
           try {
@@ -429,15 +440,8 @@ class UpdateQueue {
             },
           );
           if (!job.active || _stopped) return;
-          for (final part in path.artifacts) {
-            if (!await UpdateVerifier.matches(
-              delta.storage.artifact(part),
-              part,
-            )) {
-              throw const UpdateFailure('verification');
-            }
-            if (!job.active || _stopped) return;
-          }
+          if (!await delta.storage.verified(path))
+            throw const UpdateFailure('verification');
         } else {
           for (final file in path.artifacts) {
             if (!job.active || _stopped) return;
@@ -473,7 +477,16 @@ class UpdateQueue {
           final code = updateError(error);
           job.ready = false;
           if (path != null) await delta.storage.clear();
-          if (code == 'cancelled') {
+          if (path != null &&
+              path.incremental &&
+              (code == 'incompatible' || code == 'patchUnavailable')) {
+            // Switching from a small patch to a full APK always requires consent.
+            // Persist the new quote, but never resume a larger transfer silently.
+            await delta.storage.removePatches(path);
+            jobs[module.id] = Transfer(module, job.group, path: path.full)
+              ..status = UpdateStatus.failed
+              ..error = 'patch';
+          } else if (code == 'cancelled') {
             for (final peer in jobs.values.where(
               (peer) => peer.group == job.group,
             )) {
@@ -495,12 +508,8 @@ class UpdateQueue {
           }
         } finally {
           await _save();
-          if (path != null && job.ready) {
-            for (final hash in path.patches.keys) {
-              final patch = store.partial(hash);
-              if (await patch.exists()) await patch.delete();
-            }
-          }
+          if (path != null && job.ready)
+            await delta.storage.removePatches(path);
           job.finish(job.ready);
           _pump();
         }

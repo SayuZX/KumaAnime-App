@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../download/download_manager.dart';
 import '../models/manifest.dart';
 import '../models/update_state.dart';
+import '../models/version.dart';
 import '../storage/update_store.dart';
 import '../verification/update_verifier.dart';
 import 'update_path_resolver.dart';
@@ -83,6 +85,20 @@ final class UpdateStorageManager {
       ? store.apk
       : staged(part.sha256);
 
+  Future<void> removePatches(UpdatePath path) async {
+    for (final digest in path.patches.keys) {
+      final patch = store.partial(digest);
+      if (await patch.exists()) await patch.delete();
+    }
+  }
+
+  Future<bool> verified(UpdatePath path) async {
+    for (final part in path.artifacts) {
+      if (!await UpdateVerifier.matches(artifact(part), part)) return false;
+    }
+    return true;
+  }
+
   Future<void> clear({UpdatePath? keep}) async {
     final paths = {
       if (keep != null)
@@ -97,8 +113,27 @@ final class UpdateStorageManager {
 final class PatchVerifier {
   PatchVerifier(this.verifier);
   final UpdateVerifier verifier;
+  static final _magic = ascii.encode('HDIFFSF20&\x00');
+
+  static Future<bool> hasHeader(File file) async {
+    if (!await file.exists() || await file.length() <= _magic.length)
+      return false;
+    final handle = await file.open();
+    try {
+      final bytes = await handle.read(_magic.length);
+      if (bytes.length != _magic.length) return false;
+      for (var i = 0; i < bytes.length; i++) {
+        if (bytes[i] != _magic[i]) return false;
+      }
+      return true;
+    } finally {
+      await handle.close();
+    }
+  }
+
   Future<void> verify(File file, DeltaPatch patch) async {
-    if (!await UpdateVerifier.matches(file, patch.file)) {
+    if (!await hasHeader(file) ||
+        !await UpdateVerifier.matches(file, patch.file)) {
       throw const UpdateFailure('verification');
     }
     await verifier.verifyPatchSignature(patch);
@@ -174,10 +209,8 @@ final class PackageInstallerService {
   final DownloadManager downloads;
 
   Future<void> install(UpdatePath path) async {
-    for (final part in path.artifacts) {
-      if (!await UpdateVerifier.matches(storage.artifact(part), part))
-        throw const UpdateFailure('verification');
-    }
+    if (!await storage.verified(path))
+      throw const UpdateFailure('verification');
     final free = await downloads.availableStorage();
     if (free != null && free < path.fullSize)
       throw const UpdateFailure('storage');
@@ -197,8 +230,8 @@ final class PackageInstallerService {
   }
 }
 
-final class DeltaUpdateService {
-  DeltaUpdateService(UpdateStore store, this.downloads, this.platform)
+final class NovaDeltaUpdateEngine {
+  NovaDeltaUpdateEngine(UpdateStore store, this.downloads, this.platform)
     : storage = UpdateStorageManager(store),
       verifier = PatchVerifier(store.verifier);
   final DownloadManager downloads;
@@ -213,45 +246,93 @@ final class DeltaUpdateService {
       platform['distribution'] == 'apk' &&
       platform['packageName'] == 'app.kumaanime';
   bool get split => platform['hasSplits'] == 'true';
+  bool get supportsPatch =>
+      independent &&
+      (int.tryParse(platform['updaterVersion'] ?? '') ?? 0) >=
+          PatchCompatibilityService.updaterVersion;
   LocalPatchInfo? _preview;
 
   Future<UpdatePath?> select(
     ModuleRelease? module, {
     Set<String>? local,
   }) async {
-    if (module?.distribution != 'apk') return null;
-    final catalog = module!.delta;
+    if (module == null || module.distribution != 'apk' || !independent)
+      return null;
+    final catalog = module.delta;
+    final code = int.tryParse(platform['buildNumber'] ?? '');
+    final architecture =
+        platform['apkArchitecture'] ?? platform['architecture'];
+    final signer = platform['signerSha256'];
+    final version = platform['version'];
+    if (code == null ||
+        (version != null &&
+            VersionComparator.compare(
+                  module.version,
+                  VersionManager.fromPackage(
+                    version,
+                    '$code',
+                    display: '',
+                  ).displayVersion,
+                ) <=
+                0) ||
+        (catalog != null && signer != catalog.signerSha256) ||
+        (module.architecture != 'universal' &&
+            module.architecture != architecture &&
+            module.architecture != platform['architecture']))
+      return null;
+    final names = ['base', if (split) ...?platform['splitNames']?.split(':')];
+    if (split &&
+        (catalog == null ||
+            architecture != catalog.architecture ||
+            names.length == 1))
+      return null;
     InstalledPackage? installed;
-    if (catalog != null && independent) {
+    if (supportsPatch &&
+        catalog != null &&
+        catalog.channel == VersionManager.channel &&
+        architecture == catalog.architecture &&
+        catalog.steps.any(
+          (step) =>
+              step.source.versionCode == code &&
+              step.source.version == version &&
+              step.source.updaterVersion != 0 &&
+              step.source.sameConfiguration(names) &&
+              PatchCompatibilityService.supported(step),
+        )) {
       try {
         installed = await _reader.read();
       } on PlatformException catch (error) {
         if (error.code != 'incompatible' && error.code != 'verification')
           rethrow;
-        return null;
+        // Signed package metadata still permits a verified full APK when the
+        // installed bytes cannot be read (for example a migrated APK path).
       }
-      if (installed.signerSha256 != catalog.signerSha256 ||
-          installed.applicationId != catalog.applicationId)
+      if (installed != null &&
+          (installed.versionCode != code ||
+              installed.version != version ||
+              installed.signerSha256 != signer ||
+              installed.applicationId != catalog.applicationId ||
+              installed.architecture != architecture ||
+              installed.parts.length != names.length ||
+              !names.every(installed.parts.containsKey)))
         return null;
     }
-    if (split &&
-        (installed == null ||
-            installed.architecture != catalog!.architecture ||
-            !catalog.releases.values.any(
-              (set) =>
-                  set.split &&
-                  set.version == module.version &&
-                  set.versionCode > installed!.versionCode &&
-                  set.sameConfiguration(installed.parts.keys),
-            )))
+    try {
+      return UpdatePathResolver.resolve(
+        module,
+        installed,
+        split: split,
+        installedCode: code,
+        installedParts: names,
+        local: local,
+        availableBytes: installed == null
+            ? null
+            : await downloads.availableStorage(),
+      );
+    } on UpdateFailure catch (error) {
+      if (local != null || error.code != 'incompatible') rethrow;
       return null;
-    return UpdatePathResolver.resolve(
-      module,
-      installed,
-      split: split,
-      local: local,
-      availableBytes: await downloads.availableStorage(),
-    );
+    }
   }
 
   /// The Android picker creates a private, unique cache copy. Only that copy
@@ -260,20 +341,27 @@ final class DeltaUpdateService {
     await discard();
     final selected = await FilePicker.pickFiles();
     if (selected.isEmpty) return null;
-    final cache = p.join((await getTemporaryDirectory()).path, 'file_picker');
-    final files = <File>[
-      for (final item in selected)
-        if (item.path != null && p.isWithin(cache, p.normalize(item.path!)))
-          File(item.path!),
-    ];
+    final cache = p.join(
+      await (await getTemporaryDirectory()).resolveSymbolicLinks(),
+      'file_picker',
+    );
+    final files = <File>[];
     try {
-      if (!independent ||
+      for (final item in selected) {
+        final path = item.path;
+        if (path == null) continue;
+        final resolved = await File(path).resolveSymbolicLinks();
+        if (p.isWithin(cache, resolved)) files.add(File(resolved));
+      }
+      if (!supportsPatch ||
           files.length != selected.length ||
           selected.any((item) => item.extension?.toLowerCase() != 'patch')) {
         throw const UpdateFailure('patch');
       }
       final imported = <String, File>{};
       for (final file in files) {
+        if (!await PatchVerifier.hasHeader(file))
+          throw const UpdateFailure('patch');
         final hash = await UpdateVerifier.digest(file);
         if (imported.containsKey(hash)) throw const UpdateFailure('patch');
         imported[hash] = file;
@@ -302,10 +390,18 @@ final class DeltaUpdateService {
     try {
       if (current != info._path.module)
         throw const UpdateFailure('incompatible');
-      for (final entry in info._imports.entries) {
-        await entry.value.rename(storage.store.partial(entry.key).path);
+      final moved = <File>[];
+      try {
+        for (final entry in info._imports.entries) {
+          moved.add(
+            await entry.value.rename(storage.store.partial(entry.key).path),
+          );
+        }
+        return info._path;
+      } on FileSystemException {
+        await _remove(moved);
+        rethrow;
       }
-      return info._path;
     } finally {
       await discard();
     }

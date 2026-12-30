@@ -10,7 +10,11 @@ class UpdateHistoryRepository {
   UpdateRecord? unread;
   String? _appVersion;
 
-  Future<void> open(String version, String notes) async {
+  Future<void> open(
+    String version,
+    String notes, {
+    String? installError,
+  }) async {
     final value = await store.load('history');
     for (final item in value['entries'] ?? []) {
       _entries.add(UpdateRecord.fromJson(item));
@@ -22,7 +26,14 @@ class UpdateHistoryRepository {
     if (previous == version) return;
     if (previous is String &&
         VersionComparator.compare(version, previous) > 0) {
-      await add('core', version, notes);
+      await add(
+        'core',
+        version,
+        notes,
+        status: installError == null
+            ? UpdateStatus.success
+            : UpdateStatus.failed,
+      );
     } else {
       await save();
     }

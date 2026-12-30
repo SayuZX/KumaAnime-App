@@ -43,7 +43,8 @@ class UpdateController extends ChangeNotifier {
   bool _installing = false, _importing = false;
   bool get canImportPatch =>
       _ready &&
-      _apps.delta.independent &&
+      _apps.delta.supportsPatch &&
+      (_path == null || _path!.incremental) &&
       externalUpdate == null &&
       !_installing &&
       _queue!.prepared == null &&
@@ -52,7 +53,12 @@ class UpdateController extends ChangeNotifier {
     if (!_ready) return null;
     if (_apps.platform['distribution'] == 'play' && _app == null) return 'play';
     if (_apps.delta.independent &&
-        ((_apps.delta.split && _app == null) ||
+        ((_app == null &&
+                (_apps.delta.split ||
+                    _manifest?.applications.any(
+                          (a) => a.distribution == 'apk',
+                        ) ==
+                        true)) ||
             (_app?.distribution == 'apk' &&
                 _apps.newer(_app!) &&
                 _path == null)))
@@ -169,6 +175,12 @@ class UpdateController extends ChangeNotifier {
       id: id,
       installedVersion: installed,
       latestVersion: entry?.version,
+      apkArchitecture: app && _ready && _apps.delta.independent
+          ? _apps.platform['apkArchitecture']
+          : null,
+      androidVersionCode: app && _ready && _apps.delta.independent
+          ? _apps.platform['buildNumber']
+          : null,
       minAppVersion: entry?.minAppVersion,
       maxAppVersion: entry?.maxAppVersion,
       notes: entry?.notes ?? '',
@@ -233,6 +245,16 @@ class UpdateController extends ChangeNotifier {
   Future<void> _open() async {
     if (_version == null && AppVersion.current == null) await AppVersion.init();
     _version ??= AppVersion.current!;
+    final platform = await _downloads.platformInfo();
+    if (platform['platform'] == 'android' &&
+        platform['version'] != null &&
+        platform['buildNumber'] != null) {
+      _version = VersionManager.fromPackage(
+        platform['version']!,
+        platform['buildNumber']!,
+        display: '',
+      );
+    }
     VersionComparator.order(currentVersion);
     _service ??= UpdateManifestService(
       UpdateStore(
@@ -266,20 +288,21 @@ class UpdateController extends ChangeNotifier {
     await _configure();
     _notifications = UpdateNotificationService(store);
     await _notifications.open();
-    _apps = AppUpdateService(
-      _downloads,
-      store,
-      _version!,
-      await _downloads.platformInfo(),
-    );
+    _apps = AppUpdateService(_downloads, store, _version!, platform);
     _resources = ResourceManager(store, currentVersion);
     await resources.open(internalAllowed: internalAllowed);
     _packs = ModuleUpdateService(resources);
     await _cached();
+    final installResult = _apps.delta.independent && Platform.isAndroid
+        ? await DownloadManager.platformChannel.invokeMethod<String>(
+            'installResult',
+          )
+        : null;
     _history = UpdateHistoryRepository(store);
     await _history!.open(
       currentVersion,
       _app?.version == currentVersion ? _app!.notes : '',
+      installError: installResult,
     );
     _queue = UpdateQueue(
       _downloads,
@@ -294,11 +317,12 @@ class UpdateController extends ChangeNotifier {
         _history!.unread?.version == currentVersion) {
       _queue!.completed.add('core');
     }
-    if (_apps.delta.independent && Platform.isAndroid) {
-      final result = await DownloadManager.platformChannel.invokeMethod<String>(
-        'installResult',
-      );
-      if (result != null && _path != null) _errors['core'] = result;
+    if (installResult != null) {
+      if (_path == null) {
+        error = installResult;
+      } else {
+        _errors['core'] = installResult;
+      }
     }
     await _queue!.prune();
     _ready = true;
@@ -438,6 +462,11 @@ class UpdateController extends ChangeNotifier {
     if (id == 'core' && (_installing || _importing)) return;
     if (id == 'core' && externalUpdate != null) return _apps.external();
     if (_queue!.jobs[id] case final job?) {
+      if (id == 'core' &&
+          job.error == 'patch' &&
+          job.path?.incremental == false) {
+        return downloadFullApk();
+      }
       if (job.local &&
           job.status == UpdateStatus.failed &&
           job.error == 'verification') {
@@ -534,14 +563,27 @@ class UpdateController extends ChangeNotifier {
           throw const UpdateFailure('incompatible');
         }
         final ready = Completer<bool>();
-        final path = await _apps.delta.confirm(info, _app);
-        await _queue!.enqueue(
-          manifest,
-          [path.module],
-          'core',
-          path: path,
-          local: ready,
-        );
+        _importing = true;
+        final UpdatePath path;
+        try {
+          path = await _apps.delta.confirm(info, _app);
+          try {
+            if (manifest != _manifest) throw const UpdateFailure('manifest');
+            await _queue!.enqueue(
+              manifest,
+              [path.module],
+              'core',
+              path: path,
+              local: ready,
+            );
+          } on Object {
+            if (!_queue!.jobs.containsKey('core'))
+              await _apps.delta.storage.removePatches(path);
+            rethrow;
+          }
+        } finally {
+          _importing = false;
+        }
         if (await ready.future &&
             identical(_queue!.prepared, path) &&
             !_disposed) {

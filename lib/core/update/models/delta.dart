@@ -3,9 +3,10 @@ part of 'manifest.dart';
 /// A Flutter --split-per-abi APK is still a single part. Android configuration
 /// and feature splits instead form one ordered, indivisible installation set.
 final class ApkRelease {
-  ApkRelease._(this.version, this.versionCode, this.parts);
+  ApkRelease._(this.version, this.versionCode, this.updaterVersion, this.parts);
   final String version;
   final int versionCode;
+  final int? updaterVersion;
   final Map<String, UpdateFile> parts;
   String get base => parts['base']!.sha256;
   bool get split => parts.length > 1;
@@ -50,7 +51,6 @@ final class DeltaCatalog {
           module.files.length == 1,
     );
     final sets = <String, ApkRelease>{};
-    final objects = <String, int>{};
     UpdateFile file(Map row, String path, {bool patch = false}) {
       final String hash = row['sha256'];
       final int size = row['size'];
@@ -62,8 +62,7 @@ final class DeltaCatalog {
             size <= 0x1fffffffffffff &&
             !url.hasQuery &&
             url.path.endsWith(suffix) &&
-            (channel != 'internal' || url.toString() == '$origin$suffix') &&
-            objects.putIfAbsent(hash, () => size) == size,
+            (channel != 'internal' || url.toString() == '$origin$suffix'),
       );
       return UpdateFile(path, size, hash, url);
     }
@@ -72,15 +71,22 @@ final class DeltaCatalog {
     for (final build in builds.cast<Map>()) {
       final String version = build['version'];
       final int code = build['versionCode'];
+      final int? updaterVersion = build['updaterVersion'];
       final rows = build['parts'] as List;
+      final order = VersionComparator.compare(version, module.version);
       _require(
         code > 0 &&
             code <= 2100000000 &&
+            (updaterVersion == null || updaterVersion >= 0) &&
             rows.isNotEmpty &&
             rows.length <= 256 &&
-            VersionComparator.compare(version, module.version) <= 0,
+            order <= 0 &&
+            (rows.length > 1 ||
+                order == 0 ||
+                code < int.parse(module.buildNumber!)),
       );
       final parts = <String, UpdateFile>{};
+      final digests = <String>{};
       for (final row in rows.cast<Map>()) {
         final String name = row['name'];
         _require(
@@ -88,11 +94,17 @@ final class DeltaCatalog {
               name.length <= 240 &&
               _segment.hasMatch(name) &&
               !parts.containsKey(name) &&
+              digests.add(row['sha256'] as String) &&
               (parts.length < 2 || name.compareTo(parts.keys.last) > 0),
         );
         parts[name] = file(row, name);
       }
-      final set = ApkRelease._(version, code, Map.unmodifiable(parts));
+      final set = ApkRelease._(
+        version,
+        code,
+        updaterVersion,
+        Map.unmodifiable(parts),
+      );
       _require(
         !sets.containsKey(set.base) &&
             configs.add('$version:${(parts.keys.toList()..sort()).join(':')}'),
@@ -111,6 +123,7 @@ final class DeltaCatalog {
     );
     releases = Map.unmodifiable(sets);
     final grouped = <(ApkRelease, ApkRelease), Map<String, DeltaPatch>>{};
+    final paths = <String>{};
     for (final row in patches.cast<Map>()) {
       final source = sets[row['sourceBase']], target = sets[row['targetBase']];
       final String part = row['part'], path = row['path'];
@@ -132,6 +145,7 @@ final class DeltaCatalog {
             path.length <= 255 &&
             _segment.hasMatch(path) &&
             path.endsWith('.patch') &&
+            paths.add(path.toLowerCase()) &&
             base64Decode(row['signature']).length == 64 &&
             DateTime.tryParse(row['releaseDate']) != null &&
             (row['notes'] as String).length <= 16384,
@@ -159,7 +173,15 @@ final class DeltaCatalog {
     steps = List.unmodifiable(
       grouped.entries.map((entry) {
         final (source, target) = entry.key;
-        _require(source.sameConfiguration(entry.value.keys));
+        final first = entry.value.values.first;
+        _require(
+          source.sameConfiguration(entry.value.keys) &&
+              entry.value.values.every(
+                (patch) =>
+                    patch.algorithm == first.algorithm &&
+                    patch.minUpdaterVersion == first.minUpdaterVersion,
+              ),
+        );
         return PatchStep._(
           source,
           target,
@@ -175,7 +197,11 @@ final class DeltaCatalog {
   late final identity = [
     signerSha256,
     for (final r in releases.values)
-      [r.versionCode, for (final f in r.parts.values) f.sha256],
+      [
+        r.versionCode,
+        r.updaterVersion,
+        for (final f in r.parts.values) f.sha256,
+      ],
     for (final s in steps)
       for (final p in s.patches)
         [p.id, p.file.sha256, p.signature, p.algorithm, p.minUpdaterVersion],
