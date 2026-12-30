@@ -12,6 +12,7 @@ import 'package:kumaanime/core/auth/models/user_role.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/auth/repositories/auth_repository.dart';
 import 'package:kumaanime/core/auth/services/google_identity.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/registration/google_auth.dart';
 import 'nova_capture.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
@@ -121,7 +122,7 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       await tester.tap(find.text(l.aiPrivacy));
       await tester.pumpAndSettle();
-      expect(find.textContaining(l.nrPrivacyNotice), findsOneWidget);
+      expect(find.byType(NovaPolicyReader), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.nchatGetStarted));

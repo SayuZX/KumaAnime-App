@@ -166,15 +166,28 @@ class NChatService {
     _checkOwner(owner);
   }
 
+  Future<void> _prepareSession(String owner) async {
+    await initializeInbox(owner);
+    await NChatSessionClient.instance.register(owner);
+    _checkOwner(owner);
+    await ChatService.instance.fetchConversations();
+    _checkOwner(owner);
+  }
+
+  Future<void> activate(String owner) async {
+    await _prepareSession(owner);
+    await _db.doc('users/$owner').update({
+      'activateChat': true,
+      'nchatSetup': RegistrationStage.complete.name,
+    });
+    _checkOwner(owner);
+    _revision++;
+    _completed.add(owner);
+  }
+
   Future<void> advance(String owner, RegistrationStage stage) async {
     _checkOwner(owner);
-    if (stage == RegistrationStage.welcome) {
-      await initializeInbox(owner);
-      await NChatSessionClient.instance.register(owner);
-      _checkOwner(owner);
-      await ChatService.instance.fetchConversations();
-      _checkOwner(owner);
-    }
+    if (stage == RegistrationStage.welcome) await _prepareSession(owner);
     await _checkpoints.advance(owner, stage);
     _checkOwner(owner);
     if (stage == RegistrationStage.complete) {

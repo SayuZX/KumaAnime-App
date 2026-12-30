@@ -8,6 +8,7 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/music.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/music/services/music_trending.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/registration/components.dart';
 import 'package:kumaanime/features/registration/verification_field.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -37,7 +38,7 @@ void main() {
   });
 
   testWidgets(
-    'NChat onboarding: Indonesian legal sheet, back and one-time-code input',
+    'NChat onboarding: Indonesian policy document, back and one-time-code input',
     (tester) async {
       final loc = lookupAppLocalizations(locale);
       String? received;
@@ -67,7 +68,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(loc.aiPrivacy));
       await tester.pumpAndSettle();
-      expect(find.textContaining(loc.nrPrivacyNotice), findsOneWidget);
+      expect(find.byType(NovaPolicyReader), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text(loc.nchatGetStarted));

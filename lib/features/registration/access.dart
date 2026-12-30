@@ -18,7 +18,6 @@ enum ChatEntry {
   linking,
   welcome,
   locked,
-  policy,
   onboarding,
   ready,
 }
@@ -62,7 +61,10 @@ class ChatRegistrationAccess {
     return RoleGate.instance.canUsePrivateChat();
   }
 
-  Future<bool> accepted() => ChatPolicyService.instance.isAccepted();
+  Future<bool> accept(String owner) async =>
+      uid == owner && await ChatPolicyService.instance.accept() && uid == owner;
+
+  Future<void> activate(String owner) => NChatService.instance.activate(owner);
 
   Future<void> prepare(String owner) =>
       NChatService.instance.initializeInbox(owner);
@@ -77,7 +79,6 @@ class ChatRegistrationAccess {
 
   Future<ChatDestination> evaluate(
     String owner, {
-    required bool welcomed,
     required bool Function() active,
   }) async {
     void ensureCurrent() {
@@ -92,11 +93,18 @@ class ChatRegistrationAccess {
     final canChat = await allowed(owner);
     ensureCurrent();
     if (!canChat) return (entry: ChatEntry.locked, stage: null);
-    if (!welcomed && !state.policyAccepted)
-      return (entry: ChatEntry.welcome, stage: null);
-    if (!state.policyAccepted || !await accepted())
-      return (entry: ChatEntry.policy, stage: null);
-    ensureCurrent();
+    if (!state.policyAccepted) return (entry: ChatEntry.welcome, stage: null);
+    if (state.stage == RegistrationStage.profile &&
+        state.handle.isNotEmpty &&
+        !state.needsMarker) {
+      await activate(owner);
+      ensureCurrent();
+      final saved = await status(owner);
+      ensureCurrent();
+      if (!saved.done) throw const RegistrationFailure('network');
+      ready(owner, saved);
+      return (entry: ChatEntry.ready, stage: null);
+    }
     if (!state.done) {
       if (state.needsMarker) await advance(owner, RegistrationStage.profile);
       return (entry: ChatEntry.onboarding, stage: state.stage);
