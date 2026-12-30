@@ -9,6 +9,7 @@ const accountProfile = ['presence','showLastSeen','showOnline','sendReadReceipts
 for(const field of accountProfile.slice(1))flags.add(field);
 roomKeys.add('archivedAt');
 flags.add('contentReleaseNotifications');
+flags.add('showNameplatesInChat');
 const personal = new Set(['alwaysAllow','neverAllow','selected']);
 const rankVisibility = new Set(['avatarPrivacy','achievementPrivacy','activityPrivacy','watchingPrivacy','worldPrivacy',...personal]);
 const swipe = new Set(['read','pin','archive','mute']);

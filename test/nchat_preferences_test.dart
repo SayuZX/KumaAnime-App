@@ -68,6 +68,41 @@ void main() {
     await box.close();
     await dir.delete(recursive: true);
   });
+  test('chat nameplates import a legacy opt-out once and respect other devices', () async {
+    const key = 'showNameplatesInChat';
+    await box.put('avatarDecorationPreferences', {'showInChat': false});
+    prefs.detach();
+    prefs.attach(box, 'first');
+    await pumpEventQueue();
+    expect(prefs.flag(key), isFalse);
+    expect(server.revisions['first/account']!.values, {key: false});
+    expect(await prefs.update({key: true}, room: 'room'), isFalse);
+    expect(await prefs.update({key: 'true'}), isFalse);
+    server.revisions['second/account'] = const SettingsRecord(2, {key: true});
+    prefs.attach(box, 'second');
+    await pumpEventQueue();
+    expect(prefs.flag(key), isTrue);
+    expect(server.revisions['second/account']!.values, {key: true});
+    prefs.attach(box, 'first');
+    expect(prefs.flag(key), isFalse);
+    final changes = prefs.changes(key);
+    final before = changes.value;
+    const synced = SettingsRecord(3, {key: true});
+    server.revisions['first/account'] = synced;
+    server.events.add({'account': synced});
+    expect(changes.value, greaterThan(before));
+    expect(prefs.flag(key), isTrue);
+    await prefs.reset([key]);
+    prefs.detach();
+    prefs.attach(box, 'first');
+    expect(prefs.flag(key), isTrue);
+    expect(prefs.overridden(key), isFalse);
+    await box.put('avatarDecorationPreferences', {'version': 2, 'showInChat': false});
+    prefs.attach(box, 'third');
+    expect(prefs.flag(key), isTrue);
+    expect(prefs.overridden(key), isFalse);
+  });
+
   test('local transfer settings preserve legacy quality without syncing gallery consent', () async {
     int quality(bool video) => MediaPreferences.resolveQuality(prefs, 'one', video: video);
     await prefs.update({'compressImages': false, 'videoUploadQuality': 2});

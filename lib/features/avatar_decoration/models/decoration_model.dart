@@ -134,6 +134,7 @@ class DecorationPreferences {
   );
 
   Map<String, Object> toMap() => {
+    'version': 2,
     'enabled': enabled,
     'showInChat': showInChat,
     'reduceMotion': reduceMotion,

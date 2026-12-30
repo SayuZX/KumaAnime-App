@@ -2,6 +2,16 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
+extension ChatDecorationStrings on AppLocalizations {
+  String get chatNameplates => localeName == 'id'
+      ? 'Tampilkan papan nama di chat'
+      : 'Show nameplates in chat';
+
+  String get chatAvatarDecorations => localeName == 'id'
+      ? 'Tampilkan dekorasi avatar di chat'
+      : 'Show avatar decorations in chat';
+}
+
 /// One localized index powers the grouped menus, search results and safe links.
 class HubEntry {
   HubEntry(
@@ -380,6 +390,7 @@ HubCatalog buildHubCatalog(
     'animateStickers': l.nsAnimateStickers,
     'linkPreview': l.nsLinkPreview,
     'showUnread': l.nsShowUnread,
+    'showNameplatesInChat': l.chatNameplates,
     'quickReaction': l.nsQuickReaction,
     'swipeRight': l.nsSwipeRight,
     'swipeRightFull': l.nsSwipeRightFull,

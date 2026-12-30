@@ -124,6 +124,12 @@ class NChatSettings extends ChangeNotifier {
       _watch(uid);
       _flush();
     }
+    // Before v2, the device's avatar switch also controlled nameplates.
+    // Seed only a missing account value, never overwrite another device's choice.
+    final legacy = box.get('avatarDecorationPreferences');
+    if (legacy is Map && legacy['version'] == null && legacy['showInChat'] is bool) {
+      unawaited(migrate({'showNameplatesInChat': legacy['showInChat']}));
+    }
   }
 
   void _watch(String uid) {

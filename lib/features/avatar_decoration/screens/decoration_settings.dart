@@ -2,6 +2,10 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart' show ChatDecorationStrings;
+import 'package:kumaanime/features/nchat/settings/widgets/preference.dart' show applySettings;
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../cosmetics/controllers/decoration_controller.dart';
@@ -35,9 +39,11 @@ class DecorationSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final id = Localizations.localeOf(context).languageCode == 'id';
+    final loc = AppLocalizations.of(context);
+    final id = loc.localeName == 'id';
     final colors = context.appColors;
     final controller = DecorationController.instance;
+    final settings = NChatSettings.instance;
     return Scaffold(
       backgroundColor: colors.background,
       appBar: FluentAppBar(
@@ -107,14 +113,25 @@ class DecorationSettings extends StatelessWidget {
                           ),
                           FluentSwitchTile(
                             icon: NovaIcons.chat,
-                            title: id
-                                ? 'Tampilkan dekorasi di chat'
-                                : 'Show decorations in chat',
+                            title: loc.chatAvatarDecorations,
                             value: prefs.showInChat,
                             onChanged: prefs.enabled
                                 ? (v) =>
                                       _update(prefs.copyWith(showInChat: v), id)
                                 : null,
+                          ),
+                          ListenableBuilder(
+                            listenable: settings.changes('showNameplatesInChat'),
+                            builder: (context, _) => FluentSwitchTile(
+                              icon: AppIcons.user,
+                              title: loc.chatNameplates,
+                              value: settings.flag('showNameplatesInChat'),
+                              onChanged: prefs.enabled && settings.loaded
+                                  ? (v) => applySettings(context, {
+                                      'showNameplatesInChat': v,
+                                    })
+                                  : null,
+                            ),
                           ),
                         ],
                       ),

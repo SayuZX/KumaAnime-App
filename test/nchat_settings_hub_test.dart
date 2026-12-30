@@ -91,6 +91,7 @@ void main() {
     );
     expect(en.search('1024 MB').single.id, 'storage');
     expect(en.search('NAMEPLATE').map((e) => e.id), contains('edit'));
+    expect(en.search('nameplates in chat').first.id, 'behavior/showNameplatesInChat');
     expect(
       en.search('password').first.title.toLowerCase(),
       contains('password'),
@@ -102,6 +103,7 @@ void main() {
       contains('security/password'),
     );
     expect(id.search('kunci aplikasi').single.id, 'security/appLock');
+    expect(id.search('papan nama di chat').first.id, 'behavior/showNameplatesInChat');
     expect(id.search('   '), isEmpty);
   });
 

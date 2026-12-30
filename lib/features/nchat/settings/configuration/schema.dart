@@ -12,6 +12,7 @@ abstract final class PreferenceSchema {
     'typing': true,
     'autoDraft': true,
     'showUnread': true,
+    'showNameplatesInChat': true,
     'keepArchived': true,
     'linkPreview': true,
     'haptics': true,
