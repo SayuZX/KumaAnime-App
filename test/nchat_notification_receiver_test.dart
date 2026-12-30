@@ -306,6 +306,25 @@ void main() {
     expect(events.singleWhere((call) => call.method == 'setBadgeCount').arguments, 0);
   });
 
+  test('an incoming call with hidden previews cannot launch the caller page over the lock screen', () async {
+    await NotificationService().pushIncomingCall(
+      callId: 'hidden-preview', callerName: 'Private name', callerAvatar: 'https://example.test/private',
+      video: true,
+      payload: {
+        'kind': 'call', 'callId': 'hidden-preview', 'recipientUid': 'recipient', 'locale': 'en',
+        'preview': 'false', 'protected': 'false', 'sound': 'true', 'vibration': 'true',
+      },
+    );
+    final native = arguments('createNewNotification').single;
+    expect(native['content']['body'], 'NChat');
+    expect(native['content']['largeIcon'], isNull);
+    expect(native['content']['fullScreenIntent'], isFalse);
+    expect(native['content']['wakeUpScreen'], isFalse);
+    final actions = (native['actionButtons'] as List).cast<Map>();
+    expect(actions.map((action) => action['key']), ['CALL_ACCEPT', 'CALL_DECLINE']);
+    expect(actions.first['isAuthenticationRequired'], isTrue);
+  });
+
   test('protected release and incoming call use redacted native content; a foreign or expired call cannot ring', () async {
     await receive({
       'kind': 'contentRelease', 'recipientUid': 'recipient', 'locale': 'en',

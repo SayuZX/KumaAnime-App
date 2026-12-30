@@ -36,6 +36,7 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
   bool _leaving = false;
   bool _supportsPip = false;
   bool _autoPip = false;
+  int? _pipTexture;
   bool _sheet = false;
   bool _released = false;
   bool get _retry =>
@@ -55,7 +56,7 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
     call.addListener(_changed);
     unawaited(WakelockPlus.enable());
     unawaited(CallNative.utils('setCallMode', {'active': true}));
-    if (call.video && Platform.isAndroid) {
+    if (call.video) {
       unawaited(
         CallNative.supportsPip.then((supported) {
           if (mounted && !_leaving && supported) {
@@ -89,16 +90,22 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
   }
 
   void _syncPip() {
+    final texture = Platform.isIOS && call.remoteVideoOn
+        ? call.remoteRenderer.textureId
+        : null;
     final enable =
         _supportsPip &&
+        CallNative.canShowMedia &&
+        (!Platform.isIOS || texture != null) &&
         !_sheet &&
         !call.changingVideo &&
         !call.sharing &&
         (call.phase == CallPhase.ongoing ||
             call.phase == CallPhase.reconnecting);
-    if (enable == _autoPip) return;
+    if (enable == _autoPip && (!enable || _pipTexture == texture)) return;
     _autoPip = enable;
-    unawaited(CallNative.autoPip(enable));
+    _pipTexture = texture;
+    unawaited(CallNative.autoPip(enable, texture: texture));
   }
 
   void _changed() {

@@ -743,6 +743,9 @@ class PushNotificationService {
           video: data['callType'] == 'video',
           payload: data,
         );
+        if (row['calleeSeen'] == null && FirebaseAuth.instance.currentUser?.uid == uid) {
+          await CallService.acknowledgeRing(ref);
+        }
       },
       clear: clear,
     );

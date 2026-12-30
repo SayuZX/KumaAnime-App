@@ -112,6 +112,7 @@ class CallAvatar extends StatelessWidget {
       name: name,
       userId: decorate ? card['uid'] : null,
       inChat: true,
+      onProfile: !decorate || card['uid'] == null,
       decorationId: decorate ? card['decoration'] ?? '' : '',
       frameId: decorate ? card['frame'] ?? '' : '',
       size: size,

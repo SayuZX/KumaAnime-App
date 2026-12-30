@@ -82,6 +82,8 @@ class CallEngine {
   bool _cameraOff = false;
   bool _front = true;
   String _route = 'auto';
+  String? _alternate;
+  String? get alternateOutput => _alternate;
   String _preferred = 'auto';
   Timer? _sampleTimer;
   bool _measuring = false;
@@ -326,6 +328,15 @@ class CallEngine {
       }
       if (_disposed || revision != _routeRevision) return false;
       _route = route;
+      _alternate = route == 'speaker'
+          ? const [
+              'wired-headset',
+              'bluetooth',
+              'earpiece',
+            ].where(available.contains).firstOrNull
+          : available.contains('speaker')
+          ? 'speaker'
+          : null;
       onMediaChanged?.call();
       return preference == 'auto' || preference == route;
     } catch (error) {
@@ -511,7 +522,9 @@ class CallEngine {
     await _safely(remoteRenderer.dispose);
     if (pc != null) {
       await _safely(pc.dispose);
-      await _safely(() => Helper.setSpeakerphoneOn(false));
+      if (Platform.isAndroid) {
+        await _safely(() => Helper.setSpeakerphoneOn(false));
+      }
     }
     _pc = null;
     _display = _local = _cameraStream = null;

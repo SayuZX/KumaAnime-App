@@ -374,6 +374,11 @@ class NotificationService {
         : expires - DateTime.now().millisecondsSinceEpoch;
     if (remaining < 1000) return;
     final accent = AppTokens.accent;
+    // A full-screen intent opens the actual caller page, not its redacted
+    // notification. Respect preview opt-outs even on unlocked profiles.
+    final fullScreen = show &&
+        (!silent || Platform.isAndroid &&
+            WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed);
     final posted = await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: id,
@@ -383,8 +388,8 @@ class NotificationService {
         body: show && callerName.isNotEmpty ? callerName : 'NChat',
         largeIcon: avatarUrl,
         category: NotificationCategory.Call,
-        fullScreenIntent: !silent && payload['protected'] != 'true',
-        wakeUpScreen: !silent,
+        fullScreenIntent: fullScreen,
+        wakeUpScreen: fullScreen,
         locked: true,
         autoDismissible: false,
         color: accent,

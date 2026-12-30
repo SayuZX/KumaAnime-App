@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
@@ -9,6 +10,7 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/callEngine.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/notifications/notification_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
@@ -65,7 +67,23 @@ final class CallController extends ChangeNotifier {
   bool _accepting = false;
   bool _answered = false;
   bool _published = false;
-  bool _foreground = false;
+  bool _nativeIncoming = false;
+  bool _ringtonePlaying = false;
+  bool get ringtonePlaying => _ringtonePlaying;
+  bool get nativeIncoming => _nativeIncoming;
+  late final _native = NChatNativeCallService(
+    lease: lease,
+    controls: () => (
+      muted: micMuted,
+      canMute: ready,
+      nextOutput: ready ? _engine.alternateOutput : null,
+    ),
+    toggleMic: toggleMic,
+    selectOutput: selectOutput,
+    showPeer: () => previewAllowed(selfUid, chatId),
+    avatar: peer['avatar'],
+    answer: isCaller ? null : _answerFromSystem,
+  );
   bool _ready = false;
   bool _micMuted = false;
   bool _remoteVideo = false;
@@ -111,7 +129,17 @@ final class CallController extends ChangeNotifier {
   bool get _valid => !_finished && _owner && lease.current;
 
   void _changed() {
-    if (!_finished) notifyListeners();
+    if (_finished) return;
+    _native.refresh();
+    notifyListeners();
+  }
+
+  Future<bool> _answerFromSystem() async {
+    final camera =
+        video &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        await Permission.camera.isGranted;
+    return accept(camera: camera);
   }
 
   Future<bool> _permissions({bool camera = true}) async {
@@ -142,13 +170,9 @@ final class CallController extends ChangeNotifier {
   Future<void> _init({bool camera = true}) async {
     await CallNative.utils('setCallAudioMode', {'active': true});
     if (!_valid) return;
-    _foreground = await CallNative.foreground(
-      title: lease.title,
-      video: video,
-      camera: video && camera,
-    );
+    final started = await _native.foreground(camera: video && camera);
     if (!_valid) return;
-    if (!_foreground) throw StateError('Foreground call unavailable');
+    if (!started) throw StateError('Foreground call unavailable');
     await _engine.init(video: video, camera: camera);
     _ready = !isCaller;
     _changed();
@@ -190,7 +214,6 @@ final class CallController extends ChangeNotifier {
       _watchDoc();
       _changed();
       _arm(const Duration(seconds: 45));
-      unawaited(CallNative.utils('startCallRingback'));
       return CallStartResult.started;
     } on FirebaseException catch (error) {
       if (_finished) return CallStartResult.started;
@@ -226,6 +249,22 @@ final class CallController extends ChangeNotifier {
     if (!_valid || phase != CallPhase.ringing) return false;
     if (_silenced) return true;
     final settings = NChatSettings.instance;
+    if (Platform.isIOS &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        settings.flag('sound', room: chatId) &&
+        settings.flag('inAppSounds') &&
+        settings.flag('vibration', room: chatId) &&
+        await Permission.microphone.isGranted &&
+        _valid &&
+        !_silenced) {
+      _nativeIncoming = await _native.reportIncoming();
+      return _valid;
+    }
+    if (Platform.isAndroid &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return _valid;
+    }
+    _ringtonePlaying = Platform.isAndroid;
     await CallNative.utils('startCallRingtone', {
       'sound':
           settings.flag('sound', room: chatId) && settings.flag('inAppSounds'),
@@ -250,6 +289,7 @@ final class CallController extends ChangeNotifier {
     _changed();
     await Future.wait([
       CallNative.utils('stopCallSounds'),
+      if (!_accepting && _nativeIncoming) _native.silence(),
       _cancelNotification(),
     ]);
   }
@@ -265,6 +305,29 @@ final class CallController extends ChangeNotifier {
   Future<void> dismissIncoming() async {
     if (!isCaller && !_answered && !_accepting && phase == CallPhase.ringing) {
       await _finish(CallEndReason.ended);
+    }
+  }
+
+  Future<void> resume() async {
+    if (!_valid || !_published) return;
+    try {
+      final latest = await _doc.get(serverOnly: true);
+      if (!_valid) return;
+      _onSnapshot(latest);
+      if (!_valid) return;
+      if (phase == CallPhase.ringing && !_accepting) {
+        final created = _latest?.createdAt;
+        if (created != null &&
+            DateTime.now().difference(created) >= const Duration(seconds: 45)) {
+          await _finish(CallEndReason.missed, signal: true);
+        }
+      }
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied') {
+        await _finish(CallEndReason.failed);
+      } else {
+        Logs.messages.log('Call resume: ${error.code}');
+      }
     }
   }
 
@@ -314,6 +377,15 @@ final class CallController extends ChangeNotifier {
         }),
       );
       return;
+    }
+    if (isCaller &&
+        phase == CallPhase.ringing &&
+        call.status == CallStatus.ringing &&
+        call.calleeSeen != null &&
+        !lease.delivered) {
+      lease.acknowledgeRing();
+      unawaited(CallNative.utils('startCallRingback'));
+      _changed();
     }
     final remote = isCaller ? 'callee' : 'caller';
     final camera = data['${remote}CameraOn'] != false;
@@ -449,12 +521,17 @@ final class CallController extends ChangeNotifier {
     if (cameraOff) {
       _deniedCamera = !await NChatPermissionSheet.video(() => _valid);
       if (_deniedCamera || !_valid) throw StateError('camera_permission');
-      if (!await CallNative.foreground(title: lease.title, video: true) ||
-          !_valid) {
+      if (!await _native.foreground(camera: true) || !_valid) {
         throw StateError('camera_foreground');
       }
     }
-    await _engine.setCameraOff(!cameraOff);
+    try {
+      await _engine.setCameraOff(!cameraOff);
+    } finally {
+      if (_valid && cameraOff && Platform.isAndroid) {
+        await _native.foreground(camera: false);
+      }
+    }
     if (_valid) await _signaling.publish('CameraOn', !cameraOff);
   });
 
@@ -483,24 +560,14 @@ final class CallController extends ChangeNotifier {
       throw StateError('projection_blocked');
     if (enable) {
       if (!await Helper.requestCapturePermission() || !_valid) return;
-      if (!await CallNative.foreground(
-        title: lease.title,
-        video: true,
-        camera: !cameraOff,
-        projection: true,
-      )) {
+      if (!await _native.foreground(camera: !cameraOff, projection: true)) {
         throw StateError('Media projection unavailable');
       }
     }
     try {
       if (_valid) await _engine.setSharing(enable);
     } finally {
-      if (_valid && !sharing)
-        await CallNative.foreground(
-          title: lease.title,
-          video: true,
-          camera: !cameraOff,
-        );
+      if (_valid && !sharing) await _native.foreground(camera: !cameraOff);
       if (_valid) {
         await _signaling.publish('Sharing', sharing);
         if (!sharing) await _signaling.publish('CameraOn', !cameraOff);
@@ -557,20 +624,23 @@ final class CallController extends ChangeNotifier {
     unawaited(_cancelNotification());
     final history = _published && _owner ? _finalizeDocument(signal) : null;
     try {
-      await _watch?.cancel();
-      await _signaling.close();
       try {
-        await _acquiring;
-        await _initializing;
+        await Future.wait<void>([
+          if (_watch case final subscription?) subscription.cancel(),
+          _signaling.close(),
+          if (_acquiring case final focus?) focus.then<void>((_) {}),
+          if (_initializing case final init?) init,
+        ]);
       } catch (error) {
-        Logs.messages.log('Call initialization: ${error.runtimeType}');
+        Logs.messages.log('Call shutdown: ${error.runtimeType}');
       }
       await _engine.dispose();
-      if (_foreground) await CallNative.stopForeground();
-      if (_initializing != null)
-        await CallNative.utils('setCallAudioMode', {'active': false});
     } finally {
       try {
+        await _native.stop(_endReason);
+        if (_initializing != null) {
+          await CallNative.utils('setCallAudioMode', {'active': false});
+        }
         await _audio?.release(resume: _owner);
       } finally {
         lease.release();

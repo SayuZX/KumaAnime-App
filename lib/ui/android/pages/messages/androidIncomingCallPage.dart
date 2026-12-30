@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/notifications/notification_policy.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
@@ -41,7 +42,9 @@ class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
   void initState() {
     super.initState();
     call.addListener(_change);
-    unawaited(CallNative.utils('setCallMode', {'active': true}));
+    if (previewAllowed(call.selfUid, call.chatId)) {
+      unawaited(CallNative.utils('setCallMode', {'active': true}));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _change());
   }
 

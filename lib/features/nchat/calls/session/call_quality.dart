@@ -4,6 +4,8 @@ enum CallQuality { unknown, good, fair, poor }
 
 final class CallStats {
   final _previous = <String, int>{};
+  int _samples = 0;
+  int get sampleCount => _samples;
   int up = 0;
   int down = 0;
   int? roundTripMs;
@@ -21,6 +23,7 @@ final class CallStats {
   }
 
   void sample(Iterable<StatsReport> reports) {
+    _samples++;
     up = down = 0;
     speaking = false;
     int received = 0, lost = 0;

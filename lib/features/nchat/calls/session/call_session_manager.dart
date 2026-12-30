@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
@@ -9,7 +10,7 @@ final class CallSessionManager extends ChangeNotifier {
   static final instance = CallSessionManager();
 
   final _closedDirect = <String>{};
-  int _generation = 0;
+  static final _random = Random.secure();
 
   bool canReceive(String id) =>
       !_closedDirect.contains(id) && _current?.id != id;
@@ -74,7 +75,7 @@ final class CallSessionManager extends ChangeNotifier {
       leave,
       groupPage,
       directPage,
-      '$id:${++_generation}',
+      '${_random.nextInt(1 << 32)}:${_random.nextInt(1 << 32)}',
       preparing,
     );
     _current = lease;
@@ -111,6 +112,8 @@ final class CallSessionLease {
   final WidgetBuilder? _groupPage;
   final VoidCallback? _directPage;
   final Stopwatch _watch = Stopwatch();
+  DateTime? _connectedAt;
+  bool _delivered = false;
   CallPhase _phase;
   bool _minimized = false;
   Future<void>? _leaving;
@@ -120,6 +123,14 @@ final class CallSessionLease {
   bool get minimized => _minimized;
   bool get current => identical(_owner.current, this);
   Duration get elapsed => _watch.elapsed;
+  DateTime? get connectedAt => _connectedAt;
+  bool get delivered => _delivered;
+
+  void acknowledgeRing() {
+    if (!current || _delivered || phase != CallPhase.ringing) return;
+    _delivered = true;
+    _owner._changed();
+  }
 
   static const _transitions = {
     CallPhase.preparing: {CallPhase.ringing, CallPhase.ending},
@@ -137,7 +148,10 @@ final class CallSessionLease {
   void _move(CallPhase next) {
     if (!current || !(_transitions[_phase]?.contains(next) ?? false)) return;
     _phase = next;
-    if (next == CallPhase.ongoing) _watch.start();
+    if (next == CallPhase.ongoing) {
+      _connectedAt ??= DateTime.now();
+      _watch.start();
+    }
     if (next == CallPhase.ending) _watch.stop();
     _owner._changed();
   }

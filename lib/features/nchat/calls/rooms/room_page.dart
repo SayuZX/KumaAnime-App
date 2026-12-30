@@ -45,6 +45,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   int _page = 0;
   bool _sheet = false;
   bool _autoPip = false;
+  int? _pipTexture;
   final _avatars = <String, String>{};
   final _requested = <String>{};
   bool _supportsPip = false, _minimized = false;
@@ -62,7 +63,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _loadAvatars();
     unawaited(releaseMedia(WakelockPlus.enable));
-    if (_call.room.video && Platform.isAndroid) unawaited(_enablePip());
+    if (_call.room.video) unawaited(_enablePip());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_call.start());
     });
@@ -75,18 +76,39 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     _syncPip();
   }
 
+  int? _videoTexture() {
+    if (!Platform.isIOS || !_call.ready) return null;
+    final target = _focus ?? _call.spotlight;
+    RoomMember? primary;
+    for (final member in _call.members) {
+      if ((!member.sharing && !member.camera) ||
+          _call.remote(member.feed) == null)
+        continue;
+      if (member.feed == target) return _call.remote(member.feed)?.textureId;
+      if (primary == null ||
+          member.sharing ||
+          !primary.sharing && member.speaking) {
+        primary = member;
+      }
+    }
+    return primary == null ? null : _call.remote(primary.feed)?.textureId;
+  }
+
   void _syncPip() {
+    final texture = _videoTexture();
     final enable =
         _supportsPip &&
+        (!Platform.isIOS || texture != null) &&
         !_minimized &&
         !_sheet &&
         _call.ready &&
         !_call.changingVideo &&
         !_call.sharing &&
         CallNative.canShowMedia;
-    if (_autoPip == enable) return;
+    if (_autoPip == enable && (!enable || texture == _pipTexture)) return;
     _autoPip = enable;
-    unawaited(CallNative.autoPip(enable));
+    _pipTexture = texture;
+    unawaited(CallNative.autoPip(enable, texture: texture));
   }
 
   @override
@@ -388,6 +410,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
           if (full) _ignoredSpotlight = call.spotlight;
           _focus = full ? null : member.feed;
           _page = 0;
+          _syncPip();
         }),
       );
     }

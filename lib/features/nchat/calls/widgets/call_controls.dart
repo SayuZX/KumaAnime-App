@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_controller.dart';
+import 'package:kumaanime/features/nchat/calls/session/call_notification.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -60,6 +61,7 @@ class CallAction extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      selected: selected,
       enabled: !loading && onTap != null,
       child: Overlay.maybeOf(context) == null
           ? button
@@ -77,21 +79,7 @@ class CallStatusText extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     if (session.phase == CallPhase.ongoing) return _Clock(session);
-    final message = switch (session.phase) {
-      CallPhase.preparing => loc.directPreparing,
-      CallPhase.ringing => loc.ncCallCalling,
-      CallPhase.connecting => loc.ncCallConnecting,
-      CallPhase.reconnecting => loc.directReconnect,
-      CallPhase.ending => loc.directEnding,
-      _ => switch (reason) {
-        CallEndReason.declined => loc.ncCallDeclined,
-        CallEndReason.missed => loc.ncCallNoAnswer,
-        CallEndReason.busy => loc.ncCallBusy,
-        CallEndReason.failed => loc.directFailed,
-        CallEndReason.cancelled => loc.ncCallCancelled,
-        _ => loc.ncCallEnded,
-      },
-    };
+    final message = session.statusLabel(loc, reason);
     return Semantics(
       liveRegion: true,
       child: Text(
@@ -231,6 +219,7 @@ class CallPortrait extends StatelessWidget {
             name: call.lease.title,
             userId: peer['uid'],
             inChat: true,
+            onProfile: peer['uid'] == null,
             decorationId: peer['decoration'] ?? '',
             frameId: peer['frame'] ?? '',
             size: size,

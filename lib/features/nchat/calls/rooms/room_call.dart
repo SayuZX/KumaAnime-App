@@ -9,6 +9,7 @@ import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/messages/callEngine.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/core/notifications/notification_policy.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
@@ -40,7 +41,18 @@ final class RoomCall extends ChangeNotifier {
   Future<void>? _stopping;
   CallEngine? _publisher;
   RoomDownlink? _downlink;
-  bool _ending = false, _foreground = false, _syncing = false, _again = false;
+  bool _ending = false, _syncing = false, _again = false;
+  late final _native = NChatNativeCallService(
+    lease: lease,
+    controls: () => (
+      muted: !mic,
+      canMute: ready && !presence.restricted && !_talking,
+      nextOutput: ready ? _publisher?.alternateOutput : null,
+    ),
+    toggleMic: toggleMic,
+    selectOutput: setOutput,
+    showPeer: () => previewAllowed(signal.repository.owner, room.convId),
+  );
   bool _mic, _cameraOff;
   bool _started = false;
   int _attempts = 0;
@@ -90,7 +102,9 @@ final class RoomCall extends ChangeNotifier {
   }
 
   void _changed() {
-    if (!_ending) notifyListeners();
+    if (_ending) return;
+    _native.refresh();
+    notifyListeners();
   }
 
   Future<void> start() async {
@@ -135,12 +149,9 @@ final class RoomCall extends ChangeNotifier {
   Future<void> _begin() async {
     await CallNative.utils('setCallAudioMode', {'active': true});
     if (_ending) return;
-    _foreground = await CallNative.foreground(
-      title: room.title,
-      video: room.video,
-      camera: camera,
-    );
-    if (!_foreground) throw StateError('call_foreground');
+    if (!await _native.foreground(camera: camera)) {
+      throw StateError('call_foreground');
+    }
   }
 
   Future<void> _connect() async {
@@ -283,12 +294,7 @@ final class RoomCall extends ChangeNotifier {
     final stopped = _stopping = _stopMedia(reconnecting: true);
     _changed();
     await stopped;
-    if (wasSharing && !_ending)
-      await CallNative.foreground(
-        title: room.title,
-        video: room.video,
-        camera: camera,
-      );
+    if (wasSharing && !_ending) await _native.foreground(camera: camera);
     await Future<void>.delayed(delay);
     if (!_ending) await _connect();
   }
@@ -354,16 +360,22 @@ final class RoomCall extends ChangeNotifier {
           _ending) {
         throw StateError('camera_permission');
       }
-      if (!await CallNative.foreground(title: room.title, video: true) ||
+      if (!await _native.foreground(camera: true) ||
           _publisher != engine ||
           _ending) {
         throw StateError('camera_foreground');
       }
     }
-    await engine.setCameraOff(!_cameraOff);
-    if (_publisher != engine) return;
-    _cameraOff = engine.cameraOff;
-    unawaited(_sync());
+    try {
+      await engine.setCameraOff(!_cameraOff);
+    } finally {
+      if (_publisher == engine && !_ending) {
+        _cameraOff = engine.cameraOff;
+        if (_cameraOff && Platform.isAndroid)
+          await _native.foreground(camera: false);
+        unawaited(_sync());
+      }
+    }
   });
 
   Future<bool> setOutput(String choice) async {
@@ -388,12 +400,7 @@ final class RoomCall extends ChangeNotifier {
     if (enable) {
       if (!await Helper.requestCapturePermission() || _publisher != engine)
         return;
-      if (!await CallNative.foreground(
-        title: room.title,
-        video: true,
-        camera: camera,
-        projection: true,
-      )) {
+      if (!await _native.foreground(camera: camera, projection: true)) {
         throw StateError('projection');
       }
     }
@@ -402,11 +409,7 @@ final class RoomCall extends ChangeNotifier {
     } finally {
       if (!_ending && _publisher == engine && !sharing) {
         _cameraOff = engine.cameraOff;
-        await CallNative.foreground(
-          title: room.title,
-          video: true,
-          camera: camera,
-        );
+        await _native.foreground(camera: camera);
       }
     }
     unawaited(_sync());
@@ -465,11 +468,14 @@ final class RoomCall extends ChangeNotifier {
       if (init != null) await releaseMedia(() => init);
       await _stopping;
       await _stopMedia();
-      if (_foreground) await CallNative.stopForeground();
-      if (_audio != null)
-        await CallNative.utils('setCallAudioMode', {'active': false});
     } finally {
       try {
+        await _native.stop(
+          error == null ? CallEndReason.ended : CallEndReason.failed,
+        );
+        if (_audio != null) {
+          await CallNative.utils('setCallAudioMode', {'active': false});
+        }
         await _audio?.release(resume: signal.repository.active);
       } finally {
         lease.release();
