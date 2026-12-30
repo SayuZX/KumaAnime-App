@@ -1,0 +1,29 @@
+# Nova 5.0 — Audio & Playback
+
+Buka **Pengaturan → Audio & Pemutaran → Audio Spasial**, pengaturan Music, atau panel efek di Watch Android. Pilih preset, lalu gunakan **Putar demo** dengan volume rendah. Dengarkan perpindahan bunyi dari kiri ke kanan. Bandingkan **Audio Asli** dan **Audio Spasial** tanpa memulai ulang rekaman. Demo memakai sapuan derau stereo sintetis buatan Nova selama 12 detik. Tidak ada musik pihak ketiga, rekaman mikrofon, atau unggahan berkas.
+
+| Sumber | Pemrosesan yang tersedia |
+| --- | --- |
+| Demo dan pratinjau berkas audio lokal | Android dan iOS, stereo 32–96 kHz yang bisa didekode oleh sistem. Berkas dipilih langsung dari perangkat, bukan penyedia katalog tambahan. |
+| Video lokal di Watch Android | Berkas progresif tanpa DRM yang mengirim PCM stereo ke Media3. Output passthrough tidak melalui filter. |
+| Nova World (Three.js) | Dua speaker virtual memakai HRTF Web Audio jika tersedia. Audio asli bila browser tidak mendukungnya. |
+| YouTube | Pemutar resmi. Nova tidak mengambil atau mengubah audionya. Efek sistem bergantung pada perangkat, konten, dan izin pemutar. |
+| Pemutar tanpa akses PCM termasuk media_kit dan FVP, streaming eksternal, panggilan, pesan suara, Godot | Tidak memakai renderer binaural Nova. Pengaturan efek lama tetap terpisah. |
+
+Efek ini memvirtualisasi stereo, bukan dekoder multikanal atau pelacakan kepala. Headphone memberi pemisahan kanal yang lebih baik daripada speaker. Untuk beralih output, gunakan kontrol media sistem. Bila sistem tidak melaporkan rute aktif, Nova tidak menebak dari daftar Bluetooth yang terhubung.
+
+**Aktif** berarti renderer menerima dan memproses PCM saat pemutaran berjalan. Pilihan preset dan dukungan spasial sistem saja tidak cukup. **Tidak aktif** mencakup jeda, tanpa sumber, dan perbandingan asli. **Menyiapkan audio** menunggu konfigurasi. **Perangkat tidak didukung**, **Sumber audio tidak didukung**, dan **Pemrosesan tidak tersedia** membedakan platform, format, serta kegagalan pemrosesan. Jika audio tersendat, gunakan **Mati**. Mesin juga dapat mengembalikan jalur asli otomatis saat beban berlebihan.
+
+**Alami** memberi efek ringan, **Studio** memperkecil pantulan, **Musik** memperlebar panggung, **Sinema** dan **Konser** menambah ruang, dan **Gim** meniadakan gema. Mengubah parameter membuat **Kustom**. Preset dan profil kustom disimpan di perangkat ini, bukan di akun. **Atur ulang audio spasial** menonaktifkan efek dan mengembalikan nilai awal tanpa menghapus pengaturan equalizer.
+
+## Referensi dan distribusi
+
+Data KEMAR Genelec Aural ID serta estimasi perbedaan waktu antartelinga berasal dari [saf_hrir](https://github.com/leomccormack/Spatial_Audio_Framework/tree/18fd5aba46e20787b51f28f7197a68506c965c07/framework/modules/saf_hrir) ([ISC](https://github.com/leomccormack/Spatial_Audio_Framework/blob/18fd5aba46e20787b51f28f7197a68506c965c07/LICENSE.md)). Atribusi tersedia di lisensi aplikasi. Hanya bidang horizontal 15°–75° digunakan. [Binauraliser](https://github.com/leomccormack/Spatial_Audio_Framework/tree/18fd5aba46e20787b51f28f7197a68506c965c07/examples/src/binauraliser) menjadi referensi, bukan pustaka yang dikemas. [Build SAF lengkap](https://github.com/leomccormack/Spatial_Audio_Framework/blob/18fd5aba46e20787b51f28f7197a68506c965c07/docs/FRAMEWORK_STRUCTURE.md) memerlukan CBLAS dan LAPACK. Modul HOA, SH, VBAP, reverb, utilities, pembaca SOFA, tracker dan HADES tidak didistribusikan. Tidak ada dependensi runtime BLAS, LAPACK, FFTW atau SOFA.
+
+Checkout privat yang lebih lama perlu hook `PlayerAudioPipeline` pada fork Better Player. Gunakan `git apply --unidiff-zero --directory=betterplayer native/spatial/betterplayer.patch` dari root hanya bila hook belum ada. Persiapan CI menangani baseline lama secara otomatis.
+
+## Uji sebelum distribusi
+
+- Jalankan `c++ -std=c++17 -O3 -pthread native/spatial/spatial.cpp native/spatial/pcm_test.cpp -o /tmp/nova-pcm && /tmp/nova-pcm` untuk mengukur impuls dan bypass. Waktu callback tidak mengukur latensi perangkat.
+- Pada perangkat QA, jalankan `flutter test -d <id> integration_test/spatial_audio_device_test.dart --dart-define=NOVA_AUDIO_ROUTE=wired` dengan headphone kabel. Ulangi untuk `speaker`, `bluetooth`, dan `usb`. Untuk Watch Android, tambahkan `--dart-define=NOVA_VIDEO_PATH=<path-absolut>` ke video lokal stereo berizin yang dapat dibaca aplikasi.
+- Bandingkan pemakaian daya, CPU, memori dan underrun selama pemutaran identik dengan mode Mati dan Sinema. Ukur latensi keluaran menggunakan loopback. Putuskan headset, terima panggilan suara dan video, rekam pesan suara, serta pindah ke latar belakang. Pastikan demo berhenti dan tidak melanjutkan sendiri. Ulangi di perangkat kelas bawah dan paket rilis bertanda tangan.
