@@ -172,9 +172,14 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   generate: true
+  shaders:
+    - shaders/nova_profile_alpha.frag
 
   assets:
     - assets/nova_world/
+    - assets/img/bunny/
+    - assets/img/greetings/
+    - assets/policies/
     - assets/img/profile_decorations/kuma_wraith_frame_v1.webp
     - assets/decorations/manifest.json
     - assets/decorations/banners/

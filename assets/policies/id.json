@@ -1,0 +1,229 @@
+{
+  "language": "id",
+  "revision": 1,
+  "groups": {
+    "community": "Nova & NChat",
+    "data": "Data dan perangkatmu",
+    "billing": "Pembelian",
+    "help": "Akun dan bantuan"
+  },
+  "documents": {
+    "privacy": {
+      "group": "community",
+      "title": "Kebijakan Privasi",
+      "summary": "Apa yang tersimpan di perangkatmu, apa yang dikirim ke layanan Nova, dan apa yang bisa dilihat orang lain.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan verifikasi akun, media sementara, berbagi lokasi, dan cadangan Drive."}],
+      "sections": [
+        {"id": "identity", "title": "Akun Nova kamu", "body": "Nova menggunakan email untuk verifikasi dan pemulihan. Proses masuk dapat melibatkan Firebase Authentication, Google, dan layanan akun Nova. ID akun menghubungkan profil, sesi, percakapan, dan pembelianmu di berbagai perangkat. Jangan pernah meneruskan kode verifikasi.\n\nNama dan nama pengguna membantumu dikenali. Periksa visibilitas profil, aktivitas, permintaan pesan, dan panggilan di Pengaturan NChat → Privasi. Orang yang sudah menerima sesuatu mungkin menyimpan salinannya."},
+        {"id": "email", "title": "Email verifikasi dan pemulihan", "body": "Nova menggunakan Resend untuk mengirim email akun. Masa simpan standar Resend untuk isi email keluar, metadata, peristiwa pengiriman, dan log adalah 30 hari. Masa simpan ini tidak memperpanjang masa berlaku kode verifikasi atau tautan pengaturan ulang. Salinan di kotak masukmu mengikuti aturan penyedia emailmu."},
+        {"id": "messages", "title": "Pesan dan berkas sementara", "body": "NChat menyinkronkan pesan dan informasi pengiriman melalui layanannya. Anggota grup bisa melihat konten yang dibagikan. Staf dukungan dapat mengakses percakapan bantuan dan laporan. Jangan menganggap semua percakapan dienkripsi secara menyeluruh dari pengirim ke penerima.\n\nLampiran pribadi baru bisa dikirim langsung antarperangkat atau ditampung sementara dalam bentuk terenkripsi untuk dikirim. Salinan server bisa dihapus setelah kedaluwarsa atau penerimaan dikonfirmasi. Berkas asli, tautan lama, lampiran dukungan, dan cadangan mengikuti aturan berbeda."},
+        {"id": "permissions", "title": "Panggilan, lokasi, dan cadangan", "body": "Akses mikrofon, kamera, dan lokasi bergantung pada izin perangkat. Berbagi lokasi langsung mengirim pembaruan posisi ke percakapan pilihanmu sampai kamu menghentikannya atau sesi berakhir. Periksa penerima sebelum berbagi.\n\nJika kamu menghubungkan Google Drive, NChat bisa menyimpan cadangan terenkripsi di akun Google yang dipilih. Cadangan terpisah dari layanan percakapan dan bisa tetap ada setelah pesan dihapus."},
+        {"id": "device", "title": "Pemutaran dan situs ini", "body": "Unduhan lokal, preferensi, riwayat tontonan, dan daftar musik mungkin masih terlihat oleh orang lain yang memakai instalasi yang sama. Fitur aktivitas daring juga dapat mengirim progres ke Nova. Penyedia media menerima pencarian dan permintaan yang dibutuhkan untuk pemutaran.\n\nPenyedia hosting memproses informasi koneksi seperti alamat IP dan berkas yang diminta. Situs bisa menyimpan halaman kebijakan untuk dibaca luring dan mengingat animasi pembuka di tab yang sama. Pratinjau interaktif bukan percakapan NChat."},
+        {"id": "choices", "title": "Periksa atau ubah datamu", "body": "Gunakan pengaturan keamanan NChat untuk meninjau sesi, mengekspor rincian akun yang tersedia, atau meminta penghapusan. Kelola unduhan lokal dan salinan Drive secara terpisah. Hubungi dukungan jika ada kesalahan atau kamu memerlukan bantuan terkait hak privasi. Sertakan hanya informasi yang diperlukan untuk menemukan akun."}
+      ]
+    },
+    "terms": {
+      "group": "community",
+      "title": "Ketentuan Layanan",
+      "summary": "Penggunaan Nova, akses media pihak ketiga, dan partisipasi di komunitas NChat.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Memisahkan penggunaan layanan, hak konten, fitur berbayar, dan ketersediaan."}],
+      "sections": [
+        {"id": "account", "title": "Menggunakan Nova", "body": "Gunakan akunmu sendiri dan rahasiakan informasi masuk. Kamu bertanggung jawab atas unggahanmu. Patuhi hukum, Pedoman Komunitas, dan aturan setiap grup. Jangan menyamar sebagai staf, mengakali pembatasan akun, atau mengganggu akses orang lain."},
+        {"id": "rights", "title": "Konten dan lisensi", "body": "Entri katalog bukan izin untuk memutar, menyalin, atau menyebarkan karya. Periksa ketentuan sumber dan hak yang berlaku di wilayahmu. Bagikan hanya konten yang berhak kamu sebarkan.\n\nNova dan komponen sumber terbukanya tetap tunduk pada lisensi masing-masing. Ketentuan ini tidak menghapus izin yang diberikan oleh lisensi tersebut. Tautan kredit dan lisensi tersedia di bagian bawah situs."},
+        {"id": "access", "title": "Fitur berbayar dan pembatasan", "body": "Periksa harga, durasi, dan manfaat sebelum membeli. Langganan tidak mengalihkan kepemilikan media atau membatalkan keputusan moderasi. Masalah pembayaran dan keberatan atas pembatasan dapat ditinjau secara terpisah oleh dukungan."},
+        {"id": "availability", "title": "Ketersediaan dan pembaruan", "body": "Katalog, kualitas, dan ketersediaan media pihak ketiga dapat berubah. Pembaruan mungkin memerlukan perangkat kompatibel atau versi lebih baru. Pasang pembaruan dari kanal tepercaya dan simpan salinan data penting secara terpisah. Akses tanpa gangguan tidak dijamin. Hak konsumen yang diwajibkan hukum tetap berlaku."}
+      ]
+    },
+    "guidelines": {
+      "group": "community",
+      "title": "Pedoman Komunitas",
+      "summary": "Cara berbeda pendapat, berbagi, dan saling menjaga di percakapan, grup, profil, dan panggilan.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Memperluas pedoman perilaku ke panggilan, grup, dan berbagi lokasi."}],
+      "sections": [
+        {"id": "respect", "title": "Hormati batasan", "body": "Kritik gagasannya, bukan orangnya. Jangan melecehkan, mengancam, menyerang kelompok tertentu, atau mengajak orang lain mengeroyok seseorang. Berhenti menelepon atau mengirim pesan jika diminta. Jangan memakai akun lain untuk melewati blokir."},
+        {"id": "consent", "title": "Minta izin sebelum berbagi", "body": "Minta izin sebelum memublikasikan pesan pribadi, rekaman, foto, informasi pribadi, atau lokasi. Jangan menyebarkan materi intim tanpa persetujuan. Dilarang meminta konten seksual dari anak di bawah umur atau menyebarkan materi yang mengeksploitasi mereka."},
+        {"id": "trust", "title": "Lindungi komunitas", "body": "Jangan menyamar sebagai staf, menipu, mengirim spam, atau menyebarkan berkas berbahaya. Warna nama, lencana, atau efek profil bukan bukti seseorang mewakili Nova. Jangan berikan kata sandi, kode sekali pakai, atau kunci pemulihan kepada siapa pun."},
+        {"id": "review", "title": "Pelaporan dan peninjauan", "body": "Blokir kontak yang tidak diinginkan dan laporkan pesan terkait jika memungkinkan. Jelaskan konteksnya tanpa mengunggah ulang materi berbahaya. Pembatasan bisa memengaruhi beberapa fitur. Jika ada kekeliruan, minta peninjauan dengan menyertakan rincian akun dan keputusan."}
+      ]
+    },
+    "safety": {
+      "group": "community",
+      "title": "Pusat Keamanan",
+      "summary": "Langkah saat seseorang mengancam, meminta rahasia, atau membuatmu merasa tidak aman.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menambahkan langkah darurat dan panduan untuk akun yang disusupi."}],
+      "sections": [
+        {"id": "danger", "title": "Jika kamu dalam bahaya", "body": "Pindah ke tempat yang lebih aman jika memungkinkan. Hubungi layanan darurat setempat atau orang tepercaya. Dukungan Nova bukan layanan darurat. Akhiri panggilan dan hentikan sesi lokasi langsung jika berbagi lokasi membahayakanmu."},
+        {"id": "contact", "title": "Batasi kontak yang tidak diinginkan", "body": "Gunakan Blokir di profil orang tersebut, lalu periksa siapa yang bisa mengirim pesan, menelepon, atau mengundangmu di Privasi NChat. Membisukan hanya mengubah notifikasi. Jika kalian berada di grup yang sama, pertimbangkan untuk keluar atau menghubungi moderator."},
+        {"id": "scams", "title": "Jika kode atau kata sandimu bocor", "body": "Gunakan perangkat tepercaya untuk mengubah kata sandi dan memeriksa sesi aktif. Amankan juga email dan akun Google tertaut. Abaikan siapa pun yang meminta uang atau kode tambahan untuk memulihkan akses. Laporkan peniruan identitas dengan nama akun dan waktu kejadian."},
+        {"id": "evidence", "title": "Simpan bukti dengan aman", "body": "Catat tanggal, percakapan, dan rujukan pesan. Jangan mengunduh, meneruskan, atau memublikasikan dugaan materi eksploitasi anak. Beri tahu orang dewasa tepercaya atau pihak berwenang tentang ancaman terhadap anak dan gunakan fitur pelaporan aplikasi."}
+      ]
+    },
+    "messages": {
+      "group": "community",
+      "title": "Kebijakan Pesan",
+      "summary": "Panduan mengirim pesan dan mengelola percakapan NChat. Membaca halaman ini tidak mencatat persetujuan.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Membedakan panduan ini dari persetujuan NChat yang tercatat sebelumnya."}],
+      "sections": [
+        {"id": "conduct", "title": "Sebelum mengirim", "body": "Hormati batasan orang lain. Jangan mengirim ancaman, spam, penipuan, konten melanggar hukum, atau informasi pribadi orang lain. Jangan menyamar sebagai orang lain atau staf."},
+        {"id": "audience", "title": "Siapa yang bisa melihat pesan", "body": "NChat memproses pesan dan metadata pengiriman untuk menyinkronkan percakapan. Periksa peserta sebelum mengirim. Penerima mungkin menyimpan salinan. Staf bisa membaca percakapan dukungan dan meninjau laporan yang masuk. Aktivitas, status, dan tanda baca bergantung pada pengaturan."},
+        {"id": "storage", "title": "Lampiran dan cadangan", "body": "Lampiran pribadi baru bisa dienkripsi di perangkat pengirim dan dikirim langsung atau melalui penyimpanan server sementara. Berkas dapat kedaluwarsa sebelum diunduh. Membersihkan cache tidak menghapus berkas asli yang disimpan. Tautan lama, unggahan dukungan, dan cadangan Drive opsional terpisah."},
+        {"id": "controls", "title": "Pemblokiran dan pelaporan", "body": "Blokir kontak yang tidak diinginkan dan gunakan Laporkan pada pesan terkait. Membisukan atau mengarsipkan tidak memblokir pengirim. Jika seseorang dalam bahaya, cari bantuan setempat tanpa menunggu moderasi. Pelanggaran dapat berujung pada pembatasan."},
+        {"id": "record", "title": "Catatan persetujuanmu", "body": "Saat NChat memerlukan persetujuan, catatan akun menyimpan versi dan waktu persetujuan. Riwayat penerbitan panduan ini terpisah dari catatan tersebut. Melihat dokumen, membuka tautan, atau mengganti bahasa tidak berarti menyetujui versi baru."}
+      ]
+    },
+    "content": {
+      "group": "community",
+      "title": "Pedoman Konten",
+      "summary": "Hal yang perlu diperiksa sebelum membagikan unggahan, gambar, lampiran, atau dekorasi profil.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Mencakup profil, berkas, dan ruang diskusi."}],
+      "sections": [
+        {"id": "context", "title": "Pilih audiens yang sesuai", "body": "Ikuti aturan ruang tempatmu mengunggah. Beri peringatan sebelum membahas bocoran cerita atau topik sensitif. Foto profil, banner, atau nama tampilan bisa terlihat oleh orang di luar percakapan."},
+        {"id": "harm", "title": "Jangan sebarkan materi berbahaya", "body": "Jangan memublikasikan ancaman, eksploitasi, gambar intim tanpa persetujuan, identitas pribadi, atau petunjuk untuk menyakiti seseorang. Dilarang menyebarkan materi seksual yang melibatkan anak. Laporkan tanpa membuat salinan baru."},
+        {"id": "files", "title": "Periksa berkas dan tautan", "body": "Bagikan hanya berkas yang boleh kamu sebarkan. Hapus informasi pribadi termasuk metadata lokasi bila perlu. Jelaskan tujuan tautan dengan jujur. Jangan menyamarkan berkas program atau memakai unduhan untuk mengambil informasi masuk orang lain."}
+      ]
+    },
+    "copyright": {
+      "group": "community",
+      "title": "Kebijakan Hak Cipta",
+      "summary": "Cara mengidentifikasi karya, melaporkan pelanggaran, atau menanggapi penghapusan.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menggabungkan atribusi, pemberitahuan pelanggaran, dan panduan sengketa."}],
+      "sections": [
+        {"id": "ownership", "title": "Hak dan atribusi", "body": "Pencipta dan pemegang hak tetap memiliki hak atas media, nama, logo, dan karya seni. Mencantumkan kredit tidak menggantikan izin. Periksa lisensi sebelum mengunggah avatar, cuplikan, atau hasil pindai. Nova dapat menautkan konten yang dikelola penyedia lain."},
+        {"id": "notice", "title": "Mengajukan pemberitahuan hak cipta", "body": "Jika kamu pemegang hak atau wakilnya, hubungi dukungan secara pribadi. Sebutkan karya asli, URL atau pesan terkait, kewenanganmu, alamat balasan, dan alasan penggunaan dianggap tidak sah. Cukup kirim rujukan jika salinan penuh tidak diperlukan.\n\nPemberitahuan resmi, termasuk permintaan DMCA jika berlaku, mungkin memerlukan pernyataan tambahan dan tanda tangan. Periksa aturan yang berlaku sebelum mengirim pemberitahuan hukum."},
+        {"id": "dispute", "title": "Jika kontenmu dihapus", "body": "Sertakan rujukan penghapusan, materi terkait, serta bukti izin atau dasar hukum penggunaan. Jelaskan kekeliruan secara jelas. Jangan mengunggah ulang materi yang disengketakan saat meminta peninjauan."}
+      ]
+    },
+    "collection": {
+      "group": "data",
+      "title": "Pengumpulan Data",
+      "summary": "Informasi yang digunakan untuk masuk, memutar media, berkirim pesan, membayar, dan mendapat bantuan.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Mengelompokkan data menurut fitur yang menggunakannya."}],
+      "sections": [
+        {"id": "provided", "title": "Informasi darimu", "body": "Layanan akun memproses pengenal, email, informasi masuk, dan jawaban verifikasi. Fitur profil dan komunitas menggunakan nama, nama pengguna, foto, bio, pesan, media, dan laporan yang kamu kirim. Pembayaran dapat menghubungkan nomor pesanan, jumlah, dan status pembayaran ke akunmu."},
+        {"id": "device", "title": "Perangkat dan aktivitas", "body": "Koneksi memperlihatkan data jaringan seperti alamat IP. Pengelolaan sesi menggunakan informasi perangkat, sistem operasi, dan versi aplikasi. Pengiriman notifikasi menggunakan token. Pemutaran, progres, pencapaian, dan peringkat bisa menggunakan aktivitas yang terhubung ke akunmu."},
+        {"id": "optional", "title": "Fitur opsional", "body": "Panggilan menggunakan audio, video, dan data koneksi. Berbagi lokasi menggunakan koordinat, waktu, dan akurasi bila tersedia. Cadangan menggunakan akun Google pilihanmu. Foto asli bisa menyimpan metadata kamera dan lokasi meskipun kamu tidak pernah mengirim titik peta."}
+      ]
+    },
+    "retention": {
+      "group": "data",
+      "title": "Masa Simpan Data",
+      "summary": "Pengiriman sementara, catatan yang bertahan, dan salinan yang kamu kelola terpisah.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan perbedaan salinan pengiriman, berkas asli, dan cadangan."}],
+      "sections": [
+        {"id": "temporary", "title": "Pengiriman media sementara", "body": "Lampiran pribadi yang ditampung untuk pengiriman bisa tidak tersedia setelah konfirmasi penerimaan yang diperlukan, pembatalan, atau kedaluwarsa. Layanan menentukan batas waktu pengiriman. Pembersihan berjalan terpisah sehingga waktu kedaluwarsa bukan jaminan penghapusan pada detik yang sama. Unduh berkas penting sebelum kedaluwarsa."},
+        {"id": "local", "title": "Di perangkat dan Drive", "body": "Batas cache berlaku untuk berkas lokal sementara. Membersihkan cache berbeda dari menghapus berkas asli, salinan galeri, hasil ekspor, dan cadangan Drive. Penerima mungkin menyimpan salinan lain. Periksa setiap tujuan ketika menghapus berkas sensitif."},
+        {"id": "shared", "title": "Catatan akun dan catatan bersama", "body": "Pesan dan catatan pengiriman terpisah dari penyimpanan lampiran. Percakapan bersama, catatan pembayaran, dan data orang lain bisa bertahan setelah akun dihapus. Tanyakan data tertentu kepada dukungan karena masa simpan bisa berbeda."}
+      ]
+    },
+    "security": {
+      "group": "data",
+      "title": "Keamanan Akun",
+      "summary": "Lindungi akses masuk, periksa perangkat, dan tangani sesi yang tidak dikenal.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menambahkan panduan verifikasi dan pemulihan sesi."}],
+      "sections": [
+        {"id": "signin", "title": "Lindungi akses masuk", "body": "Pilih kata sandi unik dan amankan email atau akun Google yang kamu gunakan untuk Nova. Masukkan kode verifikasi hanya dalam proses yang kamu mulai. Jangan bagikan tautan verifikasi, tautan pengaturan ulang, kode autentikator, atau kunci cadangan, bahkan kepada orang yang mengaku sebagai staf."},
+        {"id": "sessions", "title": "Periksa perangkat aktif", "body": "Buka bagian perangkat di Pengaturan NChat dan cocokkan nama perangkat serta waktu aktivitas dengan penggunaanmu. Akhiri sesi yang tidak dikenal. Jika mencurigai penyusupan, ubah kata sandi dari perangkat tepercaya dan periksa metode masuk tertaut."},
+        {"id": "access", "title": "Jika kamu kehilangan akses", "body": "Mulai pemulihan kata sandi dari halaman masuk atau pulihkan dahulu akun penyedia yang tertaut. Jika kode datang tanpa diminta, jangan setujui permintaan itu. Hubungi dukungan dengan waktu kejadian dan pengenal akun, bukan kode atau tangkapan layar tautan pengaturan ulang."}
+      ]
+    },
+    "location": {
+      "group": "data",
+      "title": "Privasi Lokasi",
+      "summary": "Perbedaan mengirim satu tempat dan membagikan lokasi yang bergerak.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan izin lokasi, akhir sesi, dan salinan tersimpan."}],
+      "sections": [
+        {"id": "pin", "title": "Satu titik lokasi", "body": "Titik peta mengirim koordinat pilihanmu sebagai pesan. Titik itu tidak mengikutimu. Periksa tempat dan percakapan tujuan, terutama di grup. Penyedia peta atau pencarian dapat menerima permintaan untuk area yang kamu lihat atau tempat yang dicari."},
+        {"id": "live", "title": "Berbagi lokasi langsung", "body": "Sesi langsung mengirim pembaruan posisi dan waktu ke layanan percakapan untuk diteruskan kepada penerima. Akurasi bergantung pada perangkat dan izin. Koneksi lemah, aplikasi yang ditangguhkan, atau pembatasan baterai dapat menunda pembaruan. Periksa waktu pembaruan terakhir sebelum mengandalkan posisi tersebut."},
+        {"id": "stop", "title": "Berhenti berbagi", "body": "Gunakan Berhenti berbagi pada pesan lokasi langsung sebelum durasi pilihanmu berakhir. Pastikan sesi sudah berhenti. Jika luring, sambungkan kembali untuk memastikan perubahan. Periksa izin lokasi di pengaturan perangkat, termasuk akses latar belakang jika tersedia.\n\nPenghentian atau akhir sesi menghentikan pembaruan langsung. Tangkapan layar, koordinat yang disalin, atau pesan lokasi terpisah tidak ikut terhapus."}
+      ]
+    },
+    "calls": {
+      "group": "data",
+      "title": "Privasi Suara & Video",
+      "summary": "Informasi yang bisa diketahui peserta, perangkat, dan layanan jaringan selama panggilan.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menambahkan panduan mikrofon, kamera, dan notifikasi sistem."}],
+      "sections": [
+        {"id": "devices", "title": "Mikrofon dan kamera", "body": "Periksa peserta sebelum bergabung. Bisukan mikrofon atau matikan kamera saat tidak ingin berbagi. Perhatikan lingkungan dan keluaran audio. Headset Bluetooth bisa terputus dan mengubah tempat suara panggilan diputar."},
+        {"id": "network", "title": "Koneksi dan catatan panggilan", "body": "Penyiapan panggilan menggunakan pengenal peserta, waktu, status panggilan, dan informasi koneksi jaringan. WebRTC dapat menggunakan koneksi langsung atau layanan relai. Peserta lain atau perantara jaringan mungkin mengetahui informasi jaringan seperti alamat IP. Peserta lain dapat merekam audio atau video di luar Nova."},
+        {"id": "notifications", "title": "Kontrol dan notifikasi sistem", "body": "Panggilan masuk atau yang sedang berlangsung bisa menampilkan nama dan kontrol panggilan di layar terkunci atau perangkat tertaut. Periksa pratinjau notifikasi dan izin perangkat. Meninggalkan aplikasi tidak sama dengan mengakhiri panggilan. Gunakan Akhiri panggilan dan periksa indikator sistem."}
+      ]
+    },
+    "backup": {
+      "group": "data",
+      "title": "Cadangan Google Drive",
+      "summary": "Pilih tujuan, pahami kunci pemulihan, dan kelola arsip yang sudah ada.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan data aplikasi Drive, berkas yang disertakan, dan syarat pemulihan."}],
+      "sections": [
+        {"id": "destination", "title": "Pilih akun Google", "body": "Di perangkat yang didukung, hubungkan Google Drive di pengaturan cadangan NChat. Fitur ini meminta akses ke area data aplikasi di akun Drive yang dipilih. Periksa alamat email sebelum melanjutkan. Google memproses permintaan akun dan penyimpanan sesuai ketentuannya."},
+        {"id": "contents", "title": "Isi cadangan", "body": "Arsip dapat menyertakan riwayat percakapan yang memenuhi syarat, media yang tersedia, preferensi, dan wallpaper sesuai pilihanmu. Jangan mengandalkan cadangan untuk memulihkan berkas kedaluwarsa atau tidak tersedia. Proses otomatis bergantung pada jadwal, jaringan, daya, dan ketersediaan aplikasi. Periksa cadangan terakhir yang berhasil."},
+        {"id": "key", "title": "Pemulihan dan penghapusan", "body": "NChat mengenkripsi arsip dengan kunci yang diturunkan dari kunci pemulihan dan informasi akun. Simpan kunci pemulihan secara terpisah. Kata sandi Nova tidak bisa menggantikannya. Pemulihan memerlukan akses ke akun yang sesuai dan kuncinya.\n\nMenghentikan cadangan berikutnya atau memutus akses tidak dengan sendirinya menghapus arsip lama. Kelola salinan tersimpan sebelum menghapus akun atau kehilangan akses Drive."}
+      ]
+    },
+    "premium": {
+      "group": "billing",
+      "title": "Premium & Langganan",
+      "summary": "Cara memeriksa paket, status pembayaran, dan manfaat yang terhubung ke akunmu.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Membedakan manfaat paket dari pembelian terpisah dan status pembayaran."}],
+      "sections": [
+        {"id": "plan", "title": "Sebelum membayar", "body": "Periksa akun aktif, paket, mata uang, harga, durasi, dan fitur saat membayar. Pembelian kosmetik terpisah belum tentu merupakan langganan. Ketersediaan bergantung pada penawaran dan kanal pembayaran."},
+        {"id": "status", "title": "Pembayaran tertunda dan selesai", "body": "Halaman pembayaran atau tangkapan layar saja bukan konfirmasi. Nova menggunakan status pembayaran untuk memberikan akses ke akun. Periksa riwayat transaksi dan paket aktif sebelum mencoba lagi. Simpan nomor pesanan bila pembayaran tertunda atau manfaat belum muncul."},
+        {"id": "end", "title": "Masa berlaku dan perpanjangan", "body": "Periksa tanggal berakhir dan ketentuan perpanjangan yang ditampilkan penjual. Jika penyedia mengelola tagihan berulang, gunakan kontrol langganan penyedia tersebut. Menghapus aplikasi atau keluar dari akun bukan permintaan pembatalan."}
+      ]
+    },
+    "refunds": {
+      "group": "billing",
+      "title": "Kebijakan Pengembalian Dana",
+      "summary": "Tempat meminta peninjauan pembayaran dan informasi yang aman untuk dikirim.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menambahkan langkah untuk pembelian ganda, hilang, dan tanpa izin."}],
+      "sections": [
+        {"id": "check", "title": "Periksa transaksi", "body": "Bandingkan tanggal, jumlah, akun, dan status pembayaran di Nova dengan bukti dari penyedia. Otorisasi dapat muncul sebelum pembayaran selesai. Hindari membayar lagi saat permintaan masih tertunda. Segera laporkan tagihan tanpa izin kepada penyedia pembayaran."},
+        {"id": "request", "title": "Minta peninjauan", "body": "Mulai dari penjual yang tertera pada bukti pembayaran. Jika dukungan Nova perlu menyelidiki, sertakan nomor pesanan, tanggal pembelian, jumlah, mata uang, dan alasan. Tutupi nomor kartu, kode, dan transaksi lain. Jaga kerahasiaan korespondensi."},
+        {"id": "outcome", "title": "Hasil permintaan", "body": "Kelayakan, tenggat, dan proses bergantung pada kanal pembayaran serta hukum yang berlaku. Permintaan tidak menjamin pengembalian dana. Pembalikan transaksi dapat memengaruhi akses ke manfaat yang dibeli. Panduan ini tidak membatasi hak konsumen yang diwajibkan hukum."}
+      ]
+    },
+    "deletion": {
+      "group": "help",
+      "title": "Penghapusan Akun",
+      "summary": "Siapkan berkasmu, verifikasi identitas, dan pahami data yang mungkin tersisa.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Merinci catatan akun yang dihapus dan salinan yang memerlukan tindakan terpisah."}],
+      "sections": [
+        {"id": "prepare", "title": "Sebelum menghapus", "body": "Ekspor rincian akun yang tersedia dari pengaturan keamanan NChat dan simpan berkas yang masih dibutuhkan. Ekspor akun bukan arsip percakapan lengkap. Kelola cadangan Drive, berkas lokal, dan pembayaran berulang secara terpisah sebelum kehilangan akses."},
+        {"id": "request", "title": "Hapus akunmu", "body": "Di Pengaturan NChat, buka Keamanan dan pilih Hapus akun. Selesaikan verifikasi identitas dan baca konfirmasi sebelum melanjutkan. Tindakan ini menghapus akses masuk serta profil Nova, bukan hanya akses NChat. Jika tidak bisa masuk, hubungi dukungan secara pribadi."},
+        {"id": "remaining", "title": "Apa yang mungkin tersisa", "body": "Layanan menghapus catatan pengguna beserta data pribadinya di bawah catatan tersebut, reservasi nama pengguna, dan pendaftaran notifikasi terkait. Penanda penghapusan tetap disimpan. Pesan bersama, catatan pembayaran, data orang lain, dan salinan di luar Nova bisa bertahan. Menghapus aplikasi saja tidak menghapus akunmu."}
+      ]
+    },
+    "report": {
+      "group": "help",
+      "title": "Laporkan Penyalahgunaan",
+      "summary": "Kirim laporan yang berguna tanpa menyebarkan materi berbahaya atau mengungkap informasi pribadi.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Merinci pelaporan pesan dan pilihan untuk keadaan darurat."}],
+      "sections": [
+        {"id": "urgent", "title": "Utamakan keselamatan", "body": "Jika seseorang dalam bahaya, hubungi layanan darurat setempat. Akhiri panggilan atau berbagi lokasi yang tidak aman dan pertimbangkan untuk memblokir orang tersebut. Jangan menghadapi pelaku demi mengumpulkan lebih banyak bukti."},
+        {"id": "message", "title": "Laporkan pesan", "body": "Buka tindakan pesan di NChat, pilih Laporkan jika tersedia, dan jelaskan alasannya. Tunjuk pesan terkait alih-alih mengunggah ulang. Laporan bisa memperlihatkan rujukan pesan dan konteks yang relevan kepada peninjau."},
+        {"id": "other", "title": "Insiden lain", "body": "Untuk profil, panggilan, atau insiden tanpa tombol laporan, kirim nama akun, zona waktu, waktu kejadian, dan uraian singkat ke dukungan. Jangan lampirkan materi ilegal atau gambar pribadi. Simpan rujukan asli untuk tindak lanjut."}
+      ]
+    },
+    "appeals": {
+      "group": "help",
+      "title": "Banding",
+      "summary": "Minta pemeriksaan ulang atas pembatasan akun atau keputusan mengenai konten.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan informasi yang diperlukan dalam permintaan peninjauan."}],
+      "sections": [
+        {"id": "decision", "title": "Kenali keputusannya", "body": "Periksa status akun di Pengaturan NChat dan baca pemberitahuan yang diterima. Catat akun, fitur, tanggal, dan nomor kasus bila ada. Gangguan koneksi saja bukan bukti adanya tindakan moderasi."},
+        {"id": "context", "title": "Jelaskan yang terlewat", "body": "Hubungi dukungan secara pribadi. Jelaskan keputusan, alasanmu menganggapnya keliru, dan konteks yang dapat membantu peninjau. Sertakan informasi izin atau kepemilikan untuk sengketa konten. Hapus data pribadi yang tidak berkaitan."},
+        {"id": "follow-up", "title": "Selama menunggu", "body": "Lanjutkan balasan dalam percakapan yang sama jika memungkinkan. Jangan melewati pembatasan dengan akun lain, menekan pelapor, atau mengirim ulang konten berbahaya. Peninjauan tidak menjamin pemulihan akun atau waktu tanggapan tertentu."}
+      ]
+    },
+    "support": {
+      "group": "help",
+      "title": "Hubungi Dukungan",
+      "summary": "Dapatkan bantuan pribadi untuk Nova, NChat, unduhan, pembayaran, dan permintaan privasi.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Memisahkan bantuan akun pribadi dari laporan bug publik."}],
+      "sections": [
+        {"id": "private", "title": "Permintaan akun dan privasi", "body": "Buka Pengaturan → Bantuan & dukungan → Nova Support untuk bantuan pribadi. Sertakan pengenal akun, apa yang terjadi, dan apa yang ingin kamu ubah. Untuk permintaan privasi, jelaskan data terkait. Jangan kirim kata sandi, kode verifikasi, kunci pemulihan, atau rincian pembayaran lengkap.\n\nPesan akun dari noreply@mail.nova.axiomcreative.xyz dikirim otomatis. Jangan membalas dengan informasi akun atau meminta pemulihan di laporan publik. Jika tidak meminta kode, jangan gunakan atau teruskan kode tersebut."},
+        {"id": "installation", "title": "Pemasangan dan pembaruan", "body": "Periksa arsitektur dan nomor build di Unduhan. Perbarui melalui kanal tempat kamu memasang Nova. Untuk paket sumber daya, buka Pengaturan → Pusat Pembaruan. Sertakan versi aplikasi, model perangkat, dan pesan kesalahan yang tepat jika memerlukan bantuan."},
+        {"id": "bugs", "title": "Laporan bug publik", "body": "Untuk masalah perangkat lunak yang dapat diulangi, gunakan halaman GitHub Issues proyek. Jelaskan langkah, hasil yang diharapkan, dan kejadian sebenarnya. Laporan bersifat publik. Hapus rincian akun, percakapan pribadi, token, dan informasi lokasi dari log serta tangkapan layar."}
+      ]
+    }
+  }
+}

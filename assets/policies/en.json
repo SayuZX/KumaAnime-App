@@ -1,0 +1,229 @@
+{
+  "language": "en",
+  "revision": 1,
+  "groups": {
+    "community": "Nova & NChat",
+    "data": "Your data and devices",
+    "billing": "Purchases",
+    "help": "Account and support"
+  },
+  "documents": {
+    "privacy": {
+      "group": "community",
+      "title": "Privacy Policy",
+      "summary": "What stays on your device, what Nova sends to its services and what other people can see.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Describes account verification, temporary media, location sharing and Drive backups together."}],
+      "sections": [
+        {"id": "identity", "title": "Your Nova account", "body": "Nova uses your email for verification and recovery. Sign-in can involve Firebase Authentication, Google and Nova’s account service. Your account ID links your profile, sessions, chats and purchases across devices. Never forward a verification code.\n\nYour name and username identify you to others. Review profile visibility, activity, message requests and calls in NChat Settings → Privacy. A person who has already received something may keep a copy."},
+        {"id": "email", "title": "Verification and recovery email", "body": "Nova uses Resend to deliver account email. Resend’s standard retention period for outgoing email content, metadata, delivery events and logs is 30 days. This period does not extend the validity of a verification code or reset link. Copies in your mailbox follow your email provider’s rules."},
+        {"id": "messages", "title": "Messages and temporary files", "body": "NChat syncs messages and delivery information through its service. Group members can see shared content. Support staff can access support conversations and reports. Do not assume that all conversations are end-to-end encrypted.\n\nNew private attachments can travel directly between devices or be held temporarily as encrypted files for delivery. Expiry or delivery confirmation can remove the server copy. Saved originals, older links, support attachments and backups follow different rules."},
+        {"id": "permissions", "title": "Calls, location and backups", "body": "Microphone, camera and location access depend on device permissions. Live sharing sends position updates to the chosen chat until you stop it or the session expires. Check the recipient before sharing.\n\nIf you connect Google Drive, NChat can save an encrypted backup in the selected Google account. A backup is separate from the chat service and may outlast a deleted message."},
+        {"id": "device", "title": "Playback and this website", "body": "Local downloads, preferences, viewing history and music lists may remain visible to other users of the same installation. Online activity features can also send progress to Nova. Media providers receive the searches and requests needed for playback.\n\nHosting providers process connection information such as IP addresses and requested files. The site can store policy pages for offline reading and remember the opening animation within a tab. The interactive preview is not an NChat conversation."},
+        {"id": "choices", "title": "Check or change your data", "body": "Use NChat security settings to review sessions, export available account details or request deletion. Manage local downloads and Drive copies separately. Contact support if something is wrong or if you need help exercising a privacy right. Include only what is necessary to find the account."}
+      ]
+    },
+    "terms": {
+      "group": "community",
+      "title": "Terms of Service",
+      "summary": "Using Nova, accessing third-party media and taking part in NChat communities.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Separates service use, content rights, paid features and availability."}],
+      "sections": [
+        {"id": "account", "title": "Using Nova", "body": "Use your own account and keep sign-in details private. You are responsible for what you post. Follow the law, the Community Guidelines and the rules of each group you join. Do not impersonate staff, evade account restrictions or interfere with other people’s access."},
+        {"id": "rights", "title": "Content and licenses", "body": "A catalog entry is not permission to stream, copy or redistribute a work. Check the source’s terms and the rights that apply in your region. Share only content you are entitled to share.\n\nNova and its open-source components retain their respective licenses. These terms do not remove the permissions those licenses grant. The site footer links to credits and licenses."},
+        {"id": "access", "title": "Paid features and restrictions", "body": "Review the price, duration and included benefits before confirming a purchase. A subscription does not transfer ownership of media or override a moderation decision. Support can review payment issues and challenges to restrictions separately."},
+        {"id": "availability", "title": "Availability and updates", "body": "Third-party catalogs, quality and availability can change. Updates may require a compatible device or a newer build. Install updates from the channel you trust and keep separate copies of important data. Uninterrupted access is not guaranteed. Mandatory consumer protections still apply."}
+      ]
+    },
+    "guidelines": {
+      "group": "community",
+      "title": "Community Guidelines",
+      "summary": "How to disagree, share and look after one another in chats, groups, profiles and calls.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Extends conduct guidance to calls, group spaces and shared locations."}],
+      "sections": [
+        {"id": "respect", "title": "Respect boundaries", "body": "Criticize an idea, not the person. Do not harass, threaten, target a protected group or organize a pile-on. If someone asks you to stop calling or messaging, stop. Do not use another account to bypass a block."},
+        {"id": "consent", "title": "Ask before sharing", "body": "Get permission before posting private messages, recordings, photos, personal details or a location. Never share intimate material without consent. Do not solicit sexual content from minors or distribute material that exploits them."},
+        {"id": "trust", "title": "Protect the community", "body": "Do not impersonate staff, run scams, send unsolicited bulk messages or distribute harmful files. A name color, badge or profile effect is not proof that someone represents Nova. Never give anyone a password, one-time code or recovery key."},
+        {"id": "review", "title": "Reporting and review", "body": "Block unwanted contact and report specific messages when possible. Include the relevant context without reposting harmful material. Restrictions can affect more than one feature. If a decision seems wrong, ask support for a review with the account and decision details."}
+      ]
+    },
+    "safety": {
+      "group": "community",
+      "title": "Safety Center",
+      "summary": "Steps to take if someone threatens you, asks for secrets or makes you feel unsafe.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Adds urgent safety steps and guidance for compromised accounts."}],
+      "sections": [
+        {"id": "danger", "title": "If you are in immediate danger", "body": "Move to a safer place if you can. Contact local emergency services or someone you trust. Nova support is not an emergency service. End the call and stop any live location session if sharing could put you at risk."},
+        {"id": "contact", "title": "Limit unwanted contact", "body": "Use Block on the person’s profile, then review who may message, call or invite you in NChat Privacy. Muting only changes alerts. If you share a group, consider leaving it or contacting a moderator."},
+        {"id": "scams", "title": "If you shared a code or password", "body": "Use a trusted device to change the affected password and review active sessions. Secure your email and linked Google account too. Ignore anyone who asks for money or another code to restore access. Report the impersonation with the account name and time."},
+        {"id": "evidence", "title": "Keep evidence safely", "body": "Note the date, conversation and message reference. Do not download, forward or publicly post suspected child exploitation material. Tell a trusted adult or appropriate authority about threats to a child and use the in-app reporting tools."}
+      ]
+    },
+    "messages": {
+      "group": "community",
+      "title": "Messages Policy",
+      "summary": "A guide to sending messages and managing conversations in NChat. Reading this page does not record agreement.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Distinguishes this guide from a previously recorded NChat agreement."}],
+      "sections": [
+        {"id": "conduct", "title": "Before sending", "body": "Respect other people’s boundaries. Do not send threats, spam, scams, unlawful material or someone else’s private information. Do not pretend to be another person or a member of staff."},
+        {"id": "audience", "title": "Who may see a message", "body": "NChat processes messages and delivery metadata to synchronize conversations. Check the participants before sending. Recipients may save copies. Support staff can read support chats and review submitted reports. Activity, presence and read receipts depend on settings."},
+        {"id": "storage", "title": "Attachments and backups", "body": "New private attachments can be encrypted on the sending device and delivered directly or through temporary server storage. A file can expire before download. Clearing cache does not erase saved originals. Older links, support uploads and optional Drive backups are separate."},
+        {"id": "controls", "title": "Blocking and reporting", "body": "Block unwanted contact and use Report on the relevant message. Muting and archiving do not block the sender. If someone is at risk, seek local help rather than waiting for moderation. Violations can lead to restrictions."},
+        {"id": "record", "title": "Your agreement record", "body": "When NChat requires an agreement, the account record stores the accepted version and time. The guide’s publication history is separate from this record. Viewing a document, opening a link or changing language does not accept a new version."}
+      ]
+    },
+    "content": {
+      "group": "community",
+      "title": "Content Guidelines",
+      "summary": "What to check before sharing a post, picture, attachment or profile decoration.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Covers profiles, files and discussion spaces."}],
+      "sections": [
+        {"id": "context", "title": "Choose the right audience", "body": "Follow the rules of the space you are posting in. Warn readers about spoilers and sensitive subjects before describing them. A profile image, banner or display name can reach people outside a conversation."},
+        {"id": "harm", "title": "Do not distribute harmful material", "body": "Do not publish threats, exploitation, non-consensual intimate imagery, private identifying data or instructions targeting a person for harm. Never distribute sexual material involving minors. Report it without making another copy."},
+        {"id": "files", "title": "Check files and links", "body": "Only share files you have permission to distribute. Remove private details, including location metadata, when needed. Describe the destination of a link honestly. Do not disguise executable files or use a download to collect someone’s credentials."}
+      ]
+    },
+    "copyright": {
+      "group": "community",
+      "title": "Copyright Policy",
+      "summary": "How to identify a work, report infringement or respond to a removal.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Combines attribution, infringement notices and dispute guidance."}],
+      "sections": [
+        {"id": "ownership", "title": "Rights and attribution", "body": "Authors and rights holders retain their rights in media, names, logos and artwork. Giving credit does not replace permission. Check the license before uploading an avatar, clip or scan. Nova may link to content controlled by another provider."},
+        {"id": "notice", "title": "Submitting a copyright notice", "body": "If you own the rights or represent the owner, contact support privately. Identify the original work, the specific URL or message, your authority to act, a reply address and why you believe the use is unauthorized. Do not send a full copy of the work when a reference will do.\n\nFormal notices, including DMCA requests where applicable, may require additional statements and a signature. Check the rules that apply to you before submitting a legal notice."},
+        {"id": "dispute", "title": "If your content was removed", "body": "Reply with the removal reference, the material concerned and evidence of permission or another lawful basis for use. Explain any mistake clearly. Do not repost disputed material while requesting a review."}
+      ]
+    },
+    "collection": {
+      "group": "data",
+      "title": "Data Collection",
+      "summary": "The information used for sign-in, playback, messaging, payments and support.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Groups data by the feature that uses it."}],
+      "sections": [
+        {"id": "provided", "title": "Details you provide", "body": "Account services process identifiers, email, login credentials and verification responses. Profile and community features use the name, username, photo, bio, messages, media and reports you submit. Payments can link an order reference, amount and payment status to your account."},
+        {"id": "device", "title": "Device and activity information", "body": "Connections expose network data such as IP addresses. Session management uses device, operating system and build information. Push delivery uses notification tokens. Playback, progress, achievements and ranking can use activity events associated with your account."},
+        {"id": "optional", "title": "Optional features", "body": "Calling uses audio, video and connection data. Location sharing uses coordinates, timing and accuracy when available. Backup uses the Google account you choose. An original photo can contain camera and location metadata even if you never sent a map pin."}
+      ]
+    },
+    "retention": {
+      "group": "data",
+      "title": "Data Retention",
+      "summary": "Temporary delivery, persistent records and copies you manage separately.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Explains the difference between a delivery copy, an original and a backup."}],
+      "sections": [
+        {"id": "temporary", "title": "Temporary media delivery", "body": "A private attachment held for delivery can become unavailable after the required acknowledgments, cancellation or expiry. The service sets the delivery window. Cleanup runs separately, so expiry is not a promise of deletion at an exact second. Download important files before they expire."},
+        {"id": "local", "title": "On your device and in Drive", "body": "Cache limits govern temporary local files. Clearing that cache is different from deleting originals, gallery copies, exported files and Drive backups. A recipient may have saved another copy. Check each destination when removing sensitive files."},
+        {"id": "shared", "title": "Account and shared records", "body": "Messages and delivery records are separate from attachment storage. Shared conversations, payment ledgers and other people’s records can remain after account deletion. Ask support about a specific item instead of assuming one retention period applies to all data."}
+      ]
+    },
+    "security": {
+      "group": "data",
+      "title": "Account Security",
+      "summary": "Protect your sign-in, review devices and respond to an unfamiliar session.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Adds verification and session recovery guidance."}],
+      "sections": [
+        {"id": "signin", "title": "Protect sign-in", "body": "Choose a unique password and protect the email or Google account you use for Nova. Enter a verification code only in the flow you started. Do not share verification links, reset links, authenticator codes or backup keys, even with someone claiming to be support."},
+        {"id": "sessions", "title": "Check active devices", "body": "Open the devices section in NChat Settings and compare the device name and activity time with your own use. End unfamiliar sessions. If you suspect a compromise, change affected passwords from a trusted device and review linked sign-in methods."},
+        {"id": "access", "title": "If you are locked out", "body": "Start password recovery from sign-in, or recover the linked provider account first. If a code arrives unexpectedly, do not approve the request. Contact support with the time and account identifier, not the code or a screenshot of the reset link."}
+      ]
+    },
+    "location": {
+      "group": "data",
+      "title": "Location Privacy",
+      "summary": "The difference between sending one place and sharing a moving location.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Documents location permissions, session expiry and saved copies."}],
+      "sections": [
+        {"id": "pin", "title": "A single location", "body": "A map pin sends the selected coordinates as a message. It does not follow you. Check the place and the chat, especially in a group. Map or search providers can receive requests for the area you view or the place you look up."},
+        {"id": "live", "title": "Live sharing", "body": "A live session sends updated positions and timing to the chat service for recipients. Accuracy depends on the device and permissions. A weak connection, a suspended app or a battery restriction can delay updates. Check the last update time before relying on the position."},
+        {"id": "stop", "title": "Stop sharing", "body": "Use Stop sharing on the live message before the selected duration ends. Check that the session has stopped. If offline, reconnect to confirm the change. Review location access in device settings, including background access where offered.\n\nStopping or expiring a session ends live updates. It does not erase previous screenshots, copied coordinates or separate location messages."}
+      ]
+    },
+    "calls": {
+      "group": "data",
+      "title": "Voice & Video Privacy",
+      "summary": "What participants, devices and network services can learn during a call.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Adds microphone, camera and system notification guidance."}],
+      "sections": [
+        {"id": "devices", "title": "Microphone and camera", "body": "Review the participants before joining. Mute the microphone or turn the camera off when you do not want to share. Check your surroundings and audio output. A Bluetooth headset can disconnect and change where you hear a call."},
+        {"id": "network", "title": "Connection and call records", "body": "Call setup uses participant identifiers, timing, call state and network connection information. WebRTC can use direct connections or relay services. A peer or network intermediary may learn network information such as an IP address. Other participants can capture audio or video outside Nova."},
+        {"id": "notifications", "title": "System controls and alerts", "body": "An incoming or ongoing call can show names and call controls on a lock screen or connected device. Review notification previews and device permissions. Leaving the app is not the same as ending a call. Use End call and check the system indicator."}
+      ]
+    },
+    "backup": {
+      "group": "data",
+      "title": "Google Drive Backup",
+      "summary": "Choose a destination, understand the recovery key and manage existing archives.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Documents Drive app data, included files and recovery requirements."}],
+      "sections": [
+        {"id": "destination", "title": "Choose the Google account", "body": "On supported devices, connect Google Drive in NChat backup settings. Backup requests access to the app data area of the selected Drive account. Check the email before you continue. Google processes account and storage requests under its own terms."},
+        {"id": "contents", "title": "What goes into a backup", "body": "An archive can include eligible chat history, available media, preferences and wallpapers, depending on your choices. Do not rely on a backup to recover expired or unavailable files. Automatic runs depend on scheduling, network, power and app availability. Check the last completed backup."},
+        {"id": "key", "title": "Recovery and removal", "body": "NChat encrypts the archive with keys derived from a recovery key and account information. Store that key separately. Your Nova password is not a substitute. Restoring requires access to the corresponding accounts and key.\n\nStopping future backups or disconnecting access does not by itself delete an existing archive. Manage stored copies before removing an account or losing access to Drive."}
+      ]
+    },
+    "premium": {
+      "group": "billing",
+      "title": "Premium & Subscription",
+      "summary": "How to check the plan, payment status and benefits tied to your account.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Distinguishes plan benefits from individual unlocks and payment status."}],
+      "sections": [
+        {"id": "plan", "title": "Before paying", "body": "Confirm the signed-in account, plan, currency, price, duration and included features at checkout. An individual cosmetic unlock is not necessarily a subscription. Availability depends on the offer and payment channel."},
+        {"id": "status", "title": "Pending and completed payments", "body": "A payment screen or screenshot alone is not confirmation. Nova uses payment status to apply access to the account. Check transaction history and the active plan before trying again. Keep your order reference if a payment is pending or benefits are missing."},
+        {"id": "end", "title": "Expiry and renewal", "body": "Check the displayed end date and any renewal terms shown by the seller. Where a provider manages recurring billing, use that provider’s subscription controls. Uninstalling the app or signing out is not a cancellation request."}
+      ]
+    },
+    "refunds": {
+      "group": "billing",
+      "title": "Refund Policy",
+      "summary": "Where to ask for a payment review and which details are safe to send.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Adds steps for duplicate, missing and unauthorized purchases."}],
+      "sections": [
+        {"id": "check", "title": "Check the transaction", "body": "Compare the date, amount, account and payment status in Nova with your provider’s receipt. An authorization can appear before settlement. Avoid paying again while a previous request is pending. Report an unauthorized charge to the payment provider promptly."},
+        {"id": "request", "title": "Ask for a review", "body": "Start with the seller named on the receipt. If Nova support needs to investigate, provide the order reference, purchase date, amount, currency and reason. Redact card numbers, codes and unrelated transactions. Keep correspondence private."},
+        {"id": "outcome", "title": "What to expect", "body": "Eligibility, deadlines and processing depend on the payment channel and applicable law. A request does not guarantee a refund. A reversal can change access to the purchased benefit. This guide does not limit mandatory consumer rights."}
+      ]
+    },
+    "deletion": {
+      "group": "help",
+      "title": "Account Deletion",
+      "summary": "Prepare your files, verify your identity and understand what can remain.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Lists the account records removed and the copies that need separate action."}],
+      "sections": [
+        {"id": "prepare", "title": "Before deleting", "body": "Export available account details from NChat security settings and save any files you still need. An account export is not a complete chat archive. Manage Drive backups, local files and any recurring payment arrangements separately before you lose access."},
+        {"id": "request", "title": "Delete your account", "body": "In NChat Settings, open Security and choose Delete account. Complete the requested identity verification and read the confirmation before proceeding. This removes the Nova sign-in and user profile, not just access to NChat. If you cannot sign in, contact support privately for help."},
+        {"id": "remaining", "title": "What may remain", "body": "The service removes the user record and its private subrecords, username reservations and associated push registrations. It retains a deletion marker. Shared messages, billing ledgers, other users’ records and copies outside Nova can remain. Uninstalling the app alone does not delete your account."}
+      ]
+    },
+    "report": {
+      "group": "help",
+      "title": "Report Abuse",
+      "summary": "Send a useful report without spreading harmful material or exposing private information.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Details message reporting and urgent alternatives."}],
+      "sections": [
+        {"id": "urgent", "title": "Get safe first", "body": "If someone is in immediate danger, contact local emergency services. End any unsafe call or location share and consider blocking the person. Do not confront someone to collect more evidence."},
+        {"id": "message", "title": "Report a message", "body": "Open the message actions in NChat, choose Report where available and state the reason. Identify the particular message rather than reposting it. A report can disclose the message reference and relevant context to reviewers."},
+        {"id": "other", "title": "Other incidents", "body": "For a profile, call or incident without a report button, send the account name, time zone, time and a short description to support. Do not attach illegal material or private images. Keep the original reference for a follow-up."}
+      ]
+    },
+    "appeals": {
+      "group": "help",
+      "title": "Appeals",
+      "summary": "Request another look at an account restriction or content decision.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Specifies what to include in a review request."}],
+      "sections": [
+        {"id": "decision", "title": "Identify the decision", "body": "Check account standing in NChat Settings and review the notice you received. Note the affected account, feature, date and any case reference. A connection error by itself does not prove a moderation action."},
+        {"id": "context", "title": "Explain what was missed", "body": "Contact support privately. Describe the decision, why you think it was mistaken and what context would help a reviewer. Include relevant permission or ownership information for a content dispute. Remove unrelated personal details."},
+        {"id": "follow-up", "title": "While waiting", "body": "Keep replies in the same thread where possible. Do not bypass restrictions with another account, pressure the person who reported the incident or resubmit harmful content. A review does not guarantee reinstatement or a specific response time."}
+      ]
+    },
+    "support": {
+      "group": "help",
+      "title": "Contact Support",
+      "summary": "Get private help with Nova, NChat, downloads, payments and privacy requests.",
+      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Separates private account help from public bug reports."}],
+      "sections": [
+        {"id": "private", "title": "Account and privacy requests", "body": "Open Settings → Help & support → Nova Support for private help. Give the account identifier, what happened and what you want to change. For a privacy request, describe the data involved. Never send passwords, verification codes, recovery keys or full payment details.\n\nAccount messages from noreply@mail.nova.axiomcreative.xyz are automated. Do not reply with account information or post recovery requests in public issues. If you did not request a code, do not use or forward it."},
+        {"id": "installation", "title": "Installation and updates", "body": "Check the architecture and build number in Downloads. Update through the channel you used to install Nova. For resource packs, open Settings → Update Center. Include your app version, device model and the exact error if you need help."},
+        {"id": "bugs", "title": "Public bug reports", "body": "For a reproducible software problem, use the project’s GitHub Issues page. Explain the steps, expected result and what happened instead. Issues are public. Remove account details, personal conversations, tokens and location information from logs and screenshots."}
+      ]
+    }
+  }
+}
