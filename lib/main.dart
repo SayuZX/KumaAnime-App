@@ -73,6 +73,7 @@ import 'package:kumaanime/ui/models/notification.dart';
 import 'package:kumaanime/ui/models/widgets/kumaSecureWidget.dart';
 import 'package:kumaanime/ui/models/widgets/themeTransition.dart';
 import 'package:kumaanime/core/audio/fx/audioFxService.dart';
+import 'package:kumaanime/core/audio/spatial/spatial_audio.dart';
 import 'package:kumaanime/core/notifications/newsNotificationService.dart';
 import 'package:kumaanime/core/notifications/pushNotificationService.dart';
 import 'package:kumaanime/core/services/watchQuotaService.dart';
@@ -409,8 +410,9 @@ Future<void> _initBackgroundServices(
     // Non-blocking asset and font loading
     unawaited(EmojiFontService.instance.load());
 
-    await RuntimeKeys.load();
+    unawaited(SpatialAudioService.instance.init());
     unawaited(AudioFxService.instance.init());
+    await RuntimeKeys.load();
 
     final firebaseReady = await FirebaseBootstrap.ensureInitialized();
     if (FirebaseBootstrap.supportsMobile && firebaseReady) {
