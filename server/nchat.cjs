@@ -30,6 +30,7 @@ const {mountLive} = require('./nova-live.cjs');
 const {mountMedia} = require('./media/index.cjs');
 const {mountUpdates} = require('./updates.cjs');
 const {mountIntegrations} = require('./nova-integrations.cjs');
+const {mountRegistration} = require('./registration.cjs');
 const novaContent = require('./content_engine/index.cjs').contentService(db);
 
 const routes = {nchatSpace, nchatMessage, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
@@ -43,7 +44,7 @@ const status = new Map(Object.entries({
   'deadline-exceeded': 504, unavailable: 503, 'out-of-range': 400,
 }));
 const quotas = {watch: 400, connect: 30, lookup: 15, command: 360, write: 600, read: 1200, catalog: 120,
-  media: 600, mediaBody: 2400, mediaBegin: 30, mediaDiscovery: 60};
+  registration: 20, registrationIp: 120, media: 600, mediaBody: 2400, mediaBegin: 30, mediaDiscovery: 60};
 
 function failure(err) {
   if (err.type === 'entity.too.large') return {status: 413, error: {code: 'resource-exhausted', message: 'payload_too_large'}};
@@ -115,6 +116,7 @@ function gateway({mode}) {
   api.get('/health', (req, res) => res.json({ok: true, service: 'nova-nchat', mode, database: 'sqlite', protocol: 2}));
   if (mode === 'active') mountUpdates(api, authenticate);
   if (mode === 'active') mountIntegrations(api, {express, authenticate, allow});
+  const stopRegistration = mode === 'active' ? mountRegistration(api, {express, authenticate, allow, db, auth}) : null;
   const media = mountMedia({api, express, db, mode, authenticate, requireSignedIn, allow});
   const parse = express.json({limit: '128kb', inflate: false});
   const large = express.json({limit: '640kb', inflate: false});
@@ -168,7 +170,7 @@ function gateway({mode}) {
   });
   const server = createServer({requestTimeout: 30000, headersTimeout: 10000}, api);
   const stopLive = mountLive(server, db, authenticate, failure, allow, mode);
-  server.once('close', () => { clearInterval(gc); stopLive(); media.close(); });
+  server.once('close', () => { clearInterval(gc); stopRegistration?.(); stopLive(); media.close(); });
   return {server, stopLive};
 }
 

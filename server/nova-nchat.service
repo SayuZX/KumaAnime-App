@@ -24,6 +24,7 @@ Environment=NOVA_MEDIA_MAX_PARALLEL=2
 Environment=NOVA_MEDIA_BANDWIDTH=4194304
 Environment=NOVA_MEDIA_USER_BANDWIDTH=2097152
 EnvironmentFile=-/etc/nova-nchat/media
+EnvironmentFile=-/etc/nova-nchat/registration
 Environment=NOVA_NCHAT_OUTBOX=1
 Environment=NOVA_REWARD_PROJECTION=/run/nova-nchat-rewards/rewards.sqlite
 EnvironmentFile=/etc/nova-nchat/rollout

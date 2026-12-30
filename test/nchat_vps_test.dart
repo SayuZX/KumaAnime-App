@@ -18,6 +18,7 @@ void main() {
       'nchatClan',
       'nchatSearch',
       'nchatSecurity',
+      'registration',
       'media',
       'nchatCallRoom',
       'socialProfile',
