@@ -1,7 +1,6 @@
 import UIKit
 import Flutter
 import background_downloader
-import MediaPlayer
 import AVFoundation
 import Network
 
@@ -10,17 +9,16 @@ import Network
   private var notifications: NChatNotifications?
   private var novaWorldWindowChannel: FlutterMethodChannel?
   private var updateChannel: FlutterMethodChannel?
-  private var musicRemoteChannel: FlutterMethodChannel?
+  private var musicChannel: FlutterMethodChannel?
+  private var musicEventChannel: FlutterEventChannel?
+  private let musicEvents = MusicFocusEvents()
   private var nchatDeviceChannel: FlutterMethodChannel?
-  private var musicRemoteTargets: [(MPRemoteCommand, Any)] = []
+  private var musicInactiveObserver: NSObjectProtocol?
   private var musicInterruptionObserver: NSObjectProtocol?
   private var musicRouteObserver: NSObjectProtocol?
   private var nchatClipboardChannel: FlutterMethodChannel?
   private var voiceNoteChannel: FlutterMethodChannel?
   private var voiceNoteActive = false
-  private var musicArtworkGeneration = 0
-  private var musicArtworkKey: String?
-  private var musicArtworkTask: URLSessionDataTask?
   private let musicNetwork = NWPathMonitor()
 
   override func application(
@@ -51,7 +49,7 @@ import Network
       }
       novaWorldWindowChannel = channel
       notifications = NChatNotifications(controller: controller)
-      configureMusicRemote(on: controller)
+      configureMusicFocus(on: controller)
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -182,62 +180,30 @@ import Network
     }
   }
 
-  private func configureMusicRemote(on controller: FlutterViewController) {
-    let channel = FlutterMethodChannel(
-      name: "app.kumaanime/music/remote",
-      binaryMessenger: controller.binaryMessenger
-    )
+  private func configureMusicFocus(on controller: FlutterViewController) {
+    let messenger = controller.binaryMessenger
+    let events = FlutterEventChannel(name: "app.kumaanime/music/events", binaryMessenger: messenger)
+    events.setStreamHandler(musicEvents)
+    musicEventChannel = events
+    let channel = FlutterMethodChannel(name: "app.kumaanime/music", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { result(FlutterMethodNotImplemented); return }
-      switch call.method {
-      case "update":
-        guard let data = call.arguments as? [String: Any] else {
-          result(FlutterError(code: "invalid_metadata", message: "Music metadata is missing", details: nil))
-          return
-        }
-        self.updateMusicRemote(data)
-        result(nil)
-      case "clear":
-        self.musicArtworkGeneration += 1
-        self.musicArtworkKey = nil
-        self.musicArtworkTask?.cancel()
-        self.musicArtworkTask = nil
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        self.setMusicCommandsEnabled(false)
-        result(nil)
-      default:
-        result(FlutterMethodNotImplemented)
-      }
+      let session = AVAudioSession.sharedInstance()
+      let available = UIApplication.shared.applicationState == .active && !self.voiceNoteActive &&
+        session.category != .record && session.mode != .voiceChat && session.mode != .videoChat
+      self.musicEvents.handle(call, available: available, result: result)
     }
-    musicRemoteChannel = channel
+    musicChannel = channel
     musicNetwork.pathUpdateHandler = { [weak self] path in
-      self?.musicRemoteChannel?.invokeMethod("online", arguments: path.status == .satisfied)
+      self?.musicEvents.networkChanged(path)
       self?.nchatDeviceChannel?.invokeMethod("changed", arguments: nil)
     }
     musicNetwork.start(queue: .main)
-
-    let remote = MPRemoteCommandCenter.shared()
-    for (command, method) in [
-      (remote.playCommand, "play"),
-      (remote.pauseCommand, "pause"),
-      (remote.togglePlayPauseCommand, "toggle"),
-      (remote.nextTrackCommand, "next"),
-      (remote.previousTrackCommand, "previous"),
-      (remote.stopCommand, "stop"),
-      (remote.changePlaybackPositionCommand, "seek")
-    ] as [(MPRemoteCommand, String)] {
-      let token = command.addTarget { [weak self] event in
-        guard let channel = self?.musicRemoteChannel else { return .commandFailed }
-        let position = (event as? MPChangePlaybackPositionCommandEvent)
-          .map { Int(($0.positionTime * 1000).rounded()) }
-        DispatchQueue.main.async {
-          channel.invokeMethod(method, arguments: position)
-        }
-        return .success
-      }
-      musicRemoteTargets.append((command, token))
+    musicInactiveObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.musicEvents.interrupt()
     }
-    setMusicCommandsEnabled(false)
     musicInterruptionObserver = NotificationCenter.default.addObserver(
       forName: AVAudioSession.interruptionNotification,
       object: AVAudioSession.sharedInstance(),
@@ -247,11 +213,7 @@ import Network
             let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
       if type == .began {
         if self?.voiceNoteActive == true { self?.voiceNoteChannel?.invokeMethod("lost", arguments: nil) }
-        self?.musicRemoteChannel?.invokeMethod("interruptionBegan", arguments: nil)
-      } else if type == .ended {
-        let flags = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-        let resume = AVAudioSession.InterruptionOptions(rawValue: flags).contains(.shouldResume)
-        self?.musicRemoteChannel?.invokeMethod("interruptionEnded", arguments: resume)
+        self?.musicEvents.interrupt()
       }
     }
     musicRouteObserver = NotificationCenter.default.addObserver(
@@ -262,70 +224,8 @@ import Network
       guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
             AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
       if self?.voiceNoteActive == true { self?.voiceNoteChannel?.invokeMethod("lost", arguments: nil) }
-      self?.musicRemoteChannel?.invokeMethod("disconnected", arguments: nil)
+      self?.musicEvents.interrupt(disconnected: true)
     }
-  }
-
-  private func setMusicCommandsEnabled(_ enabled: Bool, canSkip: Bool = false) {
-    let remote = MPRemoteCommandCenter.shared()
-    remote.playCommand.isEnabled = enabled
-    remote.pauseCommand.isEnabled = enabled
-    remote.togglePlayPauseCommand.isEnabled = enabled
-    remote.changePlaybackPositionCommand.isEnabled = enabled
-    remote.stopCommand.isEnabled = enabled
-    remote.nextTrackCommand.isEnabled = enabled && canSkip
-    remote.previousTrackCommand.isEnabled = enabled && canSkip
-  }
-
-  private func updateMusicRemote(_ data: [String: Any]) {
-    guard let id = data["id"] as? String,
-          let title = data["title"] as? String,
-          let artist = data["artist"] as? String else { return }
-    let durationMs = (data["duration"] as? NSNumber)?.doubleValue ?? 0
-    let positionMs = (data["position"] as? NSNumber)?.doubleValue ?? 0
-    let playing = data["playing"] as? Bool ?? false
-    let rate = (data["speed"] as? NSNumber)?.doubleValue ?? 1
-    let canSkip = data["canSkip"] as? Bool ?? false
-    setMusicCommandsEnabled(true, canSkip: canSkip)
-    var info: [String: Any] = [
-      MPNowPlayingInfoPropertyExternalContentIdentifier: id,
-      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-      MPMediaItemPropertyTitle: title,
-      MPMediaItemPropertyArtist: artist,
-      MPMediaItemPropertyPlaybackDuration: durationMs / 1000,
-      MPNowPlayingInfoPropertyElapsedPlaybackTime: positionMs / 1000,
-      MPNowPlayingInfoPropertyPlaybackRate: playing ? rate : 0
-    ]
-    let center = MPNowPlayingInfoCenter.default()
-    if let old = center.nowPlayingInfo,
-       old[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String == id,
-       let artwork = old[MPMediaItemPropertyArtwork] {
-      info[MPMediaItemPropertyArtwork] = artwork
-    }
-    center.nowPlayingInfo = info
-    let art = data["art"] as? String ?? ""
-    let key = id + "|" + art
-    guard musicArtworkKey != key else { return }
-    musicArtworkKey = key
-    musicArtworkTask?.cancel()
-    musicArtworkGeneration += 1
-    let generation = musicArtworkGeneration
-    guard let url = URL(string: art), url.scheme == "https" else { return }
-    musicArtworkTask = URLSession.shared.dataTask(with: url) { [weak self] bytes, response, _ in
-      guard let response = response as? HTTPURLResponse,
-            response.statusCode == 200,
-            response.mimeType?.hasPrefix("image/") == true,
-            let bytes = bytes, bytes.count <= 5_000_000,
-            let image = UIImage(data: bytes) else { return }
-      DispatchQueue.main.async {
-        guard let self = self, generation == self.musicArtworkGeneration,
-              var latest = center.nowPlayingInfo,
-              latest[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String == id else { return }
-        latest[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-        center.nowPlayingInfo = latest
-      }
-    }
-    musicArtworkTask?.resume()
   }
 
   // Flutter's default 200 ms storyboard fade would superimpose a second,
@@ -371,15 +271,78 @@ import Network
   deinit {
     novaWorldWindowChannel?.setMethodCallHandler(nil)
     updateChannel?.setMethodCallHandler(nil)
-    musicRemoteChannel?.setMethodCallHandler(nil)
+    musicChannel?.setMethodCallHandler(nil)
+    musicEventChannel?.setStreamHandler(nil)
     musicNetwork.cancel()
-    musicArtworkTask?.cancel()
-    for (command, token) in musicRemoteTargets { command.removeTarget(token) }
+    if let observer = musicInactiveObserver {
+      NotificationCenter.default.removeObserver(observer)
+    }
     if let observer = musicInterruptionObserver {
       NotificationCenter.default.removeObserver(observer)
     }
     if let observer = musicRouteObserver {
       NotificationCenter.default.removeObserver(observer)
     }
+  }
+}
+
+// WKWebView owns the media session. Scope notifications to the active visible
+// video without reconfiguring the shared audio session used by calls and clips.
+final class MusicFocusEvents: NSObject, FlutterStreamHandler {
+  private var sink: FlutterEventSink?
+  private var network: [String: Bool]?
+  private var focus: (request: Int, pauseOnDisconnect: Bool)?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    sink = events
+    if let network = network { events(network) }
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    focus = nil
+    return nil
+  }
+
+  func networkChanged(_ path: NWPath) {
+    let state = [
+      "online": path.status == .satisfied,
+      "wifi": path.usesInterfaceType(.wifi),
+      "metered": path.isExpensive || path.isConstrained,
+    ]
+    network = state
+    sink?(state)
+  }
+
+  func handle(_ call: FlutterMethodCall, available: Bool, result: FlutterResult) {
+    guard call.method == "acquireFocus" || call.method == "releaseFocus" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    guard let data = call.arguments as? [String: Any], let request = data["request"] as? Int else {
+      result(FlutterError(code: "music_invalid", message: "Missing playback request", details: nil))
+      return
+    }
+    if call.method == "releaseFocus" {
+      if focus?.request == request { focus = nil }
+    } else {
+      guard let pause = data["pauseOnDisconnect"] as? Bool else {
+        result(FlutterError(code: "music_invalid", message: "Missing headset preference", details: nil))
+        return
+      }
+      guard available, sink != nil else {
+        result(FlutterError(code: "music_focus", message: "Audio focus unavailable", details: nil))
+        return
+      }
+      focus = (request, pause)
+    }
+    result(nil)
+  }
+
+  func interrupt(disconnected: Bool = false) {
+    guard let active = focus, !disconnected || active.pauseOnDisconnect else { return }
+    focus = nil
+    sink?(["request": active.request, "youtubeCommand": disconnected ? "disconnected" : "interruptionBegan"])
   }
 }

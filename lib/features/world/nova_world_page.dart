@@ -333,21 +333,28 @@ class _NativeGameState extends State<_NativeGame> {
           message: 'Akun Nova belum dapat diverifikasi. Periksa koneksi dan coba lagi.',
         );
       }
-      await pauseNovaMedia();
+      final logout = await openNovaWorldWithAudio(
+        close: bridge.close,
+        open: () async {
+          if (!mounted || _closing) return false;
+          if (!launch.current) {
+            _accountChanged();
+            return false;
+          }
+          if (ModalRoute.isCurrentOf(context) != true ||
+              WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+            throw PlatformException(
+              code: 'inactive',
+              message: 'Siap membuka Nova World.',
+            );
+          }
+          return bridge.open(boot);
+        },
+      );
       if (!mounted || _closing) return;
-      if (!launch.current) {
-        _accountChanged();
-        return;
+      if (logout == null) {
+        throw PlatformException(code: 'busy', message: AppLocalizations.of(context).ncvBusy);
       }
-      if (ModalRoute.isCurrentOf(context) != true ||
-          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        throw PlatformException(
-          code: 'inactive',
-          message: 'Siap membuka Nova World.',
-        );
-      }
-      final logout = await bridge.open(boot);
-      if (!mounted || _closing) return;
       _closing = true;
       await _leaveWorld(
         context,

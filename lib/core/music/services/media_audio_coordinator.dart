@@ -13,6 +13,7 @@ class MediaAudioCoordinator {
 
   MediaAudioOwner _owner = MediaAudioOwner.none;
   _Action? _pauseMusic;
+  _Action? _retireMusic;
   _Action? _pauseVideo;
   _Action? Function()? _captureVideo;
   _Action? _restoreVideo;
@@ -21,6 +22,8 @@ class MediaAudioCoordinator {
   _Action? Function()? _captureResume;
   _Action? _resumeMusic;
   _Action? _watch;
+  _Action? _activeWatch;
+  bool _videoSilent = false;
   Future<void>? _pending;
   int _generation = 0;
   int _resumeGeneration = 0;
@@ -30,22 +33,34 @@ class MediaAudioCoordinator {
 
   bool get musicBlocked => _interrupted || _owner == MediaAudioOwner.video;
 
-  void registerMusicPauser(_Action? pauser) {
+  bool isMusicClient(_Action pauser) => _pauseMusic == pauser;
+
+  void registerMusicPauser(_Action? pauser, {_Action? onReplace}) {
     if (pauser == null) {
       final current = _pauseMusic;
       if (current != null) unregisterMusicPauser(current);
       return;
     }
+    final previous = _pauseMusic;
+    if (previous == pauser) return;
+    final retire =
+        _retireMusic ?? (_owner == MediaAudioOwner.music ? previous : null);
     cancelMusicResume();
     _pauseMusic = pauser;
+    _retireMusic = onReplace;
+    if (retire != null) {
+      release(MediaAudioOwner.music);
+      unawaited(_enqueue(retire));
+    }
   }
 
-  void unregisterMusicPauser(_Action pauser) {
+  void unregisterMusicPauser(_Action pauser, {Future<void>? closing}) {
     if (_pauseMusic != pauser) return;
-    _pauseMusic = null;
+    _pauseMusic = _retireMusic = null;
     _captureResume = null;
     cancelMusicResume();
     release(MediaAudioOwner.music);
+    if (closing != null) unawaited(_enqueue(() => closing));
   }
 
   /// Capture the interrupted track, not whichever track is selected at exit.
@@ -60,6 +75,7 @@ class MediaAudioCoordinator {
   }
 
   void registerVideoPauser(_Action? pauser, {_Action? Function()? capture}) {
+    if (_pauseVideo != pauser) _videoSilent = false;
     _pauseVideo = pauser;
     _captureVideo = capture;
     _restoreVideo = null;
@@ -74,15 +90,20 @@ class MediaAudioCoordinator {
   Future<bool> interruptPlayback() async {
     if (_interrupted) return false;
     _interrupted = true;
+    final resumeGeneration = _resumeGeneration;
     try {
-      await _pending;
+      final pending = _pending;
+      if (pending != null) await pending;
       if (_owner == MediaAudioOwner.video && _watch != null) {
         if (_watch == _pauseVideo) _restoreVideo = _captureVideo?.call();
         await _watch?.call();
-      } else {
-        _restoreMusic = _captureResume?.call();
+      } else if (_restoreMusic == null) {
+        if (resumeGeneration == _resumeGeneration) {
+          _restoreMusic = _captureResume?.call();
+        }
         await _pauseMusic?.call();
         if (_owner == MediaAudioOwner.music) _owner = MediaAudioOwner.none;
+        _videoSilent = true;
       }
       return true;
     } catch (_) {
@@ -117,35 +138,51 @@ class MediaAudioCoordinator {
     });
   }
 
-  Future<void> _claim(MediaAudioOwner owner, _Action? pause, {_Action? watch}) {
+  Future<void> _claim(MediaAudioOwner owner, {_Action? watch}) {
     if (_interrupted) return Future.value();
     final generation = ++_generation;
     _owner = owner;
     _watch = watch;
+    if (owner == MediaAudioOwner.video) _videoSilent = false;
     if (watch == null) cancelMusicResume();
     final resumeGeneration = _resumeGeneration;
     return _enqueue(() async {
-      if (generation != _generation || pause == null) return;
+      if (generation != _generation) return;
+      // Resolve the previous engine only when this handoff actually runs. A
+      // superseded claim may never have paused the still-audible transport.
+      final fromWatch = _activeWatch != null;
+      final pause =
+          _activeWatch ??
+          (owner == MediaAudioOwner.video
+              ? _pauseMusic
+              : _videoSilent
+              ? null
+              : _pauseVideo);
       try {
-        if (watch != null && resumeGeneration == _resumeGeneration) {
+        if (watch != null &&
+            !fromWatch &&
+            resumeGeneration == _resumeGeneration) {
           _resumeMusic ??= _captureResume?.call();
         }
-        await pause();
+        if (pause != watch) await pause?.call();
+        // A different Watch may have won while the old engine was pausing.
+        // It inherits the completed handoff, not another pause of that engine.
+        if (fromWatch || owner == MediaAudioOwner.video) _activeWatch = _watch;
       } catch (_) {
         if (_generation == generation) release(owner);
       }
     });
   }
 
-  Future<void> claimForMusic() => _claim(MediaAudioOwner.music, _pauseVideo);
+  Future<void> claimForMusic() => _claim(MediaAudioOwner.music);
 
-  /// Non-playback interruptions (including Nova World) never schedule resume.
-  Future<void> claimForVideo() => _claim(MediaAudioOwner.video, _pauseMusic);
+  /// A video client without a Watch callback never schedules music resume.
+  Future<void> claimForVideo() => _claim(MediaAudioOwner.video);
 
   Future<bool> claimForPlayback(_Action watch) async {
     if (_interrupted || _pauseVideo != watch) return false;
     if (_watch != watch) {
-      await _claim(MediaAudioOwner.video, _pauseMusic, watch: watch);
+      await _claim(MediaAudioOwner.video, watch: watch);
     } else {
       await _pending;
     }
@@ -160,6 +197,7 @@ class MediaAudioCoordinator {
     await _pending;
     if (_generation != generation || _watch != watch) return;
     final resume = _resumeMusic;
+    _videoSilent = true;
     release(MediaAudioOwner.video);
     if (_interrupted) {
       _restoreVideo = null;
@@ -177,7 +215,7 @@ class MediaAudioCoordinator {
     }
     ++_generation;
     _owner = MediaAudioOwner.none;
-    _watch = null;
+    _watch = _activeWatch = null;
     cancelMusicResume();
   }
 }

@@ -1,6 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
-import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
+import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/services/nova_world_cloud.dart';
 import 'package:kumaanime/core/services/nova_world_store.dart';
 
@@ -20,12 +20,30 @@ String novaWorldServer(String value) {
   return value;
 }
 
-Future<void> pauseNovaMedia() async {
-  final media = MediaAudioCoordinator.instance;
-  // Use both registered pausers, including an in-flight player load.
-  await media.claimForMusic();
-  await media.claimForVideo();
-  media.release(MediaAudioOwner.video);
+/// The native close command only requests shutdown. Its open future is the
+/// activity result, so a call must also wait for that result before using audio.
+Future<bool?> openNovaWorldWithAudio({
+  required Future<bool> Function() open,
+  required Future<void> Function() close,
+}) async {
+  Future<bool>? activity;
+  final sessions = AudioSessionManager.instance;
+  final lease = await sessions.acquire(
+    AudioUse.world,
+    resumeMedia: false,
+    onInterrupt: () async {
+      await close();
+      await activity;
+    },
+  );
+  if (lease == null) return null;
+  try {
+    if (!lease.isActive || sessions.inCall) return null;
+    activity = open();
+    return await activity;
+  } finally {
+    await lease.release();
+  }
 }
 
 final class NovaWorldLaunch {
