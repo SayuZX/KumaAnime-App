@@ -21,6 +21,7 @@ const sorts = new Set([
   'name',
 ]);
 const filterKeys = [
+  'playable',
   'year',
   'country',
   'language',
@@ -114,6 +115,7 @@ function parseInput(data) {
     only(filters, filterKeys) &&
       Object.entries(filters).every(([k, v]) => {
         if (k === 'genres') return Array.isArray(v) && v.length <= 12 && v.every((g) => text(g, 80));
+        if (k === 'playable') return v === true;
         if (k === 'year') return integer(v, 1000, 2999);
         return text(v, 120);
       })
@@ -219,13 +221,18 @@ function sources(provider, raw) {
   }
   return [...byUrl.values()];
 }
-function unit(provider, raw) {
+function unit(provider, raw, resolved = false) {
   if (!map(raw) || !localId(String(raw.id ?? ''))) throw failure('failed-precondition', 'invalid_unit');
   const pages = raw.pages ?? [];
   if (!Array.isArray(pages) || pages.length > 3000 ||
       (pages.length && raw.pageCount && raw.pageCount !== pages.length) ||
       !pages.every((p) => permitted(provider, p)))
     throw failure('failed-precondition', 'invalid_pages');
+  if (raw.pageCaptions !== undefined && (!resolved || !pages.length ||
+      !Array.isArray(raw.pageCaptions) || raw.pageCaptions.length !== pages.length ||
+      !raw.pageCaptions.every(caption => text(caption, 2000)))) {
+    throw failure('failed-precondition', 'invalid_page_captions');
+  }
   const allowed = accessible(raw);
   const media = allowed ? sources(provider, raw.sources) : [];
   if (pages.length && (!allowed || !text(raw.license, 8192) || !raw.license.trim()))
@@ -293,7 +300,7 @@ function normalize(provider, input, raw) {
       return detail;
     }
     case 'resolve': {
-      const result = unit(provider, raw);
+      const result = unit(provider, raw, true);
       if (result.id !== input.unitId) throw failure('failed-precondition', 'wrong_unit');
       return result;
     }
@@ -444,6 +451,7 @@ function filterItems(rows, input) {
   const genres = (f.genres ?? []).map(fold);
   return rows.filter((row) => {
     if (input.kind !== 'all' && row.kind !== input.kind) return false;
+    if (f.playable && (row.playable !== true || !accessible(row))) return false;
     if ((input.sort === 'ongoing' || input.sort === 'completed') && row.status !== input.sort) return false;
     if (input.sort === 'upcoming' && row.status !== 'upcoming' && !row.nextEpisode) return false;
     if (input.sort === 'chapters' && !['comic', 'manga', 'manhwa', 'manhua', 'novel'].includes(row.kind))

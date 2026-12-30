@@ -265,6 +265,38 @@ test('a catalog grant cannot authorize a movie, captions, downloads or a differe
   assert.throws(() => normalize(source, input, {id: 'other'}), /wrong_unit/);
 });
 
+test('page captions require exactly one bounded string per resolved, licensed page', () => {
+  const unit = {id: '1', license: 'CC BY 4.0', pages: [source.site + 'a', source.site + 'b']};
+  const resolve = pageCaptions => normalize(source, {action: 'resolve', unitId: '1'}, {...unit, pageCaptions});
+  assert.deepEqual(resolve(['Judul', '']).pageCaptions, ['Judul', '']);
+  for (const captions of [['x'], [2, 'y'], null, ['x'.repeat(2001), '']]) {
+    assert.throws(() => resolve(captions), /invalid_page_captions/);
+  }
+  assert.throws(() => normalize(source, {action: 'detail', id: '1'}, {
+    ...page('Dawn'), units: [{...unit, pageCaptions: ['a', 'b']}],
+  }), /invalid_page_captions/);
+});
+
+test('Asian series metadata links only to matching authorized editions; playable filter excludes metadata', async () => {
+  const record = (id, playable) => ({...page('Dawn', id), collections: ['asian-drama'], playable});
+  const metadata = {...source, id: 'asianmeta', mediaHosts: [],
+    search: async () => ({items: [record('asianmeta:1', false)]}),
+    detail: async () => record('asianmeta:1', false)};
+  const licensed = {...source, id: 'asianrelease', priority: 20,
+    editionFor: item => item.externalIds?.imdb === 'tt1' ? '99' : null,
+    detail: async () => record('asianrelease:99', true),
+    search: async () => ({items: [record('asianrelease:99', true), record('asianrelease:100', false)]})};
+  const catalog = engine([metadata, licensed]);
+  const {result} = await catalog.public({action: 'detail', id: 'asianmeta:1'});
+  assert.equal(result.playable, false);
+  assert.deepEqual(result.sources, []);
+  assert.deepEqual(result.providers.map(p => p.id), ['asianrelease:99']);
+  const request = {action: 'search', kind: 'series', filters: {collection: 'asian-drama', playable: true}};
+  const only = await catalog.public(request);
+  assert.deepEqual(only.result.items.map(i => i.id), ['asianrelease:99']);
+  assert.throws(() => parseInput({...request, filters: {playable: 'true'}}), {code: 'invalid-argument'});
+});
+
 test('nested playback grants never survive in a metadata page or stale fallback', async () => {
   let live = true;
   const track = {language: 'id-ID', license: 'CC0', format: 'vtt', url: source.site + 'id.vtt'};
