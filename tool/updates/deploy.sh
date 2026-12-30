@@ -21,15 +21,20 @@ root=/var/lib/nova/updates
 mkdir -p "$work/current/$channel"
 ssh "${ssh_opts[@]}" "$NOVA_SSH_TARGET" "set -eu; umask 077; cd $root; mkdir -p incoming; mkdir $stage; if test -f $channel/manifest.json; then cat $channel/manifest.json; fi" > "$work/current/$channel/manifest.json"
 if [[ ! -s $work/current/$channel/manifest.json ]]; then rm "$work/current/$channel/manifest.json"; fi
-args=(--base-url "${NOVA_API_BASE_URL:?}" --channel "$channel")
+origin=${NOVA_API_BASE_URL:?}
 source_args=(--resources build/nova-resources)
 if [[ $1 == app ]]; then
   source_args=(--apk-dir release)
+  if [[ $channel != internal ]]; then
+    origin=${NOVA_UPDATE_BASE_URL:?}
+    source_args+=(--artifacts release)
+  fi
   if [[ -n ${NOVA_MANDATORY_REASON:-} ]]; then source_args+=(--mandatory-reason "$NOVA_MANDATORY_REASON"); fi
   if [[ ${NOVA_CRITICAL_UPDATE:-} == true ]]; then source_args+=(--critical); fi
 fi
 if [[ -n ${NOVA_UPDATE_CDN:-} ]]; then source_args+=(--cdn "$NOVA_UPDATE_CDN"); fi
-NOVA_UPDATE_SIGNING_KEY_FILE="$work/signing.pem" node tool/updates/publish.cjs \
+args=(--base-url "$origin" --channel "$channel")
+NOVA_INTERNAL_TOKEN="$internal_token" NOVA_UPDATE_SIGNING_KEY_FILE="$work/signing.pem" node tool/updates/publish.cjs \
   --root "$work/current" --stage "$work/delta" --min-app-version "${NOVA_MIN_APP_VERSION:?}" \
   --notes build/release-notes.txt "${args[@]}" "${source_args[@]}"
 rm "$work/signing.pem"
