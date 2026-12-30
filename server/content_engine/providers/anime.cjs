@@ -31,6 +31,7 @@ const formats = {
   comic: {Comic:['Q11043972','Q14406742','Q1760610','Q725377'], Webtoon:['Q7978994','Q213369']},
 };
 const wikiKinds = Object.keys(formats);
+const comicKinds = new Set(['manga', 'manhwa', 'manhua', 'comic']);
 // Generic animated films and print comics need an explicit country constraint.
 const regionalTypes = new Set(['Q117467246','Q117467240','Q202866','Q14406742','Q1760610','Q725377','Q213369']);
 const allTypes = unique(wikiKinds.flatMap(kind => Object.values(formats[kind]).flat())).filter(id => !regionalTypes.has(id));
@@ -106,6 +107,7 @@ function classify(e) {
   for (const kind of ['donghua','anime','manga','manhua','comic','manhwa','novel']) {
     if (kind === 'donghua' && !chinese) continue;
     if (kind === 'comic' && !origins.includes('Q252') && !types.includes('Q11043972')) continue;
+    if (kind === 'manhwa' && !origins.includes('Q884') && !formats.manhwa.Manhwa.some(id => types.includes(id))) continue;
     const format = Object.keys(formats[kind]).find(f => formats[kind][f].some(t => types.includes(t)));
     if (format) return {kind, format:kind === 'manhwa' && types.includes('Q7978994') ? 'Webtoon' : format};
   }
@@ -314,7 +316,9 @@ const wiki = {
   async health(ctx) { return !!(await entities(ctx,['Q63952888'],'labels')).Q63952888?.labels?.en?.value; },
   async search(ctx) {
     const {kind, sort, filters, query} = ctx;
-    if (filters.sub || sort === 'playing' || sort === 'chapters') return empty();
+    const ranked = sort === 'weekly' || sort === 'trending';
+    if (filters.sub || filters.playable || sort === 'playing' || sort === 'chapters' ||
+        (ranked && comicKinds.has(kind))) return empty();
     const status = filters.status || (['ongoing','completed','upcoming'].includes(sort) ? sort : '');
     const weekly = sort === 'schedule' || status === 'ongoing';
     if (weekly && !['anime','donghua','all'].includes(kind)) return empty();
@@ -330,7 +334,7 @@ const wiki = {
     const rows = ids.map(id => data[id]).filter(e => e?.claims);
     const names = await creditLabels(ctx,rows,false,people);
     const items = rows.map(e => wikiItem(e,ctx.locale,names,episodes?.get(e.id))).filter(item => item &&
-      (kind === 'all' || item.kind === kind) && (!status || status === item.status) &&
+      (kind === 'all' || item.kind === kind) && (!ranked || !comicKinds.has(item.kind)) && (!status || status === item.status) &&
       (!window || (item.year === window.year && (!window.season || item.season === window.season))));
     return {items,more};
   },
@@ -385,7 +389,13 @@ const wiki = {
 const muApi = 'https://api.mangaupdates.com/v1';
 const muSite = 'https://www.mangaupdates.com';
 const muLicense = 'MangaUpdates · API Acceptable Use Policy';
-const muTypes = {manga:'Manga',manhwa:'Manhwa',manhua:'Manhua',novel:'Novel'};
+const muTypes = {manga:'Manga',manhwa:'Manhwa',manhua:'Manhua',comic:'Indonesian',novel:'Novel'};
+const muKinds = new Map(Object.entries(muTypes).map(([kind, type]) => [type, kind]));
+const muCountries = {manga:'JP', manhwa:'KR', manhua:'CN', comic:'ID'};
+const muLanguages = {JP:'ja', KR:'ko', CN:'zh', ID:'id'};
+// MangaUpdates publishes its release calendar in Pacific time, not the server's zone.
+const muCalendar = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Los_Angeles'});
+const compareChapters = new Intl.Collator('en', {numeric:true});
 const excluded = ['Adult','Hentai','Smut','Ecchi'];
 const muOrder = {top:'rating',name:'title',latest:'year',added:'date_added',trending:'week_pos',weekly:'week_pos',
   updated:'week_pos',chapters:'week_pos',completed:'list_complete'};
@@ -399,8 +409,13 @@ async function muSearch(ctx, path, body) {
   return {rows:result.results, more:result.page*result.per_page < result.total_hits};
 }
 function chapterNumber(value) {
-  const chapter = value?.trim();
+  const chapter = typeof value === 'string' ? value.trim() : '';
   return /^\d+(?:\.\d+)?$/.test(chapter) ? Number(chapter) : undefined;
+}
+function compareReports(left, right) {
+  if (left.latestChapterDate !== right.latestChapterDate) return left.latestChapterDate.localeCompare(right.latestChapterDate);
+  const a = left.latestChapter, b = right.latestChapter;
+  return typeof a === 'number' && typeof b === 'number' ? a - b : compareChapters.compare(a, b);
 }
 // The daily feed omits the medium, genre and maturity fields. Match only releases
 // whose series also occurs in this request's typed, age-filtered discovery page.
@@ -408,35 +423,41 @@ async function recentChapters(ctx) {
   const result = await ctx.json(`${muApi}/releases/days?page=1&include_metadata=true`);
   if (!Array.isArray(result?.results)) throw invalidMetadata();
   const latest = new Map();
+  const sourceDay = muCalendar.format(Date.now());
   for (const {record,metadata} of result.results) {
     const id = metadata?.series?.series_id;
-    const number = chapterNumber(record?.chapter);
+    // Preserve partial chapters and ranges as report labels; never turn them into readable units.
+    const label = typeof record?.chapter === 'string' ? record.chapter.trim() : '';
     const date = record?.release_date;
-    if (!muId(id) || !Number.isFinite(number) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    if (!muId(id) || !/^\d{1,7}(?:\.\d{1,4})?[a-z]?(?:-\d{1,7}(?:\.\d{1,4})?[a-z]?)?(?: \(end\))?$/i.test(label) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) || (ctx.sort === 'trending' && date !== sourceDay)) continue;
+    const report = {latestChapter:chapterNumber(label) ?? label,latestChapterDate:date};
     const old = latest.get(id);
-    if (!old || old.latestChapterDate < date || (old.latestChapterDate === date && old.latestChapter < number)) {
-      latest.set(id,{latestChapter:number,latestChapterDate:date});
-    }
+    if (!old || compareReports(report, old) > 0) latest.set(id, report);
   }
   return latest;
 }
 function muItem(record, hit, options = {}) {
   const id = record?.series_id;
-  const kind = record?.type?.toLowerCase();
+  const kind = muKinds.get(record?.type);
   const url = muLink(record?.url,id);
   if (!muId(id) || !Object.hasOwn(muTypes,kind) || !record.title || !url) return;
   const genres = (record.genres ?? []).map(g => g.genre);
   if (genres.some(g => excluded.includes(g))) return;
   const statusText = record.status || '';
-  const status = /\b(complete|completed)\b/i.test(statusText) ? 'completed' : /\bongoing\b/i.test(statusText) ? 'ongoing' :
-    /\bhiatus\b/i.test(statusText) ? 'hiatus' : options.completed ? 'completed' : undefined;
+  // Season breakdowns can contain both complete and ongoing, even for the same work.
+  const publication = statusText.split('\n', 1)[0];
+  const status = /\bcancell?ed\b/i.test(publication) ? 'cancelled' : /\bhiatus\b/i.test(publication) ? 'hiatus' :
+    /\bongoing\b/i.test(publication) ? 'ongoing' : /\bcomplete(?:d)?\b/i.test(publication) ||
+      record.completed === true || options.completed ? 'completed' : undefined;
   const categories = (record.categories ?? []).filter(c => c.votes > 0).map(c => c.category);
   const format = unique([options.format, categories.includes('Webtoon/Webcomic') && 'Webtoon',
     categories.includes('Full Color') && 'Full Color', (categories.includes('Oneshot') || /^one[- ]?shot\b/i.test(statusText)) && 'One-shot',record.type]).join(' · ');
   const byRole = role => unique((record.authors ?? []).filter(c => c.type === role).map(c => c.name));
-  const country = {manga:'JP',manhwa:'KR',manhua:'CN'}[kind];
+  const country = muCountries[kind];
   const image = record.image?.url?.original;
-  const reported = Number(statusText.split('\n',1)[0].match(/\b(\d+)\s+chapters?\b/i)?.[1]);
+  const reported = Number(publication.match(/\b(\d+)\s+chapters?\b/i)?.[1]);
+  const weeklyRank = record.rank?.position?.week;
   const latest = Number(record.latest_chapter);
   const aliases = unique([hit,...(record.associated ?? []).map(a => a.title)]).filter(t => t !== record.title);
   return {...metadataOnly, id:`mangaupdates:${id}`, kind, provider:'mangaupdates', license:muLicense, url,
@@ -444,8 +465,10 @@ function muItem(record, hit, options = {}) {
     synopsis:record.description?.split(/\n\s*\*{0,2}Official\b/i,1)[0].replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
       .replace(/https?:\/\/\S+|<[^>]*>|\*\*/g,'').trim(),
     poster:/^https:\/\/cdn\.mangaupdates\.com\/image\/[\w-]+\.(?:png|jpe?g|webp)$/i.test(image) ? image : undefined,
-    year:Number(record.year) || undefined, country, language:{JP:'ja',KR:'ko',CN:'zh'}[country],
-    rating:record.bayesian_rating, ratingVotes:record.rating_votes, genres, format, status, publicationStatus:statusText,
+    year:Number(record.year) || undefined, country, countryCode:country, language:muLanguages[country], languageCode:muLanguages[country],
+    ...(Number.isInteger(weeklyRank) && weeklyRank > 0 && {weeklyRank}),
+    ...(record.bayesian_rating > 0 && record.bayesian_rating <= 10 && {rating:record.bayesian_rating, ratingSource:'MangaUpdates'}),
+    ratingVotes:record.rating_votes, genres, format, status, publicationStatus:statusText,
     demographic:genres.find(g => /^(shounen|shoujo|josei|seinen)$/i.test(g)), authors:byRole('Author'), artists:byRole('Artist'),
     chapterCount:reported || (Number.isInteger(latest) && latest > 0 ? latest : undefined), latestChapter:latest || undefined,
     updatedAt:record.last_updated?.as_rfc3339, publications:unique((record.publications ?? []).map(p => p.publication_name)),
@@ -457,8 +480,9 @@ function muItem(record, hit, options = {}) {
     })};
 }
 const mangaUpdates = {
-  id:'mangaupdates', name:'MangaUpdates', kinds:Object.keys(muTypes), priority:24, minIntervalMs:3100,
-  ttlMs:1800000, minTtlMinutes:15, scheduled:false, readOnlyPost:true, site:muSite, license:muLicense,
+  id:'mangaupdates', name:'MangaUpdates', kinds:Object.keys(muTypes), priority:24, minIntervalMs:1000,
+  // Only the rotating first page and explicitly followed titles are refreshed. Do not mirror the catalog.
+  ttlMs:1800000, minTtlMinutes:15, minIntervalMinutes:60, persist:false, readOnlyPost:true, site:muSite, license:muLicense,
   hosts:['api.mangaupdates.com','www.mangaupdates.com','cdn.mangaupdates.com'], mediaHosts:[],
   async health(ctx) {
     const {rows} = await muSearch(ctx,'series',{type:['Manga'],perpage:5,page:1,orderby:'list_reading',exclude_genre:excluded});
@@ -466,17 +490,23 @@ const mangaUpdates = {
   },
   async search(ctx) {
     const {kind,sort,query,filters:f,page} = ctx;
-    if (f.sub || f.season || Object.keys(credits).some(k => f[k]) || ['ongoing','upcoming','seasonal','schedule','playing'].includes(sort)
+    if (f.sub || f.season || f.collection || f.playable || Object.keys(credits).some(k => f[k]) || ['ongoing','upcoming','seasonal','schedule','playing'].includes(sort)
         || (f.status && f.status !== 'completed') || (kind !== 'all' && !Object.hasOwn(muTypes,kind))) return empty();
     const format = ['Webtoon','Full Color','One-shot'].find(k => k.toLowerCase() === f.format?.toLowerCase());
     const completed = sort === 'completed' || f.status === 'completed';
-    const chapters = sort === 'chapters';
+    const ranked = sort === 'weekly' || sort === 'trending';
+    const chapters = sort === 'chapters' || sort === 'trending' || (sort === 'updated' && comicKinds.has(kind));
+    const types = kind === 'all' ? Object.keys(muTypes) : [kind];
+    const selected = types.filter(k => (!f.country || f.country.length !== 2 || muCountries[k] === f.country.toUpperCase()) &&
+      (!f.language || f.language.length !== 2 || muLanguages[muCountries[k]] === f.language.toLowerCase()));
+    if (!selected.length) return empty();
     const filters = [completed && 'completed',format === 'One-shot' && 'oneshots',chapters && 'some_releases'].filter(Boolean);
     const category = {'Webtoon':'Webtoon/Webcomic', 'Full Color':'Full Color', 'One-shot':'Oneshot'}[format];
     const genre = genresOf(f);
     const search = muSearch(ctx,'series',{
-      type:kind === 'all' ? Object.values(muTypes) : [muTypes[kind]], search:query || undefined, page, perpage:chapters ? 100 : 25,
-      orderby:query ? 'score' : muOrder[sort] || 'list_reading', exclude_genre:excluded, year:f.year ? String(f.year) : undefined,
+      type:selected.map(k => muTypes[k]), search:query || undefined, page, perpage:chapters ? 100 : 25,
+      orderby:query && !ranked ? 'score' : muOrder[sort] || 'list_reading', include_rank_metadata:ranked,
+      exclude_genre:excluded, year:f.year ? String(f.year) : undefined,
       genre:genre.length ? genre : undefined, category:category ? [category] : undefined, filters:filters.length ? filters : undefined,
     });
     const [{rows,more},recent] = await Promise.all([search,chapters ? recentChapters(ctx) : undefined]);
@@ -485,12 +515,14 @@ const mangaUpdates = {
       const release = recent?.get(r.record?.series_id);
       if (chapters && !release) continue;
       const item = muItem(r.record,r.hit_title,{format,completed});
-      if (!item || (kind !== 'all' && item.kind !== kind)) continue;
+      if (!item || !selected.includes(item.kind) || (ranked && !item.weeklyRank)) continue;
       if (release) Object.assign(item,release);
       items.push(item);
     }
-    if (chapters) items.sort((a,b) => b.latestChapterDate.localeCompare(a.latestChapterDate));
-    if (sort === 'updated') items.sort((a,b) => (Date.parse(b.updatedAt)||0) - (Date.parse(a.updatedAt)||0));
+    // Trending today = today's release reports in weekly popularity order. There is no daily views API.
+    if (ranked) items.sort((a,b) => a.weeklyRank - b.weeklyRank);
+    else if (chapters) items.sort((a,b) => b.latestChapterDate.localeCompare(a.latestChapterDate));
+    else if (sort === 'updated') items.sort((a,b) => (Date.parse(b.updatedAt)||0) - (Date.parse(a.updatedAt)||0));
     return {items,more};
   },
   async detail(ctx) {
@@ -499,6 +531,15 @@ const mangaUpdates = {
     if (String(record?.series_id) !== ctx.id) throw invalidMetadata();
     const item = muItem(record);
     if (!item) throw unavailable();
+    if (ctx.refresh) {
+      // The published volume/chapter total and last_updated are not release notifications.
+      const {items} = await this.units({...ctx, page:1});
+      const latest = items.find(unit => unit.release);
+      if (latest) {
+        item.latestChapter = latest.number;
+        item.latestChapterDate = latest.release;
+      }
+    }
     return item;
   },
   async units(ctx) {
@@ -510,12 +551,14 @@ const mangaUpdates = {
       const series = metadata?.series;
       const url = muLink(series?.url,ctx.id);
       const number = chapterNumber(record?.chapter);
-      if (String(series?.series_id) !== ctx.id || !url || !Number.isFinite(number)) continue;
+      if (String(series?.series_id) !== ctx.id || !url || !Number.isFinite(number) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(record?.release_date)) continue;
       const id = `chapter-${number}`;
       if (chapters.has(id)) continue;
       chapters.set(id,{...metadataOnly,id,number,title:String(number),release:record.release_date,url,provider:'mangaupdates',license:muLicense});
     }
-    return {items:[...chapters.values()],more};
+    const items = [...chapters.values()].sort((a,b) => b.release.localeCompare(a.release) || b.number - a.number);
+    return {items,more};
   },
 };
 

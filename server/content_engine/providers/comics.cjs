@@ -13,6 +13,7 @@ const cc = 'https://creativecommons.org/licenses';
 const commonsCredit = 'Public domain · Wikimedia Commons';
 const episodeIndex = `${pepper}/0_sources/episodes.json`;
 const strip = 'miniFantasyTheater';
+const rempah = 163274651;
 const comics = [
   {key: 'peppercarrot', title: 'Pepper&Carrot', aliases: ['Pepper and Carrot', 'Pepper Carrot'],
     license: `Pepper&Carrot © ${revoy} · CC BY 4.0 ${cc}/by/4.0/`, year: 2014},
@@ -106,6 +107,7 @@ async function pepperBook(ctx, book, allowed) {
   return {...book, url, synopsis: plain(description?.[1] ?? ''), languageCode, language: languages[languageCode][1],
     languageCodes, languages: languageCodes.map(code => languages[code][1]),
     releaseDate: units[0].release, updatedAt: units.at(-1).release,
+    latestChapter: units.at(-1).number, latestChapterDate: units.at(-1).release,
     poster: mini ? `${pepper}/data/opengraph_img/webcomics--miniFantasyTheater__html.jpg` : units[0].thumbnail,
     chapterCount: units.length, units};
 }
@@ -136,6 +138,11 @@ async function pepperPages(ctx, book, unit) {
 
 // Stable Commons file page IDs, in volume order (not upload order). Never accept a client-selected file.
 const books = [
+  {key: 'awalnya-karena-rempah', kind: 'comic', title: 'Awalnya karena Rempah',
+    author: 'Aji Prasetyo', country: 'ID', language: 'id', year: 2020, format: 'One-shot',
+    genres: ['Historical', 'Educational', 'Full Color'], files: [rempah],
+    synopsis: 'A conversation at a food stall follows the spice trade through Indonesian history, from sailors and kingdoms to colonial rule.',
+    synopsisId: 'Obrolan di warung menelusuri jejak perdagangan rempah dalam sejarah Nusantara, dari pelayaran dan kerajaan hingga penjajahan.'},
   {key: 'hokusai', kind: 'manga', title: 'Hokusai Manga', originalTitle: '北斎漫画', year: 1814,
     aliases: ['The Sketchbooks of Hokusai', '北齋漫畫'], author: hokusai, country: 'JP', language: 'ja',
     genres: ['Art', 'Historical'], format: 'Sketchbook',
@@ -161,6 +168,7 @@ const books = [
   externalIds: {commons: String(book.files[0])}}));
 // A replacement upload is a new edition and needs a fresh rights review.
 const revisions = {
+  [rempah]: '49dc85c291223925ac7d5f974a6aaecf76d0f6e1',
   7069341: '7880e7f41e9d37abb5ce7a6fd9fd6b5fd6d96316',
   9648495: '497dda674e517d0482a084d54be9ae8da1376350',
   98512249: '4c382d72addc9c90d418f254fa71db7cc80bdf29',
@@ -180,7 +188,8 @@ const revisions = {
   146667291: '15d75ca59a404d7466721dfb4a5757d41ba74709',
   146667297: '12fd6e40353120aa02130fef49d3a34e8bcac9fb',
 };
-const imageQuery = {action: 'query', prop: 'imageinfo', iiprop: 'url|size|sha1|extmetadata',
+const imageQuery = {action: 'query', prop: 'imageinfo|templates', iiprop: 'url|size|sha1|extmetadata',
+  tltemplates: 'Template:PD-IDGov', tllimit: 50,
   iiextmetadatafilter: 'LicenseShortName|License|Copyrighted|Restrictions', iiurlwidth: 960,
   pageids: books.flatMap(book => book.files).join('|')};
 
@@ -192,6 +201,8 @@ async function commonsFiles(ctx) {
     const info = page.imageinfo?.[0];
     if (!publicDomain(info) || !info.sha1 || revisions[page.pageid] !== info.sha1) continue;
     if (page.ns !== 6 || !info.descriptionurl?.startsWith(`${commons}/wiki/File:`)) continue;
+    if (page.pageid === rempah && (!page.templates?.some(t => t.title === 'Template:PD-IDGov') ||
+        info.descriptionurl !== `${commons}/wiki/File:Awalnya_karena_Rempah.pdf` || info.pagecount !== 23)) continue;
     files.set(page.pageid, info);
   }
   return files;
@@ -203,14 +214,17 @@ function commonsBook(ctx, {files: ids, synopsisId, ...book}, files) {
   for (const [i, id] of ids.entries()) {
     const file = files.get(id);
     if (!file) continue;
-    const thumbnail = volume ? wikiThumbnail(file) : origin(file.url, 'upload.wikimedia.org').split('?')[0];
-    if (volume) {
+    const pdf = volume || id === rempah;
+    const thumbnail = pdf ? wikiThumbnail(file) : origin(file.url, 'upload.wikimedia.org').split('?')[0];
+    if (id === rempah) {
+      if (!/^https:\/\/thumb\.wikimedia\.org\/wikipedia\/commons\/thumb\/3\/3b\/Awalnya_karena_Rempah\.pdf\/page1-(500|960)px-Awalnya_karena_Rempah\.pdf\.jpg$/.test(thumbnail)) continue;
+    } else if (volume) {
       if (!Number.isInteger(file.pagecount) || file.pagecount < 1 || file.pagecount > 3000 ||
           !/^https:\/\/thumb\.wikimedia\.org\/wikipedia\/commons\/thumb\/[a-f0-9]\/[a-f0-9]{2}\/(Hokusai_manga_-[\w%]+\.pdf)\/page1-(500|960)px-\1\.jpg$/.test(thumbnail)) continue;
     } else if (!/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[\w%-]+\.jpg$/.test(thumbnail)) continue;
     const number = i + 1;
     units.push({id: String(number), number, title: volume ? `${book.title} ${number}` : book.title,
-      url: file.descriptionurl, thumbnail, pageCount: volume ? file.pagecount : 1,
+      url: file.descriptionurl, thumbnail, pageCount: pdf ? file.pagecount : 1,
       language: book.language, provider: book.provider, license: book.license, release: book.releaseDate,
       resolvable: true, downloadable: true});
   }
@@ -246,7 +260,12 @@ function provider(config, catalog, load, materialize, resolvePages) {
   }
   return {...config, detail: ctx => lookup(ctx, true),
     async search(ctx) {
-      const selected = ctx.page > 1 ? [] : filterItems(catalog, {kind: ctx.kind ?? 'all', query: ctx.query, filters: {}});
+      if (ctx.page > 1 || ctx.sort === 'weekly' || ctx.sort === 'trending' || ctx.filters?.collection) {
+        return {items: [], more: false};
+      }
+      const country = ctx.filters?.country;
+      const selected = filterItems(catalog, {kind: ctx.kind ?? 'all', query: ctx.query, sort: ctx.sort,
+        filters: country?.length === 2 ? {country} : {}});
       if (!selected.length) return {items: [], more: false};
       const data = await load(ctx);
       const results = await Promise.allSettled(selected.map(book => materialize(ctx, book, data)));
@@ -279,11 +298,12 @@ module.exports = [
     },
   }, comics, rights, pepperBook, pepperPages),
   provider({id: 'commonsmanga', name: 'Wikimedia Commons', site: commons, hosts: ['commons.wikimedia.org'],
-    mediaHosts: ['thumb.wikimedia.org', 'upload.wikimedia.org'], kinds: ['manga', 'manhwa', 'manhua'],
+    mediaHosts: ['thumb.wikimedia.org', 'upload.wikimedia.org'], kinds: ['manga', 'manhwa', 'manhua', 'comic'],
     priority: 15, minIntervalMs: 1000, minIntervalMinutes: 720, ttlMs: 86400000, minTtlMinutes: 720, license: commonsCredit,
     async health(ctx) {
       const files = await commonsFiles(ctx);
       return books.every(book => commonsBook(ctx, book, files)?.chapterCount === book.files.length);
     },
   }, books, commonsFiles, commonsBook, commonsPages),
+  require('./comics/letsread.cjs'),
 ];
