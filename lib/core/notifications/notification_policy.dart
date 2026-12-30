@@ -43,7 +43,7 @@ bool allowActivity(Map<String, String> data) {
   if (data['kind'] == 'friend') return settings.flag('friendNotifications');
   if (data['kind'] == 'contentRelease')
     return settings.flag('contentReleaseNotifications');
-  if (data['kind'] == 'request') return true;
+  if (data['kind'] == 'request' || data['kind'] == 'contentDownload') return true;
   if (const {
     'roomReminder',
     'callReminder',
@@ -91,6 +91,8 @@ bool previewAllowed(String uid, String room) {
       settings.loaded &&
       settings.owner == uid &&
       account.prefs.messagePreview &&
+      settings.flag('messagePreview') &&
+      !settings.flag('hidePreview') &&
       settings.flag('chatPreview', room: room) &&
       !settings.flag('hidePreview', room: room);
 }

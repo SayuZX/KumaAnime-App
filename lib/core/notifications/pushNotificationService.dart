@@ -32,6 +32,36 @@ import 'package:kumaanime/ui/models/notification.dart';
 
 typedef PushOpenHandler = Future<bool> Function(Map<String, String> payload);
 
+Future<void> presentForegroundActivity(
+  Map<String, String> data, {
+  required String? Function() activeRecipient,
+  required NotificationDelivery delivery,
+  required Future<void> Function(Map<String, String>) open,
+}) async {
+  final uid = data['recipientUid'];
+  final security = data['kind'] == 'security';
+  bool allowed() => activeRecipient() == uid &&
+      data['senderId'] != uid && (security || allowActivity(data));
+  if (uid == null || uid.isEmpty || !allowed()) return;
+  await delivery.activity(uid, data, () async {
+    if (!allowed()) return;
+    final loc = noticeStrings(data['locale']);
+    final body = data['kind'] == 'contentRelease' &&
+            (data['protected'] == 'true' || data['preview'] == 'false' ||
+                !previewAllowed(uid, ''))
+        ? loc.nvReleaseAlerts
+        : data['body'] ?? data['title'] ?? loc.ncNoticeCenter;
+    final show = security ? AppNotification.warning : AppNotification.info;
+    show(
+      body,
+      actionLabel: loc.ncNoticeOpen,
+      onAction: () {
+        if (activeRecipient() == uid) unawaited(open(actionPayload(data)));
+      },
+    );
+  });
+}
+
 @pragma('vm:entry-point')
 Future<void> kumaBackgroundMessageHandler(RemoteMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +79,6 @@ class PushNotificationService {
   PushNotificationService._();
 
   static final PushNotificationService instance = PushNotificationService._();
-  static const MethodChannel _utils = MethodChannel('kumaanime.app/utils');
 
   StreamSubscription<RemoteMessage>? _foregroundSub;
   StreamSubscription<RemoteMessage>? _openedSub;
@@ -212,8 +241,7 @@ class PushNotificationService {
         FirebaseAuth.instance.currentUser?.uid != uid)
       return;
     try {
-      final deviceId = await _deviceId(token);
-      if (generation != _authGeneration) return;
+      final deviceId = _deviceId(token);
       if (_registeredUid != null &&
           (_registeredUid != uid || _registeredDeviceId != deviceId)) {
         await _removeRegisteredDevice();
@@ -250,20 +278,7 @@ class PushNotificationService {
     }
   }
 
-  Future<String> _deviceId(String token) async {
-    if (Platform.isAndroid) {
-      try {
-        final id = await _utils.invokeMethod<String>('deviceId');
-        if (id != null &&
-            RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id.trim())) {
-          return id.trim();
-        }
-      } catch (err) {
-        Logs.messages.log('device id unavailable: $err');
-      }
-    }
-    return 'fcm_${sha256.convert(utf8.encode(token))}';
-  }
+  String _deviceId(String token) => 'fcm_${sha256.convert(utf8.encode(token))}';
 
   Future<void> unregisterCurrentUser({bool deleteToken = true}) async {
     final user = FirebaseAuth.instance.currentUser;
@@ -286,7 +301,7 @@ class PushNotificationService {
         final token = await FirebaseMessaging.instance.getToken();
         if (token != null && token.isNotEmpty) {
           _registeredUid = user.uid;
-          _registeredDeviceId = await _deviceId(token);
+          _registeredDeviceId = _deviceId(token);
         }
       } catch (err) {
         Logs.messages.log('push token lookup during logout failed: $err');
@@ -397,6 +412,10 @@ class PushNotificationService {
   }
 
   Future<void> _onForegroundMessage(RemoteMessage message) async {
+    if (NewsNotificationService.instance.consumeForeground(
+      message,
+      allowed: _notificationsAllowed,
+    )) return;
     final data = _stringData(message.data);
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid == _suspendedUid || data['recipientUid'] != uid)
@@ -421,39 +440,27 @@ class PushNotificationService {
         return;
       }
       if (!_notificationsAllowed || data['senderId'] == uid) return;
-      if (kind == 'security') {
-        AppNotification.warning(
-          data['body'] ?? data['title'] ?? 'NChat',
-          actionLabel: noticeStrings().ncNoticeOpen,
-          onAction: () => unawaited(_dispatchOpen(data)),
-        );
-        return;
-      }
-      if (!allowActivity(data)) return;
       if (kind == 'message') {
-        if (await _mutedRequest(data, uid) ||
+        if (!allowActivity(data) || await _mutedRequest(data, uid) ||
             FirebaseAuth.instance.currentUser?.uid != uid)
           return;
         await _present(foregroundPolicy(data, uid), uid, foreground: true);
-      } else if (kind == 'spaceInvite' ||
+      } else if (kind == 'security' ||
+          kind == 'spaceInvite' ||
           kind == 'spaceBoard' ||
           kind == 'friend' ||
           kind == 'contentRelease' ||
           kind == 'roomReminder' ||
           kind == 'callReminder' ||
           kind == 'missedCall') {
-        final delivery = await NotificationDelivery.open();
-        await delivery.activity(uid, data, () async {
-          if (uid != FirebaseAuth.instance.currentUser?.uid ||
-              !allowActivity(data))
-            return;
-          final loc = noticeStrings();
-          AppNotification.info(
-            data['body'] ?? loc.ncNoticeCenter,
-            actionLabel: loc.ncNoticeOpen,
-            onAction: () => unawaited(_dispatchOpen(data)),
-          );
-        });
+        await presentForegroundActivity(
+          data,
+          activeRecipient: () => _notificationsAllowed && uid != _suspendedUid
+              ? FirebaseAuth.instance.currentUser?.uid
+              : null,
+          delivery: await NotificationDelivery.open(),
+          open: _dispatchOpen,
+        );
       }
     } on Exception catch (error) {
       Logs.messages.log('Foreground notification failed: ${error.runtimeType}');
@@ -471,7 +478,8 @@ class PushNotificationService {
     if (data.isEmpty) return;
     final recipientUid = data['recipientUid'] ?? '';
     final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    if (recipientUid.isNotEmpty && recipientUid != currentUid) return;
+    if (recipientUid.isNotEmpty &&
+        (recipientUid != currentUid || recipientUid == _suspendedUid)) return;
     final openKey = [
       currentUid,
       data['kind'] ?? '',
@@ -540,8 +548,11 @@ class PushNotificationService {
         kind != 'message_read' &&
         kind != 'call_cancel')
       return;
-    if ((kind == 'message' || kind == 'call') &&
+    if ((kind == 'message' || kind == 'call' || kind == 'contentRelease') &&
         await DeviceProtection.isProtected(currentUid)) {
+      if (kind == 'contentRelease') {
+        data['body'] = noticeStrings(data['locale']).nvReleaseAlerts;
+      }
       data.addAll(const {
         'preview': 'false',
         'protected': 'true',
@@ -555,6 +566,7 @@ class PushNotificationService {
     } else if (kind == 'message' || kind == 'message_read') {
       await _present(data, currentUid);
     } else if (const {
+      'security',
       'spaceInvite',
       'spaceBoard',
       'friend',
