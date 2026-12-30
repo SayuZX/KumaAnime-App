@@ -190,7 +190,9 @@ flutter:
     - assets/decorations/banners/
     - assets/decorations/static/
     - assets/decorations/thumbnails/
-    - assets/launcher_icons/webp/
+    - assets/launcher_icons/catalog.json
+    - assets/launcher_icons/webp/default.webp
+    - assets/launcher_icons/preview/
     - lib/core/ui/icons/svg/
     - lib/assets/images/fluent_min.svg
     - lib/assets/images/fluent_max.svg

@@ -167,3 +167,22 @@ functions/.secret*
 /functions/src/notifications/*
 !/functions/src/notifications/standing.ts
 !/docs/nova-qris.md
+
+# Nova launcher artwork (only the catalog and runtime variants).
+!/tool/launcher_icons/
+/tool/launcher_icons/*
+!/tool/launcher_icons/import.cjs
+!/assets/launcher_icons/
+/assets/launcher_icons/*
+!/assets/launcher_icons/catalog.json
+!/assets/launcher_icons/preview/
+!/assets/launcher_icons/webp/
+/assets/launcher_icons/webp/*
+!/assets/launcher_icons/webp/default.webp
+!/android/app/src/main/res/mipmap-*/
+/android/app/src/main/res/mipmap-*/*
+!/android/app/src/main/res/mipmap-*/nova_premium_*
+!/android/app/src/main/res/xml/data_extraction_rules.xml
+!/ios/Runner/Assets.xcassets/
+/ios/Runner/Assets.xcassets/*
+!/ios/Runner/Assets.xcassets/nova_premium_*.appiconset/
