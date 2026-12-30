@@ -130,6 +130,22 @@ class RegistrationController extends ChangeNotifier {
     }
   });
 
+  Future<void> refreshVerification() async {
+    if (busy || !_current || step != AccountStep.code) return;
+    final target = email;
+    if (!await verification.proven(target) || busy || !_current ||
+        target != email || step != AccountStep.code) return;
+    await _run(() async {
+      _check(member: linked);
+      if (linked) {
+        await _confirm();
+      } else {
+        _verified = true;
+        step = AccountStep.password;
+      }
+    });
+  }
+
   Future<void> _remember() =>
       checkpoints.saveChallenge(_owner!, (email: email, resendAt: resendAt));
 

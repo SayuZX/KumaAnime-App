@@ -144,8 +144,97 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String nrCodeHint(String email) {
-    return 'Masukkan kode enam digit yang dikirim ke $email.';
+    return 'Buka tautan atau masukkan kode enam digit yang dikirim ke $email.';
   }
+
+  @override
+  String get nrCompleteProfile => 'Lengkapi profilmu';
+
+  @override
+  String get nrOpenMail => 'Buka aplikasi email';
+
+  @override
+  String get nrMailUnavailable =>
+      'Buka kotak masuk secara manual. Nova tidak bisa membuka aplikasi email.';
+
+  @override
+  String get nrResetInstructions =>
+      'Buka tautan di email terbaru dari Nova. Jika belum terlihat, periksa folder spam.';
+
+  @override
+  String get nrGoogleRecovery =>
+      'Masuk dengan Google? Pulihkan kata sandi melalui Google.';
+
+  @override
+  String get nrResetExpired =>
+      'Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru dari halaman masuk.';
+
+  @override
+  String get nrPasswordUpdated => 'Kata sandi diperbarui';
+
+  @override
+  String get nrResetSignIn =>
+      'Kamu sudah keluar dari semua perangkat. Masuk lagi dengan kata sandi baru.';
+
+  @override
+  String get nrGoogleContinue => 'Lanjutkan dengan Google';
+
+  @override
+  String get nrGoogleSwitch => 'Pakai akun Google lain';
+
+  @override
+  String get nrGoogleLink => 'Tautkan akun Google';
+
+  @override
+  String get nrGoogleUnlink => 'Putuskan akun Google';
+
+  @override
+  String get nrGoogleLinked => 'Akun Google terhubung';
+
+  @override
+  String get nrGoogleUnlinked => 'Akun Google diputuskan';
+
+  @override
+  String get nrGoogleConflict =>
+      'Email ini sudah terdaftar di Nova. Masuk dengan kata sandi Nova, lalu konfirmasi penautan di Keamanan.';
+
+  @override
+  String get nrGoogleMismatch =>
+      'Pilih akun Google yang sesuai dengan email Nova yang sudah diverifikasi.';
+
+  @override
+  String get nrGoogleUnlinkHint =>
+      'Kamu akan keluar dari semua perangkat. Gunakan kata sandi Nova untuk masuk lagi. Izin pencadangan Google Drive tidak berubah.';
+
+  @override
+  String get nrGoogleOnly =>
+      'Tambahkan kata sandi Nova sebelum memutuskan Google. Kata sandi Google tidak akan berubah.';
+
+  @override
+  String get nrGoogleVerify =>
+      'Pilih akun Google yang tertaut ke Nova untuk mengonfirmasi identitasmu.';
+
+  @override
+  String get nrGoogleUnavailable =>
+      'Saat ini kamu belum bisa masuk dengan Google. Coba lagi atau gunakan kata sandi Nova.';
+
+  @override
+  String get nrAddPassword => 'Tambahkan kata sandi Nova';
+
+  @override
+  String get nrVerifyLink =>
+      'Verifikasi email ini hanya jika kamu yang memintanya di Nova.';
+
+  @override
+  String get nrVerifySuccess =>
+      'Kembali ke perangkat yang kamu gunakan tadi untuk melanjutkan.';
+
+  @override
+  String get nrVerifyExpired =>
+      'Tautan sudah kedaluwarsa atau pernah dipakai. Minta email baru untuk mencoba lagi.';
+
+  @override
+  String get nrContinueSetup => 'Lanjutkan pendaftaran';
 
   @override
   String get nrCode => 'Kode verifikasi';

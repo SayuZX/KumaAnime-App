@@ -10,6 +10,9 @@ import 'package:kumaanime/features/registration/verification.dart';
 
 import '../models/app_user.dart';
 import '../models/user_role.dart';
+import '../services/google_identity.dart';
+import '../services/nova_auth_api.dart';
+import '../services/session_tokens.dart';
 import '../services/password_policy.dart';
 import '../services/second_factor.dart';
 import '../services/username_policy.dart';
@@ -64,7 +67,11 @@ class AuthRepositoryImpl implements AuthRepository {
       displayName: name,
       email: user.email,
       avatar: user.photoURL,
-      provider: guest ? 'anonymous' : 'password',
+      provider: guest
+          ? 'anonymous'
+          : user.providerData.any((p) => p.providerId == 'google.com')
+          ? 'google.com'
+          : 'password',
       role: guest ? UserRole.guest : UserRole.member,
       rawRole: guest ? UserDefaults.roleGuest : UserDefaults.roleMember,
       edition: guest ? UserDefaults.editionGuest : UserDefaults.editionMember,
@@ -138,9 +145,47 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<void> sendPasswordReset(String identifier) async {
-    final email = await _email(identifier);
-    await _auth.sendPasswordResetEmail(email: email);
+  Future<void> sendPasswordReset(String identifier) =>
+      NovaAuthApi.forgotPassword(identifier);
+
+  @override
+  Future<GoogleOutcome> signInWithGoogle({bool switching = false}) async {
+    final idToken = await pickGoogleToken(switching: switching);
+    if (idToken == null) return (step: GoogleStep.cancelled, email: null);
+    if (_auth.currentUser == null) await signInAnonymously();
+    final guest = _auth.currentUser;
+    if (guest == null || !guest.isAnonymous) {
+      throw FirebaseAuthException(code: 'no-current-user');
+    }
+    _changingCredentials = true;
+    try {
+      final response = await NovaAuthApi.google(guest, idToken);
+      if (response case {'status': 'verify' || 'link', 'email': String email}) {
+        return (
+          step: response['status'] == 'verify' ? GoogleStep.verify : GoogleStep.link,
+          email: email,
+        );
+      }
+      if (response case {'status': 'ready', 'uid': String uid, 'needsProfile': bool setup}) {
+        // Only redeem the credential after Nova has matched or explicitly bound
+        // its subject. Using the Firebase IdP flow here preserves MFA enrollment.
+        final result = await withSecondFactor(
+          () => _auth.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken)),
+          _verifySecondFactor,
+        );
+        final user = _requireCurrent(result);
+        if (user.uid != uid || !user.providerData.any((p) => p.providerId == 'google.com')) {
+          await NChatSessionClient.instance.signOut(user.uid);
+          throw FirebaseAuthException(code: 'google-mismatch');
+        }
+        await const RegistrationCheckpoints().clearChallenge(guest.uid);
+        _requireCurrent(result);
+        return (step: setup ? GoogleStep.profile : GoogleStep.signedIn, email: null);
+      }
+      throw FirebaseAuthException(code: 'google-unavailable');
+    } finally {
+      _changingCredentials = false;
+    }
   }
 
   @override
@@ -308,7 +353,7 @@ class AuthRepositoryImpl implements AuthRepository {
                   ? UsernamePolicy.normalize(previous)
                   : requested,
             );
-      final token = await user.getIdTokenResult(linked);
+      final token = await SessionTokens.claims(user, refresh: linked);
       if (_auth.currentUser?.uid != uid ||
           _auth.currentUser?.isAnonymous != false)
         return;

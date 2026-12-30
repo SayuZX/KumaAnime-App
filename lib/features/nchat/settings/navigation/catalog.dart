@@ -98,6 +98,7 @@ HubCatalog buildHubCatalog(
   required bool emailVerified,
   bool authenticatorEnrollment = false,
   bool passwordAccount = true,
+  bool googleAccount = false,
   required bool developer,
   required String language,
   required String version,
@@ -288,11 +289,12 @@ HubCatalog buildHubCatalog(
   ]);
   if (member) {
     children('security', {
-      if (passwordAccount) ...{
-        'password': l.ahPassword,
+      if (passwordAccount || googleAccount) ...{
+        'password': passwordAccount ? l.ahPassword : l.nrAddPassword,
+        'google': googleAccount ? l.nrGoogleUnlink : l.nrGoogleLink,
         if (mobile && authenticatorEnrollment) 'authenticator': l.nsTwoFactor,
         'email': l.ahRecoveryEmail,
-        'recovery': l.ahRecovery,
+        if (passwordAccount) 'recovery': l.ahRecovery,
         'delete': l.ncDeleteAccount,
         'export': l.ahExport,
       },

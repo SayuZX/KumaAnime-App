@@ -11,6 +11,9 @@ import 'package:kumaanime/core/auth/models/app_user.dart';
 import 'package:kumaanime/core/auth/models/user_role.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/auth/repositories/auth_repository.dart';
+import 'package:kumaanime/core/auth/services/google_identity.dart';
+import 'package:kumaanime/features/registration/google_auth.dart';
+import 'nova_capture.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/features/registration/components.dart';
@@ -49,12 +52,20 @@ class _Session extends Fake implements AuthRepository {
   }
 
   @override
+  Future<GoogleOutcome> signInWithGoogle({bool switching = false}) async {
+    if (switching) return (step: GoogleStep.link, email: 'reader@example.org');
+    return (step: GoogleStep.cancelled, email: null);
+  }
+
+  @override
   Future<void> sendPasswordReset(String identifier) async {
     if (identifier != 'test@example.org') throw Exception('Invalid');
   }
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadNovaFonts);
   setUp(() async {
     final misc = await Hive.openBox(HiveBox.misc.boxName, bytes: Uint8List(0));
     addTearDown(misc.close);
@@ -75,6 +86,7 @@ void main() {
       ChangeNotifierProvider.value(
         value: auth,
         child: MaterialApp(
+          debugShowCheckedModeBanner: false,
           locale: const Locale('id'),
           theme: AppTheme.build(appTheme),
           supportedLocales: AppLocalizations.supportedLocales,
@@ -189,6 +201,40 @@ void main() {
     },
   );
 
+  testWidgets('Google cancellation, switching and existing email keep the guest until prior ownership is proven', (tester) async {
+    final loc = AppLocalizationsId();
+    final auth = await open(tester);
+    await tester.ensureVisible(find.text(loc.nrGoogleContinue));
+    final google = find.byType(NovaGoogleSignInButton);
+    final image = tester.widget<Image>(find.descendant(of: google, matching: find.byType(Image)));
+    await tester.runAsync(() => precacheImage(image.image, tester.element(google)));
+    await tester.pumpAndSettle();
+    await captureNova(tester, 'nova-google-login');
+    await tester.tap(find.text(loc.nrGoogleContinue));
+    await tester.pumpAndSettle();
+    expect(auth.isBusy, isFalse);
+    expect(find.text(loc.loginErrorGeneric), findsNothing);
+    await tester.ensureVisible(find.text(loc.nrGoogleSwitch));
+    await tester.tap(find.text(loc.nrGoogleSwitch));
+    await tester.pumpAndSettle();
+    expect(find.text(loc.nrGoogleConflict), findsOneWidget);
+    await tester.tap(find.text(loc.loginToLogin).last);
+    await tester.pumpAndSettle();
+    expect(auth.isAnonymous, isTrue);
+    expect(find.text('reader@example.org'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, isEmpty);
+    await tester.ensureVisible(find.text(loc.loginToRegister));
+    await tester.tap(find.text(loc.loginToRegister));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(loc.nchatGetStarted));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(loc.nrGoogleContinue));
+    await tester.tap(find.text(loc.nrGoogleContinue));
+    await tester.pumpAndSettle();
+    expect(find.text(loc.nrGoogleSwitch), findsOneWidget);
+    expect(auth.isAnonymous, isTrue);
+  });
+
   testWidgets('guest can dismiss login without credentials', (tester) async {
     final auth = await open(tester);
     final guest = find.text('Lanjut sebagai Tamu');
@@ -223,6 +269,8 @@ void main() {
     await tester.tap(find.text('Lupa kata sandi?'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'test@example.org');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Kirim tautan reset'));
     await tester.tap(find.text('Kirim tautan reset'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Jika email terdaftar'), findsOneWidget);

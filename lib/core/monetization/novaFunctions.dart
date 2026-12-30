@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/auth/services/nova_session_key.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/monetization/monetizationBackend.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 
@@ -110,7 +111,7 @@ Future<Map<String, dynamic>> novaMemberCall(
   }
   final client = http.Client();
   try {
-    final token = await user.getIdToken().timeout(timeout);
+    final token = await SessionTokens.read(user).timeout(timeout);
     final proof = await NovaSessionKey.headers(user).timeout(timeout);
     if (token == null || token.isEmpty || auth.currentUser?.uid != user.uid) {
       throw _memberChanged;
@@ -275,7 +276,7 @@ Future<Map<String, dynamic>> _callNovaHttp(
       ? novaApiBaseUrl.substring(0, novaApiBaseUrl.length - 1)
       : novaApiBaseUrl;
   try {
-    final token = await user.getIdToken();
+    final token = await SessionTokens.read(user);
     if (token == null ||
         token.isEmpty ||
         FirebaseAuth.instance.currentUser?.uid != uid) {

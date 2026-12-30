@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 import 'package:kumaanime/core/auth/services/username_policy.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/chatPolicyService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
@@ -172,7 +173,7 @@ class RegistrationCheckpoints {
     final handle = profile['nchatSetupHandle'];
     if (handle is! String || !UsernamePolicy.validateFormat(handle).ok)
       throw _unavailable;
-    final token = await user.getIdTokenResult(true);
+    final token = await SessionTokens.claims(user, refresh: true);
     final email = token.claims?['email'];
     if (user.isAnonymous ||
         user.uid != FirebaseAuth.instance.currentUser?.uid ||

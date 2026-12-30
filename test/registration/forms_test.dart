@@ -9,9 +9,13 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/social/imageCompressor.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/content/content.dart';
+import 'package:kumaanime/features/content/tracking/collection.dart';
+import 'package:kumaanime/features/content/tracking/tracking.dart';
 import 'package:kumaanime/features/registration/checkpoint.dart';
 import 'package:kumaanime/features/registration/components.dart';
 import 'package:kumaanime/features/registration/profile.dart';
+import 'package:kumaanime/features/registration/profile_content.dart';
 import 'package:kumaanime/features/registration/verification.dart';
 import 'package:kumaanime/features/registration/verification_field.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -52,6 +56,75 @@ class _Profiles extends ProfileRegistration {
   String get decoration => 'none';
   @override
   Future<ProfileImage?> pick(BuildContext context) async => photo;
+  @override
+  Future<void> commit(
+    UserProfile original,
+    UserProfile draft,
+    String? decoration,
+    String? previous,
+  ) async {
+    saved.add(draft);
+  }
+}
+
+class _Tracking extends Fake with ChangeNotifier implements ContentTracking {
+  final collection = TrackingCollection();
+  bool disconnect = false;
+  @override
+  String owner = 'first';
+  @override
+  bool member = true;
+  @override
+  bool ready = true;
+  @override
+  bool syncing = false;
+  @override
+  bool offline = false;
+  @override
+  bool diskError = false;
+  @override
+  bool get personalized => collection.personalized;
+  @override
+  List<String> get genres => collection.genres;
+  @override
+  Future<void> personalize(bool value) async {
+    collection.change('personalized', value, 1, queue: true);
+    offline = disconnect;
+  }
+
+  @override
+  Future<void> setGenres(List<String> values) async {
+    collection.change('genres', values, 2, queue: true);
+  }
+
+  @override
+  Future<void> sync() async {
+    offline = false;
+    syncing = false;
+    notifyListeners();
+  }
+}
+
+class _GoogleProfiles extends ProfileRegistration {
+  _GoogleProfiles(this.original);
+  final UserProfile original;
+  @override
+  final _Tracking tracking = _Tracking();
+  final saved = <UserProfile>[];
+  bool claimed = false;
+
+  @override
+  bool current(String uid) => uid == tracking.owner;
+  @override
+  bool googleMember(String uid) => current(uid);
+  @override
+  UserProfile profile() => original.copy();
+  @override
+  String get decoration => 'none';
+  @override
+  int get cooldownDays => 0;
+  @override
+  Future<bool> isTaken(String handle, String uid) async => claimed;
   @override
   Future<void> commit(
     UserProfile original,
@@ -240,6 +313,156 @@ void main() {
       expect(saved, ['ayureader']);
     },
   );
+
+  testWidgets(
+    'Google setup keeps the imported identity editable, rechecks the handle and ranks by opted-in genres',
+    (tester) async {
+      const avatar =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      final store = _GoogleProfiles(
+        UserProfile(displayName: 'Ayu Reader', avatarUrl: avatar),
+      );
+      addTearDown(store.tracking.dispose);
+      var advanced = false;
+      await show(
+        tester,
+        NChatProfileSetup(
+          uid: 'first',
+          service: store,
+          onContinue: () => advanced = true,
+        ),
+        scale: 1.3,
+      );
+      expect(find.text(l.nrCompleteProfile), findsOneWidget);
+      expect(find.text('Ayu Reader'), findsOneWidget);
+      expect(
+        tester.widget<NChatAvatarPicker>(find.byType(NChatAvatarPicker)).avatar,
+        avatar,
+      );
+      expect(find.text(l.trackingGenres), findsNothing);
+      await tap(tester, l.friendsRemove);
+      await tap(tester, l.nrSuggestion('ayureader'));
+      await tester.pump(const Duration(milliseconds: 460));
+      await tester.pumpAndSettle();
+      expect(find.text(l.usernameAvailable), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '  Reader  ');
+      store.claimed = true;
+      await tap(tester, l.cbContinue);
+      expect(find.text(l.usernameTaken), findsOneWidget);
+      expect(store.saved, isEmpty);
+      expect(advanced, isFalse);
+      expect(find.text('  Reader  '), findsOneWidget);
+      store.claimed = false;
+      await tester.enterText(find.byType(TextField).first, 'Ayu Nova');
+      await tester.pump();
+      await tap(tester, l.nrSuggestion('ayunova'));
+      await tester.pump(const Duration(milliseconds: 460));
+      await tester.pumpAndSettle();
+      await tap(tester, l.trackingPersonalize);
+      await tap(tester, 'Fantasy');
+      expect(store.tracking.collection.pending, isFalse);
+      await tap(tester, l.cbContinue);
+      expect(advanced, isTrue);
+      final profile = store.saved.single;
+      expect(profile.username, 'ayunova');
+      expect(profile.displayName, 'Ayu Nova');
+      expect(profile.avatar, isEmpty);
+      expect(profile.bio, 'Reader');
+      final prefs = store.tracking.collection;
+      expect(prefs.batch().map((change) => change['key']), [
+        'personalized',
+        'genres',
+      ]);
+      final ranked = prefs.rank([
+        for (final genre in ['Drama', 'Fantasy'])
+          ContentItem.fromMap({
+            'id': genre,
+            'kind': 'anime',
+            'genres': [genre],
+          }),
+      ]);
+      expect(ranked.first.id, 'Fantasy');
+    },
+  );
+
+  testWidgets(
+    'Google profile never derives a public name or suggestion from an email',
+    (tester) async {
+      final store = _GoogleProfiles(
+        UserProfile(displayName: 'private.name@example.org'),
+      );
+      addTearDown(store.tracking.dispose);
+      await show(
+        tester,
+        NChatProfileSetup(uid: 'first', service: store, onContinue: () {}),
+      );
+      expect(find.textContaining('private.name'), findsNothing);
+      expect(find.textContaining('example.org'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        isEmpty,
+      );
+      await tester.enterText(find.byType(TextField).first, 'Ayu');
+      await tester.pump();
+      await tap(tester, l.nrSuggestion('ayu'));
+      await tester.pump(const Duration(milliseconds: 460));
+      await tester.pumpAndSettle();
+      await tap(tester, l.cbContinue);
+      expect(store.saved.single.bio, isEmpty);
+      expect(store.tracking.collection.pending, isFalse);
+    },
+  );
+
+  test('a pending content sync cannot save a draft to a new account', () async {
+    final tracking = _Tracking()..syncing = true;
+    addTearDown(tracking.dispose);
+    final draft = ProfileContent('first', tracking)
+      ..personalize(true)
+      ..toggleGenre('Drama');
+    final saving = expectLater(
+      draft.save('first'),
+      throwsA(
+        isA<RegistrationFailure>().having(
+          (e) => e.code,
+          'code',
+          'account-changed',
+        ),
+      ),
+    );
+    tracking.owner = 'second';
+    await tracking.sync();
+    await saving;
+    expect(tracking.collection.pending, isFalse);
+  });
+
+  test('an interrupted preference sync retains the selection for retry', () async {
+    final tracking = _Tracking()..disconnect = true;
+    addTearDown(tracking.dispose);
+    final draft = ProfileContent('first', tracking)
+      ..personalize(true)
+      ..toggleGenre('Drama');
+    await expectLater(
+      draft.save('first'),
+      throwsA(isA<RegistrationFailure>().having((e) => e.code, 'code', 'content')),
+    );
+    expect(tracking.genres, isEmpty);
+    tracking.disconnect = false;
+    await draft.save('first');
+    expect(tracking.personalized, isTrue);
+    expect(tracking.genres, ['Drama']);
+  });
+
+  test('disabling personalization never publishes unsubmitted genres', () async {
+    final tracking = _Tracking();
+    addTearDown(tracking.dispose);
+    final draft = ProfileContent('first', tracking)
+      ..personalize(true)
+      ..toggleGenre('Drama')
+      ..personalize(false);
+    await draft.save('first');
+    expect(tracking.collection.pending, isFalse);
+    expect(tracking.genres, isEmpty);
+  });
 
   testWidgets(
     'avatar crop stays local until submit, upload failure retains the draft and retries under the same account',

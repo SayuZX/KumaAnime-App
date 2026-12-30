@@ -3,6 +3,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/core/auth/services/google_identity.dart';
+import 'package:kumaanime/core/auth/services/nova_auth_api.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
+import 'package:kumaanime/features/registration/email_verification.dart';
 import 'package:firebase_auth/firebase_auth.dart'
     show TotpMultiFactorInfo, FirebaseAuthException;
 import 'package:kumaanime/core/monetization/remoteFlags.dart';
@@ -155,8 +159,40 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
         !mounted ||
         uid != _client.owner)
       return;
-    await user.sendEmailVerification();
-    AppNotification.success(loc.ahCheckEmail);
+    await Navigator.push<bool>(context, MaterialPageRoute(
+      builder: (_) => NovaEmailVerificationView(email: user.email!, uid: uid, member: true),
+    ));
+  }
+
+  Future<void> _password(String uid, AppLocalizations loc) async {
+    final linked = _client.user!.providerData.any((p) => p.providerId == 'password');
+    if (!await verifyIdentity(context, uid, linked ? loc.ahPassword : loc.nrAddPassword,
+        passwordChange: true)) return;
+    AppNotification.success(loc.nrPasswordUpdated);
+    if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  Future<void> _google(String uid, AppLocalizations loc) async {
+    final user = _client.user!;
+    final linked = user.providerData.any((p) => p.providerId == 'google.com');
+    if (!user.emailVerified) return _verifyEmail(uid, loc);
+    final title = linked ? loc.nrGoogleUnlink : loc.nrGoogleLink;
+    if (!await AppDialog.confirm(context, title: title,
+        body: linked ? loc.nrGoogleUnlinkHint : loc.nrGoogleMismatch,
+        confirmLabel: loc.ahVerify, cancelLabel: loc.ncCancel, danger: linked) ||
+        !mounted || _client.owner != uid) return;
+    final token = linked ? null : await pickGoogleToken();
+    if ((!linked && token == null) || !mounted || _client.owner != uid) return;
+    if (!await verifyIdentity(context, uid, title, credentials: true) ||
+        !mounted || _client.owner != uid) return;
+    if (linked) {
+      await NovaAuthApi.unlinkGoogle(_client.user!);
+      AppNotification.success(loc.nrGoogleUnlinked);
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+    } else {
+      await NovaAuthApi.linkGoogle(_client.user!, token!);
+      if (mounted && _client.owner == uid) AppNotification.success(loc.nrGoogleLinked);
+    }
   }
 
   Future<void> _export(String uid, AppLocalizations loc) async {
@@ -268,6 +304,7 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
     final password =
         user.email != null &&
         user.providerData.any((info) => info.providerId == 'password');
+    final google = user.providerData.any((info) => info.providerId == 'google.com');
     Widget toggle(
       String id,
       String label,
@@ -300,21 +337,22 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
             HubSection(
               title: loc.ncHowYouSignIn,
               children: [
-                if (password) ...[
+                if (password || google) ...[
                   SettingsAnchor(
                     id: 'password',
                     child: HubRow(
-                      title: loc.ahPassword,
+                      title: password ? loc.ahPassword : loc.nrAddPassword,
                       icon: AppIcons.squareLockPassword,
-                      onTap: () => _run((uid, l) async {
-                        if (await verifyIdentity(
-                          context,
-                          uid,
-                          l.ahPassword,
-                          passwordChange: true,
-                        ))
-                          AppNotification.success(l.nchatAccountSaved);
-                      }),
+                      onTap: () => _run(_password),
+                    ),
+                  ),
+                  SettingsAnchor(
+                    id: 'google',
+                    child: HubRow(
+                      title: google ? loc.nrGoogleUnlink : loc.nrGoogleLink,
+                      detail: password ? null : loc.nrGoogleOnly,
+                      icon: AppIcons.link02,
+                      onTap: password ? () => _run(_google) : null,
                     ),
                   ),
                   SettingsAnchor(
@@ -360,7 +398,7 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
                         );
                       },
                     ),
-                  SettingsAnchor(
+                  if (password) SettingsAnchor(
                     id: 'recovery',
                     child: HubRow(
                       title: loc.ahRecovery,
@@ -440,7 +478,7 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
                 ),
               ],
             ),
-            if (password)
+            if (password || google)
               HubSection(
                 title: loc.ncAccountManagement,
                 children: [

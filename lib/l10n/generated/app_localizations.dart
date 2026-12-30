@@ -347,8 +347,158 @@ abstract class AppLocalizations {
   /// No description provided for @nrCodeHint.
   ///
   /// In en, this message translates to:
-  /// **'Enter the six-digit code sent to {email}.'**
+  /// **'Open the link or enter the six-digit code sent to {email}.'**
   String nrCodeHint(String email);
+
+  /// No description provided for @nrCompleteProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete your profile'**
+  String get nrCompleteProfile;
+
+  /// No description provided for @nrOpenMail.
+  ///
+  /// In en, this message translates to:
+  /// **'Open email app'**
+  String get nrOpenMail;
+
+  /// No description provided for @nrMailUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Open your inbox manually. Nova couldn’t open an email app.'**
+  String get nrMailUnavailable;
+
+  /// No description provided for @nrResetInstructions.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the link in the latest email from Nova. If you don’t see it, check your spam folder.'**
+  String get nrResetInstructions;
+
+  /// No description provided for @nrGoogleRecovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Google? Recover your password through Google.'**
+  String get nrGoogleRecovery;
+
+  /// No description provided for @nrResetExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This link is invalid or has expired. Request a new link from the login screen.'**
+  String get nrResetExpired;
+
+  /// No description provided for @nrPasswordUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Password updated'**
+  String get nrPasswordUpdated;
+
+  /// No description provided for @nrResetSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'We’ve signed you out on all devices. Log in again with your new password.'**
+  String get nrResetSignIn;
+
+  /// No description provided for @nrGoogleContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with Google'**
+  String get nrGoogleContinue;
+
+  /// No description provided for @nrGoogleSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Use another Google account'**
+  String get nrGoogleSwitch;
+
+  /// No description provided for @nrGoogleLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Link Google account'**
+  String get nrGoogleLink;
+
+  /// No description provided for @nrGoogleUnlink.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect Google account'**
+  String get nrGoogleUnlink;
+
+  /// No description provided for @nrGoogleLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Google account connected'**
+  String get nrGoogleLinked;
+
+  /// No description provided for @nrGoogleUnlinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Google account disconnected'**
+  String get nrGoogleUnlinked;
+
+  /// No description provided for @nrGoogleConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This email already belongs to a Nova account. Sign in with your Nova password, then confirm the connection in Security.'**
+  String get nrGoogleConflict;
+
+  /// No description provided for @nrGoogleMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the Google account that matches your verified Nova email.'**
+  String get nrGoogleMismatch;
+
+  /// No description provided for @nrGoogleUnlinkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You’ll be signed out on all devices. Use your Nova password to log back in. Google Drive backup permissions won’t change.'**
+  String get nrGoogleUnlinkHint;
+
+  /// No description provided for @nrGoogleOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a Nova password before disconnecting Google. This won’t change your Google password.'**
+  String get nrGoogleOnly;
+
+  /// No description provided for @nrGoogleVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the Google account linked to Nova to confirm your identity.'**
+  String get nrGoogleVerify;
+
+  /// No description provided for @nrGoogleUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Google sign-in isn’t available right now. Try again or use your Nova password.'**
+  String get nrGoogleUnavailable;
+
+  /// No description provided for @nrAddPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a Nova password'**
+  String get nrAddPassword;
+
+  /// No description provided for @nrVerifyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Only verify this email if you requested it in Nova.'**
+  String get nrVerifyLink;
+
+  /// No description provided for @nrVerifySuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to the device where you started to continue.'**
+  String get nrVerifySuccess;
+
+  /// No description provided for @nrVerifyExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This link has expired or was already used. Request a new email to try again.'**
+  String get nrVerifyExpired;
+
+  /// No description provided for @nrContinueSetup.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue setup'**
+  String get nrContinueSetup;
 
   /// No description provided for @nrCode.
   ///

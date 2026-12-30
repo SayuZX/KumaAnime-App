@@ -1,4 +1,5 @@
 import '../models/app_user.dart';
+import '../services/google_identity.dart';
 
 abstract interface class AuthRepository {
   /// Firebase identities, before any profile or authorization data is loaded.
@@ -8,6 +9,7 @@ abstract interface class AuthRepository {
   Future<AppUser?> loadProfile(String uid);
 
   Future<void> signInAnonymously();
+  Future<GoogleOutcome> signInWithGoogle({bool switching = false});
   Future<void> registerWithEmailPassword(
     String email,
     String password,

@@ -6,6 +6,8 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/security/protection.dart';
 import 'package:kumaanime/features/registration/account.dart';
 import 'package:kumaanime/features/registration/components.dart';
+import 'package:kumaanime/features/registration/google_auth.dart';
+import 'package:kumaanime/features/registration/recovery.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatFontScope.dart';
@@ -65,7 +67,6 @@ class _SessionPageState extends State<SessionPage> {
       : _Mode.login;
   String? _error;
   bool _submitting = false;
-  bool _sent = false;
   bool _justLinked = false;
   bool _existing = false;
   bool _activating = false;
@@ -97,7 +98,6 @@ class _SessionPageState extends State<SessionPage> {
     setState(() {
       _mode = target;
       _error = null;
-      _sent = false;
       _existing = false;
     });
   }
@@ -139,27 +139,17 @@ class _SessionPageState extends State<SessionPage> {
     final loc = AppLocalizations.of(context);
     FocusScope.of(context).unfocus();
     final id = _identifier.text.trim();
-    final reset = _mode == _Mode.reset;
-    String? error;
-    if (id.isEmpty || (!reset && _password.text.isEmpty)) {
-      error = loc.loginErrorEmptyFields;
-    } else if (reset && (id.indexOf('@') <= 0 || id.endsWith('@'))) {
-      error = loc.loginErrorInvalidEmail;
-    }
+    final error = id.isEmpty || _password.text.isEmpty
+        ? loc.loginErrorEmptyFields
+        : null;
     setState(() {
       _error = error;
       _submitting = error == null;
     });
     if (error != null) return;
     try {
-      final ok = reset
-          ? await auth.sendPasswordReset(id)
-          : await auth.signInWithEmailPassword(id, _password.text);
+      final ok = await auth.signInWithEmailPassword(id, _password.text);
       if (!mounted) return;
-      if (reset && (ok || auth.errorCode == 'user-not-found')) {
-        setState(() => _sent = true);
-        return;
-      }
       if (!ok) {
         setState(() => _error = _failure(loc, auth.errorCode));
         return;
@@ -210,6 +200,12 @@ class _SessionPageState extends State<SessionPage> {
         ),
       );
     }
+    if (_mode == _Mode.reset && auth != null) {
+      return NovaPasswordRecoveryView(
+        initialEmail: _identifier.text,
+        onLogin: () => _switch(_Mode.login),
+      );
+    }
     if (_mode == _Mode.account && auth != null) {
       return RegistrationAccount(
         auth: auth,
@@ -236,17 +232,14 @@ class _SessionPageState extends State<SessionPage> {
       );
     }
     final palette = context.appColors;
-    final reset = _mode == _Mode.reset;
     final busy =
         _submitting || (auth?.isBusy ?? false) || (auth?.isRestoring ?? false);
     final submit = auth == null || busy ? null : () => _submit(auth);
     return PopScope(
-      canPop: !_submitting,
+      canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          leading: CloseButton(
-            onPressed: _submitting ? null : () => _close(false),
-          ),
+          leading: CloseButton(onPressed: busy ? null : () => _close(false)),
           title: const Text(appName),
           centerTitle: true,
         ),
@@ -261,10 +254,11 @@ class _SessionPageState extends State<SessionPage> {
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 child: AutofillGroup(
                   onDisposeAction: AutofillContextAction.cancel,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!reset)
+                  child: Theme(
+                    data: novaAuthenticationTheme(context),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         const Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: Padding(
@@ -272,56 +266,38 @@ class _SessionPageState extends State<SessionPage> {
                             child: NovaMark(size: 56),
                           ),
                         ),
-                      AppSwap(
-                        child: Align(
-                          key: ValueKey(_mode),
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            reset
-                                ? loc.loginForgotPassword
-                                : loc.loginWelcomeTitle,
-                            style: palette.typography.display,
+                        AppSwap(
+                          child: Align(
+                            key: ValueKey(_mode),
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              loc.loginWelcomeTitle,
+                              style: palette.typography.display,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        auth == null
-                            ? loc.stateAuthErrorBody
-                            : _sent
-                            ? loc.loginResetSent
-                            : reset
-                            ? loc.loginResetEnterEmail
-                            : _existing
-                            ? loc.nrAlreadyLinked
-                            : loc.loginWelcomeSubtitle,
-                        style: palette.typography.bodySub,
-                      ),
-                      if (auth != null && !_sent) ...[
-                        const SizedBox(height: AppSpacing.xxl),
-                        AppTextField(
-                          key: ValueKey('identifier-$_mode'),
-                          controller: _identifier,
-                          label: reset
-                              ? loc.loginEmailLabel
-                              : loc.loginIdentifierLabel,
-                          hint: reset
-                              ? loc.loginEmailHint
-                              : loc.loginIdentifierHint,
-                          enabled: !busy,
-                          prefixIcon: Icons.alternate_email_rounded,
-                          keyboardType: TextInputType.emailAddress,
-                          autofillHints: [
-                            reset
-                                ? AutofillHints.email
-                                : AutofillHints.username,
-                          ],
-                          textInputAction: reset
-                              ? TextInputAction.done
-                              : TextInputAction.next,
-                          onSubmitted: reset ? (_) => submit?.call() : null,
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          auth == null
+                              ? loc.stateAuthErrorBody
+                              : _existing
+                              ? loc.nrAlreadyLinked
+                              : loc.loginWelcomeSubtitle,
+                          style: palette.typography.bodySub,
                         ),
-                        if (!reset) ...[
+                        if (auth != null) ...[
+                          const SizedBox(height: AppSpacing.xxl),
+                          AppTextField(
+                            key: ValueKey('identifier-$_mode'),
+                            controller: _identifier,
+                            label: loc.loginIdentifierLabel,
+                            hint: loc.loginIdentifierHint,
+                            enabled: !busy,
+                            prefixIcon: Icons.alternate_email_rounded,
+                            keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.username],
+                            textInputAction: TextInputAction.next,
+                          ),
                           const SizedBox(height: AppSpacing.md),
                           AppTextField(
                             key: ValueKey('password-$_mode'),
@@ -344,32 +320,38 @@ class _SessionPageState extends State<SessionPage> {
                               child: Text(loc.loginForgotPassword),
                             ),
                           ),
+                          NChatRegistrationError(_error),
+                          const SizedBox(height: AppSpacing.lg),
+                          AppButton.primary(
+                            label: loc.loginSubmit,
+                            loading: _submitting,
+                            onPressed: submit,
+                            expand: true,
+                          ),
+                          NovaGoogleSignInButton(
+                            auth: auth,
+                            disabled: busy,
+                            onSignedIn: (setup) =>
+                                setup ? _registered() : _close(true),
+                            onExisting: (email) {
+                              _identifier.text = email;
+                              _switch(_Mode.login);
+                              _existing = true;
+                            },
+                          ),
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _switch(_Mode.welcome),
+                            child: Text(loc.loginToRegister),
+                          ),
                         ],
-                        NChatRegistrationError(_error),
-                        const SizedBox(height: AppSpacing.lg),
-                        AppButton.primary(
-                          label: reset ? loc.sessionSendReset : loc.loginSubmit,
-                          loading: busy,
-                          onPressed: submit,
-                          expand: true,
+                        TextButton(
+                          onPressed: busy ? null : () => _close(false),
+                          child: Text(loc.authLinkContinue),
                         ),
                       ],
-                      if (auth != null)
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => _switch(
-                                  reset ? _Mode.login : _Mode.welcome,
-                                ),
-                          child: Text(
-                            reset ? loc.loginToLogin : loc.loginToRegister,
-                          ),
-                        ),
-                      TextButton(
-                        onPressed: _submitting ? null : () => _close(false),
-                        child: Text(loc.authLinkContinue),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),

@@ -127,7 +127,7 @@ final class _Session {
 
   Future<String> _token({bool refresh = false, Future<void>? cancelled}) async {
     check();
-    final lookup = store._auth.currentUser!.getIdToken(refresh);
+    final lookup = SessionTokens.read(store._auth.currentUser!, refresh: refresh);
     final token =
         await (cancelled == null
                 ? lookup
@@ -192,7 +192,7 @@ final class _Session {
     } on IOException {
       throw _failure('unavailable', 'network_unavailable');
     } on FirebaseException catch (error) {
-      if (active && error.message == 'session_revoked')
+      if (active && const {'session_revoked', 'invalid_session'}.contains(error.message))
         store._denials.add(account!.uid);
       if (error.code == 'network-request-failed')
         throw _failure('unavailable', 'network_unavailable');

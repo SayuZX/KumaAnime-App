@@ -1,17 +1,23 @@
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:image_picker/image_picker.dart';
+import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/content/tracking/tracking.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/auth/widgets/usernameField.dart';
 import 'package:kumaanime/ui/pages/settingPages/profileImage.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'components.dart';
+import 'profile_content.dart';
 import 'verification.dart';
 
 /// Shared by Nova signup and existing members who want to change their handle.
@@ -29,6 +35,7 @@ class RegistrationIdentity extends StatefulWidget {
     this.cooldownDays = 0,
     this.error,
     this.isTaken,
+    this.details,
   });
   final String uid, label, original, rejected;
   final TextEditingController name, username;
@@ -37,6 +44,7 @@ class RegistrationIdentity extends StatefulWidget {
   final int cooldownDays;
   final bool busy;
   final Future<bool> Function(String handle, String owner)? isTaken;
+  final Widget? details;
 
   @override
   State<RegistrationIdentity> createState() => _RegistrationIdentityState();
@@ -46,24 +54,40 @@ class _RegistrationIdentityState extends State<RegistrationIdentity> {
   bool _available = false;
   late final _changes = Listenable.merge([widget.name, widget.username]);
 
+  @override
+  void didUpdateWidget(RegistrationIdentity oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.rejected.isEmpty || widget.rejected == oldWidget.rejected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0,
+        duration: AppAnimations.disabled(context)
+            ? Duration.zero
+            : AppAnimations.fast,
+      );
+    });
+  }
+
   String? _suggestion(String handle) {
     final name = widget.name.text.trim();
-    if (name.isEmpty && handle.isEmpty) return null;
-    final seed = UsernamePolicy.fallbackFrom(
-      name.isEmpty ? handle : name,
-      'reader',
-    );
-    if (seed != handle && UsernamePolicy.validateFormat(seed).ok) return seed;
+    final source = name.isEmpty ? handle : name;
+    if (source.isEmpty || source.contains('@')) return null;
+    final seed = UsernamePolicy.fallbackFrom(source, 'reader');
+    bool usable(String value) =>
+        value != handle &&
+        value != widget.rejected &&
+        UsernamePolicy.validateFormat(value).ok;
+    if (usable(seed)) return seed;
     if (_available) return null;
-    final suffix = (name.isEmpty ? handle : name).codeUnits.fold<int>(
+    final suffix = source.codeUnits.fold<int>(
       0,
       (value, unit) => (value * 31 + unit) % 997,
     );
     final candidate =
         '${seed.substring(0, seed.length.clamp(0, UsernamePolicy.maxLength - 4))}_$suffix';
-    return candidate != handle && UsernamePolicy.validateFormat(candidate).ok
-        ? candidate
-        : null;
+    return usable(candidate) ? candidate : null;
   }
 
   @override
@@ -135,7 +159,9 @@ class _RegistrationIdentityState extends State<RegistrationIdentity> {
                   child: Text(loc.nrSuggestion(suggestion)),
                 ),
               ),
-            if (validName &&
+            if (widget.details case final details?)
+              details
+            else if (validName &&
                 _available &&
                 handle.isNotEmpty &&
                 handle != widget.rejected)
@@ -261,6 +287,17 @@ class ProfileRegistration {
   const ProfileRegistration();
   bool current(String uid) => SocialService.instance.memberUid == uid;
   UserProfile profile() => SocialService.instance.profile.copy();
+  bool googleMember(String uid) {
+    if (!FirebaseBootstrap.initialized) return false;
+    final user = FirebaseAuth.instance.currentUser;
+    return user != null &&
+        user.uid == uid &&
+        user.providerData.any((info) => info.providerId == 'google.com');
+  }
+
+  ContentTracking get tracking => ContentTracking.instance;
+  Future<bool> isTaken(String handle, String uid) =>
+      UserRepository().isUsernameTaken(handle, exceptUid: uid);
   int get cooldownDays => SocialService.instance.usernameCooldownDaysLeft;
   String get decoration => DecorationController.instance.selectedId;
   Future<ProfileImage?> pick(BuildContext context) =>
@@ -300,6 +337,7 @@ class ProfileRegistration {
     required String? previous,
     required ProfileImage? photo,
     required ValueChanged<double> progress,
+    ProfileContent? content,
   }) async {
     void checkOwner() {
       if (!current(uid)) throw const RegistrationFailure('account-changed');
@@ -311,13 +349,14 @@ class ProfileRegistration {
     final rename = draft.username != original.username;
     if (rename &&
         (!UsernamePolicy.validateFormat(draft.username).ok ||
-            await UserRepository().isUsernameTaken(
-              draft.username,
-              exceptUid: uid,
-            ))) {
+            await isTaken(draft.username, uid))) {
       throw const RegistrationFailure('username-already-in-use');
     }
     checkOwner();
+    if (content != null) {
+      await content.save(uid);
+      checkOwner();
+    }
     if (photo != null) {
       try {
         draft.avatar = await photo.upload(uid, progress);
@@ -348,7 +387,13 @@ class NChatProfileSetup extends StatefulWidget {
 
 class _NChatProfileSetupState extends State<NChatProfileSetup> {
   late final _base = widget.service.profile();
-  late final _name = TextEditingController(text: _base.resolvedName);
+  late final bool _google;
+  late final _content = _google
+      ? ProfileContent(widget.uid, widget.service.tracking)
+      : null;
+  late final _name = TextEditingController(
+    text: _google && _base.resolvedName.contains('@') ? '' : _base.resolvedName,
+  );
   late final _username = TextEditingController(text: _base.username);
   late final _bio = TextEditingController(text: _base.bio);
   late bool _editing =
@@ -357,10 +402,18 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
   ProfileImage? _photo;
   String? _decoration, _previous, _error;
   String _rejected = '';
-  bool _busy = false;
+  bool _busy = false, _removeAvatar = false;
   final _progress = ValueNotifier<double?>(null);
   bool get _current => mounted && widget.service.current(widget.uid);
-  String get _avatar => _photo?.preview ?? _base.avatar;
+  String get _avatar => _photo?.preview ?? (_removeAvatar ? '' : _base.avatar);
+
+  @override
+  void initState() {
+    super.initState();
+    final user = context.read<AuthProvider?>()?.user;
+    final provider = user?.uid == widget.uid ? user?.provider : null;
+    _google = provider == 'google.com' || widget.service.googleMember(widget.uid);
+  }
 
   @override
   void dispose() {
@@ -427,6 +480,7 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
     if (_username.text != _base.username)
       draft.username = UsernamePolicy.normalize(_username.text);
     if (_bio.text != _base.bio) draft.bio = _bio.text.trim();
+    if (_removeAvatar) draft.avatar = '';
     try {
       await widget.service.save(
         uid: widget.uid,
@@ -435,6 +489,7 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
         decoration: _decoration,
         previous: _previous,
         photo: _photo,
+        content: _content,
         progress: (fraction) {
           if (_current) _progress.value = fraction;
         },
@@ -444,10 +499,12 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
       if (!mounted) return;
       _error = switch (failure.code) {
         'avatar' => loc.nrPhotoFailed,
+        'content' => loc.nrSaveFailed,
+        'storage' => loc.trackingDiskError,
         'decoration' => loc.epApplyFailed,
         'conflict' || 'account-changed' => loc.epChangesConflict,
         'invalid-display-name' => loc.epDisplayNameInvalid,
-        'username-already-in-use' => loc.loginErrorUsernameTaken,
+        'username-already-in-use' => null,
         _ => loc.epSaveFailed,
       };
       if (failure.code == 'username-already-in-use') {
@@ -464,19 +521,67 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
     }
   }
 
+  Widget _avatarPicker() => Center(
+    child: NChatAvatarPicker(
+      name: _name.text,
+      avatar: _avatar,
+      decoration: _decoration ?? widget.service.decoration,
+      onPick: _busy ? null : _pick,
+      onRemove: _busy || (_photo == null && (!_google || _avatar.isEmpty))
+          ? null
+          : () => setState(() {
+              if (_photo == null) _removeAvatar = true;
+              _photo = null;
+              _error = null;
+            }),
+    ),
+  );
+
+  Widget _bioField(AppLocalizations loc) => AppTextField(
+    controller: _bio,
+    enabled: !_busy,
+    label: loc.epBio,
+    hint: loc.nrBioHint,
+    maxLength: 500,
+    maxLines: 2,
+  );
+
+  Widget _uploadProgress() => ValueListenableBuilder(
+    valueListenable: _progress,
+    builder: (_, value, _) => value == null
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: FluentProgressBar(value: value),
+          ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final type = context.appColors.typography;
-    if (_editing) {
+    final content = _content;
+    if (content != null || _editing) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           NChatRegistrationHeader(
-            title: loc.nrIdentity,
+            title: _google ? loc.nrCompleteProfile : loc.nrIdentity,
             description: loc.nrIdentityHint,
           ),
-          const SizedBox(height: AppSpacing.xxxl),
+          if (_google) ...[
+            const SizedBox(height: AppSpacing.md),
+            ValueListenableBuilder(
+              valueListenable: _name,
+              builder: (_, _, _) => _avatarPicker(),
+            ),
+            TextButton(
+              onPressed: _busy ? null : _customize,
+              child: Text(loc.epAvatarStyle),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ] else
+            const SizedBox(height: AppSpacing.xxxl),
           RegistrationIdentity(
             uid: widget.uid,
             name: _name,
@@ -484,15 +589,31 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
             original: _base.username,
             rejected: _rejected,
             error: _error,
+            busy: _busy,
+            isTaken: widget.service.isTaken,
             cooldownDays: widget.service.cooldownDays,
             label: loc.cbContinue,
-            onSubmit: () {
-              FocusScope.of(context).unfocus();
-              setState(() {
-                _editing = false;
-                _error = null;
-              });
-            },
+            details: content == null
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: AppSpacing.lg),
+                      _bioField(loc),
+                      const SizedBox(height: AppSpacing.md),
+                      ProfileContentSelector(content: content, busy: _busy),
+                      _uploadProgress(),
+                    ],
+                  ),
+            onSubmit: _google
+                ? _save
+                : () {
+                    FocusScope.of(context).unfocus();
+                    setState(() {
+                      _editing = false;
+                      _error = null;
+                    });
+                  },
           ),
         ],
       );
@@ -505,20 +626,7 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
           description: loc.nrProfileHint,
         ),
         const SizedBox(height: AppSpacing.xxl),
-        Center(
-          child: NChatAvatarPicker(
-            name: _name.text,
-            avatar: _avatar,
-            decoration: _decoration ?? widget.service.decoration,
-            onPick: _busy ? null : _pick,
-            onRemove: _busy || _photo == null
-                ? null
-                : () => setState(() {
-                    _photo = null;
-                    _error = null;
-                  }),
-          ),
-        ),
+        _avatarPicker(),
         const SizedBox(height: AppSpacing.sm),
         Text(
           DisplayNamePolicy.sanitize(_name.text),
@@ -559,25 +667,10 @@ class _NChatProfileSetupState extends State<NChatProfileSetup> {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
-        AppTextField(
-          controller: _bio,
-          enabled: !_busy,
-          label: loc.epBio,
-          hint: loc.nrBioHint,
-          maxLength: 500,
-          maxLines: 2,
-        ),
+        _bioField(loc),
         NChatRegistrationError(_error),
         const SizedBox(height: AppSpacing.xxxl),
-        ValueListenableBuilder(
-          valueListenable: _progress,
-          builder: (_, value, _) => value == null
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: FluentProgressBar(value: value),
-                ),
-        ),
+        _uploadProgress(),
         NChatRegistrationButton(
           loading: _busy,
           label: loc.cbContinue,

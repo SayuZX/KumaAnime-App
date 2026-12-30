@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/services/nova_world_cloud.dart';
 import 'package:kumaanime/core/services/nova_world_store.dart';
@@ -73,8 +74,7 @@ final class NovaWorldLaunch {
     if (server.isEmpty || guest || !current) return '';
     final user = FirebaseAuth.instance.currentUser!;
     try {
-      final value = await user
-          .getIdToken(refresh)
+      final value = await SessionTokens.read(user, refresh: refresh)
           .timeout(const Duration(seconds: 10));
       return current ? value ?? '' : '';
     } on Exception {

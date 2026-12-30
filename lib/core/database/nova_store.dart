@@ -10,6 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth, User;
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/auth/services/nova_session_key.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaMemberEndpoint;

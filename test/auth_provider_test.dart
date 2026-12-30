@@ -6,6 +6,7 @@ import 'package:kumaanime/core/auth/models/app_user.dart';
 import 'package:kumaanime/core/auth/models/user_role.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/auth/repositories/auth_repository.dart';
+import 'package:kumaanime/core/auth/services/google_identity.dart';
 
 AppUser _user(String uid, {bool guest = false, bool staff = false}) => AppUser(
   uid: uid,
@@ -76,6 +77,15 @@ class _Repository implements AuthRepository {
   }
 
   @override
+  Future<GoogleOutcome> signInWithGoogle({bool switching = false}) async {
+    loginAttempts++;
+    if (error != null) throw error!;
+    if (!switching) return (step: GoogleStep.cancelled, email: null);
+    session = _user('returned').copyWith(provider: 'google.com');
+    return (step: GoogleStep.signedIn, email: null);
+  }
+
+  @override
   Future<void> sendPasswordReset(String identifier) async {
     if (error != null) throw error!;
   }
@@ -107,6 +117,23 @@ void main() {
     repo.switchTo(identity);
     return pending;
   }
+
+  test('cancelled Google picker and network failure leave the same guest able to switch accounts', () async {
+    await restore(_user('saved', guest: true));
+    expect((await auth.signInWithGoogle())?.step, GoogleStep.cancelled);
+    expect(auth.user?.uid, 'saved');
+    expect(auth.isBusy, isFalse);
+    expect(auth.errorCode, isNull);
+    repo.error = FirebaseAuthException(code: 'network-request-failed');
+    expect(await auth.signInWithGoogle(), isNull);
+    expect(auth.isAnonymous, isTrue);
+    expect(auth.isBusy, isFalse);
+    repo.error = null;
+    expect((await auth.signInWithGoogle(switching: true))?.step, GoogleStep.signedIn);
+    expect(auth.user?.uid, 'returned');
+    expect(auth.user?.provider, 'google.com');
+    expect(auth.errorCode, isNull);
+  });
 
   test('concurrent restores wait for the same persisted identity', () async {
     final first = auth.initialize();

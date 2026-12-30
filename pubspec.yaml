@@ -183,6 +183,7 @@ flutter:
     - lib/assets/images/fluent_min.svg
     - lib/assets/images/fluent_max.svg
     - lib/assets/images/fluent_close.svg
+    - lib/core/ui/icons/google_sign_in.png
 
   fonts:
     - family: Inter

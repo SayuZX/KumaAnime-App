@@ -56,6 +56,7 @@ HubCatalog hubCatalog(AppLocalizations l, PackageInfo? package) {
     mobile: DeviceProtection.instance.supported,
     android: Platform.isAndroid,
     emailVerified: user?.emailVerified ?? true,
+    googleAccount: user?.providerData.any((info) => info.providerId == 'google.com') == true,
     passwordAccount: user != null && user.email != null &&
         user.providerData.any((info) => info.providerId == 'password'),
     authenticatorEnrollment: RemoteFlags.instance.getBool(

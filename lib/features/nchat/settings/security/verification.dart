@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:kumaanime/core/auth/services/nova_auth_api.dart';
 import 'package:kumaanime/core/auth/services/password_policy.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -23,6 +24,10 @@ String securityError(AppLocalizations loc, Object error) {
     'operation-not-allowed' => loc.nsAuthenticatorUnavailable,
     'cancelled-second-factor' => loc.nsAuthenticatorCancelled,
     'unverified-email' => loc.ahVerifyEmail,
+    'google-cancelled' => loc.nsAuthenticatorCancelled,
+    'google-unavailable' => loc.nrGoogleUnavailable,
+    'google-mismatch' => loc.nrGoogleMismatch,
+    'network-request-failed' => loc.loginErrorNetwork,
     'user-token-expired' || 'user-mismatch' => loc.ahSignInAgain,
     _ => novaErrorText(loc, error, fallback: loc.loginErrorGeneric),
   };
@@ -33,6 +38,7 @@ Future<bool> verifyIdentity(
   String uid,
   String reason, {
   bool passwordChange = false,
+  bool credentials = false,
 }) async {
   if (NChatSessionClient.instance.owner != uid) return false;
   return await showDialog<bool>(
@@ -42,10 +48,11 @@ Future<bool> verifyIdentity(
               uid: uid,
               reason: reason,
               change: passwordChange,
+              credentials: credentials || passwordChange,
             ),
           ) ==
           true &&
-      NChatSessionClient.instance.owner == uid;
+          (passwordChange || NChatSessionClient.instance.owner == uid);
 }
 
 class _VerifyIdentity extends StatefulWidget {
@@ -53,14 +60,17 @@ class _VerifyIdentity extends StatefulWidget {
     required this.uid,
     required this.reason,
     required this.change,
+    required this.credentials,
   });
   final String uid, reason;
-  final bool change;
+  final bool change, credentials;
   @override
   State<_VerifyIdentity> createState() => _VerifyIdentityState();
 }
 
 class _VerifyIdentityState extends State<_VerifyIdentity> {
+  late final _needsPassword = NChatSessionClient.instance.user?.providerData
+      .any((provider) => provider.providerId == 'password') == true;
   final _current = TextEditingController();
   final _next = TextEditingController();
   final _confirm = TextEditingController();
@@ -79,7 +89,7 @@ class _VerifyIdentityState extends State<_VerifyIdentity> {
     if (_busy) return;
     final loc = AppLocalizations.of(context);
     final validation = switch (widget.change) {
-      _ when _current.text.isEmpty => loc.loginErrorEmptyFields,
+      _ when _needsPassword && _current.text.isEmpty => loc.loginErrorEmptyFields,
       true when !PasswordPolicy.evaluate(_next.text).meetsMinimum =>
         loc.loginErrorWeakPassword,
       true when _next.text != _confirm.text => loc.loginErrorPasswordMismatch,
@@ -100,10 +110,10 @@ class _VerifyIdentityState extends State<_VerifyIdentity> {
       await client.reauthenticate(widget.uid, _current.text, (resolver) async {
         if (!mounted || client.owner != widget.uid) return null;
         return resolveAuthenticator(context, resolver);
-      });
+      }, credentials: widget.credentials);
       if (!mounted || client.owner != widget.uid) return;
       if (widget.change) {
-        await client.user!.updatePassword(_next.text);
+        await NovaAuthApi.changePassword(client.user!, _next.text);
         if (!mounted) return;
       }
       Navigator.of(context).pop(true);
@@ -147,8 +157,9 @@ class _VerifyIdentityState extends State<_VerifyIdentity> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(loc.ahVerifyPassword, style: AppTypography.bodySub),
-              field(_current, loc.loginPasswordLabel, last: !widget.change),
+              Text(_needsPassword ? loc.ahVerifyPassword : loc.nrGoogleVerify, style: AppTypography.bodySub),
+              if (_needsPassword)
+                field(_current, loc.loginPasswordLabel, last: !widget.change),
               if (widget.change) ...[
                 field(_next, loc.ahNewPassword),
                 field(_confirm, loc.loginConfirmPasswordLabel, last: true),

@@ -153,9 +153,11 @@ class ResendCountdown extends StatefulWidget {
     super.key,
     required this.deadline,
     required this.onPressed,
+    this.label,
   });
   final int deadline;
   final VoidCallback? onPressed;
+  final String? label;
 
   @override
   State<ResendCountdown> createState() => _ResendCountdownState();
@@ -212,7 +214,7 @@ class _ResendCountdownState extends State<ResendCountdown>
     final left = _remaining;
     return TextButton(
       onPressed: left > 0 ? null : widget.onPressed,
-      child: Text(left > 0 ? loc.nrCountdown(left) : loc.nrResend),
+      child: Text(left > 0 ? loc.nrCountdown(left) : widget.label ?? loc.nrResend),
     );
   }
 }

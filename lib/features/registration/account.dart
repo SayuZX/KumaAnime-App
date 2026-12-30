@@ -14,6 +14,8 @@ import 'package:material_ui/material_ui.dart';
 import 'checkpoint.dart';
 import 'components.dart';
 import 'controller.dart';
+import 'email_verification.dart';
+import 'google_auth.dart';
 import 'profile.dart';
 import 'verification.dart';
 import 'verification_field.dart';
@@ -145,7 +147,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
   };
 
   void _back() {
-    if (_flow.busy || _claiming) return;
+    if (_flow.busy || _claiming || widget.auth.isBusy) return;
     FocusScope.of(context).unfocus();
     if (_flow.linked || _flow.step == AccountStep.email) {
       widget.onBack();
@@ -183,7 +185,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _flow,
+    listenable: Listenable.merge([_flow, widget.auth]),
     builder: (context, _) {
       final loc = AppLocalizations.of(context);
       final step = _flow.step;
@@ -215,13 +217,16 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
                       description: loc.nrCodeHint(_flow.email),
                     ),
                     const SizedBox(height: AppSpacing.xxxl),
-                    NChatVerificationField(
-                      busy: _flow.busy,
-                      error: _error(loc),
-                      resendAt: _flow.resendAt,
-                      onVerify: _verify,
-                      onResend: () => _flow.send(_flow.email),
-                      onChangeAddress: _flow.linked ? null : _back,
+                    VerificationRefresh(
+                      refresh: _flow.refreshVerification,
+                      child: NChatVerificationField(
+                        busy: _flow.busy,
+                        error: _error(loc),
+                        resendAt: _flow.resendAt,
+                        onVerify: _verify,
+                        onResend: () => _flow.send(_flow.email),
+                        onChangeAddress: _flow.linked ? null : _back,
+                      ),
                     ),
                   ],
                 ),
@@ -283,7 +288,8 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
     builder: (_, value, _) {
       final email = value.text.trim();
       final valid = RegistrationController.validEmail(email);
-      final submit = valid && !_flow.busy ? () => _flow.send(email) : null;
+      final busy = _flow.busy || widget.auth.isBusy || _claiming;
+      final submit = valid && !busy ? () => _flow.send(email) : null;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -295,7 +301,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
           AppTextField(
             controller: _address,
             autofocus: !_resuming || !_flow.busy,
-            enabled: !_flow.busy || _resuming,
+            enabled: !busy || _resuming,
             label: loc.loginEmailLabel,
             hint: loc.loginEmailHint,
             keyboardType: TextInputType.emailAddress,
@@ -318,8 +324,14 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
               loading: _flow.busy,
               onPressed: submit,
             ),
+          NovaGoogleSignInButton(
+            auth: widget.auth,
+            disabled: busy,
+            onSignedIn: (_) => widget.onComplete(),
+            onExisting: widget.onExisting,
+          ),
           TextButton(
-            onPressed: _flow.busy ? null : () => widget.onLogin(email),
+            onPressed: busy ? null : () => widget.onLogin(email),
             child: Text(loc.nrExisting),
           ),
         ],

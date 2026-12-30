@@ -1,8 +1,26 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/registration/verification.dart';
+import 'package:kumaanime/features/registration/email_verification.dart';
 
 void main() {
+  test('only Nova HTTPS actions accept one exact, fragment-only credential', () {
+    final token = 'a' * 43;
+    const host = 'https://nova.axiomcreative.xyz';
+    for (final (path, kind) in [('verify-email', NovaAccountLink.verify), ('reset-password', NovaAccountLink.reset)]) {
+      final link = '$host/$path#token=$token';
+      expect(parseAccountLink(Uri.parse(link)), (kind: kind, token: token));
+      for (final invalid in [
+        link.replaceFirst('https:', 'http:'), link.replaceFirst('https://', 'https://user@'),
+        link.replaceFirst(host, '$host.invalid'), link.replaceFirst(host, '$host:8443'),
+        link.replaceFirst(path, '$path/'), link.replaceFirst('#', '?'), '$link&token=$token',
+        '$link=', '$host/$path?next=other#token=$token', '$host/$path#token=short',
+      ]) {
+        expect(parseAccountLink(Uri.parse(invalid)), isNull);
+      }
+    }
+  });
+
   test('server countdown survives the envelope but provider text never reaches the form', () {
     final throttled = registrationError(
       const NovaMemberException('resource-exhausted', 'too_many_requests', {

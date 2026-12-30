@@ -8,6 +8,7 @@ import '../models/app_user.dart';
 import '../models/user_badge.dart';
 import '../models/user_role.dart';
 import '../repositories/auth_repository.dart';
+import '../services/google_identity.dart';
 import '../services/roleGate.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -162,6 +163,14 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> signInWithEmailPassword(String identifier, String password) =>
       _run(() => _repository.signInWithEmailPassword(identifier, password));
 
+  Future<GoogleOutcome?> signInWithGoogle({bool switching = false}) async {
+    GoogleOutcome? result;
+    final ok = await _run(() async {
+      result = await _repository.signInWithGoogle(switching: switching);
+    });
+    return ok ? result : null;
+  }
+
   Future<bool> sendPasswordReset(String identifier) =>
       _run(() => _repository.sendPasswordReset(identifier));
 
@@ -190,6 +199,8 @@ class AuthProvider extends ChangeNotifier {
       return !_disposed;
     } on FirebaseAuthException catch (error) {
       _errorCode = error.code;
+    } on TimeoutException {
+      _errorCode = 'network-request-failed';
     } on Exception {
       _errorCode = 'unknown';
     } finally {

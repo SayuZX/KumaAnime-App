@@ -16,6 +16,10 @@ import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/features/registration/checkpoint.dart';
+import 'package:kumaanime/features/registration/email_verification.dart';
+import 'package:kumaanime/features/registration/recovery.dart';
+import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
@@ -533,6 +537,7 @@ class KumaAnime extends StatefulWidget {
 class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
   StreamSubscription<Uri>? _sub;
   String? _openingSpace;
+  AccountLink? _accountLink;
 
   @override
   void initState() {
@@ -621,7 +626,44 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openAccountLink(AccountLink link) async {
+    if (_accountLink == link || !FirebaseBootstrap.supportsMobile) return;
+    _accountLink = link;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _accountLink != link) return;
+      final nav = KumaAnime.navigatorKey.currentState;
+      if (nav == null) return;
+      final auth = context.read<AuthProvider?>();
+      if (auth != null) await auth.initialize();
+      if (!mounted || !nav.mounted || _accountLink != link) return;
+      if (link.kind == NovaAccountLink.reset) {
+        final login = await nav.push<bool>(MaterialPageRoute(builder: (context) =>
+          NovaResetPasswordPage(token: link.token, onLogin: () => Navigator.pop(context, true)),
+        ));
+        if (login == true && mounted && nav.mounted && auth?.isLoggedIn != true) {
+          unawaited(nav.pushAndRemoveUntil<bool>(MaterialPageRoute(builder: (_) => const SessionPage()), (route) => route.isFirst));
+        }
+        return;
+      }
+      final verified = await nav.push<bool>(MaterialPageRoute(builder: (_) => NovaVerifyLinkPage(token: link.token)));
+      if (!mounted || verified != true || auth == null || !auth.isAnonymous || nav.canPop()) return;
+      final uid = auth.user?.uid;
+      if (uid != null && await const RegistrationCheckpoints().challenge(uid) != null &&
+          mounted && nav.mounted && auth.user?.uid == uid && !nav.canPop()) {
+        unawaited(nav.push<bool>(MaterialPageRoute(builder: (_) => const SessionPage(startRegistration: true))));
+      }
+    } finally {
+      if (_accountLink == link) _accountLink = null;
+    }
+  }
+
   void _handleDeepLink(Uri uri) {
+    final account = parseAccountLink(uri);
+    if (account != null) {
+      unawaited(_openAccountLink(account));
+      return;
+    }
     if (uri.scheme == 'https' &&
         uri.host == 'n.chat' &&
         uri.pathSegments.length == 2 &&

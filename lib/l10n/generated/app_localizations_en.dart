@@ -142,8 +142,97 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nrCodeHint(String email) {
-    return 'Enter the six-digit code sent to $email.';
+    return 'Open the link or enter the six-digit code sent to $email.';
   }
+
+  @override
+  String get nrCompleteProfile => 'Complete your profile';
+
+  @override
+  String get nrOpenMail => 'Open email app';
+
+  @override
+  String get nrMailUnavailable =>
+      'Open your inbox manually. Nova couldn’t open an email app.';
+
+  @override
+  String get nrResetInstructions =>
+      'Open the link in the latest email from Nova. If you don’t see it, check your spam folder.';
+
+  @override
+  String get nrGoogleRecovery =>
+      'Sign in with Google? Recover your password through Google.';
+
+  @override
+  String get nrResetExpired =>
+      'This link is invalid or has expired. Request a new link from the login screen.';
+
+  @override
+  String get nrPasswordUpdated => 'Password updated';
+
+  @override
+  String get nrResetSignIn =>
+      'We’ve signed you out on all devices. Log in again with your new password.';
+
+  @override
+  String get nrGoogleContinue => 'Continue with Google';
+
+  @override
+  String get nrGoogleSwitch => 'Use another Google account';
+
+  @override
+  String get nrGoogleLink => 'Link Google account';
+
+  @override
+  String get nrGoogleUnlink => 'Disconnect Google account';
+
+  @override
+  String get nrGoogleLinked => 'Google account connected';
+
+  @override
+  String get nrGoogleUnlinked => 'Google account disconnected';
+
+  @override
+  String get nrGoogleConflict =>
+      'This email already belongs to a Nova account. Sign in with your Nova password, then confirm the connection in Security.';
+
+  @override
+  String get nrGoogleMismatch =>
+      'Choose the Google account that matches your verified Nova email.';
+
+  @override
+  String get nrGoogleUnlinkHint =>
+      'You’ll be signed out on all devices. Use your Nova password to log back in. Google Drive backup permissions won’t change.';
+
+  @override
+  String get nrGoogleOnly =>
+      'Add a Nova password before disconnecting Google. This won’t change your Google password.';
+
+  @override
+  String get nrGoogleVerify =>
+      'Choose the Google account linked to Nova to confirm your identity.';
+
+  @override
+  String get nrGoogleUnavailable =>
+      'Google sign-in isn’t available right now. Try again or use your Nova password.';
+
+  @override
+  String get nrAddPassword => 'Add a Nova password';
+
+  @override
+  String get nrVerifyLink =>
+      'Only verify this email if you requested it in Nova.';
+
+  @override
+  String get nrVerifySuccess =>
+      'Return to the device where you started to continue.';
+
+  @override
+  String get nrVerifyExpired =>
+      'This link has expired or was already used. Request a new email to try again.';
+
+  @override
+  String get nrContinueSetup => 'Continue setup';
 
   @override
   String get nrCode => 'Verification code';

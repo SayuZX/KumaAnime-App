@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/auth/services/nova_session_key.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 
@@ -171,8 +172,7 @@ class MediaGateway {
     if (!current) throw _changed;
     final abort = Completer<void>();
     try {
-      final token = await FirebaseAuth.instance.currentUser!
-          .getIdToken()
+      final token = await SessionTokens.read(FirebaseAuth.instance.currentUser!)
           .timeout(_timeout);
       final proof = await NovaSessionKey.headers(
         FirebaseAuth.instance.currentUser,

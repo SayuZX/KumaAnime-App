@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/auth/services/nova_session_key.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaApiBaseUrl;
 
@@ -22,6 +23,13 @@ abstract final class NovaGateway {
     if (!available ||
         !const {
           'legacy',
+          'auth/google',
+          'auth/google/link',
+          'auth/google/unlink',
+          'auth/email/verify',
+          'auth/password/forgot',
+          'auth/password/reset',
+          'auth/password/change',
           'stickers/set',
           'stickers/link',
           'stickers/create',
@@ -60,7 +68,7 @@ abstract final class NovaGateway {
     }
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser;
-    final token = await user?.getIdToken();
+    final token = user == null ? null : await SessionTokens.read(user);
     request.headers.addAll(await NovaSessionKey.headers(user));
     if (token == null || token.isEmpty || auth.currentUser?.uid != user?.uid)
       throw StateError('sign_in_required');

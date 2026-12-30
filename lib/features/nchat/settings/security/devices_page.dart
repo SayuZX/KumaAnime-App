@@ -220,6 +220,10 @@ class _NChatDevicesPageState extends State<NChatDevicesPage> {
     final events = <String, String>{
       'expired': loc.ahExpiredSession,
       'login': loc.ahLogin,
+      'password_change': loc.nrPasswordUpdated,
+      'password_reset': loc.nrPasswordUpdated,
+      'google_connected': loc.nrGoogleLinked,
+      'google_disconnected': loc.nrGoogleUnlinked,
       'leave': loc.ncLogOut,
       'others': loc.ahOthers,
       'revoke': loc.ahRevoke,

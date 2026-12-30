@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/auth/services/nova_session_key.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 
@@ -71,7 +72,7 @@ class RegistrationVerification {
     final client = http.Client();
     try {
       checkOwner();
-      final token = await user.getIdToken(linking).timeout(limit);
+      final token = await SessionTokens.read(user, refresh: linking).timeout(limit);
       final deviceHeaders = await NovaSessionKey.headers(user).timeout(limit);
       checkOwner();
       if (token == null || token.isEmpty)
@@ -108,9 +109,7 @@ class RegistrationVerification {
       if (linking && result['confirmed'] == true) {
         await user.reload().timeout(limit);
         checkOwner();
-        final claims = await auth.currentUser!
-            .getIdTokenResult(true)
-            .timeout(limit);
+        final claims = await SessionTokens.claims(auth.currentUser!, refresh: true);
         checkOwner();
         if (claims.claims?['email_verified'] != true) {
           throw const RegistrationFailure('verification-required');

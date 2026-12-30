@@ -314,6 +314,20 @@ void main() {
     expect(store.saved, isEmpty);
   });
 
+  test('web verification advances only the pending mailbox and never skips password entry', () async {
+    await initialize();
+    await flow.send(mail);
+    server.proof = 'other@example.org';
+    await flow.refreshVerification();
+    expect(flow.step, AccountStep.code);
+    server.proof = mail;
+    await flow.refreshVerification();
+    expect(flow.step, AccountStep.password);
+    expect(auth.isAnonymous, isTrue);
+    expect(events, isEmpty);
+    expect(flow.busy, isFalse);
+  });
+
   test('a username lost between debounce and commit leaves the guest and proof usable', () async {
     await initialize();
     await verified();

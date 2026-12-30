@@ -21,7 +21,10 @@ Future<void> _initialize() async {
             true) {
       throw const NovaGoogleUnavailable();
     }
-    await GoogleSignIn.instance.initialize();
+    const audience = String.fromEnvironment('NOVA_GOOGLE_CLIENT_ID');
+    await GoogleSignIn.instance.initialize(
+      serverClientId: audience.isEmpty ? null : audience,
+    );
   } on MissingPluginException {
     throw const NovaGoogleUnavailable();
   } on PlatformException {

@@ -103,6 +103,21 @@ class NChatRegistrationError extends StatelessWidget {
         );
 }
 
+ThemeData novaAuthenticationTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  final border = OutlineInputBorder(
+    borderSide: BorderSide.none,
+    borderRadius: BorderRadius.circular(AppRadius.md),
+  );
+  return theme.copyWith(
+    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+      border: border,
+      enabledBorder: border,
+      disabledBorder: border,
+    ),
+  );
+}
+
 /// A scrollable step with a reachable bottom action when there is space. When
 /// the keyboard opens, both content and actions stay in the same scroll view.
 class NChatRegistrationStep extends StatelessWidget {
@@ -208,20 +223,9 @@ class _NChatOnboardingScaffoldState extends State<NChatOnboardingScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final disabled = AppAnimations.disabled(context);
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final border = OutlineInputBorder(
-      borderSide: BorderSide.none,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-    );
-    final formTheme = theme.copyWith(
-      inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-        border: border,
-        enabledBorder: border,
-        disabledBorder: border,
-      ),
-    );
+    final formTheme = novaAuthenticationTheme(context);
     final header = Row(
       children: [
         if (widget.onBack != null)

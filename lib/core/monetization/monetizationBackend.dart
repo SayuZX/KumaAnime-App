@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/app/nova_gateway.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart' show NovaMemberException, novaMemberCall;
 
@@ -74,8 +75,8 @@ class MonetizationBackend {
     } on MonetizationException {
       rethrow;
     } catch (err) {
-      Logs.app.log('[MONETIZATION] $action failed: $err');
-      throw MonetizationException('unavailable', err.toString());
+      Logs.app.log('[MONETIZATION] $action failed: ${err.runtimeType}');
+      throw const MonetizationException('unavailable', 'backend_unavailable');
     }
   }
 
@@ -85,7 +86,7 @@ class MonetizationBackend {
     User? user, {
     required bool forceRefresh,
   }) async {
-    final idToken = user == null ? null : await user.getIdToken(forceRefresh);
+    final idToken = user == null ? null : await SessionTokens.read(user, refresh: forceRefresh);
     if (user != null && (idToken == null || idToken.isEmpty)) {
       throw const MonetizationException(
         'unauthenticated',

@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:kumaanime/core/auth/services/google_identity.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/database/nova_store.dart' show NovaStore;
@@ -112,6 +115,7 @@ class NChatSessionClient {
       ...device,
       'push': PushNotificationService.instance.registeredDeviceId,
       'hidden': DeviceProtection.instance.protected,
+      'locale': WidgetsBinding.instance.platformDispatcher.locale.languageCode,
     });
     if (owner != uid) throw _changed;
     return NChatSessionRegistry.parse(snapshot);
@@ -134,7 +138,7 @@ class NChatSessionClient {
     try {
       await register(uid);
     } on NovaMemberException catch (error) {
-      if (error.message == 'session_revoked' &&
+      if (const {'session_revoked', 'invalid_session'}.contains(error.message) &&
           uid == owner &&
           !_changing &&
           _leaving != uid) {
@@ -186,8 +190,9 @@ class NChatSessionClient {
   Future<void> reauthenticate(
     String uid,
     String password,
-    VerifySecondFactor verify,
-  ) async {
+    VerifySecondFactor verify, {
+    bool credentials = false,
+  }) async {
     final current = user;
     if (current == null ||
         current.uid != uid ||
@@ -198,22 +203,33 @@ class NChatSessionClient {
     if (uid != owner || _changing) throw _changed;
     _changing = true;
     try {
-      final begin = await request(uid, 'begin');
+      final begin = await request(uid, 'begin', {if (credentials) 'credentials': true});
       if (begin['proof'] is! String)
         throw const FormatException('invalid_response');
+      if (credentials) {
+        final wait = begin['retryAfterMs'];
+        if (wait is! int || wait < 0 || wait > 3000) throw _changed;
+        await Future<void>.delayed(Duration(milliseconds: wait));
+      }
+      if (uid != owner) throw _changed;
+      final AuthCredential credential;
+      if (current.providerData.any((p) => p.providerId == 'password')) {
+        credential = EmailAuthProvider.credential(email: current.email!, password: password);
+      } else if (current.providerData.any((p) => p.providerId == 'google.com')) {
+        final token = await pickGoogleToken();
+        if (token == null) throw FirebaseAuthException(code: 'google-cancelled');
+        credential = GoogleAuthProvider.credential(idToken: token);
+      } else {
+        throw FirebaseAuthException(code: 'operation-not-allowed');
+      }
       if (uid != owner) throw _changed;
       final result = await withSecondFactor(
-        () => current.reauthenticateWithCredential(
-          EmailAuthProvider.credential(
-            email: current.email!,
-            password: password,
-          ),
-        ),
+        () => current.reauthenticateWithCredential(credential),
         verify,
       );
       if (result.user?.uid != uid) throw _changed;
       if (uid != owner) throw _changed;
-      await current.getIdToken(true);
+      await SessionTokens.read(current, refresh: true);
       NChatSessionRegistry.parse(
         await request(uid, 'resume', {'proof': begin['proof']}),
       );

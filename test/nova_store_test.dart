@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -139,6 +140,21 @@ void main() {
     await auth.changes.close();
     await Hive.close();
     await directory.delete(recursive: true);
+  });
+
+  test('concurrent token refreshes share one request without crossing guest upgrades or keeping stale credentials', () async {
+    final member = auth.currentUser!;
+    final pending = member.pending = Completer<String?>();
+    final refresh = SessionTokens.read(member, refresh: true);
+    final concurrent = SessionTokens.read(member, refresh: true);
+    final read = SessionTokens.read(member);
+    final guest = _User(member.uid, isAnonymous: true);
+    expect(await SessionTokens.read(guest), 'test-alice-0');
+    expect(member.refreshes, 1);
+    pending.complete('issued');
+    expect(await Future.wait([refresh, concurrent, read]), ['issued', 'issued', 'issued']);
+    member.pending = null;
+    expect(await SessionTokens.read(member, refresh: true), 'test-alice-2');
   });
 
   test('CAS retries reload versions, including absent documents, and rederive writes', () async {
