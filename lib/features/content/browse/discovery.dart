@@ -14,6 +14,8 @@ import '../tracking/tracking.dart';
 import 'cards.dart';
 import 'catalog.dart';
 import 'categories.dart';
+import 'discovery_labels.dart';
+import 'discovery_sections.dart';
 import 'filters.dart';
 import 'presentation.dart';
 import 'search.dart';
@@ -28,7 +30,32 @@ class NovaContentPage extends StatefulWidget {
     this.filters = const {},
     this.autofocus = false,
     this.repository,
-  });
+  }) : scope = DiscoveryScope.catalog;
+
+  const NovaContentPage.drama({super.key, this.query = '', this.repository})
+    : kind = 'series',
+      scope = DiscoveryScope.drama,
+      sort = 'popular',
+      autofocus = false,
+      filters = const {'collection': 'asian-drama'};
+
+  const NovaContentPage.comics({
+    super.key,
+    this.query = '',
+    this.repository,
+    this.kind = 'manga',
+  }) : assert(
+         kind == 'manga' ||
+             kind == 'comic' ||
+             kind == 'manhwa' ||
+             kind == 'manhua',
+       ),
+       scope = DiscoveryScope.comics,
+       sort = 'popular',
+       autofocus = false,
+       filters = const {};
+
+  final DiscoveryScope scope;
   final String kind, query, sort;
   final ContentData filters;
   final bool autofocus;
@@ -40,6 +67,44 @@ class NovaContentPage extends StatefulWidget {
 class _DiscoveryState extends State<NovaContentPage> {
   final _tracking = ContentTracking.instance;
   late final SearchHistory _history;
+  bool get _drama => widget.scope == DiscoveryScope.drama;
+  bool get _scoped => widget.scope != DiscoveryScope.catalog;
+  String get _section {
+    if (_drama)
+      return _search.filters['country'] ?? _search.filters['collection'];
+    if (_search.kind == 'comic' && _search.filters['country'] == 'ID')
+      return 'ID';
+    return _search.kind;
+  }
+
+  ContentData get _extraFilters {
+    if (!_scoped || _search.filters.isEmpty) return _search.filters;
+    return {..._search.filters}
+      ..remove('collection')
+      ..remove('country');
+  }
+
+  ContentData _sectionFilters(String section) {
+    if (!_drama) return section == 'ID' ? {'country': 'ID'} : {};
+    return section.length == 2
+        ? {'country': section, 'collection': 'asian-drama'}
+        : {'collection': section};
+  }
+
+  void _selectSection(String section) {
+    if (section == _section) return;
+    _search.filters = {..._extraFilters, ..._sectionFilters(section)};
+    if (!_drama) _search.kind = section == 'ID' ? 'comic' : section;
+    if (!_sorts.contains(_search.sort)) _search.sort = 'popular';
+    _restart();
+  }
+
+  void _selectSort(String sort) {
+    if (_search.sort == sort) return;
+    _search.sort = sort;
+    _restart();
+  }
+
   late CatalogSearch _search = _newSearch();
   CatalogSearch _newSearch() => CatalogSearch(
     widget.repository ?? ContentRepository.instance,
@@ -71,6 +136,7 @@ class _DiscoveryState extends State<NovaContentPage> {
   void didUpdateWidget(NovaContentPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.repository == widget.repository &&
+        oldWidget.scope == widget.scope &&
         oldWidget.query == widget.query &&
         oldWidget.kind == widget.kind &&
         oldWidget.sort == widget.sort &&
@@ -98,7 +164,8 @@ class _DiscoveryState extends State<NovaContentPage> {
 
   void _focused() {
     setState(() => _suggest = _focus.hasFocus);
-    if (_suggest && _input.text.isEmpty) unawaited(_search.keywords());
+    if (_suggest && _input.text.isEmpty && !_scoped)
+      unawaited(_search.keywords());
   }
 
   void _paginate() {
@@ -113,7 +180,7 @@ class _DiscoveryState extends State<NovaContentPage> {
       _focus.unfocus();
       _input.text = value;
       if (value.trim().isNotEmpty) unawaited(_history.save(value));
-    } else if (value.isEmpty) {
+    } else if (value.isEmpty && !_scoped) {
       unawaited(_search.keywords());
     }
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -138,18 +205,20 @@ class _DiscoveryState extends State<NovaContentPage> {
 
   List<String> get _sorts => [
     'popular',
-    'trending',
-    'weekly',
+    if (!_scoped || (!_drama && _search.kind != 'comic')) ...[
+      'trending',
+      'weekly',
+    ],
     if (_search.reading || _search.kind == 'all') 'chapters',
     'latest',
     'updated',
     'added',
     'top',
     if (_tracking.personalized) 'recommended',
-    if (!_search.reading) ...['upcoming', 'playing'],
+    if (!_search.reading) ...['upcoming', if (!_drama) 'playing'],
     if (_search.kind != 'movie') ...['ongoing', 'completed'],
     if (['all', 'anime', 'donghua', 'series'].contains(_search.kind)) ...[
-      'seasonal',
+      if (!_drama) 'seasonal',
       'schedule',
     ],
     'name',
@@ -165,9 +234,7 @@ class _DiscoveryState extends State<NovaContentPage> {
           key: l.ordering(key, reading: _search.reading),
       },
     );
-    if (!mounted || order == null || order == _search.sort) return;
-    _search.sort = order;
-    _restart();
+    if (mounted && order != null) _selectSort(order);
   }
 
   Future<void> _filter() async {
@@ -176,19 +243,26 @@ class _DiscoveryState extends State<NovaContentPage> {
       context,
       title: AppLocalizations.of(context).cbFilters,
       scrollable: false,
-      child: NovaContentFilter(filters: _search.filters, items: _search.items),
+      child: NovaContentFilter(
+        filters: _extraFilters,
+        items: _search.items,
+        scoped: _scoped,
+        reading: _scoped && _search.reading,
+      ),
     );
     if (!mounted || result == null) return;
-    _search.filters = result;
+    _search.filters = _scoped
+        ? {...result, ..._sectionFilters(_section)}
+        : result;
     if (result.containsKey(_search.field)) _search.kind = 'all';
     _restart();
   }
 
   void _clear() {
     _input.clear();
-    _search.filters = const {};
+    _search.filters = _scoped ? widget.filters : const {};
     _search.sort = 'popular';
-    _search.kind = 'all';
+    _search.kind = _scoped ? widget.kind : 'all';
     _restart();
   }
 
@@ -212,7 +286,16 @@ class _DiscoveryState extends State<NovaContentPage> {
     return Scaffold(
       backgroundColor: context.appColors.background,
       appBar: AppBar(
-        title: Text(l.cbDiscover, style: context.appColors.typography.title),
+        title: Text(
+          switch (widget.scope) {
+            DiscoveryScope.catalog => l.cbDiscover,
+            DiscoveryScope.drama => l.dramaTitle,
+            DiscoveryScope.comics => l.comicTitle,
+          },
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.appColors.typography.title,
+        ),
         actions: [
           AppIconButton(
             icon: AppIcons.bookmark01,
@@ -240,15 +323,32 @@ class _DiscoveryState extends State<NovaContentPage> {
                           .where((e) => !_tracking.hidden(e.id))
                           .toList();
                 final loading = _search.loading || _search.waiting;
+                final filters = _extraFilters;
+                final browse =
+                    !_suggest &&
+                    _search.input.isEmpty &&
+                    _search.field.isEmpty &&
+                    filters.isEmpty &&
+                    _search.sort == 'popular';
+                final featured = _scoped && browse
+                    ? items
+                          .where((item) => item.data['playable'] == true)
+                          .take(8)
+                          .toList(growable: false)
+                    : const <ContentItem>[];
+                final separate =
+                    featured.isNotEmpty && featured.length < items.length;
                 final display = _search.sort == 'schedule'
                     ? items.where((e) => upcoming(e)?.release == null).toList()
+                    : separate
+                    ? items.where((e) => !featured.contains(e)).toList()
                     : items;
                 final film =
                     _search.kind == 'movie' || _search.kind == 'series';
-                final heading = l.ordering(
-                  _search.sort,
-                  reading: _search.reading,
-                );
+                final available = _drama ? l.watchHere : l.readHere;
+                final heading = !separate && featured.isNotEmpty
+                    ? available
+                    : l.ordering(_search.sort, reading: _search.reading);
                 return RefreshIndicator(
                   onRefresh: _refresh,
                   child: CustomScrollView(
@@ -284,30 +384,42 @@ class _DiscoveryState extends State<NovaContentPage> {
                                   AppIconButton(
                                     icon: AppIcons.filterHorizontal,
                                     tooltip: l.cbFilters,
-                                    filled: _search.filters.isNotEmpty,
+                                    filled: filters.isNotEmpty,
                                     onPressed: _filter,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: AppSpacing.sm),
-                              CategoryPicker(
-                                selected: _search.kind,
-                                onSelect: _category,
-                              ),
+                              if (_scoped)
+                                DiscoverySections(
+                                  scope: widget.scope,
+                                  selected: _section,
+                                  sort: _search.sort,
+                                  onSection: _selectSection,
+                                  onSort: _selectSort,
+                                  personalized: _tracking.personalized,
+                                )
+                              else
+                                CategoryPicker(
+                                  selected: _search.kind,
+                                  onSelect: _category,
+                                ),
                               AppAnimatedSize(
                                 duration: AppAnimations.fast,
                                 child: _suggest
                                     ? _suggestions(l)
                                     : const SizedBox.shrink(),
                               ),
-                              if (_search.filters.isNotEmpty)
+                              if (filters.isNotEmpty)
                                 Wrap(
                                   spacing: AppSpacing.sm,
                                   children: [
-                                    for (final entry in _search.filters.entries)
+                                    for (final entry in filters.entries)
                                       InputChip(
                                         label: Text(
-                                          '${l.category(entry.key == 'genres' ? 'genre' : entry.key)}: ${entry.value is List ? (entry.value as List).join(', ') : entry.value}',
+                                          entry.key == 'playable'
+                                              ? available
+                                              : '${l.category(entry.key == 'genres' ? 'genre' : entry.key)}: ${entry.value is List ? (entry.value as List).join(', ') : entry.value}',
                                         ),
                                         onDeleted: () {
                                           _search.filters = {..._search.filters}
@@ -317,12 +429,19 @@ class _DiscoveryState extends State<NovaContentPage> {
                                       ),
                                   ],
                                 ),
-                              if (_search.browsing &&
-                                  _search.sort == 'popular' &&
-                                  !_suggest)
+                              if (browse)
                                 DiscoveryShelves(
+                                  repository: widget.repository,
                                   items: items,
                                   kind: _search.kind,
+                                  scope: widget.scope,
+                                ),
+                              if (separate)
+                                ContentShelf(
+                                  repository: widget.repository,
+                                  title: available,
+                                  scope: 'available',
+                                  items: featured,
                                 ),
                               BrowseHeading(
                                 _search.field.isEmpty
@@ -381,6 +500,7 @@ class _DiscoveryState extends State<NovaContentPage> {
                         SliverPadding(
                           padding: padding,
                           sliver: WeekCalendar(
+                            repository: widget.repository,
                             items: items,
                             day: _day,
                             loading: loading,
@@ -407,7 +527,12 @@ class _DiscoveryState extends State<NovaContentPage> {
                                   if (_search.input.isNotEmpty)
                                     unawaited(_history.save(_search.input));
                                   _focus.unfocus();
-                                  showContent(context, item, tag);
+                                  showContent(
+                                    context,
+                                    item,
+                                    tag,
+                                    repository: widget.repository,
+                                  );
                                 }),
                               );
                             },
@@ -484,7 +609,7 @@ class _DiscoveryState extends State<NovaContentPage> {
 
   Widget _suggestions(AppLocalizations l) {
     final empty = _search.input.isEmpty;
-    final words = empty && _search.field.isEmpty
+    final words = empty && _search.field.isEmpty && !_scoped
         ? _search.trending
         : _search.index.suggest(_search.input, _search.field);
     Widget row(List<String> values) => BrowseStrip(
@@ -510,7 +635,9 @@ class _DiscoveryState extends State<NovaContentPage> {
           ],
           if (words.isNotEmpty) ...[
             BrowseHeading(
-              empty && _search.field.isEmpty ? l.cbKeywords : l.cbSuggestions,
+              empty && _search.field.isEmpty && !_scoped
+                  ? l.cbKeywords
+                  : l.cbSuggestions,
             ),
             row(words),
           ],

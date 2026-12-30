@@ -5,6 +5,7 @@ import 'package:kumaanime/features/content/admin/admin.dart'
     show NovaContentAdminPage;
 import 'package:kumaanime/features/content/browse/browse.dart'
     show NovaContentPage;
+import 'package:kumaanime/features/content/browse/discovery_labels.dart';
 import 'package:kumaanime/features/content/content.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,12 +55,16 @@ class _ExploreState extends State<NovaExploreSheet> {
     final query = _query.text.trim();
     Navigator.pop(
       context,
-      NovaContentPage(
-        query: query,
-        kind: kind,
-        sort: sort,
-        autofocus: query.isEmpty && kind == 'all',
-      ),
+      switch (kind) {
+        'drama' => NovaContentPage.drama(query: query),
+        'manga' || 'comic' => NovaContentPage.comics(query: query, kind: kind),
+        _ => NovaContentPage(
+          query: query,
+          kind: kind,
+          sort: sort,
+          autofocus: query.isEmpty && kind == 'all',
+        ),
+      },
     );
   }
 
@@ -149,6 +154,7 @@ class _ExploreState extends State<NovaExploreSheet> {
         section(loc.cbWatch, [
           (AppIcons.film01, loc.cbMovies, 'movie'),
           (AppIcons.tv01, loc.nvSeries, 'series'),
+          (AppIcons.playCircle, loc.dramaTitle, 'drama'),
           (AppIcons.calendar03, loc.nvAiring, 'anime'),
         ]),
         section(loc.cbRead, [
