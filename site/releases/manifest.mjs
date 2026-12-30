@@ -5,10 +5,9 @@ export const {check, checkPatchHeader, compare, maxEnvelope, maxPatchHeader} = u
 export const abis = ['universal', 'arm64-v8a', 'armeabi-v7a', 'x86_64'];
 export const releaseKey = updates.publicKey('VEAQyQbAki7Ok9N/qnyyoEXQQ/1r1lvLDU53V8pflKE=');
 
-// The isolated site worker verifies exactly the same catalog as the gateway,
-// but must never promote resource packs, internal builds or store-only code.
+// Verify the full stable catalog before deriving separate app and resource summaries.
 export function stableManifest(bytes, key) {
   const {generation, modules} = updates.verifyManifest(bytes, 'stable', key);
   const digest = createHash('sha256').update(bytes).digest('hex');
-  return {generation, digest, modules: modules.filter(entry => entry.id === 'core')};
+  return {generation, digest, modules};
 }

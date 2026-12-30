@@ -90,6 +90,16 @@ async function windows(request, list, version) {
   return probe(request, {url, size: asset.size}, Buffer.from('MZ'));
 }
 
+async function playStore(request, {storeUrl: url, version}) {
+  const listing = new URL(url);
+  check(listing.origin === 'https://play.google.com' && listing.pathname === '/store/apps/details' &&
+    listing.searchParams.get('id') === 'app.kumaanime', 'Invalid Play listing');
+  const response = await get(request, url);
+  await response.body?.cancel();
+  check(response.status === 200 && response.headers.get('content-type')?.startsWith('text/html'), 'Play listing unavailable');
+  return {url, version};
+}
+
 async function iosStore(request, entry) {
   const {distribution, storeUrl: url, version, buildNumber, releaseDate, notes} = entry;
   const allowed = distribution === 'appstore'
@@ -111,7 +121,38 @@ function novaVersion(version) {
   }
 }
 
-function history(cache, releases, latest) {
+function worldRelease(modules) {
+  const world = modules.find(item => item.id === 'world');
+  if (!world) return null;
+  const resources = new Map(modules.map(item => [item.id, item]));
+  const visited = new Set(), objects = new Set();
+  let minAppVersion = world.minAppVersion;
+  function include(module) {
+    if (visited.has(module.id)) return 0;
+    visited.add(module.id);
+    if (compare(module.minAppVersion, minAppVersion) > 0) minAppVersion = module.minAppVersion;
+    let bytes = 0;
+    for (const {sha256, size} of module.files) {
+      if (objects.has(sha256)) continue;
+      objects.add(sha256);
+      bytes += size;
+    }
+    for (const id of Object.keys(module.dependencies)) bytes += include(resources.get(id));
+    return bytes;
+  }
+  let size = include(world);
+  for (const module of modules) {
+    if (module.required && module.id.startsWith('world.')) size += include(module);
+  }
+  // HD shares objects with the base install but doesn't raise its app requirement.
+  const baseFloor = minAppVersion;
+  const hd = resources.get('world.hd');
+  const hdSize = hd ? include(hd) : 0;
+  check(Number.isSafeInteger(size) && Number.isSafeInteger(hdSize), 'Invalid World download size');
+  return {version: world.version, releaseDate: world.releaseDate, size, hdSize, minAppVersion: baseFloor};
+}
+
+function history(cache, releases, latest, modules) {
   const entries = new Map();
   function add({version, releaseDate, notes, url}) {
     const legacy = typeof version === 'string' && /^4\.\d+(?:\.\d+)?(?:-stable(?:-windows)?)?$/.test(version);
@@ -131,6 +172,18 @@ function history(cache, releases, latest) {
   // Signed release notes and dates take precedence over the GitHub mirror.
   for (const item of cache?.history ?? []) add(item);
   if (cache?.latest) add(cache.latest);
+  // A retained patch describes its target, never the earlier source build.
+  for (const {delta, version, architecture} of modules) {
+    if (!delta || version !== latest?.version) continue;
+    const apk = latest.apks.find(item => item.architecture === architecture);
+    if (!apk?.previous?.length) continue;
+    const prior = new Set(apk.previous.map(item => item.sha256));
+    for (const {targetBase, targetVersion, releaseDate, notes} of delta.patches) {
+      if (prior.has(targetBase) && !entries.has(targetVersion) && notes.trim()) {
+        add({version: targetVersion, releaseDate, notes});
+      }
+    }
+  }
   return [...entries.values()].sort((a, b) => Date.parse(b.releaseDate) - Date.parse(a.releaseDate)).slice(0, historyLimit);
 }
 
@@ -182,9 +235,16 @@ async function publicObject(request, file, known, patch = false) {
   return object;
 }
 
+// Legacy signed releases predate SDK metadata and were built for Android 7.0+.
+const androidVersions = new Map([[24, '7.0'], [25, '7.1'], [26, '8.0'], [27, '8.1'], [28, '9'],
+  [29, '10'], [30, '11'], [31, '12'], [32, '12L'], [33, '13'], [34, '14'], [35, '15'], [36, '16'], [37, '17']]);
+function requirements({minSdkVersion = 24}) {
+  return {minSdkVersion, androidVersion: androidVersions.get(minSdkVersion) ?? null};
+}
+
 async function androidDownload(request, core, known) {
   const {architecture, buildNumber, files: [{sha256, size, url}], delta} = core;
-  const apk = {architecture, buildNumber, sha256, size, url};
+  const apk = {architecture, buildNumber, sha256, size, url, ...requirements(core)};
   check(trustedFile(apk), 'Untrusted APK host');
   await probe(request, apk, apkMagic);
   if (!delta) return apk;
@@ -212,7 +272,8 @@ async function latestRelease(request, modules, releases, cache) {
     .sort((a, b) => compare(b.version, a.version));
   const android = core.filter(item => item.distribution === 'apk');
   const ios = core.filter(item => item.platform === 'ios');
-  const current = android.find(item => item.version === android[0].version && item.architecture === 'universal') ?? android[0] ?? ios[0];
+  const play = core.find(item => item.distribution === 'play');
+  const current = android.find(item => item.version === android[0].version && item.architecture === 'universal') ?? android[0] ?? play ?? ios[0];
   if (!current) return null;
   const {version, releaseDate, notes} = current;
   const candidates = android.filter(item => item.version === version)
@@ -225,16 +286,15 @@ async function latestRelease(request, modules, releases, cache) {
     }
   }
   const downloads = candidates.map(item => optional(item.architecture, () => androidDownload(request, item, known)));
-  const [apks, installer, listings] = await Promise.all([
+  const [apks, installer, listings, playListing] = await Promise.all([
     Promise.all(downloads),
     optional('Windows installer', () => windows(request, releases, version)),
     Promise.all(ios.map(item => optional('iOS listing', () => iosStore(request, item)))),
+    play ? optional('Play listing', () => playStore(request, play)) : null,
   ]);
   const listing = listings.find(item => item?.distribution === 'appstore') ?? listings.find(Boolean);
-  // The signed minimumSupportedVersion is an app update floor, not an OS version.
-  // android/app/build.gradle targets minSdkVersion 24 (Android 7.0).
-  return {version, releaseDate, notes, channel: 'stable', minSdkVersion: 24, androidVersion: '7.0',
-    apks: apks.filter(Boolean), windows: installer, ios: listing ?? null};
+  return {version, releaseDate, notes, channel: 'stable', ...requirements(current),
+    apks: apks.filter(Boolean), windows: installer, ios: listing ?? null, play: playListing};
 }
 
 export async function syncReleases(destination, {request = fetch, key = releaseKey} = {}) {
@@ -259,7 +319,7 @@ export async function syncReleases(destination, {request = fetch, key = releaseK
   const releases = await optional('GitHub Releases', () => publicReleases(request)) ?? [];
   const latest = await latestRelease(request, payload.modules, releases, cache);
   const result = {schema: 1, generation: payload.generation, manifestDigest: payload.digest, checkedAt: new Date().toISOString(),
-    latest, history: history(cache, releases, latest)};
+    latest, world: worldRelease(payload.modules), history: history(cache, releases, latest, payload.modules)};
   const temp = `${destination}.${process.pid}.tmp`;
   try {
     await writeFile(temp, JSON.stringify(result) + '\n', {flag: 'wx', mode: 0o644});

@@ -23,6 +23,7 @@ test('legacy stable manifests still work when the site proxy is not yet deployed
   const feed = await publish([apk()], {legacy: true});
   assert.deepEqual(requests.slice(0, 2), [updateOrigin, origin].map(host => `${host}/updates/manifest?channel=stable`));
   assert.equal(feed.latest.apks[0].url, apk().files[0].url);
+  assert.equal(feed.world, null);
 });
 
 test('signed history and direct patch are probed, hashed, then only re-probed for immutable digests', async t => {
@@ -113,17 +114,35 @@ test('the full installer is written intact and a wrong digest cannot be promoted
   assert.equal(await verifiedMirror(path, full), false);
 });
 
-test('intermediate patch targets are not offered as direct updates or fetched for publication', async t => {
-  const {android, publish, requests} = await fixture(t);
-  const core = android();
-  const intermediate = core.delta.patches[0];
+function withIntermediateRelease(core) {
   core.version = '5.0.261229.03';
   core.buildNumber = '1210';
   core.files = apk('universal', 'c').files;
   core.delta.releases.push({version: core.version, versionCode: +core.buildNumber, parts: [{...core.files[0], name: 'base'}]});
+  core.notes = 'Current release changes';
+  return core;
+}
+
+test('intermediate targets supply historical notes without offering or fetching indirect patches', async t => {
+  const {android, publish, requests} = await fixture(t);
+  const core = withIntermediateRelease(android());
+  const intermediate = core.delta.patches[0];
   const feed = await publish([core]);
   assert.deepEqual(feed.latest.apks[0].previous.map(entry => [entry.version, Boolean(entry.patch)]), [[version, false], [floor, false]]);
   assert.equal(requests.includes(intermediate.url), false);
+  assert.deepEqual(feed.history, [{version, releaseDate, notes: intermediate.notes, legacy: false}]);
+});
+
+test('historical APK notes are not inferred from empty metadata or substituted for existing publisher notes', async t => {
+  const {android, publish} = await fixture(t);
+  const core = withIntermediateRelease(android());
+  const edge = core.delta.patches[0];
+  edge.notes = '   ';
+  assert.deepEqual((await publish([core])).history, []);
+  edge.notes = 'Notes from the patch';
+  const mirror = github(`v${version}`, 'Existing release notes');
+  const feed = await publish([core], {epoch: generation + 1, releases: [mirror]});
+  assert.deepEqual(feed.history, [{version, releaseDate: mirror.published_at, notes: mirror.body, legacy: false, url: mirror.html_url}]);
 });
 
 test('a complete split update is never offered as individual APK or patch downloads', async t => {
@@ -141,8 +160,40 @@ test('World-only publication does not promote resource packs, beta tags or legac
   const feed = await publish([world], {releases: [github('4.12'), github('4.11-stable-windows'),
     github('4.10.0-beta1'), {...github(`v${version}`), prerelease: true}]});
   assert.equal(feed.latest, null);
+  assert.equal(feed.world, null);
   assert.deepEqual(feed.history.map(row => [row.version, row.legacy]), [['4.12', true], ['4.11-stable-windows', true]]);
   assert.equal(requests.some(url => url.includes('/updates/files/')), false);
+});
+
+test('World counts each required object once, with only additional HD bytes and no separate file links', async t => {
+  const {publish, requests, saved} = await fixture(t);
+  const packVersion = '1.0.261229.01';
+  function file(hash, size) {
+    return {...apk('universal', hash).files[0], path: `${hash}.bin`, size};
+  }
+  function pack(id, required, files, dependencies = {}) {
+    return {id, version: packVersion, releaseDate, notes: 'World changes', required, minAppVersion: floor, files, dependencies};
+  }
+  const world = pack('world', true, [file('b', 10)], {'world.maps': packVersion});
+  const maps = pack('world.maps', false, [file('b', 10), file('c', 20)], {content: packVersion});
+  const shared = pack('content', false, [file('d', 30)]);
+  const audio = {...pack('world.audio', true, [file('e', 40)], {content: packVersion}), minAppVersion: version};
+  const extra = pack('world.regions', false, [file('1', 50)]);
+  const hd = {...pack('world.hd', false, [file('c', 20), file('f', 60)], {'world.maps': packVersion}),
+    minAppVersion: '5.0.261229.03'};
+  const resources = [hd, audio, extra, world, maps, shared];
+  const feed = await publish(resources);
+  assert.equal(feed.latest, null);
+  assert.deepEqual(feed.world, {version: packVersion, releaseDate, size: 100, hdSize: 60, minAppVersion: version});
+  assert.deepEqual((await saved()).world, feed.world);
+  assert.equal(requests.some(url => url.includes('/updates/files/')), false);
+  const app = await publish([apk(), ...resources], {epoch: generation + 1});
+  world.version = '1.0.261230.02';
+  world.releaseDate = '2026-12-30T00:00:00Z';
+  const next = await publish([apk(), world, maps, shared], {epoch: generation + 2});
+  assert.deepEqual(next.latest, app.latest);
+  assert.deepEqual(next.history, []);
+  assert.deepEqual(next.world, {version: world.version, releaseDate: world.releaseDate, size: 60, hdSize: 0, minAppVersion: floor});
 });
 
 test('only live, matching stable APKs are published, even when the universal file is unavailable', async t => {
@@ -194,6 +245,26 @@ test('Windows requires the exact public tag and installer, and never follows unt
   }});
   assert.deepEqual(result.latest.windows, {url, size: 1024});
   assert.deepEqual(result.latest.apks, []);
+});
+
+test('the minimum Android requirement follows each signed APK, not the Nova version floor', async t => {
+  const {publish} = await fixture(t);
+  const phone = {...apk('arm64-v8a','b'), minSdkVersion: 31};
+  const feed = await publish([apk(), phone]);
+  assert.deepEqual(feed.latest.apks.map(file => file.androidVersion), ['7.0','12']);
+  await assert.rejects(publish([{...phone, minSdkVersion: '31'}]), /minimum Android SDK/);
+});
+
+test('Play is offered only for a verified live store listing, never as an APK', async t => {
+  const {publish} = await fixture(t);
+  const storeUrl = 'https://play.google.com/store/apps/details?id=app.kumaanime';
+  const play = {...apk(), distribution: 'play', files: [], storeUrl};
+  const gone = await publish([play], {artifact: () => new Response(null, {status: 404})});
+  assert.equal(gone.latest.play, null);
+  const live = await publish([play], {artifact: () => new Response('Listing', {headers: {'content-type': 'text/html'}})});
+  assert.deepEqual(live.latest.play, {url: storeUrl, version});
+  assert.deepEqual(live.latest.apks, []);
+  await assert.rejects(publish([{...play, storeUrl: storeUrl + '.other'}]), /store URL/i);
 });
 
 test('only an available official Apple listing is shown and it cannot become an Android link', async t => {

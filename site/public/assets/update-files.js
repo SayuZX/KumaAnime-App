@@ -12,6 +12,6 @@ export function trustedFile(file, suffix = '') {
 export function compatiblePatch(patch, source, target) {
   return trustedFile(patch, '.patch') && Number.isSafeInteger(source?.updaterVersion) &&
     source.updaterVersion >= patch.minUpdaterVersion && patch.sourceSha256 === source.sha256 && patch.targetSha256 === target.sha256 &&
-    patch.minUpdaterVersion === 1 && Number.isSafeInteger(patch.size) && patch.size > 0 && patch.size < target.size * 0.9 &&
+    patch.minUpdaterVersion === 1 && Number.isSafeInteger(patch.size) && patch.size > 0 &&
     typeof patch.path === 'string' && /^[\w-][\w.-]*\.patch$/.test(patch.path);
 }
