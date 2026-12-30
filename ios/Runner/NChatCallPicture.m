@@ -179,6 +179,7 @@
 }
 
 - (void)stop {
+  if (_pip.pictureInPictureActive && self.visibilityChanged) self.visibilityChanged(NO);
   _pip.delegate = nil;
   [_pip stopPictureInPicture];
   [self detach];
@@ -191,8 +192,14 @@
   [self attach];
 }
 
+- (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
+  if (controller == _pip && self.visibilityChanged) self.visibilityChanged(YES);
+}
+
 - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
+  if (controller != _pip) return;
   [self detach];
+  if (self.visibilityChanged) self.visibilityChanged(NO);
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller
@@ -202,6 +209,8 @@
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller
  restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completion {
-  completion(_source.view.window != nil);
+  BOOL available = controller == _pip && _source.view.window != nil;
+  if (available && self.restoreCall) self.restoreCall();
+  completion(available);
 }
 @end

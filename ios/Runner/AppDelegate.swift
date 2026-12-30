@@ -22,6 +22,7 @@ import FirebaseCore
   private var musicRouteObserver: NSObjectProtocol?
   private var nchatClipboardChannel: FlutterMethodChannel?
   private var voiceNoteChannel: FlutterMethodChannel?
+  private var togetherMedia: TogetherMedia?
   private var voiceNoteActive = false
   private var nchatLocation: NChatLocation?
   private let musicNetwork = NWPathMonitor()
@@ -42,6 +43,7 @@ import FirebaseCore
       AppDelegate.continueLaunchScreen(on: controller)
       configureUpdates(on: controller)
       configureVoiceNotes(on: controller)
+      togetherMedia = TogetherMedia(controller: controller)
       nchatLocation = NChatLocation(controller: controller)
       configureChatClipboard(on: controller)
       nchatDeviceChannel = configureNChatDevice(on: controller, monitor: musicNetwork)

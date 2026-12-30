@@ -58,6 +58,8 @@
 		</array>
 		<key>NSFaceIDUsageDescription</key>
 		<string>Unlock Nova and protected chats.</string>
+		<key>NSCameraPortraitEffectEnabled</key>
+		<true/>
 		<key>NSCameraUsageDescription</key>
 		<string>Nova uses the camera for video calls and to capture photos and videos for chat.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
