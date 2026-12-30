@@ -454,7 +454,9 @@ void main() {
       if (call.method == 'getSelection') return applied;
       expect(call.method, 'applyIcon');
       expect(call.arguments, {'id': 'default'});
-      if (++attempts == 2) applied = 'default';
+      attempts++;
+      if (attempts == 2) return 'default'; // The OEM acknowledged but did not retain the change.
+      if (attempts == 3) applied = 'default';
       return applied;
     });
     await _tap(tester, find.text(l.appIconLoadFailed));
@@ -462,15 +464,25 @@ void main() {
       find.descendant(of: find.widgetWithText(FluentTile, label), matching: find.byType(AppRadioIndicator)),
     ).selected;
     expect(selected('Mint'), isTrue);
-    await _tap(tester, find.text(l.appIconDefault));
-    expect(find.text(l.appIconApplyFailed), findsOneWidget);
-    expect(find.text(l.appIconChanged), findsNothing);
-    expect(selected('Mint'), isTrue);
-    await _dismiss(tester);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await _tap(tester, find.text(l.appIconDefault));
+      expect(find.text(l.appIconApplyFailed), findsOneWidget);
+      expect(find.text(l.appIconChanged), findsNothing);
+      expect(selected('Mint'), isTrue);
+      await _dismiss(tester);
+    }
     await _tap(tester, find.text(l.appIconDefault));
     expect(find.text(l.appIconChanged), findsOneWidget);
     expect(selected(l.appIconDefault), isTrue);
     expect(selected('Mint'), isFalse);
+    await _dismiss(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    applied = 'mint';
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(selected('Mint'), isTrue);
+    expect(selected(l.appIconDefault), isFalse);
+    expect(attempts, 3);
   });
 
   testWidgets('support connection fails locally and allows another attempt without entering a room', (tester) async {

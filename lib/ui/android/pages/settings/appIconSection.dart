@@ -48,11 +48,8 @@ class _AppIconSectionState extends State<AppIconSection>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        !_loading &&
-        !_applying &&
-        _loadError == null) {
-      _refreshAccess();
+    if (state == AppLifecycleState.resumed && !_loading && !_applying) {
+      unawaited(_load());
     }
   }
 

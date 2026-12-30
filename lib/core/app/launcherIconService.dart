@@ -65,8 +65,10 @@ class LauncherIconService {
     }
     final applied =
         await _channel.invokeMethod<String>('applyIcon', {'id': id});
-    if (applied != id) throw PlatformException(code: 'icon_change_failed');
-    return applied!;
+    if (applied != id || await selection() != id) {
+      throw PlatformException(code: 'icon_change_failed');
+    }
+    return id;
   }
 
   void _requireAndroid() {
