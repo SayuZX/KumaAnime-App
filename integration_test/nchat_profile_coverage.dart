@@ -229,22 +229,22 @@ Future<_Data> _coverage(_Data command) async {
       await lock.save(_uid, const LockPolicy());
       return {'separate': separate, 'protected': await DeviceProtection.isProtected(_uid)};
     case 'icon':
-      final icons = LauncherIconService.instance;
-      final active = await icons.canCustomize();
+      const icons = LauncherIconService();
+      final active = (await const IconEntitlementService().refresh()).active;
       if (command['apply'] case final String name) {
         if (!active && name != 'default') {
           try {
-            await icons.apply(name);
+            await icons.apply(name, _uid);
             throw StateError('premium access bypassed');
           } on PlatformException catch (error) {
             if (error.code != 'subscription_required') rethrow;
           }
         } else {
-          await _draw(const Scaffold(body: SafeArea(child: SingleChildScrollView(child: AppIconSection()))));
-          await _visible(find.byWidgetPredicate((widget) => widget is AppHelperText &&
-              widget.text == (active ? loc.appIconSubscriberActive : loc.appIconSubscriberOnly)));
-          await _tap(find.text(name == 'default' ? loc.appIconDefault : 'Mint'));
-          await _visible(find.text(loc.appIconChanged));
+          await _draw(const AppIconSettingsPage());
+          await _visible(find.text(active ? loc.appIconSubscriberActive : loc.appIconSubscriberOnly));
+          await _tap(find.byKey(ValueKey('app-icon-$name')));
+          await _tap(find.byKey(const ValueKey('apply-icon')));
+          await _visible(find.textContaining(loc.appIconChanged));
           AppNotification.dismiss();
         }
       }

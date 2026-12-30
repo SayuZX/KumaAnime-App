@@ -141,10 +141,13 @@ async function verifyProfiles(context, phone, tablet, room) {
   const sticker = await owner('sticker',{bytes:webm});
   assert.ok(sticker.width===96 && sticker.paused && sticker.playing);
   console.log('Android WEBM playback paused and resumed through the animation preference');
-  const denied = await visitor('icon',{apply:'mint'});
+  const denied = await visitor('icon',{apply:'nova_premium_jade'});
   assert.ok(!denied.active && denied.selection==='default');
-  const icon = await owner('icon',{apply:'mint'});
-  assert.ok(icon.active && icon.selection==='mint');
+  for (const theme of ['onyx','sakura','aurora','glacier','jade']) {
+    const id = `nova_premium_${theme}`;
+    const icon = await owner('icon',{apply:id});
+    assert.ok(icon.active && icon.selection===id);
+  }
   const lock = await owner('lock');
   assert.ok(lock.hidden && lock.locked);
 }
@@ -152,7 +155,7 @@ async function verifyProfiles(context, phone, tablet, room) {
 async function verifyUnlock({guard,adb,until},phone) {
   const serial = phone.serial;
   const user = await guard(serial);
-  assert.equal((await check(phone,'icon')).selection,'mint');
+  assert.equal((await check(phone,'icon')).selection,'nova_premium_jade');
   assert.equal((await check(phone,'icon',{apply:'default'})).selection,'default');
   console.log('Launcher alias: unpaid account denied; existing member applied, restarted and reset');
   const restored = await check(phone,'restoredLock');
