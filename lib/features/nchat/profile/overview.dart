@@ -9,7 +9,7 @@ import 'package:kumaanime/core/social/rankSystem.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
-import 'package:kumaanime/core/social/xpService.dart';
+import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/badges/badge_chip.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
@@ -162,8 +162,11 @@ class ProfileOverview extends StatelessWidget {
           ProfileBio(text: profile.bio),
         ],
         ProfileSocialLinks(profile: profile),
-        if (document['xp'] is num || document['level'] is num)
-          _LevelProgress(document: document),
+        if (repo.current && SocialService.instance.memberUid == repo.viewer && repo.viewer != null)
+          ProfileProgress(
+            owner: repo.viewer!, uid: repo.uid, name: profile.resolvedName,
+            revision: document['socialRevision'], onRank: onRank,
+          ),
         if (showFavorites)
           ProfileFavorites(repo: repo, revision: document['socialRevision']),
         ProfileActivity(document: document),
@@ -215,19 +218,6 @@ class ProfileOverview extends StatelessWidget {
             style: context.appColors.typography.bodySub,
           ),
         ],
-        if (onRank != null)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                minimumSize: const Size.square(AppSpacing.touchTarget),
-                padding: EdgeInsets.zero,
-              ),
-              icon: const AppIcon(AppIcons.star, size: AppIconSize.sm),
-              label: Text(loc.accountRankEntry),
-              onPressed: onRank,
-            ),
-          ),
         if (created != null || joined != null) ...[
           FluentOverline(loc.profileMemberSince, padding: _sectionInsets),
           Wrap(
@@ -308,48 +298,6 @@ class ProfileOverview extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _LevelProgress extends StatelessWidget {
-  const _LevelProgress({required this.document});
-  final ProfileData document;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    final type = context.appColors.typography;
-    final service = XpService.instance;
-    final xp = UserRead.integer(document, 'xp', -1);
-    if (xp < 0 && document['level'] is! num) return const SizedBox.shrink();
-    final level = xp >= 0
-        ? service.calculateLevel(xp)
-        : UserRead.integer(document, 'level');
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: AppSpacing.sm,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(loc.ncLevel(level), style: type.bodyStrong),
-              if (xp >= 0)
-                Text(
-                  loc.ncXpProgress(xp, service.getXpForLevel(level + 1)),
-                  style: type.caption,
-                ),
-            ],
-          ),
-          if (xp >= 0) ...[
-            const SizedBox(height: AppSpacing.sm),
-            FluentProgressBar(value: service.getLevelProgress(xp), height: 6),
-          ],
-        ],
-      ),
     );
   }
 }

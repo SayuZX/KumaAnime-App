@@ -212,6 +212,8 @@ void main() {
         'weights': {'xp': 2, 'quests': 9, 'world': 0},
         'personal': {
           'position': 34,
+          'rank': 4,
+          'clanTag': 'LUNA',
           'value': 381,
           'name': 'Kirana Putri',
           'movement': -1,
@@ -222,6 +224,8 @@ void main() {
               'id': 'name$i',
               'name': ['Kirana', 'Ari', 'Sora', 'Cahaya Senja Nusantara'][i],
               'position': i + 1,
+              'rank': 8 - i,
+              'clanTag': ['NOVA', 'SKY', 'LUNA', 'LUNA'][i],
               'value': 1250 - 10 * i,
               'movement': i - 1,
             },
@@ -243,7 +247,7 @@ void main() {
                 onOpen: (row) => opened.add(row.id),
               ),
             const SizedBox(height: 8),
-            RankLine(
+            NovaLeaderboardTile(
               entry: page.rows.last,
               digits: digits,
               onOpen: () => opened.add(page.rows.last.id),

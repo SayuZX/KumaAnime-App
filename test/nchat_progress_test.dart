@@ -78,6 +78,24 @@ void main() {
     expect(first.canAppend(page('changed', 5000)), isFalse);
     expect(first.canAppend(page('original', 9000)), isFalse);
   });
+  test(
+    'private leaderboard avatars suppress stale decoration and frame fields',
+    () {
+      final row = RankEntry({
+        'id': 'hidden',
+        'name': 'Rin',
+        'position': 2,
+        'value': 13,
+        'avatarVisible': false,
+        'avatar': 'private-photo',
+        'frame': 'ember',
+        'decoration': 'glow',
+      });
+      expect(row.avatarVisible, isFalse);
+      expect([row.avatar, row.frame, row.decoration], everyElement(isEmpty));
+    },
+  );
+
   test('server position and movement survive search and pagination, with hidden avatar kept hidden', () {
     final board = RankPage({
       'now': 1000,
@@ -86,6 +104,8 @@ void main() {
       'rows': [
         {
           'id': 'rai',
+          'rank': 5,
+          'decoration': 'golden',
           'name': 'Rai',
           'position': 42,
           'movement': null,
@@ -98,6 +118,8 @@ void main() {
     expect(board.rows.single.position, 42);
     expect(board.rows.single.movement, isNull);
     expect(board.rows.single.avatar, isEmpty);
+    expect(board.rows.single.rank?.title, 'Master');
+    expect(board.rows.single.decoration, 'golden');
     expect(board.personal?.position, 510);
     expect(board.personal?.movement, -7);
     expect(

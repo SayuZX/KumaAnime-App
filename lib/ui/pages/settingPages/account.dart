@@ -1,5 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/core/social/rankSystem.dart';
+import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/settings/widgets/avatar_decoration_tile.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -69,7 +69,8 @@ class _AccountSettingState extends State<AccountSetting> {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     const AppSurface(child: AvatarDecorationTile()),
-                    _rankSection(),
+                    if (social.memberUid case final owner?)
+                      ProfileProgress(owner: owner, uid: owner, name: social.nickname),
                   ],
                 );
               },
@@ -93,132 +94,5 @@ class _AccountSettingState extends State<AccountSetting> {
       backgroundColor: context.appColors.background,
       body: decorated,
     );
-  }
-
-  Widget _rankSection() {
-    final loc = AppLocalizations.of(context);
-    final social = SocialService.instance;
-    if (!social.isReady || social.accountCreatedAt == null)
-      return const SizedBox.shrink();
-
-    final ageDays = social.accountAgeDays;
-    final episodes = social.episodesWatched;
-
-    final timeRank = RankSystem.current(RankSystem.timeRanks, ageDays);
-    final timeNext = RankSystem.next(RankSystem.timeRanks, ageDays);
-    final activityRank = RankSystem.current(RankSystem.activityRanks, episodes);
-    final activityNext = RankSystem.next(RankSystem.activityRanks, episodes);
-    final achieved = RankSystem.timeRankAchievedOn(
-      social.accountCreatedAt!,
-      ageDays,
-    );
-    final badges = RankSystem.earnedBadges(
-      ageDays: ageDays,
-      granted: social.grantedBadges,
-    )..addAll(social.subscriptionBadgeIds.map(RankSystem.subscriptionBadge));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FluentOverline(
-          loc.accountRankTitle,
-          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-        ),
-        _rankTile(
-          emoji: timeRank.emoji,
-          title: timeRank.name,
-          subtitle: loc.accountRankAchievedOn(_formatDate(achieved, loc)),
-          progress: RankSystem.progress(RankSystem.timeRanks, ageDays),
-          footer: timeNext != null
-              ? loc.accountRankTimeNext(
-                  timeNext.emoji,
-                  timeNext.name,
-                  timeNext.threshold - ageDays,
-                )
-              : loc.accountRankTimeMax,
-        ),
-        const SizedBox(height: 14),
-        _rankTile(
-          emoji: activityRank.emoji,
-          title: activityRank.name,
-          subtitle: loc.accountEpisodesWatched(episodes),
-          progress: RankSystem.progress(RankSystem.activityRanks, episodes),
-          footer: activityNext != null
-              ? loc.accountRankActivityNext(
-                  activityNext.emoji,
-                  activityNext.name,
-                  activityNext.threshold - episodes,
-                )
-              : loc.accountRankActivityMax,
-        ),
-        if (badges.isNotEmpty) ...[
-          FluentOverline(
-            loc.accountBadge,
-            padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-          ),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final badge in badges)
-                FluentPill(label: '${badge.emoji} ${badge.label(loc)}'),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _rankTile({
-    required String emoji,
-    required String title,
-    required String subtitle,
-    required double progress,
-    required String footer,
-  }) {
-    return AppSurface(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(emoji, style: AppTypography.title),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: AppTypography.subtitle),
-                    Text(subtitle, style: AppTypography.caption),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          FluentProgressBar(value: progress, height: 6),
-          const SizedBox(height: AppSpacing.sm),
-          Text(footer, style: AppTypography.caption),
-        ],
-      ),
-    );
-  }
-
-  String _formatDate(DateTime date, AppLocalizations loc) {
-    final months = [
-      loc.accountMonthJan,
-      loc.accountMonthFeb,
-      loc.accountMonthMar,
-      loc.accountMonthApr,
-      loc.accountMonthMay,
-      loc.accountMonthJun,
-      loc.accountMonthJul,
-      loc.accountMonthAug,
-      loc.accountMonthSep,
-      loc.accountMonthOct,
-      loc.accountMonthNov,
-      loc.accountMonthDec,
-    ];
-    return "${date.day} ${months[date.month - 1]} ${date.year}";
   }
 }

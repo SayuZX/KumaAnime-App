@@ -3,6 +3,8 @@ import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaRankCard;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/progression/art/emblem.dart';
+import 'package:kumaanime/features/progression/progress_state.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,9 +57,10 @@ class _Portrait extends StatelessWidget {
     final settings = NChatSettings.instance;
     final reduced = settings.flag('dataSaver') || settings.flag('lowBandwidth');
     return FluentAvatar(
-      userId: user && !reduced ? entry.id : null,
+      userId: user && entry.avatarVisible && !reduced ? entry.id : null,
       draftPhoto: true,
       frameId: reduced ? '' : entry.frame,
+      decorationId: reduced ? '' : entry.decoration,
       avatar: reduced ? '' : entry.avatar,
       name: entry.name,
       size: size,
@@ -70,12 +73,14 @@ class RankPodium extends StatelessWidget {
   const RankPodium({
     super.key,
     required this.items,
+    this.season = '',
     required this.digits,
     required this.onOpen,
     required this.user,
   });
   final bool user;
   final List<RankEntry> items;
+  final String season;
   final NumberFormat digits;
   final ValueChanged<RankEntry> onOpen;
 
@@ -85,7 +90,13 @@ class RankPodium extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     return RepaintBoundary(
       child: NovaRankCard(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+        seasonal: false,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.sm,
+          0,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -95,11 +106,12 @@ class RankPodium extends StatelessWidget {
                   child: Builder(
                     builder: (context) {
                       final item = items[index];
-                      final color = [
-                        colors.warning,
-                        colors.accent,
-                        colors.textSub,
+                      final alloy = const [
+                        NovaRank.gold,
+                        NovaRank.silver,
+                        NovaRank.bronze,
                       ][index];
+                      final color = ProgressArt.rankTint(alloy);
                       final first = index == 0;
                       return Semantics(
                         button: true,
@@ -114,18 +126,32 @@ class RankPodium extends StatelessWidget {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (first)
-                                  AppIcon(
-                                    AppIcons.crown,
-                                    color: color,
-                                    size: AppIconSize.xl,
-                                  ),
-                                const SizedBox(height: AppSpacing.xs),
-                                _Portrait(
-                                  item,
-                                  user: user,
-                                  size: first ? 56 : 44,
-                                  ring: color,
+                                Stack(
+                                  alignment: Alignment.bottomCenter,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: AppSpacing.lg,
+                                      ),
+                                      child: _Portrait(
+                                        item,
+                                        user: user,
+                                        size: first
+                                            ? ProgressArt.profile
+                                            : ProgressArt.tile,
+                                        ring: color,
+                                      ),
+                                    ),
+                                    if (item.rank case final rank?)
+                                      NovaRankEmblem(
+                                        rank: rank,
+                                        size: first
+                                            ? AppSpacing.touchTarget
+                                            : ProgressArt.badge,
+                                        season: season,
+                                        animate: first,
+                                      ),
+                                  ],
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
                                 Text(
@@ -138,8 +164,15 @@ class RankPodium extends StatelessWidget {
                                 Text(
                                   digits.format(item.value),
                                   textAlign: TextAlign.center,
-                                  style: colors.typography.body,
+                                  style: colors.typography.bodyStrong,
                                 ),
+                                if (item.clanTag.isNotEmpty)
+                                  Text(
+                                    '[${item.clanTag}]',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: colors.typography.caption,
+                                  ),
                                 _Movement(item.movement, digits),
                                 const SizedBox(height: AppSpacing.sm),
                                 Container(
@@ -147,7 +180,11 @@ class RankPodium extends StatelessWidget {
                                   alignment: Alignment.topCenter,
                                   padding: EdgeInsets.only(
                                     top: AppSpacing.sm,
-                                    bottom: [28.0, 16.0, 8.0][index],
+                                    bottom: const [
+                                      AppSpacing.largeGap,
+                                      AppSpacing.lg,
+                                      AppSpacing.sm,
+                                    ][index],
                                   ),
                                   decoration: BoxDecoration(
                                     borderRadius: const BorderRadius.vertical(
@@ -157,8 +194,9 @@ class RankPodium extends StatelessWidget {
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
                                       colors: [
-                                        color.withValues(alpha: .26),
-                                        color.withValues(alpha: .06),
+                                        color.withValues(alpha: .53),
+                                        color.withValues(alpha: .22),
+                                        color.withValues(alpha: .05),
                                       ],
                                     ),
                                   ),
@@ -182,104 +220,117 @@ class RankPodium extends StatelessWidget {
   }
 }
 
-class RankLine extends StatelessWidget {
-  const RankLine({
+class NovaLeaderboardTile extends StatelessWidget {
+  const NovaLeaderboardTile({
     super.key,
     required this.entry,
     required this.digits,
     required this.onOpen,
     required this.user,
+    this.season = '',
   });
   final RankEntry entry;
   final NumberFormat digits;
   final VoidCallback onOpen;
   final bool user;
+  final String season;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final type = colors.typography;
     final loc = AppLocalizations.of(context);
     final stacked =
         MediaQuery.textScalerOf(context).scale(16) > 22 ||
         MediaQuery.sizeOf(context).width < 350;
-    final score = Text(
-      digits.format(entry.value),
-      style: colors.typography.bodyStrong,
+    final score = Text(digits.format(entry.value), style: type.bodyStrong);
+    final place = Text(
+      '#${digits.format(entry.position)}',
+      style: type.bodyStrong,
     );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: NovaRankCard(
-        onTap: onOpen,
-        seasonal: false,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        color: entry.mine
-            ? Color.alphaBlend(colors.accentSoft, colors.layer)
-            : null,
-        child: Row(
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 60),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '#${digits.format(entry.position)}',
-                    style: colors.typography.bodyStrong,
-                  ),
-                  _Movement(entry.movement, digits),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            if (!stacked) ...[
-              _Portrait(entry, user: user),
-              const SizedBox(width: AppSpacing.sm),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: AppSpacing.xs,
-                    runSpacing: AppSpacing.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(entry.name, style: colors.typography.bodyStrong),
-                      if (entry.verified) const NChatVerifiedBadge(),
-                      if (entry.mine && user) FluentPill(label: loc.rankingYou),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: AppSpacing.xs,
-                    runSpacing: AppSpacing.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (entry.handle.isNotEmpty)
-                        Text(
-                          user ? '@${entry.handle}' : entry.handle,
-                          style: colors.typography.caption,
-                        ),
-                      if (NChatRoleBadge.hasBadge(entry.role))
-                        NChatRoleBadge(role: entry.role),
-                      if (entry.level > 0) NChatLevelBadge(level: entry.level),
-                      if (entry.clanTag.isNotEmpty)
-                        NChatClanTag(tag: entry.clanTag),
-                      if (entry.badge.isNotEmpty)
-                        FluentPill(label: entry.badge),
-                    ],
-                  ),
-                  if (stacked) score,
-                ],
-              ),
-            ),
-            if (!stacked) ...[
-              const SizedBox(width: AppSpacing.sm),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 92),
-                child: score,
-              ),
-            ],
+            Text(entry.name, style: type.bodyStrong),
+            if (entry.verified) const NChatVerifiedBadge(),
+            if (entry.mine && user) Text(loc.rankingYou, style: type.caption),
           ],
+        ),
+        Wrap(
+          spacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (entry.rank case final rank?) ...[
+              NovaRankEmblem(
+                rank: rank,
+                size: ProgressArt.micro,
+                season: season,
+              ),
+              Text(rank.title, style: type.caption),
+            ],
+            if (entry.clanTag.isNotEmpty)
+              Text('[${entry.clanTag}]', style: type.caption),
+            if (entry.level > 0)
+              Text(loc.ncLevel(entry.level), style: type.caption),
+            if (entry.handle.isNotEmpty)
+              Text(
+                user ? '@${entry.handle}' : entry.handle,
+                style: type.caption,
+              ),
+            if (NChatRoleBadge.hasBadge(entry.role))
+              NChatRoleBadge(role: entry.role),
+            if (entry.badge.isNotEmpty) Text(entry.badge, style: type.caption),
+          ],
+        ),
+        if (stacked)
+          Wrap(
+            spacing: AppSpacing.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [place, score, _Movement(entry.movement, digits)],
+          ),
+      ],
+    );
+    return Material(
+      color: entry.mine ? colors.accentSoft : colors.layer,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              if (!stacked) ...[
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppSpacing.touchTarget,
+                  ),
+                  child: place,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+              ],
+              _Portrait(entry, user: user),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: label),
+              if (!stacked) ...[
+                const SizedBox(width: AppSpacing.sm),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppSpacing.touchTarget * 2,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [score, _Movement(entry.movement, digits)],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -333,7 +384,16 @@ class RankScoring extends StatelessWidget {
 }
 
 class PersonalRank extends StatelessWidget {
-  const PersonalRank({super.key, required this.page, required this.digits});
+  const PersonalRank({
+    super.key,
+    required this.page,
+    required this.digits,
+    this.season = '',
+    this.user = true,
+    this.compact = false,
+  });
+  final String season;
+  final bool user, compact;
   final RankPage page;
   final NumberFormat digits;
 
@@ -349,30 +409,37 @@ class PersonalRank extends StatelessWidget {
       children: [
         Text(loc.novaRankPersonal, style: colors.typography.caption),
         if (me != null) ...[
+          if (!compact) _Portrait(me, user: user, size: ProgressArt.badge),
+          if (me.rank case final rank?)
+            NovaRankEmblem(rank: rank, size: ProgressArt.badge, season: season),
           Text(
             '#${digits.format(me.position)}',
             style: colors.typography.subtitle,
           ),
           _Movement(me.movement, digits),
-          Text(
-            me.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: colors.typography.bodyStrong,
-          ),
+          if (!compact && me.clanTag.isNotEmpty)
+            Text('[${me.clanTag}]', style: colors.typography.caption),
+          if (!compact)
+            Text(
+              me.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: colors.typography.bodyStrong,
+            ),
           Text(digits.format(me.value), style: colors.typography.bodyStrong),
         ] else
           Text(loc.novaRankMissing, style: colors.typography.bodyStrong),
-        if (page.region.isNotEmpty)
+        if (!compact && page.region.isNotEmpty)
           FluentPill(label: page.region, icon: AppIcons.globe),
-        Text(
-          loc.novaRankUpdated(
-            DateFormat.yMMMd(loc.localeName)
-                .add_jm()
-                .format(DateTime.fromMillisecondsSinceEpoch(page.clock.now)),
+        if (!compact)
+          Text(
+            loc.novaRankUpdated(
+              DateFormat.yMMMd(loc.localeName)
+                  .add_jm()
+                  .format(DateTime.fromMillisecondsSinceEpoch(page.clock.now)),
+            ),
+            style: colors.typography.caption,
           ),
-          style: colors.typography.caption,
-        ),
       ],
     );
   }
