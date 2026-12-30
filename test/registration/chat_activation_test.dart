@@ -15,7 +15,9 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/l10n/generated/app_localizations_en.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatOnboarding.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidPolicyPage.dart';
+
+import '../nova_capture.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 class _Access extends ChatRegistrationAccess {
@@ -43,7 +45,19 @@ class _Access extends ChatRegistrationAccess {
   @override
   Future<bool> allowed(String owner) async => permission;
   @override
-  Future<bool> accepted() async => data['chatPolicyVersion'] == 2;
+  Future<bool> accept(String owner) async {
+    if (failSave || owner != uid) return false;
+    data['chatPolicyVersion'] = 2;
+    data['nchatSetup'] ??= 'profile';
+    return true;
+  }
+
+  @override
+  Future<void> activate(String owner) async {
+    await prepare(owner);
+    await advance(owner, RegistrationStage.complete);
+  }
+
   @override
   Future<void> prepare(String owner) async => prepared.add(owner);
   @override
@@ -63,6 +77,8 @@ class _Access extends ChatRegistrationAccess {
 
 void main() {
   final l = AppLocalizationsEn();
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadNovaFonts);
   late _Access gate;
   setUp(() {
     currentUserSettings = SettingsModal.fromMap({'reduceMotion': true});
@@ -108,20 +124,21 @@ void main() {
 
   test('a handle alone is not completion and incomplete markers override accepted legacy policies', () async {
     Future<ChatDestination> state() =>
-        gate.evaluate('member-a', welcomed: true, active: () => true);
-    expect((await state()).entry, ChatEntry.policy);
+        gate.evaluate('member-a', active: () => true);
+    expect((await state()).entry, ChatEntry.welcome);
     gate.data['chatPolicyVersion'] = 2;
     for (final step in RegistrationStage.values) {
       gate.data['nchatSetup'] = step.name;
       if (step == RegistrationStage.linking) {
         expect((await state()).entry, ChatEntry.linking);
-      } else if (step == RegistrationStage.complete) {
+      } else if (step == RegistrationStage.complete ||
+          step == RegistrationStage.profile) {
         expect((await state()).entry, ChatEntry.ready);
       } else {
         expect(await state(), (entry: ChatEntry.onboarding, stage: step));
       }
     }
-    expect(gate.completed, ['member-a']);
+    expect(gate.completed, ['member-a', 'member-a']);
     gate.data.remove('nchatSetup');
     gate.permission = false;
     expect((await state()).entry, ChatEntry.locked);
@@ -132,39 +149,45 @@ void main() {
       entry: ChatEntry.onboarding,
       stage: RegistrationStage.profile,
     ));
-    expect(gate.commits, [RegistrationStage.profile]);
+    expect(gate.commits, [
+      RegistrationStage.complete,
+      RegistrationStage.profile,
+    ]);
     gate.data['username'] = 'ayu_new';
-    expect((await state()).entry, ChatEntry.onboarding);
+    expect((await state()).entry, ChatEntry.ready);
   });
 
   testWidgets(
-    'Nova members activate the same identity without a new login and reach the policy gate',
+    'Nova members explicitly agree once inline, recover a failed write and enter their inbox',
     (tester) async {
       await show(tester);
       expect(find.byType(NChatWelcome), findsOneWidget);
       expect(find.text(l.nrExisting), findsNothing);
-      await tap(tester, l.nrWelcomeBack('Ayu'));
-      expect(find.byType(AndroidPolicyPage), findsOneWidget);
-      tester.view.physicalSize = const Size(320, 640);
-      await tester.pumpAndSettle();
-      final agreement = find.byType(CheckboxListTile);
-      expect(find.text(l.chatpScrollHint), findsOneWidget);
-      expect(tester.widget<CheckboxListTile>(agreement).onChanged, isNull);
-      await tester.scrollUntilVisible(
-        find.text(l.chatpEnd),
-        300,
-        scrollable: find.descendant(
-          of: find.byType(AndroidPolicyPage),
-          matching: find.byType(Scrollable),
-        ),
+      expect(find.text(l.aiPrivacy), findsOneWidget);
+      expect(find.text(l.aiTerms), findsOneWidget);
+      expect(find.text(l.chatpTitle), findsOneWidget);
+      expect(
+        tester
+            .widget<NChatRegistrationButton>(
+              find.byType(NChatRegistrationButton),
+            )
+            .onPressed,
+        isNull,
       );
+      await captureNova(tester, 'activation-consent');
+      await tester.tap(find.byType(CheckboxListTile));
       await tester.pumpAndSettle();
-      expect(find.text(l.chatpScrollHint), findsNothing);
-      await tester.tap(agreement);
-      await tester.pumpAndSettle();
-      expect(tester.widget<CheckboxListTile>(agreement).value, isTrue);
+      gate.failSave = true;
+      await tap(tester, l.nrWelcomeBack('Ayu'));
+      expect(find.text(l.chatpAcceptFailed), findsOneWidget);
       expect(gate.completed, isEmpty);
+      gate.failSave = false;
+      await tap(tester, l.nrWelcomeBack('Ayu'));
       expect(gate.uid, 'member-a');
+      expect(gate.completed, ['member-a']);
+      expect(gate.commits, [RegistrationStage.complete]);
+      expect(find.byType(InboxScreen), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
     },
   );
 

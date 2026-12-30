@@ -252,6 +252,15 @@ async function profileWrite(ctx, write) {
     }
     delete data.removeProfileConnections;
   }
+  if (Object.hasOwn(data, 'activateChat')) {
+    allow(ctx.registered && canChat(before) && before.anonymous === false && before.chatPolicyVersion === 2 &&
+      handleOf(before) && ['profile', 'complete'].includes(before.nchatSetup) && ctx.writes.size === 1 &&
+      exact(data, ['activateChat', 'nchatSetup']) && data.activateChat === true && data.nchatSetup === 'complete');
+    await require('./nchat-settings.cjs').ensureActivationPrivacy(ctx, before);
+    delete data.activateChat;
+    data.updatedAt = FieldValue.serverTimestamp();
+    return;
+  }
   if (Object.hasOwn(data, 'profileSelections')) {
     allow(!creating && !upgrading && ctx.registered);
     await require('./social-profile.cjs').applySelections(ctx, data.profileSelections);

@@ -16,7 +16,6 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidArchivedChatsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatOnboarding.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidPolicyPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatActivity.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatInbox.dart';
@@ -34,11 +33,9 @@ class AndroidMessagesPage extends StatefulWidget {
     super.key,
     this.workspaceBuilder,
     this.onBack,
-    this.justLinked = false,
     this.access = const ChatRegistrationAccess(),
   });
   final ChatRegistrationAccess access;
-  final bool justLinked;
 
   final Widget Function(BuildContext context, String uid)? workspaceBuilder;
   final VoidCallback? onBack;
@@ -58,7 +55,9 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
   bool _finishing = false;
   bool _wasVisible = false;
   final _heroTag = Object();
-  late bool _welcomed = widget.justLinked;
+  bool _agreed = false;
+  bool _savingConsent = false;
+  bool _consentFailed = false;
   RegistrationStage _stage = RegistrationStage.profile;
   StreamSubscription<String>? _registrationSub;
   @override
@@ -75,6 +74,7 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
             _authedUid != uid ||
             _openingSession ||
             _finishing ||
+            _state == ChatEntry.checking ||
             _state == ChatEntry.ready)
           return;
         _evaluate();
@@ -94,8 +94,7 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
         !_openingSession &&
         !_finishing &&
         (_state == ChatEntry.linking ||
-            _state == ChatEntry.welcome ||
-            _state == ChatEntry.policy)) {
+            _state == ChatEntry.welcome && !_savingConsent)) {
       _evaluate();
     }
     _wasVisible = visible;
@@ -111,7 +110,7 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
   void _onAuthChanged(String? uid) {
     if (!mounted || uid == _authedUid) return;
     _authedUid = uid;
-    _welcomed = false;
+    _agreed = _savingConsent = _consentFailed = false;
     _finishing = false;
     _evaluation++;
     widget.access.reset();
@@ -136,7 +135,6 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
     try {
       final destination = await widget.access.evaluate(
         uid,
-        welcomed: _welcomed,
         active: current,
       );
       if (!current()) return;
@@ -189,10 +187,28 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
     final uid = widget.access.uid;
     if (uid == null && _authedUid == null && _state == ChatEntry.guest) return;
     _authedUid = uid;
-    _welcomed = true;
     setState(() => _state = ChatEntry.checking);
     widget.access.reset();
     await _evaluate();
+  }
+
+  Future<void> _activate() async {
+    final owner = _authedUid;
+    if (owner == null || !_agreed || _savingConsent) return;
+    setState(() {
+      _savingConsent = true;
+      _consentFailed = false;
+    });
+    final accepted = await widget.access.accept(owner).timeout(
+      const Duration(seconds: 30), onTimeout: () => false,
+    );
+    if (!mounted || owner != _authedUid) return;
+    setState(() {
+      _savingConsent = false;
+      _consentFailed = !accepted;
+      if (accepted) _state = ChatEntry.checking;
+    });
+    if (accepted) await _evaluate();
   }
 
   Future<void> _openSupport() async {
@@ -255,8 +271,7 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
         _state == ChatEntry.guest ||
         _state == ChatEntry.welcome ||
         _state == ChatEntry.linking ||
-        _state == ChatEntry.onboarding ||
-        _state == ChatEntry.policy) {
+        _state == ChatEntry.onboarding) {
       return page;
     }
     return Scaffold(
@@ -296,11 +311,21 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
       case ChatEntry.welcome:
         return NChatWelcome(
           accountName: widget.access.profile.resolvedName,
-          onBack: _leave,
-          onStart: () {
-            _welcomed = true;
-            setState(() => _state = ChatEntry.policy);
-          },
+          onBack: _savingConsent ? null : _leave,
+          loading: _savingConsent,
+          onStart: _agreed ? _activate : null,
+          acceptance: Column(
+            children: [
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _agreed,
+                onChanged: _savingConsent ? null : (value) => setState(() => _agreed = value == true),
+                title: Text(loc.chatpAgree, style: context.appColors.typography.body),
+              ),
+              if (_consentFailed) NChatRegistrationError(loc.chatpAcceptFailed),
+            ],
+          ),
         );
       case ChatEntry.linking:
         return NChatOnboardingScaffold(
@@ -333,16 +358,20 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
             ],
           ),
         );
-      case ChatEntry.policy:
-        return AndroidPolicyPage(onAccepted: _evaluate, onBack: _leave);
       case ChatEntry.onboarding:
         return AndroidNChatOnboarding(
           key: ValueKey((_authedUid, _stage)),
           uid: _authedUid!,
           initial: _stage,
           advance: (uid, stage) async {
-            if (stage == RegistrationStage.complete) _finishing = true;
+            final newProfile = _stage == RegistrationStage.profile && stage == RegistrationStage.privacy;
+            if (stage == RegistrationStage.complete || newProfile) _finishing = true;
             try {
+              if (newProfile) {
+                await widget.access.activate(uid);
+                if (mounted && uid == _authedUid) await _evaluate();
+                return;
+              }
               await widget.access.advance(uid, stage);
             } on Exception {
               _finishing = false;

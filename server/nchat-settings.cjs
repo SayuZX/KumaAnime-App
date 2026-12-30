@@ -144,12 +144,28 @@ async function initializePrivacy(ctx, data, before) {
   ctx.initialPrivacy = {path, values: registrationPrivacyDefaults};
   ctx.chatPrefs = {...prefs, showOnline: false, showLastSeen: false, sendReadReceipts: false};
 }
+// A pre-NChat Nova account can have a partial settings revision. Preserve every
+// explicit choice and exception while supplying the missing private defaults.
+async function ensureActivationPrivacy(ctx, profile) {
+  const path = `users/${ctx.uid}/nchatSettings/account`;
+  const saved = await ctx.data(path);
+  if (saved) {
+    allow(saved.version === 1 && integer(saved.revision, 1, Number.MAX_SAFE_INTEGER - 1) && map(saved.values));
+    if (registrationKeys.every(key => check(key, saved.values[key]))) return;
+    allow(registrationKeys.every(key => !(key in saved.values) || check(key, saved.values[key])));
+  }
+  const values = {...registrationPrivacyDefaults, ...saved?.values};
+  ctx.initialPrivacy = {path, values, revision: (saved?.revision ?? 0) + 1};
+  ctx.chatPrefs = {...profile.nchatPrefs, showOnline: values.showOnline,
+    showLastSeen: values.showLastSeen, sendReadReceipts: values.sendReadReceipts};
+}
 function projectSettings(ctx){
   // Do not leave an already-open board showing a photograph until the next quest rollup.
   if(ctx.rankVisibilityChanged)ctx.tx.set(ctx.db.doc('nchat_meta/rank_user'),{updatedAt:FieldValue.serverTimestamp()});
   if (ctx.initialPrivacy) {
-    const {path, values} = ctx.initialPrivacy;
-    ctx.tx.create(ctx.db.doc(path), {version: 1, revision: 1, values});
+    const {path, values, revision = 1} = ctx.initialPrivacy;
+    if (revision === 1) ctx.tx.create(ctx.db.doc(path), {version: 1, revision, values});
+    else ctx.tx.update(ctx.db.doc(path), {revision, values});
   }
   if(ctx.socialChanged || ctx.chatPrefs)ctx.tx.update(ctx.db.doc(`users/${ctx.uid}`),{
     ...(ctx.socialChanged && {socialRevision:FieldValue.serverTimestamp()}),
@@ -160,4 +176,4 @@ function projectSettings(ctx){
     else ctx.tx.delete(ctx.db.doc(path));
   }
 }
-module.exports={settingsWrite,projectSettings,initializePrivacy,assertSetupPrivacy,registrationPrivacyDefaults};
+module.exports={settingsWrite,projectSettings,initializePrivacy,assertSetupPrivacy,ensureActivationPrivacy,registrationPrivacyDefaults};

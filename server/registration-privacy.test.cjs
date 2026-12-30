@@ -77,6 +77,29 @@ test('onboarding cannot skip privacy or replace the record while confirming it',
   assert.equal((await settings.get()).get('values.friendPrivacy'), 'nobody');
 });
 
+test('inline activation requires prior acceptance, preserves legacy choices and is safe to retry', async t => {
+  const {db, owner, profile, settings, upgrade} = await fixture(t);
+  await upgrade();
+  const activate = (patch = {}) => commitData(db, owner, {writes: [{op: 'update', path: profile.path,
+    data: {activateChat: true, nchatSetup: 'complete', ...patch}}]});
+  await profile.update({username: 'nova_reader', nchatSetup: 'profile'});
+  await assert.rejects(activate(), {code: 'permission-denied'});
+  await profile.update({chatPolicyVersion: 2, username: ''});
+  await assert.rejects(activate(), {code: 'permission-denied'});
+  await profile.update({username: 'nova_reader'});
+  await assert.rejects(activate({role: 'owner'}), {code: 'permission-denied'});
+  await settings.set({version: 1, revision: 7, values: {avatarPrivacy: 'nobody', neverAllow: ['blocked']}});
+  await activate();
+  await activate();
+  const saved = (await settings.get()).data();
+  assert.equal(saved.revision, 8);
+  assert.deepEqual(saved.values, {...registrationPrivacyDefaults, avatarPrivacy: 'nobody', neverAllow: ['blocked']});
+  assert.equal((await profile.get()).get('nchatSetup'), 'complete');
+  assert.equal((await profile.get()).get('activateChat'), undefined);
+  await profile.update({nchatSetup: 'privacy'});
+  await assert.rejects(activate(), {code: 'permission-denied'});
+});
+
 test('an interrupted upgrade cannot replace an existing privacy revision or exception list', async t => {
   const {settings, upgrade, permitted} = await fixture(t);
   const previous = {version: 1, revision: 12, values: {

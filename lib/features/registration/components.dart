@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/settings/sections/language.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
@@ -374,10 +375,14 @@ class NChatWelcome extends StatelessWidget {
     this.onLogin,
     this.onBack,
     this.accountName,
+    this.acceptance,
+    this.loading = false,
     this.heroTag,
     this.extra,
   });
-  final VoidCallback onStart;
+  final VoidCallback? onStart;
+  final Widget? acceptance;
+  final bool loading;
   final VoidCallback? onLogin, onBack;
   final String? accountName;
   final Object? heroTag;
@@ -391,11 +396,6 @@ class NChatWelcome extends StatelessWidget {
     final compact =
         size.height < 700 ||
         (size.width < 420 && MediaQuery.textScalerOf(context).scale(20) > 26);
-    void policy(String title, String body) => AppBottomSheet.show<void>(
-      context,
-      title: title,
-      child: Text(body, style: context.appColors.typography.body),
-    );
     return NChatOnboardingScaffold(
       step: 1,
       onBack: onBack,
@@ -434,30 +434,33 @@ class NChatWelcome extends StatelessWidget {
               alignment: WrapAlignment.center,
               children: [
                 TextButton(
-                  onPressed: () => policy(
-                    loc.aiTerms,
-                    '${loc.aiTermsBody}\n\n${loc.chatpSec1Body}\n\n${loc.chatpSec3Body}',
-                  ),
+                  onPressed: () => openNovaPolicy(context, 'terms'),
                   child: Text(loc.aiTerms),
                 ),
                 TextButton(
-                  onPressed: () => policy(
-                    loc.aiPrivacy,
-                    '${loc.nrPrivacyNotice}\n\n${loc.chatpSec6Body}\n\n${loc.chatpSec4Body}',
-                  ),
+                  onPressed: () => openNovaPolicy(context, 'privacy'),
                   child: Text(loc.aiPrivacy),
                 ),
+                if (acceptance != null)
+                  TextButton(
+                    onPressed: () => openNovaPolicy(context, 'messages'),
+                    child: Text(loc.chatpTitle),
+                  ),
               ],
             ),
+            if (acceptance != null) acceptance!,
             const SizedBox(height: AppSpacing.sm),
             NChatRegistrationButton(
               label: accountName == null
                   ? loc.nchatGetStarted
                   : loc.nrWelcomeBack(accountName!),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                onStart();
-              },
+              loading: loading,
+              onPressed: onStart == null || loading
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onStart!();
+                    },
             ),
             if (onLogin != null)
               TextButton(onPressed: onLogin, child: Text(loc.nrExisting)),

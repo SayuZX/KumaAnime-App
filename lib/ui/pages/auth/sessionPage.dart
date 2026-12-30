@@ -4,10 +4,7 @@ import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/security/protection.dart';
-import 'package:kumaanime/features/registration/account.dart';
-import 'package:kumaanime/features/registration/components.dart';
-import 'package:kumaanime/features/registration/google_auth.dart';
-import 'package:kumaanime/features/registration/recovery.dart';
+import 'package:kumaanime/features/registration/registration.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatFontScope.dart';
@@ -67,16 +64,43 @@ class _SessionPageState extends State<SessionPage> {
       : _Mode.login;
   String? _error;
   bool _submitting = false;
-  bool _justLinked = false;
   bool _existing = false;
-  bool _activating = false;
+  bool _googleSetup = false;
+  String? _resumeUid;
 
   @override
   void initState() {
     super.initState();
-    if (context.read<AuthProvider?>()?.isLoggedIn == true &&
-        widget.resumeUid == null) {
-      _mode = _Mode.activate;
+    _resumeUid = widget.resumeUid;
+    final auth = context.read<AuthProvider?>();
+    if (auth == null || _resumeUid != null) return;
+    if (auth.isLoggedIn) _mode = _Mode.activate;
+    if (!widget.startRegistration) _restoreRegistration(auth);
+  }
+
+  Future<void> _restoreRegistration(AuthProvider auth) async {
+    if (auth.isRestoring) await auth.initialize();
+    final owner = auth.user?.uid;
+    if (owner == null || !mounted) return;
+    final pending = await const RegistrationCheckpoints().challenge(owner);
+    if (!mounted ||
+        auth.user?.uid != owner ||
+        _submitting ||
+        auth.isBusy ||
+        _identifier.text.isNotEmpty ||
+        _password.text.isNotEmpty ||
+        (_mode != _Mode.login && _mode != _Mode.activate))
+      return;
+    if (pending != null &&
+        (auth.isLoggedIn
+            ? auth.user?.email?.toLowerCase() == pending.email
+            : pending.key != null)) {
+      setState(() {
+        _resumeUid = auth.isLoggedIn ? owner : null;
+        _mode = _Mode.account;
+      });
+    } else if (auth.isLoggedIn && _mode == _Mode.login) {
+      _close(true);
     }
   }
 
@@ -89,7 +113,6 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   void _switch(_Mode target) {
-    if (target == _Mode.account) _activating = true;
     FocusScope.of(context).unfocus();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _password.clear();
@@ -108,12 +131,13 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   void _registered() {
-    if (widget.fromChat) {
-      _close(true);
-    } else {
-      _justLinked = true;
-      _switch(_Mode.activate);
-    }
+    TextInput.finishAutofillContext();
+    _close(true);
+  }
+
+  void _googleProfile() {
+    _googleSetup = true;
+    _switch(_Mode.activate);
   }
 
   String _failure(AppLocalizations loc, String? code) => switch (code) {
@@ -155,11 +179,7 @@ class _SessionPageState extends State<SessionPage> {
         return;
       }
       TextInput.finishAutofillContext();
-      if (_activating && !widget.fromChat) {
-        _switch(_Mode.activate);
-      } else {
-        _close(true);
-      }
+      _close(true);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -179,10 +199,9 @@ class _SessionPageState extends State<SessionPage> {
         child: Scaffold(
           body: NChatLockGate(
             child: NChatFontScope(
-              child: AndroidMessagesPage(
-                justLinked: _justLinked || _activating,
-                onBack: leave,
-              ),
+              child: _googleSetup && auth?.isLoggedIn == true
+                  ? NovaMemberSetup(owner: auth!.user!.uid, onClose: leave)
+                  : AndroidMessagesPage(onBack: leave),
             ),
           ),
         ),
@@ -210,7 +229,9 @@ class _SessionPageState extends State<SessionPage> {
       return RegistrationAccount(
         auth: auth,
         initialEmail: _identifier.text,
-        linkedUid: widget.resumeUid,
+        linkedUid: _resumeUid,
+        fromChat: widget.fromChat,
+        onGoogleProfile: _googleProfile,
         heroTag: widget.heroTag,
         onBack: () {
           if (widget.fromChat || auth.isLoggedIn) {
@@ -332,7 +353,7 @@ class _SessionPageState extends State<SessionPage> {
                             auth: auth,
                             disabled: busy,
                             onSignedIn: (setup) =>
-                                setup ? _registered() : _close(true),
+                                setup ? _googleProfile() : _close(true),
                             onExisting: (email) {
                               _identifier.text = email;
                               _switch(_Mode.login);
