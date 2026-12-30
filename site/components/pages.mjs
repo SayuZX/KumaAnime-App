@@ -1,43 +1,91 @@
-import {contact, home, locale, repository} from './layout.mjs';
+import {readFile} from 'node:fs/promises';
+import {home, icon, locale, repository} from './layout.mjs';
 
-export function pages(lang) {
-  const t = locale(lang);
-  const support = `<a href="${home(lang)}support/">${t('Contact support', 'Hubungi dukungan')}</a>`;
-  return {
-    'privacy/': {
-      title: t('Privacy policy', 'Kebijakan privasi'),
-      description: t('How Nova handles your information on this website and in the app.', 'Cara Nova mengelola informasi di situs dan aplikasi.'),
-      sections: [
-        [t('This website', 'Situs ini'), t('The website does not use advertising cookies, tracking pixels or third-party analytics. Your browser remembers the opening animation for this tab. Messages typed in the demo remain in page memory and disappear on reload.', 'Situs ini tidak menggunakan cookie iklan, piksel pelacakan, atau analitik pihak ketiga. Browser mengingat animasi pembuka selama tab ini aktif. Pesan di demo hanya disimpan di memori halaman dan hilang saat halaman dimuat ulang.')],
-        [t('Requests and downloads', 'Permintaan dan unduhan'), t('Our hosting and delivery providers process connection data such as your IP address and the requested file to deliver pages and updates and protect the service. Links to GitHub or an app store take you to that provider’s service.', 'Penyedia hosting dan jaringan kami memproses data koneksi seperti alamat IP dan file yang diminta untuk mengirim halaman dan pembaruan serta melindungi layanan. Tautan GitHub atau toko aplikasi akan membuka layanan penyedia tersebut.')],
-        [t('On your device', 'Di perangkatmu'), t('Watch progress, music favorites, playlists and the playback queue are stored locally. Other people using this installation may see local music lists, even after you switch accounts. Manage history and downloads in the app.', 'Progres tontonan, favorit musik, playlist, dan antrean pemutaran disimpan secara lokal. Pengguna lain di instalasi yang sama dapat melihat daftar musik lokal meski kamu berganti akun. Kelola riwayat dan unduhan di aplikasi.')],
-        [t('Online features', 'Fitur daring'), t('Signing in, messaging, calls, cloud saves and community features require account and service data. Profile details and messages are shared with the people and groups you select. Authentication and notifications use Firebase. Media sources such as Audius and YouTube receive the searches and playback requests needed for the source you choose.', 'Masuk, chat, panggilan, penyimpanan cloud, dan komunitas memerlukan data akun dan layanan. Detail profil dan pesan dibagikan kepada orang dan grup yang kamu pilih. Autentikasi dan notifikasi menggunakan Firebase. Sumber seperti Audius dan YouTube menerima pencarian dan permintaan pemutaran sesuai sumber pilihanmu.')],
-        [t('Your choices', 'Pilihanmu'), t('Review permissions and connected devices in Settings. We do not sell or rent personal information for advertising. For questions about your account or a data request, contact Raihan Nugroho.', 'Tinjau izin dan perangkat terhubung di Pengaturan. Kami tidak menjual atau menyewakan informasi pribadi untuk iklan. Untuk pertanyaan akun atau permintaan data, hubungi Raihan Nugroho.') + ` ${support}.`],
-      ],
-    },
-    'terms/': {
-      title: t('Terms of service', 'Ketentuan layanan'),
-      description: t('Terms for using Nova, its downloads and community spaces.', 'Ketentuan penggunaan Nova, unduhan, dan ruang komunitas.'),
-      sections: [
-        [t('Using Nova', 'Menggunakan Nova'), t('By installing or using Nova you agree to these terms and the privacy policy. If you disagree, stop using the service and remove the app. Keep your account secure, respect other members and follow each community’s rules.', 'Dengan memasang atau menggunakan Nova, kamu menyetujui ketentuan ini dan kebijakan privasi. Jika tidak setuju, berhenti menggunakan layanan dan hapus aplikasi. Jaga keamanan akun, hormati anggota lain, dan ikuti aturan komunitas.')],
-        [t('Content and ownership', 'Konten dan kepemilikan'), t('Media and trademarks belong to their respective owners. Catalog listings do not grant rights to stream, copy or share a work. Use only material you have permission to access or distribute. Availability depends on the source and region.', 'Media dan merek dagang milik pemegang hak masing-masing. Entri katalog tidak memberikan hak untuk memutar, menyalin, atau membagikan karya. Gunakan hanya materi yang boleh kamu akses atau sebarkan. Ketersediaan bergantung pada sumber dan wilayah.')],
-        [t('Updates and open source', 'Pembaruan dan sumber terbuka'), t('Install updates from official channels. Nova and its open-source components retain their respective licenses. These terms do not restrict rights granted by those licenses.', 'Pasang pembaruan dari kanal resmi. Nova dan komponen sumber terbukanya tunduk pada lisensi masing-masing. Ketentuan ini tidak membatasi hak yang diberikan oleh lisensi tersebut.') + ` <a href="/licenses/NOTICE.txt">${t('Credits and licenses', 'Kredit dan lisensi')}</a>.`],
-        [t('Availability', 'Ketersediaan'), t('Nova is provided as is, without a guarantee of uninterrupted operation or compatibility. Back up important data. To the extent permitted by law, the developer is not liable for loss arising from installation or use.', 'Nova disediakan apa adanya, tanpa jaminan layanan bebas gangguan atau kompatibilitas. Cadangkan data penting. Sepanjang diizinkan hukum, pengembang tidak bertanggung jawab atas kerugian akibat pemasangan atau penggunaan.') + ` ${support}.`],
-      ],
-    },
-    'support/': {
-      title: t('Contact & support', 'Kontak & bantuan'),
-      description: t('Get help with downloads, updates and your Nova account.', 'Dapatkan bantuan untuk unduhan, pembaruan, dan akun Nova.'),
-      sections: [
-        [t('Installation and updates', 'Pemasangan dan pembaruan'), t('Check the architecture and build number in Downloads. Update through the same channel you used to install Nova. For resource packs, open Settings → Update Center.', 'Periksa arsitektur dan nomor build di Unduhan. Perbarui melalui kanal yang sama dengan instalasi Nova. Untuk paket sumber daya, buka Pengaturan → Pusat Pembaruan.') + ` <a href="${home(lang)}#download">${t('Downloads', 'Unduhan')}</a>.`],
-        [t('Private help', 'Bantuan pribadi'), t('Email Raihan Nugroho for account, privacy or content concerns. Include the version and device model, never passwords or verification codes.', 'Kirim email kepada Raihan Nugroho untuk masalah akun, privasi, atau konten. Sertakan versi dan model perangkat, jangan sertakan kata sandi atau kode verifikasi.') + ` <a href="${contact}">${contact.slice(7)}</a>`],
-        [t('Report a bug', 'Laporkan bug'), t('Describe the steps, expected behavior and what happened. Remove personal details from screenshots before posting.', 'Jelaskan langkah, hasil yang diharapkan, dan kejadian sebenarnya. Hapus data pribadi dari tangkapan layar sebelum mengirim laporan.') + ` <a href="${repository}/issues">GitHub Issues</a>.`],
-      ],
-    },
-  };
+const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const slug = /^[a-z][a-z0-9-]*$/;
+const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toISOString().startsWith(value);
+
+// The website source archive also ships the shared Flutter assets.
+export async function readPolicies(lang) {
+  const path = `assets/policies/${lang}.json`;
+  const source = await readFile(new URL(`../../${path}`, import.meta.url), 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  });
+  const catalog = JSON.parse(source);
+  if (catalog.language !== lang || !Number.isSafeInteger(catalog.revision) || catalog.revision < 1) throw new Error(`Invalid feed ${lang}`);
+  for (const [key, doc] of Object.entries(catalog.documents)) {
+    const ids = doc.sections.map(section => section.id);
+    if (!slug.test(key) || !catalog.groups[doc.group] || !doc.history.length || !ids.length ||
+        ids.some(id => !slug.test(id)) || new Set(ids).size !== ids.length) throw new Error(`Invalid policy ${key}`);
+    for (const [index, entry] of doc.history.entries()) {
+      const previous = doc.history[index - 1];
+      if (!Number.isSafeInteger(entry.version) || entry.version < 1 || !validDate(entry.updated) ||
+          entry.effective !== null && !validDate(entry.effective) ||
+          previous && (previous.version <= entry.version || previous.updated < entry.updated)) throw new Error(`Invalid history ${key}`);
+    }
+  }
+  return catalog;
 }
 
-export function article({title, description, sections}) {
+export function pages(catalog) {
+  const {language: lang, groups, documents} = catalog;
+  const t = locale(lang);
+  const base = home(lang);
+  const center = t('Privacy, Safety & Policies', 'Privasi, Keamanan & Kebijakan');
+  const links = Object.entries(documents);
+  const index = Object.entries(groups).map(([group, label]) => `<section>
+    <h2>${escape(label)}</h2>
+    ${links.filter(([, doc]) => doc.group === group).map(([key, doc]) => `
+      <a class="topic" href="${base + key}/"><span>${escape(doc.title)}</span>${icon('next')}</a>`).join('')}
+  </section>`).join('');
+  const description = t('Find the rules for Nova and NChat, manage your data or get help.', 'Cari aturan Nova dan NChat, kelola datamu, atau dapatkan bantuan.');
+  const search = (label, controls) => `<div class="policy-search" hidden>${icon('search')}
+    <input type="search" aria-label="${label}" aria-controls="${controls}" placeholder="${label}">
+    <span role="status" data-empty="${t('No results', 'Tidak ada hasil')}"></span></div>`;
+  const result = {'policies/': {title: center, description, policy: `<div class="wrap policy-center">
+    <h1>${center}</h1><p>${description}</p>${search(t('Search topics', 'Cari topik'), 'topics')}
+    <div id="topics">${index}</div></div>`}};
+  const date = value => `<time datetime="${value}">${new Intl.DateTimeFormat(lang, {dateStyle: 'long', timeZone: 'UTC'}).format(new Date(value))}</time>`;
+  const meta = entry => `<div class="policy-meta"><span>v${entry.version}</span><span>${t('Updated', 'Diperbarui')} ${date(entry.updated)}</span>
+    <span>${t('Effective', 'Mulai berlaku')}: ${entry.effective ? date(entry.effective) : t('Not in effect', 'Belum berlaku')}</span></div>`;
+  const history = t('Change history', 'Riwayat perubahan');
+  const copy = t('Copy section link', 'Salin tautan bagian');
+  const contents = t('Contents', 'Daftar isi');
+  for (const [key, doc] of links) {
+    const current = doc.history[0];
+    const copyIcon = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>';
+    const sections = doc.sections.map(({id, title, body}) => `<section id="${id}" tabindex="-1">
+      <div class="policy-heading"><h2>${escape(title)}</h2><a class="copy-section" href="#${id}" aria-label="${copy}: ${escape(title)}" title="${copy}">${copyIcon}</a></div>
+      ${body.split('\n\n').map(p => `<p>${escape(p)}</p>`).join('')}
+    </section>`).join('');
+    const nav = doc.sections.map(({id, title}) => `<li><a href="#${id}">${escape(title)}</a></li>`).join('');
+    const support = key === 'support' ? `<a href="${repository}/issues">GitHub Issues</a><a href="${base}#download">${t('Downloads', 'Unduhan')}</a>` : `<a href="${base}support/">${t('Contact support', 'Hubungi dukungan')}</a>`;
+    result[`${key}/`] = {title: doc.title, description: doc.summary, draft: !current.effective, policy: `
+      <progress max="1" value="0" aria-label="${t('Reading progress', 'Progres membaca')}"></progress>
+      <div class="policy-layout wrap">
+        <aside aria-label="${contents}">
+          <a class="all-policies" href="${base}policies/">${icon('prev')}${center}</a>
+          ${search(t('Find in document', 'Cari di dokumen'), 'document')}
+          <nav aria-label="${contents}"><h2>${contents}</h2><ol>${nav}</ol></nav>
+          <select aria-label="${contents}" hidden><option value="">${contents}</option>${doc.sections.map(({id, title}) => `<option value="${id}">${escape(title)}</option>`).join('')}</select>
+          <a class="to-top" href="#main">${t('Back to top', 'Kembali ke atas')}</a>
+        </aside>
+        <article id="document">
+          ${!current.effective ? `<strong class="draft">${t('Draft · Legal review required', 'Draf · Perlu tinjauan hukum')}</strong>` : ''}
+          <h1>${escape(doc.title)}</h1><p class="summary">${escape(doc.summary)}</p>${meta(current)}
+          ${sections}
+          <details><summary>${history}</summary>${doc.history.map(change => `${meta(change)}<p>${escape(change.change)}</p>`).join('')}</details>
+          <div class="policy-help">${support}</div>
+        </article>
+        <span class="copy-status" role="status" data-success="${t('Link copied', 'Tautan disalin')}" data-failure="${t('Copy the link from the address bar', 'Salin tautan dari bilah alamat')}"></span>
+      </div>`};
+  }
+  return result;
+}
+
+export function article({title, description, sections, policy}) {
+  if (policy) return policy;
   return `<div class="page-head"><div class="wrap"><h1>${title}</h1><p class="lede">${description}</p></div></div>
     <article class="wrap prose">${sections.map(([heading, body]) => `<h2>${heading}</h2><p>${body}</p>`).join('\n')}</article>`;
 }
