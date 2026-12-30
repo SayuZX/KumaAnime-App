@@ -8,6 +8,7 @@ const {mayAccess} = require('../functions/lib/src/nchat/privacy.js');
 const {allow, valid, exact, fail, integer, uidKey, pick, canChat, session} = require('./nova-access-common.cjs');
 const {unavailable} = require('./nova-access-reads.cjs');
 const {leftSince, revoked} = require('./media/revocation.cjs');
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 // A crashed sender, lost stop request or revoked OS permission must not expose
 // a fix for the rest of an eight-hour share. Each accepted fix renews the lease.
@@ -41,6 +42,7 @@ async function authorize(ctx, row, id, now) {
   for (const user of new Set([sender, uid])) {
     const profile = await get(`users/${user}`);
     allow(canChat(profile) && !profile.deletedAt && !await get(`chats/${room}/bans/${user}`));
+    if (user === sender) allow(!standingBlocks(profile, 'media'));
     if (chat.kind && chat.kind !== 'direct') {
       dependencies?.add(`chats/${room}/activity`);
       allow(!await leftSince(db, tx, row, user));
@@ -140,6 +142,7 @@ function createLocations(db, clock = Date.now) {
         return {stopped: true};
       }
       allow(await ctx.chat() && token.sessionKey && integer(token.auth_time, 1, Number.MAX_SAFE_INTEGER));
+      await ctx.requireFeature('media');
       if (data.action === 'start') return start(ctx, data, ref, row, now);
       allow(row?.sender === uid);
       await authorize(ctx, row, ref.id, now);

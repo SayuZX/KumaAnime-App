@@ -1,4 +1,5 @@
 import {asInt, asMap, asString, Json} from "../core/values";
+import {standingBlocks} from "../nchat/standing";
 
 // Mask before shortening: a closing delimiter can fall outside the push body.
 export function previewText(value: unknown): string {
@@ -33,9 +34,11 @@ export function notificationPolicy(account: Json, room: Json, legacy: Json | und
     values.chatPreview !== false && account.hidePreview !== true && values.hidePreview !== true &&
     values.appLock !== true && values.chatLock !== true;
   function allows(kind: string, event: string) {
-    if (quiet || values.notifications === false || profile.standing === "suspended") return false;
+    if (quiet || values.notifications === false) return false;
+    if (event === "standing") return true;
+    if (standingBlocks(profile, "nchat")) return false;
     if (event === "voice" || event === "video") {
-      return values.callNotifications !== false && values[`${event}CallNotifications`] !== false;
+      return !standingBlocks(profile, "calls") && values.callNotifications !== false && values[`${event}CallNotifications`] !== false;
     }
     if (event === "friend") return values.friendNotifications !== false;
     if (event === "request" && values.requestNotifications === false) return false;

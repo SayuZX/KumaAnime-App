@@ -50,6 +50,7 @@ async function announcement(ctx, {keys, op, before, data}) {
   allow(!before && op === 'set' && exact(data, ['authorId', 'text', 'createdAt']) && data.authorId === ctx.uid);
   valid(text(data.text, 20000) && data.text.trim());
   data.createdAt = serverTime(data.createdAt);
+  await ctx.requireFeature('spaces');
   ctx.charge('officialPosts', 10);
 }
 async function comment(ctx, {op, before, data}) {
@@ -59,6 +60,7 @@ async function comment(ctx, {op, before, data}) {
   data.nickname = profile.name || 'Otaku';
   data.avatar = profile.avatar.startsWith('data:') ? '' : profile.avatar;
   data.createdAt = serverTime(data.createdAt);
+  await ctx.requireFeature('messages');
   ctx.charge('animeComments', 15);
 }
 

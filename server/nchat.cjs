@@ -26,6 +26,8 @@ const {socialProfile} = require('./social-profile.cjs');
 const {nchatCallRoom} = require('./call-rooms.cjs');
 const nchatLocation = require('./nchat-location.cjs').createLocations(db);
 const {nchatSearch} = require('./nchat-search.cjs');
+const {nchatStanding} = require('./nchat-standing.cjs');
+const {standingBlocks} = sdk('./lib/src/nchat/standing.js');
 const {nchatSecurity, bindSession, checkNChatSession, recoverAccountDeletions} = require('./nchat-security.cjs');
 const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
 const {mountLive} = require('./nova-live.cjs');
@@ -39,6 +41,7 @@ const novaContent = require('./content_engine/index.cjs').contentService(db);
 
 const routes = {nchatSpace, nchatMessage, nchatLocation, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
   novaLeaderboard, novaProgression, socialProfile, nchatCallRoom, nchatSearch, nchatSecurity, novaContent,
+  nchatStanding,
   friendshipChange, friendshipDiscover, contentRequestChange, contentRequestComment, verifiedGetStatus,
   verifiedClaim, verifiedBotSeed, verifiedBotCommand, questGetState, questClaim, orbsUnlockCosmetic,
   avatarDecorationAccess, avatarDecorationApply};
@@ -86,7 +89,7 @@ function gateway({mode}) {
     }
     return ++bucket.count <= quotas[kind];
   }
-  async function authenticate(req) {
+  async function verifyToken(req) {
     const header = req.headers.authorization;
     if (!header || header.length > 8200 || !header.startsWith('Bearer ')) throw new HttpsError('unauthenticated', 'sign_in_required');
     const token = header.slice(7);
@@ -108,6 +111,10 @@ function gateway({mode}) {
       sessions.set(claims.uid, {authTime: claims.auth_time, until: now + 60_000, check});
       await check;
     } else await cached.check;
+    return claims;
+  }
+  async function authenticate(req) {
+    const claims = await verifyToken(req);
     bindSession(claims, req.headers['x-nova-session']);
     await checkNChatSession(claims, req.headers.upgrade?.toLowerCase() === 'websocket' ? req.socket : null);
     return claims;
@@ -118,8 +125,24 @@ function gateway({mode}) {
     next();
   });
   api.get('/health', (req, res) => res.json({ok: true, service: 'nova-nchat', mode, database: 'sqlite', protocol: 2}));
+  // Billing forwards the Firebase credential, not an NChat installation proof.
+  // Never accept a subject or an authorization decision from the request body.
+  if (mode === 'active') api.post('/internal/watch', async (req, res) => {
+    if (req.socket.remoteAddress !== '127.0.0.1' || Object.keys(req.headers).some(key =>
+      key.startsWith('x-forwarded-') || key === 'forwarded' || key === 'x-real-ip')) {
+      throw new HttpsError('permission-denied', 'not_allowed');
+    }
+    if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0 || req.originalUrl !== '/internal/watch') {
+      throw new HttpsError('invalid-argument', 'invalid_request');
+    }
+    const {uid, firebase} = await verifyToken(req);
+    if (!await nchatStanding.canWatch(uid, firebase.sign_in_provider === 'anonymous')) {
+      throw new HttpsError('permission-denied', 'standing_restricted');
+    }
+    res.json({uid, allowed: true});
+  });
   if (mode === 'active') mountUpdates(api, authenticate);
-  if (mode === 'active') mountIntegrations(api, {express, authenticate, allow});
+  if (mode === 'active') mountIntegrations(api, {express, authenticate, allow, db});
   const identity = {express, authenticate, allow, db, auth};
   const stopRegistration = mode === 'active' ? mountRegistration(api, identity) : null;
   const stopRecovery = mode === 'active' ? mountRecovery(api, identity) : null;
@@ -160,6 +183,12 @@ function gateway({mode}) {
       const request = {auth: {uid, token}, data, rawRequest: req};
       requireSignedIn(request);
       if (data.owner !== uid) throw new HttpsError('permission-denied', 'account_changed');
+      if (name === 'verifiedBotSeed' || name === 'verifiedBotCommand' || name === 'friendshipDiscover') {
+        const profile = (await db.doc(`users/${uid}`).get()).data();
+        if (standingBlocks(profile, name === 'friendshipDiscover' ? 'nchat' : 'messages')) {
+          throw new HttpsError('permission-denied', 'not_allowed');
+        }
+      }
       result = name === 'nchatMessage' && data.action === 'send' && media.protectedMessage(data.message)
         ? await media.publish(request) : await routes[name].run(request);
       if (name === 'orbsUnlockCosmetic') await sdk('./lib/src/avatarDecorations/callables.js').project(uid);
@@ -196,6 +225,7 @@ async function main() {
     stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker(settleMilestones));
     stops.push(nchatCallRoom.start());
     stops.push(nchatLocation.maintain());
+    stops.push(nchatStanding.start());
     stops.push(novaContent.start());
     stops.push(require('./direct-call-expiry.cjs').startCallExpiry(db));
     stops.push(require('./watch-rewards.cjs').startWatchRewards(env.NOVA_REWARD_PROJECTION));

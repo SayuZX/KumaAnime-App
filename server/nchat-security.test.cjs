@@ -37,6 +37,10 @@ test('a denied Firebase deletion stays locked without preventing other users fro
   await progression.create({pinned: ['anime']});
   await receipt.create({id: 'rank_1'});
   await ledger.create({amount: 1});
+  const history = db.doc('nchat_violations/removed');
+  const due = db.doc(`nchat_standing_due/${uid}`);
+  await history.create({uid, kind: 'pending', reason: 'private'});
+  await due.create({dueAt: Date.now()});
   let denied = true;
   const report = t.mock.method(console, 'error', () => {});
   t.mock.method(auth, 'deleteUser', async id => {
@@ -58,6 +62,8 @@ test('a denied Firebase deletion stays locked without preventing other users fro
   assert.equal((await progression.get()).exists, false);
   assert.equal((await receipt.get()).exists, false);
   assert.equal((await ledger.get()).get('amount'), 1);
+  assert.equal((await history.get()).exists, false);
+  assert.equal((await due.get()).exists, false);
 });
 test('revoking disconnects the live socket and a refreshed token stays revoked', async t => {
   const old = claims('alice', now - 3600);

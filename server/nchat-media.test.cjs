@@ -177,6 +177,25 @@ integration('owner, profile and session checks bind key registration and keep ba
   await f.post(b, 'register', {publicKey: b.publicKey}, 401);
 });
 
+integration('a limited sender cannot continue pending uploads or publish a previously prepared attachment', async t => {
+  const f = await fixture(t);
+  const [sender, receiver] = await Promise.all([user(t), user(t)]);
+  await Promise.all([sender, receiver].map(f.register));
+  const room = await f.chat([sender, receiver]);
+  const upload = transfer(room, [receiver], {size: 32});
+  await f.post(sender, 'begin', upload.plan);
+  const profile = db.doc(`users/${sender.uid}`);
+  await profile.update({standing: 'limited'});
+  await f.post(sender, 'recipients', {room}, 403);
+  await f.put(sender, upload.plan.id, 0, upload.parts[0], 403);
+  await profile.update({standing: 'all_good'});
+  await f.put(sender, upload.plan.id, 0, upload.parts[0]);
+  await f.post(sender, 'complete', upload.ref);
+  await profile.update({standing: 'limited'});
+  await f.send(sender, upload.plan, 403);
+  assert.equal((await db.collection(`chats/${room}/messages`).get()).size, 0);
+});
+
 integration('revoking one simultaneous login keeps the other hybrid recipient and its download rights', async t => {
   const f = await fixture(t);
   const [sender, phone] = await Promise.all([user(t), user(t)]);

@@ -17,6 +17,25 @@ function expired(row, now) {
   return null;
 }
 
+async function finish(tx, db, ref, callerId, patch) {
+  const ice = await Promise.all(['callerCandidates', 'calleeCandidates'].map(name => tx.get(ref.collection(name).select())));
+  for (const page of ice) for (const item of page.docs) tx.delete(item.ref);
+  tx.update(ref, {...patch, offer: FieldValue.delete(), answer: FieldValue.delete()});
+  tx.create(db.collection('nchat_outbox').doc(), {
+    source: ref, ownerUid: callerId, attempts: 0, dueAt: FieldValue.serverTimestamp(),
+  });
+}
+
+async function endRestrictedCalls(tx, db, uid) {
+  const calls = await tx.get(db.collection('calls').where('participants', 'array-contains', uid)
+    .where('status', 'in', ['ringing', 'ongoing']).select('status', 'callerId'));
+  for (const row of calls.docs) {
+    await finish(tx, db, row.ref, row.get('callerId'), {
+      status: row.get('status') === 'ongoing' ? 'ended' : 'cancelled', endedAt: FieldValue.serverTimestamp(),
+    });
+  }
+}
+
 async function expireCalls(db, now = Date.now()) {
   const calls = db.collection('calls').where('status', 'in', ['ringing', 'ongoing'])
     .select('status', 'createdAt', 'answeredAt', 'callerSeen', 'calleeSeen');
@@ -30,13 +49,7 @@ async function expireCalls(db, now = Date.now()) {
       const row = snapshot.data();
       const patch = expired(row, now);
       if (!patch) return;
-      const ice = await Promise.all(['callerCandidates', 'calleeCandidates'].map(name =>
-        tx.get(ref.collection(name).select())));
-      for (const page of ice) for (const item of page.docs) tx.delete(item.ref);
-      tx.update(ref, {...patch, offer: FieldValue.delete(), answer: FieldValue.delete()});
-      tx.create(db.collection('nchat_outbox').doc(), {
-        source: ref, ownerUid: row.callerId, attempts: 0, dueAt: FieldValue.serverTimestamp(),
-      });
+      await finish(tx, db, ref, row.callerId, patch);
     });
   }
 }
@@ -58,4 +71,4 @@ function startCallExpiry(db) {
   };
 }
 
-module.exports = {expireCalls, startCallExpiry};
+module.exports = {expireCalls, startCallExpiry, endRestrictedCalls};

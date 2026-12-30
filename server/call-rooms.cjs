@@ -5,6 +5,7 @@ const {resolve} = require('node:path');
 const {randomBytes, randomInt, createHash} = require('node:crypto');
 const {allow, valid, fail, identity, member, segment, uidKey, canChat, text, bool, integer, Timestamp,
   FieldValue, session} = require('./nova-access-common.cjs');
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const token = () => randomBytes(24).toString('base64url');
 const isId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(value);
@@ -211,7 +212,7 @@ async function access(ctx, convId, now) {
     !convId.startsWith('discussion_') && member(chat.participants, uid) && !member(chat.mutedMembers, uid) &&
     !(chat.restrictedUntil?.[uid] > now) && !(await ctx.get(`chats/${convId}/bans/${uid}`)).exists);
   const profile = await ctx.profile();
-  allow(canChat(profile));
+  allow(canChat(profile) && !standingBlocks(profile, 'calls'));
   let manage = false;
   let moderator = false;
   if (chat.clanId) {
@@ -225,7 +226,9 @@ async function access(ctx, convId, now) {
     manage = moderator = record.role !== 'member';
   } else if (chat.kind === 'direct') {
     const peer = chat.participants.find(other => other !== uid);
-    allow(chat.participants.length === 2 && uidKey(peer) && peer !== 'orbs-verified-bot' && canChat(await ctx.data(`users/${peer}`)) &&
+    allow(chat.participants.length === 2 && uidKey(peer) && peer !== 'orbs-verified-bot');
+    const other = await ctx.data(`users/${peer}`);
+    allow(canChat(other) && !standingBlocks(other, 'calls') &&
       !(await ctx.get(`users/${peer}/blocks/${uid}`)).exists && !(await ctx.get(`users/${uid}/blocks/${peer}`)).exists);
   } else {
     const {permits, rank} = sdk('./lib/src/nchat/policy.js');

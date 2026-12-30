@@ -3,6 +3,7 @@
 const {randomUUID} = require('node:crypto');
 const {allow, valid, integer, text, segment, canChat} = require('../nova-access-common.cjs');
 const {participant} = require('../nova-access-reads.cjs');
+const {standingBlocks} = require('../../functions/lib/src/nchat/standing.js');
 
 // One live clock per host. Publishing another invitation invalidates the previous
 // token without keeping a permanent record of viewing activity.
@@ -13,7 +14,8 @@ async function roomAccess(ctx, roomId, host) {
   const room = await ctx.data(`chats/${roomId}`);
   allow(participant(room, ctx.uid) && participant(room, host) && room.kind !== 'support');
   if (host !== ctx.uid) {
-    allow(canChat(await ctx.data(`users/${host}`)) &&
+    const profile = await ctx.data(`users/${host}`);
+    allow(canChat(profile) && !standingBlocks(profile, 'watch') &&
       !(await ctx.get(`users/${host}/blocks/${ctx.uid}`)).exists &&
       !(await ctx.get(`users/${ctx.uid}/blocks/${host}`)).exists);
   }
@@ -21,6 +23,7 @@ async function roomAccess(ctx, roomId, host) {
 
 async function handleParty(ctx, data) {
   allow(await ctx.chat());
+  await ctx.requireFeature('watch');
   const {uid, db, tx} = ctx;
   const now = Date.now();
   const doc = host => db.doc(`content_parties/${host}`);

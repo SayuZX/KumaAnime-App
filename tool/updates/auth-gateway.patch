@@ -1,6 +1,14 @@
 --- a/server/nchat.cjs
 +++ b/server/nchat.cjs
-@@ -26,9 +26,17 @@
+@@ -20,15 +20,26 @@
+ const {orbsUnlockCosmetic} = sdk('./lib/src/orbs/callables.js');
+ const {avatarDecorationAccess, avatarDecorationApply} = sdk('./lib/src/avatarDecorations/callables.js');
+ const {nchatClan} = require('./clan-api.cjs');
++const {nchatStanding} = require('./nchat-standing.cjs');
++const {standingBlocks} = sdk('./lib/src/nchat/standing.js');
+ const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
+ const {mountLive} = require('./nova-live.cjs');
+ const {mountUpdates} = require('./updates.cjs');
  const {mountIntegrations} = require('./nova-integrations.cjs');
  const {mountMedia} = require('./media/index.cjs');
  const {mountRegistration} = require('./registration.cjs');
@@ -16,19 +24,33 @@
  
  const routes = {nchatSpace, nchatMessage, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
 +  nchatSecurity, socialProfile, novaContent, novaLeaderboard, novaProgression, nchatLocation,
++  nchatStanding,
    friendshipChange, friendshipDiscover, contentRequestChange, contentRequestComment, verifiedGetStatus,
    verifiedClaim, verifiedBotSeed, verifiedBotCommand, questGetState, questClaim, orbsUnlockCosmetic,
    avatarDecorationAccess, avatarDecorationApply};
-@@ -98,6 +106,8 @@
-       sessions.set(claims.uid, {authTime: claims.auth_time, until: now + 60_000, check});
-       await check;
+@@ -76,7 +87,7 @@
+     }
+     return ++bucket.count <= quotas[kind];
+   }
+-  async function authenticate(req) {
++  async function verifyToken(req) {
+     const header = req.headers.authorization;
+     if (!header || header.length > 8200 || !header.startsWith('Bearer ')) throw new HttpsError('unauthenticated', 'sign_in_required');
+     const token = header.slice(7);
+@@ -100,6 +111,12 @@
      } else await cached.check;
-+    bindSession(claims, req.headers['x-nova-session']);
-+    await checkNChatSession(claims, req.headers.upgrade?.toLowerCase() === 'websocket' ? req.socket : null);
      return claims;
    }
++  async function authenticate(req) {
++    const claims = await verifyToken(req);
++    bindSession(claims, req.headers['x-nova-session']);
++    await checkNChatSession(claims, req.headers.upgrade?.toLowerCase() === 'websocket' ? req.socket : null);
++    return claims;
++  }
    api.use((req, res, next) => {
-@@ -107,14 +117,12 @@
+     res.set('Cache-Control', 'no-store, private');
+     res.set('X-Content-Type-Options', 'nosniff');
+@@ -107,14 +124,26 @@
    });
    api.get('/health', (req, res) => res.json({ok: true, service: 'nova-nchat', mode, database: 'sqlite', protocol: 2}));
    if (mode === 'active') mountUpdates(api, authenticate);
@@ -40,7 +62,21 @@
 -  }
 -  const stopRegistration = mode === 'active' ? mountRegistration(api, {express, authenticate: mediaIdentity, allow, db, auth}) : null;
 -  const media = mountMedia({api, express, db, mode, authenticate: mediaIdentity, requireSignedIn, allow});
-+  if (mode === 'active') mountIntegrations(api, {express, authenticate, allow});
++  if (mode === 'active') api.post('/internal/watch', async (req, res) => {
++    if (req.socket.remoteAddress !== '127.0.0.1' || Object.keys(req.headers).some(key =>
++      key.startsWith('x-forwarded-') || key === 'forwarded' || key === 'x-real-ip')) {
++      throw new HttpsError('permission-denied', 'not_allowed');
++    }
++    if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0 || req.originalUrl !== '/internal/watch') {
++      throw new HttpsError('invalid-argument', 'invalid_request');
++    }
++    const {uid, firebase} = await verifyToken(req);
++    if (!await nchatStanding.canWatch(uid, firebase.sign_in_provider === 'anonymous')) {
++      throw new HttpsError('permission-denied', 'standing_restricted');
++    }
++    res.json({uid, allowed: true});
++  });
++  if (mode === 'active') mountIntegrations(api, {express, authenticate, allow, db});
 +  const identity = {express, authenticate, allow, db, auth};
 +  const stopRegistration = mode === 'active' ? mountRegistration(api, identity) : null;
 +  const stopRecovery = mode === 'active' ? mountRecovery(api, identity) : null;
@@ -49,7 +85,7 @@
    const parse = express.json({limit: '128kb', inflate: false});
    const large = express.json({limit: '640kb', inflate: false});
    api.post('/v2/:name', (req, res, next) => {
-@@ -128,13 +136,18 @@
+@@ -128,13 +157,24 @@
      const {uid} = token;
      if (mode !== 'active') throw new HttpsError('unavailable', 'rollout_pending');
      const name = req.params.name;
@@ -64,13 +100,19 @@
        const request = {auth: {uid, token}, data, rawRequest: req};
        requireSignedIn(request);
        if (data.owner !== uid) throw new HttpsError('permission-denied', 'account_changed');
-+      if (name === 'novaContent' && !(typeof data.action === 'string' && data.action.startsWith('track.'))) {
++      if (name === 'verifiedBotSeed' || name === 'verifiedBotCommand' || name === 'friendshipDiscover') {
++        const profile = (await db.doc(`users/${uid}`).get()).data();
++        if (standingBlocks(profile, name === 'friendshipDiscover' ? 'nchat' : 'messages')) {
++          throw new HttpsError('permission-denied', 'not_allowed');
++        }
++      }
++      if (name === 'novaContent' && !(typeof data.action === 'string' && (data.action.startsWith('track.') || data.action === 'admin.access' || data.action === 'admin.providers'))) {
 +        throw new HttpsError('invalid-argument', 'unknown_action');
 +      }
        if (name === 'nchatMessage' && data.action === 'send' && data.forward) {
          const {validId} = sdk('./lib/src/nchat/policy.js');
          const source = db.doc(`chats/${validId(data.forward.conversationId)}`);
-@@ -144,7 +157,6 @@
+@@ -144,7 +184,6 @@
          }
        }
        if (name === 'nchatMessage' && data.action === 'send' && media.protectedMessage(data.message)) {
@@ -78,7 +120,7 @@
          result = await media.publish(request);
        } else result = await routes[name].run(request);
        if (name === 'orbsUnlockCosmetic') await sdk('./lib/src/avatarDecorations/callables.js').project(uid);
-@@ -162,7 +174,7 @@
+@@ -162,7 +201,7 @@
    });
    const server = createServer({requestTimeout: 30000, headersTimeout: 10000}, api);
    const stopLive = mountLive(server, db, authenticate, failure, allow, mode);
@@ -87,12 +129,13 @@
    return {server, stopLive};
  }
  
-@@ -176,6 +188,9 @@
+@@ -176,6 +215,10 @@
    const stops = [stopLive];
    if (mode === 'active') {
      if (env.NOVA_NCHAT_OUTBOX !== '1' || !env.NOVA_REWARD_PROJECTION) throw new Error('missing_workers');
 +    await recoverAccountDeletions();
 +    stops.push(nchatLocation.maintain());
++    stops.push(nchatStanding.start());
 +    stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker(settleMilestones));
      stops.push(sdk('./lib/src/nchat/outbox.js').startOutbox());
      stops.push(require('./watch-rewards.cjs').startWatchRewards(env.NOVA_REWARD_PROJECTION));

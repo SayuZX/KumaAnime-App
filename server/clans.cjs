@@ -12,6 +12,7 @@ const {send} = functions('./lib/src/nchat/messages.js');
 const {guildLevel, guildMission, hallTier} = functions('./lib/src/nchat/guild.js');
 const {recordProgress} = functions('./lib/src/quests/progress.js');
 const {ClanPolicy} = require('../tools/clan_api.gs');
+const {standingBlocks} = functions('./lib/src/nchat/standing.js');
 
 const days = seasonDays(process.env.NOVA_SEASON_DAYS);
 const clans = db.collection('clans');
@@ -174,7 +175,7 @@ function clanBridge(root) {
       for (const [i, doc] of docs.entries()) {
         const [id] = viewers[i];
         const user = doc.data();
-        const eligible = canChat(user);
+        const eligible = canChat(user) && !standingBlocks(user, 'spaces');
         const status = profiles[id] = {eligible, id: ''};
         if (!user?.clanId) continue;
         status.blocked = 'Keanggotaan tidak cocok. Periksa clan di NChat.';
@@ -294,7 +295,7 @@ function clanBridge(root) {
       const joining = incoming.has(wid);
       requireClan(joining ? !doc.get('clanId') : doc.get('clanId') === id);
       if (joining || actors.includes(wid) || Object.hasOwn(xp, wid)) {
-        requireClan(canChat(doc.data()), 'Semua pendiri dan anggota aktif memerlukan akun NChat.');
+        requireClan(canChat(doc.data()) && !standingBlocks(doc.data(), 'spaces'), 'Semua pendiri dan anggota aktif memerlukan akun NChat.');
       }
     }
     if (create) {

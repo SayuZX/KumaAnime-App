@@ -3,6 +3,7 @@
 const {allow, valid, map, list, integer, text, member, only, pick, parts, segment, timestamp, Timestamp,
   safeKey, fail, https} = require('./nova-access-common.cjs');
 const {visibleProfile, mayAccess} = require('./nchat-privacy.cjs');
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 const columns = names => names.split(' ');
 const directoryFields = columns('kind name visibility avatar banner description welcome rules verification theme interests subscriberCount publicSlug lastMessageAt lastBoardAt verified');
@@ -62,7 +63,7 @@ function unavailable(room, uid, data) {
   return !data || data.deleted || member(data.hiddenFor, uid) || cleared(room, uid, data.createdAt) ||
     (data.expiresAt instanceof Timestamp && data.expiresAt.toMillis() <= Date.now());
 }
-function projectRoom(room, uid) {
+function projectRoom(room, uid, invitations) {
   const value = pick(room, roomFields);
   const hidden = member(room.lastHiddenFor, uid);
   if (hidden || member(room.hiddenFor, uid) || cleared(room, uid, room.lastMessageAt) ||
@@ -75,7 +76,7 @@ function projectRoom(room, uid) {
   value.hiddenFor = member(room.hiddenFor, uid) ? [uid] : [];
   value.clearedAt = selfMap(room.clearedAt, uid);
   value.unread = room.kind === 'support' ? room.unread ?? {} : selfMap(room.unread, uid);
-  if (room.privateToken && permits(room, uid, 'invite')) value.privateToken = room.privateToken;
+  if (invitations && room.privateToken && permits(room, uid, 'invite')) value.privateToken = room.privateToken;
   return value;
 }
 
@@ -162,6 +163,11 @@ async function grant(ctx, keys, query = {}) {
   const {uid} = ctx;
   const kind = shape(keys);
   const has = (key, op, value) => query.where?.some(row => row[0] === key && row[1] === op && row[2] === value);
+  if (collection === 'calls' || kind === 'users/roomCalls') await ctx.requireFeature('calls');
+  else if (kind === 'chats/access') await ctx.requireFeature('spaces');
+  else if (collection === 'chats' || collection === 'clans' || collection === 'clan_invites' || collection === 'stickerCatalog' ||
+      (collection.startsWith('nchat_') && collection !== 'nchat_security') ||
+      (collection === 'users' && ['friends', 'spaceInvites', 'stickerPacks'].includes(sub))) await ctx.requireFeature('nchat');
   switch (kind) {
     case 'users':
       if (!id) allow(query.limit <= 200 || query.where?.some(row => row[0] === '__name__' && ['in', '=='].includes(row[1])));
@@ -175,10 +181,11 @@ async function grant(ctx, keys, query = {}) {
     case 'chats': {
       const chat = await ctx.chat();
       const staff = await ctx.staff();
+      const invitations = !standingBlocks(await ctx.profile(), 'spaces');
       if (!id) allow((chat && has('participants', 'array-contains', uid)) || (staff && has('kind', '==', 'support')));
       return {fields: ['kind', 'participants'], guard: room => room.kind === 'support' ?
         !room.deletedAt && (room.requesterId === uid || staff) : chat && participant(room, uid),
-      project: data => projectRoom(data, uid)};
+      project: data => projectRoom(data, uid, invitations)};
     }
     case 'nchat_directory':
       allow((id || has('visibility', '==', 'public')) && await ctx.chat());
