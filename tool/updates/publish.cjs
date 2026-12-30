@@ -2,14 +2,15 @@
 
 const {execFileSync} = require('node:child_process');
 const {createHash, createPrivateKey, createPublicKey, sign} = require('node:crypto');
-const {copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile} = require('node:fs/promises');
+const {constants} = require('node:fs');
+const {copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
-const {join, resolve} = require('node:path');
+const {join} = require('node:path');
 const {parseArgs, isDeepStrictEqual} = require('node:util');
-const {baseUrl, channels, check, moduleKey, publicKey, resources, suffixes, verifyManifest} = require('../../server/updates-manifest.cjs');
+const {baseUrl, channels, check, moduleKey, publicKey, resources, suffixes} = require('../../server/updates-manifest.cjs');
 const {describeVersion, reserveVersion} = require('./version.cjs');
-const {inspectApk} = require('./android.cjs');
-const {fileHash} = require('./verify.cjs');
+const {packApk} = require('../../tools/delta_update/release.cjs');
+const {fileHash, files, readManifest} = require('./verify.cjs');
 const {checkAdvance, current, parentDigest, promote} = require('./promote.cjs');
 
 async function walk(dir, prefix = '') {
@@ -73,25 +74,22 @@ async function packResources(directory, previous, release, object, floor) {
   return [...built.values()];
 }
 
-async function packApp(specs, release, object, floor) {
+async function packApp(specs, release, object, previous, options) {
   check(Array.isArray(specs) && specs.length, 'Empty app release');
   const result = [];
   for (const spec of specs) {
     const {distribution, architecture = 'universal', mandatoryReason, critical, storeUrl, size} = spec;
     const {displayVersion: version, androidCode, iosBuild} = describeVersion(spec.version ?? release.displayVersion);
     const platform = ['apk', 'play'].includes(distribution) ? 'android' : 'ios';
-    const minimumSupportedVersion = spec.minimumSupportedVersion ?? floor;
+    const minimumSupportedVersion = spec.minimumSupportedVersion ?? options.floor;
     check(minimumSupportedVersion && Object.hasOwn(suffixes, architecture), 'App releases require a valid support floor and architecture');
     const buildNumber = platform === 'android' ? String(androidCode + suffixes[architecture]) : iosBuild;
-    const files = [];
-    if (distribution === 'apk') {
-      const file = resolve(spec.file);
-      await inspectApk(file, architecture, version, buildNumber);
-      files.push(await object(file, 'nova.apk'));
-    } else check(!spec.file, 'Store releases cannot include downloadable code');
-    result.push({id: 'core', version, platform, architecture, distribution, buildNumber, required: false,
+    const entry = {id: 'core', version, platform, architecture, distribution, buildNumber, required: false,
       minimumSupportedVersion, minAppVersion: minimumSupportedVersion, storeUrl, size, critical, mandatoryReason,
-      dependencies: {}, files, notes: spec.notes ?? release.notes, releaseDate: release.publishedAt});
+      dependencies: {}, files: [], notes: spec.notes ?? release.notes, releaseDate: release.publishedAt};
+    if (distribution === 'apk') await packApk(spec, entry, previous.get(moduleKey(entry)), object, options);
+    else check(!spec.file && spec.splits == null, 'Store releases cannot include downloadable code');
+    result.push(entry);
   }
   return result;
 }
@@ -118,40 +116,57 @@ async function stageRelease(options) {
   await mkdir(dir);
   await mkdir(join(dir, 'objects'));
   const host = channel === 'internal' || !options.cdn ? origin : baseUrl(options.cdn);
-  const known = new Set([...previous.values()].flatMap(entry => entry.files.map(file => file.sha256)));
-  async function object(filename, path) {
-    const {sha256, size} = await fileHash(filename);
-    if (!known.has(sha256)) {
-      await copyFile(filename, join(dir, 'objects', sha256));
-      known.add(sha256);
+  const known = new Set(old ? Array.from(files(old.payload), file => file.sha256) : []);
+  const staged = new Set();
+  async function object(filename, path, identity) {
+    const {sha256, size} = identity ?? await fileHash(filename);
+    if (!staged.has(sha256) && (!known.has(sha256) || identity)) {
+      const target = join(dir, 'objects', sha256);
+      await copyFile(filename, target, constants.COPYFILE_EXCL);
+      check((await fileHash(target, size)).sha256 === sha256, 'Staged object changed during publication');
+      staged.add(sha256);
     }
     return {path, size, sha256, url: `${host}/updates/files/${channel}/${sha256}`};
   }
   const changes = [
     ...directory ? await packResources(directory, previous, metadata, object, floor) : [],
-    ...app ? await packApp(app, metadata, object, floor) : [],
+    ...app ? await packApp(app, metadata, object, previous, {...options, host}) : [],
   ];
   check(new Set(changes.map(moduleKey)).size === changes.length, 'Duplicate release target');
   for (const entry of changes) modules.set(moduleKey(entry), entry);
   const payload = Buffer.from(JSON.stringify({schema: 1, channel, generation, previousGeneration: old?.payload.generation ?? 0,
     previousDigest: parentDigest(old), publishedAt: metadata.publishedAt, modules: [...modules.values()]}));
   const bytes = Buffer.from(JSON.stringify({payload: payload.toString('base64'), signature: sign(null, payload, signingKey).toString('base64')}));
-  const verified = verifyManifest(bytes, channel, key, origin);
-  checkAdvance(old, verified);
   const manifest = join(dir, 'manifest.json');
-  await writeFile(manifest, bytes, {flag: 'wx'});
+  const pending = join(dir, 'manifest.pending');
+  await writeFile(pending, bytes, {flag: 'wx'});
+  const verified = await readManifest(pending, channel, key, origin);
+  checkAdvance(old, verified.payload);
+  if (options.artifacts) {
+    check(channel !== 'internal', 'Internal releases must not export public patches');
+    for (const entry of verified.payload.modules) {
+      if (!entry.delta || previous.get(moduleKey(entry))?.version === entry.version) continue;
+      for (const patch of entry.delta.patches) {
+        if (patch.targetVersion !== entry.version) continue;
+        await copyFile(join(dir, 'objects', patch.sha256), join(options.artifacts, patch.path), constants.COPYFILE_EXCL);
+      }
+    }
+    await copyFile(pending, join(options.artifacts, 'manifest.json'), constants.COPYFILE_EXCL);
+  }
+  await rename(pending, manifest);
   return {channel, generation, manifest};
 }
 
 async function main() {
-  const options = Object.fromEntries(['root', 'stage', 'channel', 'base-url', 'cdn', 'resources', 'min-app-version', 'app', 'apk-dir', 'notes']
+  const options = Object.fromEntries(['root', 'stage', 'channel', 'base-url', 'cdn', 'resources', 'min-app-version', 'app', 'apk-dir', 'notes', 'artifacts']
     .map(name => [name, {type: 'string'}]));
   options['mandatory-reason'] = {type: 'string'};
   options.critical = {type: 'boolean'};
   const {values} = parseArgs({options});
   const {channel, root, resources: directory} = values;
   check(root && channels.has(channel), 'Pass --root and --channel');
-  const key = publicKey(), origin = baseUrl(values['base-url']);
+  const updateBase = channel === 'internal' ? process.env.NOVA_API_BASE_URL : process.env.NOVA_UPDATE_BASE_URL;
+  const key = publicKey(), origin = baseUrl(values['base-url'] ?? updateBase ?? process.env.NOVA_API_BASE_URL);
   const signingKey = createPrivateKey(await readFile(process.env.NOVA_UPDATE_SIGNING_KEY_FILE));
   const release = reserveVersion();
   release.notes = values.notes ? (await readFile(values.notes, 'utf8')).trim() : changelog(channel, directory ? 'world' : 'app');
@@ -166,7 +181,7 @@ async function main() {
   try {
     const params = {root, stage, key, channel, origin};
     const prepared = await stageRelease({...params, signingKey, app: app.length ? app : null,
-      release, resources: directory, cdn: values.cdn, floor: values['min-app-version']});
+      release, resources: directory, cdn: values.cdn, floor: values['min-app-version'], artifacts: values.artifacts});
     console.log(JSON.stringify(values.stage ? prepared : await promote(params)));
   } finally {
     if (!values.stage) await rm(stage, {recursive: true, force: true});

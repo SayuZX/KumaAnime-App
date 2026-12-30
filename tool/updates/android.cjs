@@ -2,28 +2,22 @@
 
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
+const {lstat} = require('node:fs/promises');
 const {fileHash} = require('./verify.cjs');
-const {check, digest} = require('../../server/updates-manifest.cjs');
+const {check, digest, suffixes} = require('../../server/updates-manifest.cjs');
 
-async function inspectApk(file, architecture, displayVersion, buildNumber) {
-  const pin = process.env.NOVA_ANDROID_CERT_SHA256?.toLowerCase().replaceAll(':', '');
-  check(pin && digest.test(pin), 'Set NOVA_ANDROID_CERT_SHA256 to the existing official signing certificate digest');
-  const certs = execFileSync('apksigner', ['verify', '--print-certs', file], {encoding: 'utf8'});
-  const signer = [...certs.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$/gmi)];
-  check(signer.length === 1 && signer[0][1].toLowerCase() === pin && !/CN=Android Debug/i.test(certs), 'Unexpected APK signing certificate');
-  const metadata = execFileSync('aapt', ['dump', 'badging', file], {encoding: 'utf8', maxBuffer: 4 * 1024 * 1024});
-  const pkg = /^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/m.exec(metadata);
-  check(pkg && pkg[1] === 'app.kumaanime' && pkg[2] === buildNumber && pkg[3] === displayVersion &&
-    !/^application-debuggable/m.test(metadata), 'Unexpected Nova package identity, build number or version');
-  const abis = /^native-code: (.+)$/m.exec(metadata)?.[1].match(/[\w-]+/g) ?? [];
-  const expected = architecture === 'universal' ? ['arm64-v8a', 'armeabi-v7a', 'x86_64'] : [architecture];
-  check(abis.length === expected.length && expected.every(abi => abis.includes(abi)), 'Incorrect APK architecture');
-  const paths = execFileSync('unzip', ['-Z1', file], {encoding: 'utf8', maxBuffer: 8 * 1024 * 1024});
+const applicationId = 'app.kumaanime';
+const {PATH, JAVA_HOME, HOME, TMPDIR} = process.env;
+const env = {PATH, JAVA_HOME, HOME, TMPDIR, LC_ALL: 'C'};
+const text = {encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, env};
+
+async function checkRedistribution(file) {
+  const paths = execFileSync('unzip', ['-Z1', file], text);
   check(!/\.apk$/im.test(paths), 'Embedded Android packages are not distributable; see NOTICE');
   check(!/\/assets\/(profile_effects|nameplates)\//i.test(paths), 'Protected profile assets cannot be bundled; see NOTICE');
   const catalog = 'assets/flutter_assets/assets/decorations/manifest.json';
   if (paths.includes(catalog)) {
-    const data = execFileSync('unzip', ['-p', file, catalog]);
+    const data = execFileSync('unzip', ['-p', file, catalog], {env});
     check(process.env.NOVA_AVATAR_APPROVED_SHA256 === createHash('sha256').update(data).digest('hex'),
       'Missing redistribution approval for bundled avatars; see NOTICE');
   }
@@ -33,4 +27,71 @@ async function inspectApk(file, architecture, displayVersion, buildNumber) {
   }
 }
 
-module.exports = {inspectApk};
+function splitRequirements(file) {
+  const xml = execFileSync('aapt', ['dump', 'xmltree', file, 'AndroidManifest.xml'], text);
+  const value = key => new RegExp(`A: (?:android:)?${key}(?:\\([^)]*\\))?="([^"]*)"`).exec(xml)?.[1];
+  const dependencies = new Set();
+  const config = value('configForSplit');
+  if (config) dependencies.add(config);
+  for (const tag of xml.matchAll(/E: uses-split\b[^\n]*\n((?:\s*A: [^\n]*\n?)+)/g)) {
+    const dependency = /A: android:name(?:\([^)]*\))?="([^"]+)"/.exec(tag[1]);
+    check(dependency, 'Missing uses-split name');
+    dependencies.add(dependency[1]);
+  }
+  const list = key => value(key)?.split(',').map(s => s.trim()).filter(Boolean) ?? [];
+  return {dependencies, provides: list('splitTypes'), requires: list('requiredSplitTypes'),
+    needsSplits: /A: android:isSplitRequired(?:\([^)]*\))?=\(type 0x12\)0x(?:ffffffff|1)\b/i.test(xml)};
+}
+
+function checkSplitRequirements(requirements) {
+  const provided = new Set([...requirements.values()].flatMap(item => item.provides));
+  const visiting = new Set(), complete = new Set();
+  function visit(name) {
+    if (complete.has(name)) return;
+    const item = requirements.get(name);
+    check(item && !visiting.has(name), 'Missing or cyclic Android split dependency');
+    check((!item.needsSplits || requirements.size > 1) && item.requires.every(type => provided.has(type)), 'Missing required Android splits');
+    visiting.add(name);
+    for (const dependency of item.dependencies) visit(dependency);
+    visiting.delete(name);
+    complete.add(name);
+  }
+  for (const name of requirements.keys()) visit(name);
+}
+
+async function inspectSet(parts, expected = {}, redistribute = false) {
+  const signerSha256 = process.env.NOVA_ANDROID_CERT_SHA256?.toLowerCase().replaceAll(':', '');
+  check(signerSha256 && digest.test(signerSha256), 'Set NOVA_ANDROID_CERT_SHA256 to the existing official signing certificate digest');
+  check(parts[0]?.name === 'base', 'Release set must start with base.apk');
+  const abis = new Set(), requirements = new Map();
+  let version = expected.version, versionCode = expected.versionCode;
+  for (const {name, file} of parts) {
+    check(!requirements.has(name) && (await lstat(file)).isFile(), 'Expected a unique regular APK');
+    const certs = execFileSync('apksigner', ['verify', '--print-certs', file], text);
+    const signer = [...certs.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$/gmi)];
+    check(signer.length === 1 && signer[0][1].toLowerCase() === signerSha256 && !/CN=Android Debug/i.test(certs), 'Unexpected APK signing certificate');
+    const metadata = execFileSync('aapt', ['dump', 'badging', file], text);
+    const pkg = /^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'(?: split='([^']+)')?/m.exec(metadata);
+    check(pkg && pkg[1] === applicationId && !/^application-debuggable/m.test(metadata) &&
+      (name === 'base' ? !pkg[4] : pkg[4] === name), 'Unexpected Nova package or split identity');
+    version ??= pkg[3];
+    versionCode ??= Number(pkg[2]);
+    check(version && (pkg[3] === version || (name !== 'base' && !pkg[3])) && versionCode > 0 &&
+      versionCode <= 2100000000 && pkg[2] === String(versionCode), 'Unexpected Nova build number or version');
+    for (const abi of /^native-code: (.+)$/m.exec(metadata)?.[1].match(/[\w-]+/g) ?? []) abis.add(abi);
+    requirements.set(name, splitRequirements(file));
+    if (redistribute) {
+      check(name !== 'base' || /^uses-permission: name='android\.permission\.REQUEST_INSTALL_PACKAGES'/m.test(metadata),
+        'Expected the independent Nova distribution, not a Play build');
+      await checkRedistribution(file);
+    }
+  }
+  checkSplitRequirements(requirements);
+  const architecture = abis.size === 1 ? abis.values().next().value : 'universal';
+  const wanted = architecture === 'universal' ? Object.keys(suffixes).filter(abi => abi !== 'universal') : [architecture];
+  check(Object.hasOwn(suffixes, architecture) && abis.size === wanted.length && wanted.every(abi => abis.has(abi)) &&
+    (expected.architecture == null || expected.architecture === architecture), 'Incorrect APK architecture');
+  return {applicationId, signerSha256, architecture, version, versionCode};
+}
+
+module.exports = {inspectSet};
