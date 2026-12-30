@@ -32,6 +32,15 @@ Kode enam digit berlaku lima menit, maksimal lima percobaan. Pengiriman ulang mi
 
 `GET /nova-api/nchat/v2/registration` harus mengembalikan HTTP 200 dengan `ready: true` dan `protocol: 1`. HTTP 404 berarti rute belum tersedia. HTTP 503 berarti identitas, DNS atau rute pengiriman belum siap. Pemeriksaan alamat, PTR, SPF, DKIM serta negosiasi TLS tidak mengirim pesan. Hasil gagal diperiksa ulang pada permintaan setelah satu menit, hasil berhasil setelah 15 menit. Gateway tidak menerbitkan tantangan bila jalur tidak siap. Kesiapan bukan bukti email masuk. Konfirmasikan penerimaan di kotak masuk yang diizinkan sebelum publikasi.
 
+### Lighthouse: uji privat lewat Cloudflare Free
+
+Pada Lighthouse yang membatasi TCP 25 keluar, pilih `NOVA_MAIL_PROVIDER=cloudflare`. Hanya koneksi HTTPS keluar ke `api.cloudflare.com:443` yang diperlukan. Jangan membuka port masuk. Mode ini tidak beralih ke SMTP atau mengubah langganan. **Registrasi umum tetap dinonaktifkan**: Workers Free hanya mengizinkan [alamat tujuan terverifikasi](https://developers.cloudflare.com/email-service/configuration/destination-addresses/).
+
+1. Aktifkan `mail.nova.axiomcreative.xyz` di [Email Sending](https://dash.cloudflare.com/?to=/:account/email-service/sending). Gunakan DNS pengiriman yang dibuat Cloudflare, bukan perubahan MX domain utama. Matikan **Email preview** agar isi OTP dan tautan tidak tersimpan di pratinjau log. Verifikasi alamat uji di **Email Routing → Destination Addresses**.
+2. Di Terminal VPS, sebagai root dari direktori rilis, jalankan `node tool/updates/configure-cloudflare-mail.cjs init /etc/nova-nchat/cloudflare-mail.json`. Siapkan Account ID, Zone ID, alamat uji, dan token terbatas `Email Sending Write`. Perintah hanya memakai GET untuk memeriksa mode penerima, domain dan DNS. Tidak ada email uji yang dikirim. Data disimpan hanya jika semua pemeriksaan lolos. Gunakan `check` sebagai pengganti `init` untuk file yang sudah ada.
+3. Pertahankan `registration.json` untuk rahasia verifikasi. Tambahkan `Environment=NOVA_MAIL_PROVIDER=cloudflare` dan `LoadCredential=cloudflare-mail.json:/etc/nova-nchat/cloudflare-mail.json` di bagian `[Service]` drop-in `nova-nchat.service`. Muat ulang systemd lalu mulai ulang gateway. Jangan masukkan token ke aplikasi, perintah shell atau Git.
+4. Hanya alamat uji tersebut yang dapat meminta OTP; Cloudflare tetap memeriksa verifikasi penerima. GET publik tetap `503` agar uji alamat tunggal tidak meloloskan gerbang rilis umum. Status `queued` berarti diterima untuk diantrekan, bukan bukti masuk inbox.
+
 ## Katalog, koleksi dan pemutaran
 
 - [videos.list](https://developers.google.com/youtube/v3/docs/videos/list) memasok metadata regional Indonesia. Urutan “Pilihan Nova” menyaring kategori, wilayah, kelayakan sematan, duplikat, judul, kanal, label deskripsi, durasi dan preferensi lokal. Ini bukan tangga lagu resmi atau ukuran pertumbuhan jumlah pemutaran. Pencarian manual tidak memakai filter editorial.
