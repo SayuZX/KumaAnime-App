@@ -24,6 +24,8 @@ void main() {
       'nchatCallRoom',
       'socialProfile',
       'novaLeaderboard',
+      'novaProgression',
+      'nchatLocation',
       'catalog',
       'novaContent',
       'worldSync',

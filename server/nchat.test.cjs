@@ -53,10 +53,10 @@ test('member and data endpoints require login and enforce payload boundaries', a
   const health = await (await fetch(`http://${address}/health`)).json();
   assert.equal(health.mode, 'staged');
   assert.equal(health.database, 'sqlite');
-  for (const name of ['data', 'nchatMessage', 'nchatSpace', 'nchatGuild', 'nchatClan', 'nchatBoard', 'worldSync',
+  for (const name of ['data', 'nchatMessage', 'nchatLocation', 'nchatSpace', 'nchatGuild', 'nchatClan', 'nchatBoard', 'worldSync',
     'worldPresence', 'friendshipChange', 'contentRequestChange', 'avatarDecorationApply', 'verifiedClaim',
     'nchatStanding',
-    'nchatSecurity', 'nchatSearch', 'nchatCallRoom', 'socialProfile', 'novaLeaderboard', 'novaContent']) {
+    'nchatSecurity', 'nchatSearch', 'nchatCallRoom', 'socialProfile', 'novaLeaderboard', 'novaProgression', 'novaContent']) {
     const reply = await post(name, {owner: 'unverified'});
     assert.equal(reply.status, 401, name);
     assert.equal(reply.error.code, 'unauthenticated');
@@ -119,6 +119,24 @@ test('billing watch authorization honors the Firebase subject, denies proxies, a
     assert.deepEqual(await watch(guest), allowed(guest.uid));
     await anonymous.create({role: 'member', anonymous: false});
     assert.deepEqual(await watch(guest), restricted);
+  });
+
+test('progression HTTP claims are owner-bound and cross-device replay cannot award XP twice',
+  {skip: !isolated, timeout: 10000}, async t => {
+    const {post} = await listen(t, 'active');
+    const [owner, guest] = await Promise.all([register(t), register(t, true)]);
+    const invoke = (action, data = {}, caller = owner) => post('novaProgression', {owner: caller.uid, action, ...data}, caller);
+    assert.equal((await invoke('state', {}, guest)).status, 403);
+    assert.equal((await invoke('state', {owner: guest.uid})).status, 403);
+    assert.equal((await invoke('login')).result.streak, 1);
+    const first = await invoke('state');
+    assert.equal(first.status, 200);
+    const welcome = first.result.achievements.find(item => item.id === 'start');
+    const take = () => invoke('claim', {key: welcome.key});
+    const [left, right] = await Promise.all([take(), take()]);
+    assert.equal(left.result.xp, first.result.xp + welcome.reward.xp);
+    assert.equal(right.result.xp, left.result.xp);
+    assert.equal((await invoke('state')).result.claims.length, 1);
   });
 
 test('authenticated socialProfile HTTP requests use the member envelope for both reads and writes',

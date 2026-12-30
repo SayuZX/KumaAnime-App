@@ -19,6 +19,7 @@ import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/features/registration/checkpoint.dart';
 import 'package:kumaanime/features/registration/email_verification.dart';
 import 'package:kumaanime/features/registration/recovery.dart';
+import 'package:kumaanime/features/progression/daily_login.dart';
 import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
@@ -176,6 +177,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
     final next = (auth.user?.uid, auth.isAnonymous);
     if (next == _identity) return;
     _identity = next;
+    if (auth.isAnonymous) DailyLogin.instance.clear();
     final revision = ++_revision;
     MessageNotifier.instance.stop();
     RequestNotifier.instance.stop();
@@ -192,6 +194,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
       if (!mounted || revision != _revision) return;
       await _restoreNChat();
       if (!mounted || revision != _revision) return;
+      unawaited(DailyLogin.instance.sync(_authProvider));
       MediaSession.instance.start(KumaAnime.navigatorKey,_revealed.future);
       AndroidShell.shellKey.currentState?.refreshNChatNav();
       _notifications.start();
@@ -431,6 +434,7 @@ Future<void> _initBackgroundServices(
     }
 
     onRestored();
+    unawaited(DailyLogin.instance.sync(authProvider));
     unawaited(WatchQuotaService.instance.init());
     unawaited(NewsNotificationService.instance.syncSubscription());
     await SocialService.instance.init();
@@ -567,10 +571,10 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
   }
 
   void _refreshAuthProfile() {
-    if (!Platform.isAndroid) return;
     final auth = KumaAnime.navigatorKey.currentContext?.read<AuthProvider?>();
     if (auth == null || auth.isAnonymous) return;
-    auth.reloadProfile();
+    unawaited(DailyLogin.instance.sync(auth));
+    if (Platform.isAndroid) unawaited(auth.reloadProfile());
   }
 
   @override
