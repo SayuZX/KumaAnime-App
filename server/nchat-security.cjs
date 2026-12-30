@@ -221,6 +221,7 @@ async function finishAccountDeletion(ref) {
   }
   // Shared messages, billing ledgers and other users' records are retained.
   await db.recursiveDelete(db.doc(`users/${uid}`));
+  await db.recursiveDelete(db.doc(`nova_progression/${uid}`));
   await db.runTransaction(async tx => {
     const handles = await tx.get(db.collection('usernames').where('uid', '==', uid));
     const tokens = await tx.get(db.collection('nchat_push_owners').where('uid', '==', uid));
@@ -236,7 +237,16 @@ async function finishAccountDeletion(ref) {
 
 async function recoverAccountDeletions() {
   const pending = await db.collection('nchat_security').where('deleting', '==', true).select().get();
-  for (const doc of pending.docs) await finishAccountDeletion(doc.ref);
+  for (const doc of pending.docs) {
+    try {
+      await finishAccountDeletion(doc.ref);
+    } catch (error) {
+      // IAM failures affect the whole project. Keep the durable session denial and retry on the next start.
+      if (error.code !== 'auth/insufficient-permission') throw error;
+      console.error('nova_account_deletion_pending', error.code);
+      break;
+    }
+  }
 }
 
 function requireVerified(current, now) {
