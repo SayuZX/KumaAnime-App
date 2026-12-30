@@ -162,9 +162,9 @@ class ProfileOverview extends StatelessWidget {
           ProfileBio(text: profile.bio),
         ],
         ProfileSocialLinks(profile: profile),
-        if (repo.current && SocialService.instance.memberUid == repo.viewer && repo.viewer != null)
+        if (repo.progression case final progress?)
           ProfileProgress(
-            owner: repo.viewer!, uid: repo.uid, name: profile.resolvedName,
+            repository: progress, uid: repo.uid, name: profile.resolvedName,
             revision: document['socialRevision'], onRank: onRank,
           ),
         if (showFavorites)

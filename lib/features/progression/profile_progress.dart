@@ -15,13 +15,14 @@ import 'showcase.dart';
 class ProfileProgress extends StatefulWidget {
   const ProfileProgress({
     super.key,
-    required this.owner,
+    required this.repository,
     required this.uid,
     required this.name,
     this.revision,
     this.onRank,
   });
-  final String owner, uid, name;
+  final ProgressionRepository repository;
+  final String uid, name;
   final Object? revision;
   final VoidCallback? onRank;
 
@@ -40,7 +41,7 @@ class _ProfileProgressState extends State<ProfileProgress> {
 
   void _start() {
     _progress = ProgressionController(
-      ProgressionRepository(widget.owner),
+      widget.repository,
       subject: widget.uid,
     )..start();
   }
@@ -48,7 +49,7 @@ class _ProfileProgressState extends State<ProfileProgress> {
   @override
   void didUpdateWidget(ProfileProgress oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.uid != widget.uid || oldWidget.owner != widget.owner) {
+    if (oldWidget.uid != widget.uid || oldWidget.repository.owner != widget.repository.owner) {
       _progress.dispose();
       _start();
     } else if (!_progress.self && widget.revision != oldWidget.revision) {
@@ -78,7 +79,7 @@ class _ProfileProgressState extends State<ProfileProgress> {
       );
     } else {
       final profile = ProfileRepository(widget.uid);
-      if (profile.viewer != widget.owner || !profile.current) return;
+      if (profile.viewer != widget.repository.owner || !profile.current) return;
       await AndroidRoutes.push<void>(
         context,
         ProfileSession(

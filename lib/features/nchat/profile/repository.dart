@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show NovaMemberException;
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/progression/progression_repository.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -36,6 +37,10 @@ class ProfileRepository {
   final String uid;
   final String? viewer;
   bool get self => viewer == uid;
+  ProgressionRepository? get progression =>
+      current && viewer != null && SocialService.instance.memberUid == viewer
+          ? ProgressionRepository(viewer!)
+          : null;
   bool get current =>
       viewer != null && viewer == SocialService.instance.memberUid;
 

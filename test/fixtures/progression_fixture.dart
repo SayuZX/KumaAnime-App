@@ -141,7 +141,7 @@ Map<String, dynamic> progressData({
 };
 
 class TestProgressRepository extends ProgressionRepository {
-  TestProgressRepository() : super('rose');
+  TestProgressRepository([String owner = 'rose']) : super(owner);
   final updates = StreamController<Object?>.broadcast();
   final calls = <String>[];
   Future<ProgressState> Function()? onLoad;
