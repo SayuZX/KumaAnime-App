@@ -90,6 +90,8 @@ functions/.secret*
 /nova_world/*.pck
 /nova_world/export_credentials.cfg
 /server/.env
+/server/node_modules/
+/server/registration.json
 **/*-firebase-adminsdk-*.json
 # Widget Preview related
 .widget_preview/
