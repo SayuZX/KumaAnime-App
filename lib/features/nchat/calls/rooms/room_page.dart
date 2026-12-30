@@ -1,10 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart'
-    show RTCVideoRenderer, RTCVideoView, RTCVideoViewObjectFit;
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
@@ -13,11 +10,18 @@ import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
-import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
-import 'package:kumaanime/features/nchat/calls/widgets/call_controls.dart';
+import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
+import 'package:kumaanime/features/nova_together/presentation/directory/room_invites.dart';
+import 'package:kumaanime/features/nova_together/presentation/room_settings/room_settings.dart';
+import 'package:kumaanime/features/nova_together/presentation/room_settings/screen_share.dart';
+import 'package:kumaanime/features/nova_together/presentation/video_room/room_layout.dart';
+import 'package:kumaanime/features/nova_together/presentation/video_room/room_stage.dart';
+import 'package:kumaanime/features/nova_together/presentation/voice_room/room_controls.dart';
+import 'package:kumaanime/features/nova_together/presentation/voice_room/room_header.dart';
+import 'package:kumaanime/features/nova_together/presentation/watch_together/together_stage.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatFontScope.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,10 +33,12 @@ import 'room_call.dart';
 import 'room_downlink.dart';
 import 'room_editor.dart';
 import 'room_participants.dart';
+import 'room_repository.dart';
 
 class RoomPage extends StatefulWidget {
-  const RoomPage(this.call, {super.key});
+  const RoomPage(this.call, {super.key, this.watchSeed});
   final RoomCall call;
+  final WatchSeed? watchSeed;
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -40,15 +46,25 @@ class RoomPage extends StatefulWidget {
 
 class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   RoomCall get _call => widget.call;
-  int? _focus;
-  int? _ignoredSpotlight;
-  int _page = 0;
+  final _layout = RoomLayout();
+  final _avatars = <String, String>{};
+  final _requested = <String>{};
+  final _guard = DeviceProtection.instance;
   bool _sheet = false;
   bool _autoPip = false;
   int? _pipTexture;
-  final _avatars = <String, String>{};
-  final _requested = <String>{};
   bool _supportsPip = false, _minimized = false;
+  bool _current = false;
+  bool _seedHandled = false;
+  String _wallpaper = 'default';
+  late final _cinema = AppTheme.build(AppColors.dark, fontFamily: 'Inter');
+
+  bool get _watching => _call.room.together && _call.together.watching;
+  bool get _unlocked =>
+      _guard.ready &&
+      !_guard.obscured &&
+      !_guard.locked(chat: true) &&
+      !_guard.locked(chat: false);
 
   @override
   void initState() {
@@ -60,13 +76,61 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       return;
     }
     _call.addListener(_updated);
+    _guard.addListener(_protectionChanged);
     WidgetsBinding.instance.addObserver(this);
     _loadAvatars();
     unawaited(releaseMedia(WakelockPlus.enable));
-    if (_call.room.video) unawaited(_enablePip());
+    if (_call.room.mediaVideo) unawaited(_enablePip());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_call.start());
+      if (!mounted || _minimized) return;
+      unawaited(_call.start());
+      _openSeed();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _current = ModalRoute.isCurrentOf(context) ?? true;
+    if (_supportsPip && !_minimized) _syncPip();
+  }
+
+  void _dismissOverlays(ModalRoute<Object?> route) {
+    if (route.isActive && !route.isCurrent) {
+      Navigator.of(context).popUntil((entry) => entry == route);
+    }
+  }
+
+  void _openSeed() {
+    if (!_call.ready ||
+        !_call.room.together ||
+        _seedHandled ||
+        _sheet ||
+        !_unlocked ||
+        !_current)
+      return;
+    if (widget.watchSeed == null && (_call.together.opened || _watching))
+      return;
+    final seed =
+        widget.watchSeed ??
+        _call.signal.repository.watchSeed ??
+        (_call.together.available ? null : _call.room.watchSeed);
+    _seedHandled = true;
+    if (seed == null) return;
+    unawaited(_modal(() => _call.together.open(context, _call, seed: seed)));
+  }
+
+  void _protectionChanged() {
+    if (!mounted || _minimized) return;
+    if (!_unlocked) {
+      _call.pushToTalk(false);
+      final route = ModalRoute.of(context);
+      if (route != null) _dismissOverlays(route);
+    } else {
+      _openSeed();
+    }
+    _syncPip();
+    setState(() {});
   }
 
   Future<void> _enablePip() async {
@@ -78,18 +142,18 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
 
   int? _videoTexture() {
     if (!Platform.isIOS || !_call.ready) return null;
-    final target = _focus ?? _call.spotlight;
     RoomMember? primary;
     for (final member in _call.members) {
       if ((!member.sharing && !member.camera) ||
+          member.sharePaused ||
           _call.remote(member.feed) == null)
         continue;
-      if (member.feed == target) return _call.remote(member.feed)?.textureId;
+      if (member.feed == _layout.primary)
+        return _call.remote(member.feed)?.textureId;
       if (primary == null ||
           member.sharing ||
-          !primary.sharing && member.speaking) {
+          !primary.sharing && member.speaking)
         primary = member;
-      }
     }
     return primary == null ? null : _call.remote(primary.feed)?.textureId;
   }
@@ -98,13 +162,20 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     final texture = _videoTexture();
     final enable =
         _supportsPip &&
-        (!Platform.isIOS || texture != null) &&
+        _current &&
         !_minimized &&
         !_sheet &&
         _call.ready &&
         !_call.changingVideo &&
         !_call.sharing &&
-        CallNative.canShowMedia;
+        !_watching &&
+        CallNative.canShowMedia &&
+        (Platform.isIOS
+            ? texture != null
+            : _call.camera ||
+                  _call.members.any(
+                    (m) => m.camera || m.sharing && !m.sharePaused,
+                  ));
     if (_autoPip == enable && (!enable || texture == _pipTexture)) return;
     _autoPip = enable;
     _pipTexture = texture;
@@ -141,7 +212,6 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   void _updated() {
     if (!mounted || _minimized) return;
     _syncPip();
-    if (_call.spotlight != _ignoredSpotlight) _ignoredSpotlight = null;
     if (_call.phase == CallPhase.ended) {
       final error = _call.error;
       if (error != null) {
@@ -163,8 +233,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       final route = ModalRoute.of(context);
       if (route != null && route.isActive) {
         final navigator = Navigator.of(context);
-        if (_sheet && !route.isCurrent)
-          navigator.popUntil((entry) => entry == route);
+        _dismissOverlays(route);
         if (route.isCurrent) {
           navigator.pop();
         } else {
@@ -173,7 +242,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       }
       return;
     }
-    if (_call.ready) _loadAvatars();
+    if (_call.ready) {
+      _loadAvatars();
+      _openSeed();
+    }
     setState(() {});
   }
 
@@ -190,6 +262,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _call.removeListener(_updated);
+    _guard.removeListener(_protectionChanged);
     WidgetsBinding.instance.removeObserver(this);
     if (!_minimized && _call.lease.current)
       unawaited(Future.microtask(_call.lease.leave));
@@ -199,14 +272,27 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   }
 
   Future<void> _modal(Future<void> Function() work) async {
-    if (_sheet || !_call.ready) return;
+    if (_sheet || !_call.ready || !_unlocked || _minimized) return;
     _sheet = true;
     _syncPip();
+    _call.pushToTalk(false);
     try {
       await work();
+    } on NovaMemberException catch (error) {
+      if (mounted)
+        AppNotification.error(roomError(AppLocalizations.of(context), error));
+    } on FirebaseException {
+      if (mounted)
+        AppNotification.error(AppLocalizations.of(context).msgStartChatFailed);
+    } on ChatAccessDenied {
+      if (mounted)
+        AppNotification.error(AppLocalizations.of(context).grNoAccess);
     } finally {
       _sheet = false;
-      if (mounted) _syncPip();
+      if (mounted && !_minimized) {
+        _syncPip();
+        setState(() {});
+      }
     }
   }
 
@@ -215,59 +301,119 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     final result = await AppBottomSheet.show<RoomMenuAction>(
       context,
       title: loc.grParticipants,
-      child: RoomParticipants(_call),
+      child: RoomParticipants(_call, avatars: _avatars),
     );
-    if (!mounted || !_call.ready || result == null) return;
+    if (!mounted || !_call.ready || result == null || !_unlocked) return;
+    if (result == RoomMenuAction.chat) return _chat();
+    if (!_call.room.canClose ||
+        !await AppDialog.confirm(
+          context,
+          title: loc.grClose,
+          body: loc.grCloseConfirm,
+          confirmLabel: loc.grClose,
+          cancelLabel: loc.ncCancel,
+          danger: true,
+        ) ||
+        !mounted ||
+        !_call.ready ||
+        !_unlocked)
+      return;
+    await _call.signal.repository.close(_call.room.id);
+    await _call.lease.leave();
+  }
+
+  Future<void> _chat() async {
+    final loc = AppLocalizations.of(context);
     final repository = _call.signal.repository;
-    try {
-      if (result == RoomMenuAction.close) {
-        if (!_call.room.canClose ||
-            !await AppDialog.confirm(
-              context,
-              title: loc.grClose,
-              body: loc.grCloseConfirm,
-              confirmLabel: loc.grClose,
-              cancelLabel: loc.ncCancel,
-              danger: true,
-            ) ||
-            !mounted ||
-            !_call.ready)
-          return;
-        await repository.close(_call.room.id);
-        await _call.lease.leave();
-        return;
-      }
-      final chat = ChatService.instance;
-      final id = _call.room.convId;
-      if (chat.activeConversationId == id) return _minimize();
-      final room = await chat.getConversation(id);
-      if (!mounted || !_call.ready || !repository.active) return;
-      if (room == null || !room.participants.contains(repository.owner)) {
-        AppNotification.warning(loc.grNoAccess);
-        return;
-      }
-      final peer = room.kind == 'direct'
-          ? await chat.peerInfo(room.otherParticipant(repository.owner))
-          : nchatGroupPeer(room);
-      if (!mounted || !_call.ready || !repository.active) return;
-      final navigator = Navigator.of(context);
-      _minimize();
-      unawaited(
-        NChatRoutes.push<void>(
-          navigator.overlay!.context,
-          AndroidChatRoomPage(
+    final service = ChatService.instance;
+    final id = _call.room.convId;
+    final room = await service.getConversation(id, throwOnError: true);
+    if (!mounted || !_call.ready || !repository.active || !_unlocked) return;
+    if (room == null || !room.participants.contains(repository.owner)) {
+      AppNotification.warning(loc.grNoAccess);
+      return;
+    }
+    final peer = room.kind == 'direct'
+        ? await service.peerInfo(room.otherParticipant(repository.owner))
+        : nchatGroupPeer(room);
+    if (!mounted || !_call.ready || !repository.active || !_unlocked) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      clipBehavior: Clip.antiAlias,
+      constraints: const BoxConstraints(maxWidth: 680),
+      sheetAnimationStyle:
+          NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (sheet) => FractionallySizedBox(
+        heightFactor:
+            MediaQuery.viewInsetsOf(sheet).bottom > 0 ||
+                MediaQuery.sizeOf(sheet).height < 520
+            ? 1
+            : .76,
+        child: NChatFontScope(
+          child: AndroidChatRoomPage(
             conversationId: id,
             peerInfo: peer,
             kind: nchatKindFrom(room.kind),
           ),
         ),
-      );
-    } on NovaMemberException catch (error) {
-      if (mounted) AppNotification.error(roomError(loc, error));
-    } on FirebaseException {
-      if (mounted) AppNotification.error(loc.msgStartChatFailed);
-    } on ChatAccessDenied {
-      if (mounted) AppNotification.error(loc.grNoAccess);
+      ),
+    );
+  }
+
+  Future<void> _invite() async {
+    final loc = AppLocalizations.of(context);
+    final room = _call.room;
+    final repo = _call.signal.repository;
+    final action = await AppBottomSheet.show<_Invite>(
+      context,
+      title: loc.grInvite,
+      child: Builder(
+        builder: (sheet) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (room.private && room.host)
+              AppButton.text(
+                label: loc.grInvite,
+                icon: AppIcons.userAdd01,
+                onPressed: () => Navigator.pop(sheet, _Invite.invite),
+              ),
+            AppButton.text(
+              label: loc.grSendLink,
+              icon: AppIcons.sent,
+              onPressed: () => Navigator.pop(sheet, _Invite.send),
+            ),
+            AppButton.text(
+              label: loc.ncCopyLinkAction,
+              icon: AppIcons.copy01,
+              onPressed: () => Navigator.pop(sheet, _Invite.copy),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null ||
+        !mounted ||
+        !_call.ready ||
+        !_unlocked ||
+        !repo.active)
+      return;
+    switch (action) {
+      case _Invite.invite:
+        await inviteRoomMembers(context, repo, room);
+      case _Invite.send:
+        await sendRoomLink(context, repo, room);
+      case _Invite.copy:
+        try {
+          await Clipboard.setData(ClipboardData(text: room.link.toString()));
+          if (mounted) AppNotification.success(loc.grLinkCopied);
+        } on PlatformException {
+          if (mounted) AppNotification.error(loc.ncActionFailed);
+        }
     }
   }
 
@@ -285,471 +431,226 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         'wired-headset': loc.grHeadset,
       },
     );
-    if (choice == null || !mounted || !_call.ready) return;
+    if (choice == null || !mounted || !_call.ready || !_unlocked) return;
     if (!await _call.setOutput(choice) && mounted)
       AppNotification.warning(loc.grOutputMissing);
   }
 
   Future<void> _perform(Future<bool> Function() operation) async {
-    if (!await operation() && mounted && _call.ready) {
+    if (!await operation() && mounted && _call.ready)
       AppNotification.error(AppLocalizations.of(context).ncCallUnavailable);
+  }
+
+  Future<void> _watch() => _call.together.open(context, _call);
+  Future<void> _share() => showTogetherShare(context, _call);
+
+  Future<void> _settings() async {
+    final canPip = _autoPip;
+    var enterPip = false;
+    await _modal(() async {
+      final choice = await AppBottomSheet.show<RoomSetting>(
+        context,
+        title: AppLocalizations.of(context).ntRoomSettings,
+        child: RoomSettings(_call, pip: canPip, wallpaper: _wallpaper),
+      );
+      if (choice == null || !mounted || !_call.ready || !_unlocked) return;
+      switch (choice) {
+        case RoomSetting.output:
+          await _audio();
+        case RoomSetting.participants:
+          await _participants();
+        case RoomSetting.chat:
+          await _chat();
+        case RoomSetting.invite:
+          await _invite();
+        case RoomSetting.share:
+          await _share();
+        case RoomSetting.watch:
+          await _watch();
+        case RoomSetting.wallpaper:
+          await _pickWallpaper();
+        case RoomSetting.pip:
+          enterPip = true;
+      }
+    });
+    if (enterPip && mounted) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted && _autoPip) await _perform(CallNative.enterPip);
     }
   }
 
-  Widget _controls(AppLocalizations loc) {
-    final call = _call;
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: [
-          if (call.ready) ...[
-            GestureDetector(
-              onLongPressStart: (_) => call.pushToTalk(true),
-              onLongPressEnd: (_) => call.pushToTalk(false),
-              onLongPressCancel: () => call.pushToTalk(false),
-              child: CallAction(
-                call.presence.restricted
-                    ? loc.grMicRestricted
-                    : call.mic
-                    ? loc.ncCallMute
-                    : '${loc.grUnmute} · ${loc.grHoldToTalk}',
-                call.mic ? AppIcons.mic01 : AppIcons.micOff01,
-                call.presence.restricted ? null : call.toggleMic,
-                selected: !call.mic,
-              ),
-            ),
-            CallAction(loc.grAudio, switch (call.output) {
-              'bluetooth' => AppIcons.bluetooth,
-              'wired-headset' => AppIcons.headphones,
-              'speaker' => AppIcons.volumeHigh,
-              _ => AppIcons.volumeLow,
-            }, () => _modal(_audio)),
-            CallAction(
-              loc.grParticipants,
-              AppIcons.userMultiple,
-              () => _modal(_participants),
-            ),
-            if (call.room.video && !call.sharing)
-              CallAction(
-                call.camera ? loc.grStopVideo : loc.grStartVideo,
-                call.camera ? AppIcons.video01 : AppIcons.videoOff,
-                call.changingVideo ? null : () => _perform(call.toggleCamera),
-                selected: !call.camera,
-              ),
-            if (call.camera)
-              CallAction(
-                loc.ncCallFlipCamera,
-                AppIcons.cameraRotated01,
-                call.changingVideo ? null : () => _perform(call.switchCamera),
-              ),
-            if (call.room.video &&
-                Platform.isAndroid &&
-                (call.sharing || CallNative.canShowMedia))
-              CallAction(
-                call.sharing ? loc.grStopPresent : loc.grPresent,
-                AppIcons.tv01,
-                () => _perform(call.share),
-                loading: call.changingVideo,
-                selected: call.sharing,
-              ),
-          ],
-          CallAction(
-            loc.grLeave,
-            AppIcons.callEnd01,
-            call.lease.leave,
-            fill: context.appColors.danger,
-            loading: call.phase == CallPhase.ending,
-          ),
-        ],
-      ),
+  Future<void> _pickWallpaper() async {
+    final loc = AppLocalizations.of(context);
+    final result = await AppBottomSheet.choose(
+      context,
+      title: loc.ntRoomWallpaper,
+      choices: roomWallpapers(loc),
+      selected: _wallpaper,
     );
+    if (result != null && mounted && _call.ready)
+      setState(() => _wallpaper = result);
+  }
+
+  void _layoutChanged() {
+    _syncPip();
+    setState(() {});
   }
 
   Widget _stage(AppLocalizations loc, bool pip) {
     final call = _call;
-    if (!call.ready) {
-      return Center(child: AppLoading(color: NChatTokens.accent));
-    }
+    if (!call.ready)
+      return Center(child: AppLoading(color: AppColors.dark.accent));
     if (_minimized) return const SizedBox.shrink();
-    final me = (
-      feed: 0,
-      uid: call.signal.repository.owner,
-      name: loc.grMe,
-      mic: call.mic,
-      camera: call.camera,
-      sharing: call.sharing,
-      speaking: false,
-      presence: call.presence,
+    final members = <RoomMember>[
+      ...call.members,
+      (
+        feed: 0,
+        uid: call.signal.repository.owner,
+        name: loc.grMe,
+        mic: call.mic,
+        camera: call.camera,
+        sharing: call.sharing,
+        speaking: call.speaking,
+        sharePaused: call.sharePaused,
+        shareQuality: call.shareQuality,
+        deafened: call.deafened,
+        presence: call.presence,
+      ),
+    ];
+    final spotlight = call.spotlight;
+    _layout.update(
+      members,
+      spotlight != null && spotlight == call.signal.feed ? 0 : spotlight,
     );
-    final members = call.members;
-    final spotlight = call.spotlight == _ignoredSpotlight
-        ? null
-        : call.spotlight;
-    final target =
-        _focus ??
-        (spotlight != null && spotlight == call.signal.feed ? 0 : spotlight);
-    final focused = target == null
-        ? null
-        : target == 0
-        ? me
-        : members.where((person) => person.feed == target).firstOrNull;
-    Widget tile(RoomMember member, {bool full = false}) {
-      final self = member == me;
-      return _Tile(
-        key: ValueKey(member.feed),
-        member: member,
-        avatar: _avatars[member.uid] ?? '',
-        renderer: self ? call.local : call.remote(member.feed),
-        mirror: self && call.mirror,
-        full: full,
-        pip: pip,
-        focus: () => setState(() {
-          if (full) _ignoredSpotlight = call.spotlight;
-          _focus = full ? null : member.feed;
-          _page = 0;
-          _syncPip();
-        }),
-      );
-    }
-
-    if (pip) {
-      final primary =
-          focused ??
-          members.where((item) => item.sharing).firstOrNull ??
-          members.where((item) => item.speaking).firstOrNull ??
-          members.firstOrNull ??
-          me;
-      call.visibleFeeds = [if (primary.feed != 0) primary.feed];
-      return tile(primary, full: true);
-    }
-    if (focused != null) {
-      call.visibleFeeds = [if (focused.feed != 0) focused.feed];
-      return tile(focused, full: true);
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final count = members.length + 1;
-        final columns = math.min(
-          count,
-          math.min(4, math.max(1, (constraints.maxWidth / 150).floor())),
-        );
-        final maxRows = math.max(
-          1,
-          ((constraints.maxHeight - 48) / 144).floor(),
-        );
-        final perPage = maxRows * columns;
-        final pages = (count / perPage).ceil();
-        final page = _page.clamp(0, pages - 1);
-        final start = page * perPage;
-        final visible = math.min(perPage, count - start);
-        final rows = (visible / columns).ceil();
-        final height = math.max(
-          1.0,
-          (constraints.maxHeight -
-                  (pages > 1 ? 48 : 0) -
-                  (rows - 1) * AppSpacing.sm) /
-              rows,
-        );
-        if (call.room.video) {
-          call.visibleFeeds = [
-            for (final member in members.skip(start).take(visible)) member.feed,
-          ];
-        }
-        return Column(
-          children: [
-            Expanded(
-              child: GridView.builder(
-                itemCount: visible,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: math.min(visible, columns),
-                  crossAxisSpacing: AppSpacing.sm,
-                  mainAxisSpacing: AppSpacing.sm,
-                  mainAxisExtent: height,
-                ),
-                itemBuilder: (_, index) => tile(
-                  start + index == members.length ? me : members[start + index],
-                ),
-              ),
-            ),
-            if (pages > 1)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AppIconButton(
-                    icon: AppIcons.arrowLeft01,
-                    tooltip: MaterialLocalizations.of(context)
-                        .previousPageTooltip,
-                    onPressed: page > 0
-                        ? () => setState(() => _page = page - 1)
-                        : null,
-                  ),
-                  Text('${page + 1} / $pages'),
-                  AppIconButton(
-                    icon: AppIcons.arrowRight01,
-                    tooltip: MaterialLocalizations.of(context).nextPageTooltip,
-                    onPressed: page + 1 < pages
-                        ? () => setState(() => _page = page + 1)
-                        : null,
-                  ),
-                ],
-              ),
-          ],
-        );
+    return RoomStage(
+      members: members,
+      layout: _layout,
+      avatars: _avatars,
+      renderer: (feed) => feed == 0 ? call.local : call.remote(feed),
+      mirror: call.mirror,
+      premium: call.room.together,
+      pip: pip,
+      changed: _layoutChanged,
+      visible: (feeds) {
+        if (call.room.mediaVideo && !_minimized) call.visibleFeeds = feeds;
       },
     );
+  }
+
+  void _back() {
+    if (!_call.ready) {
+      unawaited(_call.lease.leave());
+    } else if (_watching) {
+      unawaited(_call.together.player?.controls.setFullscreen(false));
+      _minimize();
+    } else if (_layout.fullscreen) {
+      setState(() => _layout.fullscreen = false);
+    } else {
+      _minimize();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final colors = context.appColors;
-    final quality = switch (_call.quality) {
-      CallQuality.good => loc.directQualityGood,
-      CallQuality.fair => loc.directQualityFair,
-      CallQuality.poor => loc.directQualityPoor,
-      _ => '',
-    };
     return PopScope(
       canPop: !_call.lease.current,
       onPopInvokedWithResult: (popped, _) {
-        if (popped) return;
-        if (_call.ready) {
-          _minimize();
-        } else {
-          unawaited(_call.lease.leave());
-        }
+        if (!popped) _back();
       },
-      child: ValueListenableBuilder<bool>(
-        valueListenable: CallNative.inPip,
-        builder: (context, pip, _) {
-          if (pip)
-            return Material(color: colors.background, child: _stage(loc, true));
-          return Scaffold(
-            backgroundColor: colors.background,
-            appBar: FluentAppBar(
-              title: _call.room.title,
-              subtitle: _call.ready
-                  ? loc.grCount(_call.members.length + 1)
-                  : null,
-              leading: AppIconButton(
-                icon: _call.ready ? AppIcons.arrowDown01 : AppIcons.cancel01,
-                tooltip: _call.ready ? loc.grMinimize : loc.ncCancel,
-                onPressed: _call.ready ? _minimize : _call.lease.leave,
-              ),
-              actions: [
-                if (_autoPip)
-                  AppIconButton(
-                    icon: AppIcons.minimize01,
-                    tooltip: loc.grPip,
-                    onPressed: () => _perform(CallNative.enterPip),
-                  ),
-                AppIconButton(
-                  icon: AppIcons.link01,
-                  tooltip: loc.grInvite,
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: _call.room.link.toString()),
-                    );
-                    if (mounted) AppNotification.success(loc.grLinkCopied);
-                  },
-                ),
-              ],
-            ),
-            body: SafeArea(
-              top: false,
-              child: Column(
-                children: [
-                  DefaultTextStyle(
-                    style: colors.typography.bodySub,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Flexible(child: CallStatusText(_call.lease)),
-                        if (_call.ready && quality.isNotEmpty)
-                          Flexible(
-                            child: Text(
-                              ' · $quality',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      child: _stage(loc, false),
-                    ),
-                  ),
-                  _controls(loc),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _Tile extends StatelessWidget {
-  const _Tile({
-    super.key,
-    required this.member,
-    required this.avatar,
-    required this.renderer,
-    required this.mirror,
-    required this.full,
-    required this.pip,
-    required this.focus,
-  });
-  final RoomMember member;
-  final String avatar;
-  final RTCVideoRenderer? renderer;
-  final bool mirror, full, pip;
-  final VoidCallback focus;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final loc = AppLocalizations.of(context);
-    final video = renderer;
-    final status = member.sharing
-        ? loc.grSharing
-        : !member.mic
-        ? loc.grMuted
-        : member.speaking
-        ? loc.grSpeaking
-        : null;
-    final visible =
-        video?.textureId != null && (member.camera || member.sharing);
-    final radius = BorderRadius.circular(pip ? 0 : AppRadius.lg);
-    return RepaintBoundary(
-      child: Semantics(
-        button: !pip,
-        label: [
-          member.name,
-          ?status,
-          if (member.presence.hand) loc.grHandRaised,
-          if (member.presence.reaction case final reaction?)
-            roomReaction(reaction, loc).$2,
-          if (!pip) full ? loc.grShowAll : loc.grFocus(member.name),
-        ].join(', '),
-        onTap: pip ? null : focus,
-        excludeSemantics: true,
-        child: Material(
-          color: colors.layerAlt,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (video != null && visible)
-                RTCVideoView(
-                  video,
-                  mirror: mirror,
-                  objectFit: member.sharing || full
-                      ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-                      : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                )
-              else
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.xxxl),
-                    child: FluentAvatar(
-                      avatar: avatar,
-                      name: member.name,
-                      size: pip ? 36 : 56,
-                      inChat: true,
-                    ),
-                  ),
-                ),
-              if (!pip &&
-                  (member.presence.hand || member.presence.reaction != null))
-                Align(
-                  alignment: AlignmentDirectional.topEnd,
-                  child: Container(
-                    margin: const EdgeInsets.all(AppSpacing.sm),
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    decoration: BoxDecoration(
-                      color: colors.sheet,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (member.presence.hand)
-                          AppIcon(AppIcons.arrowUp01, color: colors.accent),
-                        if (member.presence.reaction case final reaction?)
-                          AppIcon(
-                            roomReaction(reaction, loc).$1,
-                            color: colors.accent,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (!pip || !visible)
-                Align(
-                  alignment: AlignmentDirectional.bottomStart,
-                  child: Container(
-                    margin: const EdgeInsets.all(AppSpacing.sm),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: AppSpacing.xs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.sheet,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AppIcon(
-                          !member.mic
-                              ? AppIcons.micOff01
-                              : member.sharing
-                              ? AppIcons.tv01
-                              : AppIcons.mic01,
-                          size: AppIconSize.sm,
-                          color: member.speaking ? colors.success : colors.text,
+      child: Theme(
+        data: _cinema,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: CallNative.inPip,
+          builder: (context, pip, _) {
+            if (pip)
+              return Material(
+                color: Colors.black,
+                child: CallNative.canShowMedia && !_watching
+                    ? _stage(loc, true)
+                    : null,
+              );
+            if (!_unlocked) return const ColoredBox(color: Colors.black);
+            if (_call.ready && _watching && !_minimized) {
+              return TogetherStage(
+                call: _call,
+                avatars: _avatars,
+                invite: () => _modal(_invite),
+                minimize: _minimize,
+                participants: () => _modal(_participants),
+                share: () => _modal(_share),
+                chat: () => _modal(_chat),
+              );
+            }
+            final stage = _stage(loc, false);
+            final fullscreen = _call.ready && _layout.fullscreen;
+            final wallpaper = _wallpaper == 'default'
+                ? _call.room.wallpaper
+                : _wallpaper;
+            return Scaffold(
+              resizeToAvoidBottomInset: false,
+              backgroundColor: Colors.black,
+              body: DecoratedBox(
+                decoration: roomWallpaper(wallpaper),
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      if (!fullscreen)
+                        RoomHeader(
+                          call: _call,
+                          minimize: _minimize,
+                          invite: () => _modal(_invite),
+                          participants: () => _modal(_participants),
+                          speaker: _layout.speaker && _layout.pin == null,
+                          toggleLayout: () {
+                            _layout.toggleSpeaker();
+                            _layoutChanged();
+                          },
+                          pip: _autoPip
+                              ? () => _perform(CallNative.enterPip)
+                              : null,
                         ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Flexible(
-                          child: Text(
-                            member.name,
-                            style: colors.typography.bodyStrong,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                      if (_call.sharing)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                          ),
+                          child: RoomShareIndicator(
+                            call: _call,
+                            manage: () => _modal(_share),
                           ),
                         ),
-                      ],
-                    ),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.all(
+                            fullscreen ? 0 : AppSpacing.sm,
+                          ),
+                          child: stage,
+                        ),
+                      ),
+                      if (!fullscreen)
+                        Padding(
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          child: RoomControls(
+                            call: _call,
+                            camera: () => _perform(_call.toggleCamera),
+                            participants: () => _modal(_participants),
+                            chat: () => _modal(_chat),
+                            share: () => _modal(_share),
+                            watch: () => _modal(_watch),
+                            settings: _settings,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              if (!pip)
-                AnimatedContainer(
-                  duration: NChatTokens.fast,
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(
-                      width: 2,
-                      color: member.speaking ? colors.success : colors.stroke,
-                    ),
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(onTap: focus),
-                  ),
-                ),
-            ],
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 }
+
+enum _Invite { invite, send, copy }
