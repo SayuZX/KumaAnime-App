@@ -101,7 +101,18 @@ class AuthProvider extends ChangeNotifier {
   }
 
   void _syncSession(AppUser? identity) {
-    if (_disposed || _sameSession(identity, _identity)) return;
+    if (_disposed) return;
+    if (_sameSession(identity, _identity)) {
+      if (identity != null && !identical(identity, _identity)) {
+        final fallback = identical(_user, _identity);
+        _identity = identity;
+        if (fallback) {
+          _user = identity;
+          notifyListeners();
+        }
+      }
+      return;
+    }
     final generation = ++_generation;
     unawaited(_profiles?.cancel());
     _profiles = null;

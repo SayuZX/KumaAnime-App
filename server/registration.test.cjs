@@ -81,6 +81,62 @@ test('server proof is private, single use and survives an anonymous link, restar
   assert.deepEqual(await run('confirm', {}, member('owner', email)), {confirmed: true});
 });
 
+const key = () => randomBytes(32).toString('base64url');
+const sealed = () => randomBytes(92).toString('base64url');
+
+test('scoped credential envelopes survive process death, duplicate sends, resend and link verification only for the owner', async t => {
+  const {run, options, mail, advance, db} = setup(t, {
+    auth: {getUserByEmail: async () => providerMissing(), getUser: async uid => ({uid})},
+  });
+  const session = key(), envelope = sealed();
+  const begin = () => run('begin', {session, envelope, locale: 'id'});
+  await Promise.all([begin(), begin()]);
+  assert.equal(mail.length, 1);
+  assert.deepEqual(await run('resume', {session}), {state: 'awaiting', retryAfter: 60});
+  assert.deepEqual(await run('resume', {session}, guest('another')), {state: 'missing'});
+  assert.deepEqual(await run('resume', {session: key()}), {state: 'missing'});
+  await assert.rejects(run('begin', {session, envelope, password: 'plaintext', locale: 'id'}), {code: 'invalid-argument'});
+  await assert.rejects(run('verify', {session: key(), code: mail[0].code}), {message: 'expired'});
+  await assert.rejects(run('verify', {code: mail[0].code}), {message: 'expired'});
+  advance(60_000);
+  await run('resend', {session, locale: 'id'});
+  assert.equal(mail.length, 2);
+  await assert.rejects(clientLink(options, mail[0].token), {message: 'expired'});
+  await clientLink(options, mail[1].token);
+  await run('resend', {session, locale: 'id'});
+  assert.equal(mail.length, 2);
+  const restored = createRegistration(options);
+  assert.deepEqual(await restored.run(guest('owner'), {owner: 'owner', email, action: 'resume', session}),
+    {state: 'verified', envelope});
+  assert.deepEqual(await run('resume', {session, email: 'someone@example.test'}), {state: 'missing'});
+  for (const row of (await db.collection('registration_challenges').get()).docs) {
+    await assert.rejects(readData(db, guest('owner'), {path: row.ref.path}), {code: 'permission-denied'});
+  }
+  advance(900_000);
+  assert.deepEqual(await run('resume', {session}), {state: 'expired'});
+  await run('resend', {session, locale: 'id'});
+  await run('verify', {session, code: mail.at(-1).code});
+  assert.equal((await run('resume', {session})).envelope, envelope);
+  advance(3_600_000);
+  await restored.sweep();
+  assert.deepEqual(await run('resume', {session}), {state: 'missing'});
+  await assert.rejects(run('resend', {session, locale: 'id'}), {message: 'registration_expired'});
+});
+
+test('a transient Firebase owner lookup can resume without consuming another OTP or sending again', async t => {
+  let offline = true;
+  const {run, mail} = setup(t, {auth: {getUserByEmail: async () => {
+    if (offline) throw Error('offline');
+    return providerMissing();
+  }}});
+  const session = key(), envelope = sealed();
+  await run('begin', {session, envelope, locale: 'id'});
+  await assert.rejects(run('verify', {session, code: mail[0].code}), {message: 'identity_unavailable'});
+  offline = false;
+  assert.deepEqual(await run('resume', {session}), {state: 'verified', envelope});
+  assert.equal(mail.length, 1);
+});
+
 function clientLink(options, token) {
   return createRegistration(options).verifyLink(token);
 }
@@ -224,11 +280,15 @@ test('Firebase emulator + real HTTP + SQLite: linking and confirming retain a si
     assert.equal(response.status, 200);
     return (await response.json()).result;
   };
-  await post(anonymous.idToken, 'send', {locale: 'en'});
-  await post(anonymous.idToken, 'verify', {code: mail[0].code});
+  const session = key(), envelope = sealed();
+  await post(anonymous.idToken, 'begin', {session, envelope, locale: 'en'});
+  await post(anonymous.idToken, 'verify', {session, code: mail[0].code});
+  assert.deepEqual(await post(anonymous.idToken, 'resume', {session}), {state: 'verified', envelope});
   const linked = await signup({idToken: anonymous.idToken, email: address, password: randomUUID()});
   assert.equal(anonymous.localId, linked.localId);
   assert.equal((await post(linked.idToken, 'confirm')).confirmed, true);
+  const remaining = await options.db.collection('registration_challenges').get();
+  assert.equal(remaining.docs.some(row => row.id.startsWith('draft_') || row.id.startsWith('proof_')), false);
   const account = await auth.getUserByEmail(address);
   assert.equal(account.uid, anonymous.localId);
   assert.equal(account.emailVerified, true);

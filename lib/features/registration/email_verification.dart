@@ -45,6 +45,7 @@ class VerificationRefresh extends StatefulWidget {
   final Future<void> Function() refresh;
   final Widget child;
   static final _links = StreamController<void>.broadcast();
+  static bool get hasPendingView => _links.hasListener;
 
   @override
   State<VerificationRefresh> createState() => _VerificationRefreshState();

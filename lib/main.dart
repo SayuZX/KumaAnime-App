@@ -647,11 +647,19 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
         return;
       }
       final verified = await nav.push<bool>(MaterialPageRoute(builder: (_) => NovaVerifyLinkPage(token: link.token)));
-      if (!mounted || verified != true || auth == null || !auth.isAnonymous || nav.canPop()) return;
+      if (!mounted || verified != true || auth == null || VerificationRefresh.hasPendingView) return;
       final uid = auth.user?.uid;
-      if (uid != null && await const RegistrationCheckpoints().challenge(uid) != null &&
-          mounted && nav.mounted && auth.user?.uid == uid && !nav.canPop()) {
-        unawaited(nav.push<bool>(MaterialPageRoute(builder: (_) => const SessionPage(startRegistration: true))));
+      if (uid == null) return;
+      final draft = await const RegistrationCheckpoints().challenge(uid);
+      if (draft == null || !mounted || !nav.mounted || auth.user?.uid != uid ||
+          VerificationRefresh.hasPendingView || (auth.isAnonymous && draft.key == null)) return;
+      final completed = await nav.push<bool>(MaterialPageRoute(builder: (_) => SessionPage(
+        startRegistration: true,
+        resumeUid: auth.isLoggedIn ? uid : null,
+        fromChat: draft.fromChat,
+      )));
+      if (completed == true && draft.fromChat && mounted && nav.mounted && auth.user?.uid == uid) {
+        AndroidShell.shellKey.currentState?.select(AndroidTab.messages);
       }
     } finally {
       if (_accountLink == link) _accountLink = null;

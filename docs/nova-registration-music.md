@@ -20,7 +20,9 @@ Aktifkan [YouTube Data API v3](https://developers.google.com/youtube/v3/getting-
 
 ## Registrasi dan pemulihan
 
-Username otomatis tidak membuktikan bahwa seseorang sudah menyelesaikan profil atau menyetujui kebijakan. Pengguna Nova yang sudah masuk memakai UID yang sama. Akun lama dengan username dan versi persetujuan yang sah tidak diminta mengulang onboarding. Registrasi baru menautkan email ke UID tamu, bukan membuat identitas kedua. Status privat `nchatSetup` memungkinkan pemulihan dari langkah terakhir. Hanya alamat dan batas waktu pengiriman ulang yang disimpan di penyimpanan aman perangkat; kode, bukti dan kata sandi tidak masuk draft.
+Masukkan email, buat kata sandi, lalu verifikasi email lewat kode atau tautan. Lanjutkan di perangkat asal untuk memilih username dan nama tampilan. Nova memakai UID tamu yang sama. Perangkat menyimpan alamat, waktu kirim ulang, tujuan dan kunci acak di penyimpanan aman. Server menyimpan kata sandi terenkripsi hingga satu jam dan hanya mengembalikannya ke sesi asal setelah verifikasi. Kode dan kata sandi tidak disimpan sebagai teks biasa. Bila konfirmasi terputus sesudah penautan, lanjutkan tanpa membuat akun kedua.
+
+Untuk mengaktifkan NChat, baca Kebijakan Pesan melalui tautan di layar sambutan dan centang persetujuan sekali. Profil Nova yang sudah lengkap langsung membuka inbox. Pengaturan privasi yang sudah ada dipertahankan; pilihan yang belum diatur memakai bawaan privat. Pemulihan Drive dan pengaturan izin tersedia di Settings.
 
 Firebase Authentication tetap mengelola identitas. Gateway Nova membuat dan memverifikasi tantangan; pilih satu pengirim sesuai infrastruktur. Pasang modul produksi `server/registration*.cjs`, `server/transactional-email.cjs`, modul pengirim, akses profil dan aturan privasi bersama gateway. Pasang dependensi kandidat rilis dengan `npm --prefix server ci --omit=dev --ignore-scripts`.
 

@@ -185,12 +185,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  test('only address and resend deadline survive, isolated by guest uid and cleared after linking', () async {
+  test('address, random device key and resend deadline are UID-scoped and cleared after linking', () async {
     FlutterSecureStorage.setMockInitialValues({});
     const store = RegistrationCheckpoints();
     final challenge = (
       email: 'ayu@example.org',
       resendAt: DateTime.now().millisecondsSinceEpoch + 60000,
+      key: '${'a' * 43}=',
+      fromChat: true,
     );
     await store.saveChallenge('first', challenge);
     expect(await store.challenge('new'), isNull);
@@ -435,34 +437,42 @@ void main() {
     expect(tracking.collection.pending, isFalse);
   });
 
-  test('an interrupted preference sync retains the selection for retry', () async {
-    final tracking = _Tracking()..disconnect = true;
-    addTearDown(tracking.dispose);
-    final draft = ProfileContent('first', tracking)
-      ..personalize(true)
-      ..toggleGenre('Drama');
-    await expectLater(
-      draft.save('first'),
-      throwsA(isA<RegistrationFailure>().having((e) => e.code, 'code', 'content')),
-    );
-    expect(tracking.genres, isEmpty);
-    tracking.disconnect = false;
-    await draft.save('first');
-    expect(tracking.personalized, isTrue);
-    expect(tracking.genres, ['Drama']);
-  });
+  test(
+    'an interrupted preference sync retains the selection for retry',
+    () async {
+      final tracking = _Tracking()..disconnect = true;
+      addTearDown(tracking.dispose);
+      final draft = ProfileContent('first', tracking)
+        ..personalize(true)
+        ..toggleGenre('Drama');
+      await expectLater(
+        draft.save('first'),
+        throwsA(
+          isA<RegistrationFailure>().having((e) => e.code, 'code', 'content'),
+        ),
+      );
+      expect(tracking.genres, isEmpty);
+      tracking.disconnect = false;
+      await draft.save('first');
+      expect(tracking.personalized, isTrue);
+      expect(tracking.genres, ['Drama']);
+    },
+  );
 
-  test('disabling personalization never publishes unsubmitted genres', () async {
-    final tracking = _Tracking();
-    addTearDown(tracking.dispose);
-    final draft = ProfileContent('first', tracking)
-      ..personalize(true)
-      ..toggleGenre('Drama')
-      ..personalize(false);
-    await draft.save('first');
-    expect(tracking.collection.pending, isFalse);
-    expect(tracking.genres, isEmpty);
-  });
+  test(
+    'disabling personalization never publishes unsubmitted genres',
+    () async {
+      final tracking = _Tracking();
+      addTearDown(tracking.dispose);
+      final draft = ProfileContent('first', tracking)
+        ..personalize(true)
+        ..toggleGenre('Drama')
+        ..personalize(false);
+      await draft.save('first');
+      expect(tracking.collection.pending, isFalse);
+      expect(tracking.genres, isEmpty);
+    },
+  );
 
   testWidgets(
     'avatar crop stays local until submit, upload failure retains the draft and retries under the same account',

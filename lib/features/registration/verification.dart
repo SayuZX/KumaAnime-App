@@ -21,8 +21,17 @@ final class RegistrationFailure implements Exception {
 class RegistrationVerification {
   const RegistrationVerification();
 
-  Future<int> send(String email) async {
-    final result = await _call('send', email);
+  Future<int> send(String email, {String? session, String? envelope}) async {
+    final result = await _call(
+      session == null
+          ? 'send'
+          : envelope == null
+          ? 'resend'
+          : 'begin',
+      email,
+      session: session,
+      envelope: envelope,
+    );
     if (result['retryAfter'] case final int seconds when seconds > 0) {
       return seconds;
     }
@@ -32,10 +41,37 @@ class RegistrationVerification {
   Future<bool> proven(String email) async =>
       (await _call('proven', email))['verified'] == true;
 
-  Future<void> verify(String email, String code) async {
+  Future<({String state, String? envelope, int retryAfter})> resume(
+    String email,
+    String session,
+  ) async {
+    final result = await _call('resume', email, session: session);
+    final state = result['state'];
+    if (state is! String ||
+        !const {'missing', 'expired', 'awaiting', 'verified'}.contains(state)) {
+      throw const RegistrationFailure('unavailable');
+    }
+    final envelope = result['envelope'];
+    final delay = result['retryAfter'] ?? 0;
+    if ((state == 'verified' ? envelope is! String : envelope != null) ||
+        delay is! int ||
+        delay < 0 ||
+        delay > 3600) {
+      throw const RegistrationFailure('unavailable');
+    }
+    return (state: state, envelope: envelope as String?, retryAfter: delay);
+  }
+
+  Future<void> verify(String email, String code, {String? session}) async {
     if (!RegExp(r'^\d{6}$').hasMatch(code))
       throw const RegistrationFailure('invalid-code');
-    if ((await _call('verify', email, code: code))['verified'] != true) {
+    if ((await _call(
+          'verify',
+          email,
+          code: code,
+          session: session,
+        ))['verified'] !=
+        true) {
       throw const RegistrationFailure('verification-required');
     }
   }
@@ -50,6 +86,8 @@ class RegistrationVerification {
     String action,
     String email, {
     String? code,
+    String? session,
+    String? envelope,
   }) async {
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser;
@@ -72,7 +110,10 @@ class RegistrationVerification {
     final client = http.Client();
     try {
       checkOwner();
-      final token = await SessionTokens.read(user, refresh: linking).timeout(limit);
+      final token = await SessionTokens.read(
+        user,
+        refresh: linking,
+      ).timeout(limit);
       final deviceHeaders = await NovaSessionKey.headers(user).timeout(limit);
       checkOwner();
       if (token == null || token.isEmpty)
@@ -88,7 +129,9 @@ class RegistrationVerification {
             'action': action,
             'email': target,
             if (code != null) 'code': code,
-            if (action == 'send')
+            if (session != null) 'session': session,
+            if (envelope != null) 'envelope': envelope,
+            if (action == 'send' || action == 'begin' || action == 'resend')
               'locale':
                   WidgetsBinding
                           .instance
@@ -109,7 +152,10 @@ class RegistrationVerification {
       if (linking && result['confirmed'] == true) {
         await user.reload().timeout(limit);
         checkOwner();
-        final claims = await SessionTokens.claims(auth.currentUser!, refresh: true);
+        final claims = await SessionTokens.claims(
+          auth.currentUser!,
+          refresh: true,
+        );
         checkOwner();
         if (claims.claims?['email_verified'] != true) {
           throw const RegistrationFailure('verification-required');
@@ -151,10 +197,12 @@ RegistrationFailure registrationError(NovaMemberException error) {
   }
   return RegistrationFailure(switch (error.message) {
     'invalid_email' => 'invalid-email',
+    'identity_unavailable' || 'network_unavailable' => 'network',
     'invalid_code' => 'invalid-code',
     'verification_required' => 'verification-required',
     'email_already_in_use' => 'email-already-in-use',
     'expired' => 'expired',
+    'registration_expired' => 'registration-expired',
     _ when error.code == 'unauthenticated' => 'account-changed',
     _ => 'unavailable',
   });

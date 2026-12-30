@@ -160,13 +160,16 @@ const editable = {
 const guestFields = ['uid', 'anonymous', 'role', 'edition', 'badge', 'badges', 'permissions', 'email', 'status', 'createdAt'];
 const upgradeFields = ['anonymous', 'role', 'edition', 'badges', 'email', 'provider'];
 const dateFields = ['updatedAt', 'lastActive', 'lastSeen', 'chatPolicyAcceptedAt', 'usernameChangedAt'];
-const profileFields = [...Object.keys(editable), 'username', ...dateFields, 'nchatSetup', 'nchatSetupHandle'];
+const profileFields = [...Object.keys(editable), 'username', ...dateFields, 'nchatSetup', 'nchatSetupHandle', 'nchatSetupName'];
 const setupStages = ['linking', 'profile', 'privacy', 'restore', 'permissions', 'welcome', 'complete'];
 
 // These fields are private to the account owner. A pre-link reservation must
 // survive a process exit between Firebase link and the Nova member transaction.
 async function setupTransition(ctx, before, data) {
   if (data.chatPolicyVersion === 2) allow(ctx.registered && canChat(before));
+  if (Object.hasOwn(data, 'nchatSetupName')) {
+    allow(data.nchatSetup === 'linking' && text(data.nchatSetupName, 24) && data.nchatSetupName.trim());
+  }
   if (!Object.hasOwn(data, 'nchatSetup')) {
     allow(!Object.hasOwn(data, 'nchatSetupHandle'));
     // An older client accepting the policy after rollout isn't a legacy member.
@@ -187,6 +190,7 @@ async function setupTransition(ctx, before, data) {
   if (current === 'linking') {
     allow(ctx.claims.email_verified === true && before.email && ctx.claims.email === before.email);
     data.nchatSetupHandle = FieldValue.delete();
+    if (before.nchatSetupName) data.nchatSetupName = FieldValue.delete();
   }
   allow(current ? next === current || setupStages[setupStages.indexOf(current) + 1] === next : next === 'profile');
   if (next !== 'profile') allow(canChat(before) && before.chatPolicyVersion === 2 && handleOf(before));

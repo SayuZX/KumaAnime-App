@@ -123,7 +123,7 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<void> signInAnonymously() async {
     if (_auth.currentUser != null) return;
-    final guest = (await _auth.signInAnonymously()).user;
+    final guest = (await _auth.signInAnonymously().timeout(const Duration(seconds: 15))).user;
     if (guest != null && guest.isAnonymous) {
       await _ensureGuest(guest.uid).timeout(const Duration(seconds: 5));
     }
@@ -271,7 +271,7 @@ class AuthRepositoryImpl implements AuthRepository {
         }
         result = await guest.linkWithCredential(
           EmailAuthProvider.credential(email: mail, password: password),
-        );
+        ).timeout(const Duration(seconds: 30));
       } on FirebaseAuthException catch (error) {
         // An interrupted link may already have committed. Keep its claim for
         // recovery until we know that Firebase definitely rejected the link.
@@ -289,10 +289,12 @@ class AuthRepositoryImpl implements AuthRepository {
         rethrow;
       }
       final user = _requireCurrent(result);
+      await SessionTokens.read(user, refresh: true);
+      _requireCurrent(result);
       await _syncMember(user, name: name, requested: handle, linked: true);
       _requireCurrent(result);
       try {
-        await user.updateDisplayName(name);
+        await user.updateDisplayName(name).timeout(const Duration(seconds: 10));
       } on FirebaseAuthException catch (error) {
         Logs.app.log('[AUTH] display name sync failed: ${error.code}');
       }
@@ -353,7 +355,7 @@ class AuthRepositoryImpl implements AuthRepository {
                   ? UsernamePolicy.normalize(previous)
                   : requested,
             );
-      final token = await SessionTokens.claims(user, refresh: linked);
+      final token = await SessionTokens.claims(user);
       if (_auth.currentUser?.uid != uid ||
           _auth.currentUser?.isAnonymous != false)
         return;

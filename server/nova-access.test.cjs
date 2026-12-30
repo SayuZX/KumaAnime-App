@@ -86,7 +86,7 @@ test('registration resumes on the same verified UID, cannot skip privacy or disc
   await commit(guestAlice, [set('users/alice', guest('alice'))]);
   await denied(step(guestAlice, 'complete'));
   await denied(step(guestAlice, 'linking', {nchatSetupHandle: 'admin'}));
-  await step(guestAlice, 'linking', {nchatSetupHandle: 'sky_reader'});
+  await step(guestAlice, 'linking', {nchatSetupHandle: 'sky_reader', nchatSetupName: 'Ayu'});
   await commit(guestAlice, [claim('alice', 'sky_reader')]);
   await assert.rejects(commit(alice, [upgrade(alice, 'sky_reader')]), {code: 'failed-precondition'});
   await commit(verified, [upgrade(verified, 'sky_reader')]);
@@ -94,12 +94,14 @@ test('registration resumes on the same verified UID, cannot skip privacy or disc
   const external = (await get('users/alice', bob)).data;
   assert.equal(external.nchatSetup, undefined);
   assert.equal(external.nchatSetupHandle, undefined);
+  assert.equal(external.nchatSetupName, undefined);
   await denied(step(bob, 'profile'));
   await denied(step(alice, 'profile'));
   await denied(step({...verified, email: bob.email}, 'profile'));
   await denied(step(verified, 'privacy'));
   await step(verified, 'profile');
   assert.equal((await get('users/alice')).data.nchatSetupHandle, undefined);
+  assert.equal((await get('users/alice')).data.nchatSetupName, undefined);
   await denied(step(verified, 'privacy'));
   await commit(verified, [merge('users/alice', {chatPolicyVersion: 2, chatPolicyAcceptedAt: now})]);
   await denied(step(verified, 'restore'));
