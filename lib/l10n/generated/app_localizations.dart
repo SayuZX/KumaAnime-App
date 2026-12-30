@@ -18788,6 +18788,24 @@ abstract class AppLocalizations {
   /// **'Picture in picture'**
   String get pcPip;
 
+  /// No description provided for @pcCastSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast screen'**
+  String get pcCastSettings;
+
+  /// No description provided for @pcCastUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen casting isn’t available on this device.'**
+  String get pcCastUnavailable;
+
+  /// No description provided for @pcExternalPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in another player'**
+  String get pcExternalPlayer;
+
   /// No description provided for @pcFit.
   ///
   /// In en, this message translates to:

@@ -1,13 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:open_file/open_file.dart';
+import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
 import 'package:kumaanime/controllers/subtitle_controller.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums.dart';
+import 'package:kumaanime/core/commons/systemBars.dart' show openCastSettings;
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/file_open.dart' show inspectAttachment;
 import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/services/subtitleLabels.dart';
@@ -565,6 +571,55 @@ class _AndroidPlayerControlsState extends State<AndroidPlayerControls> {
       AppNotification.warning('${loc.pcPip}: ${loc.stateErrorGeneric}');
   }
 
+  bool _openingOutput = false;
+
+  Future<void> _castScreen() async {
+    if (_openingOutput) return;
+    _openingOutput = true;
+    try {
+      if (!await openCastSettings() && mounted) AppNotification.warning(loc.pcCastUnavailable);
+    } finally {
+      _openingOutput = false;
+    }
+  }
+
+  Future<void> _openExternalPlayer() async {
+    if (_openingOutput || !pp.isOffline) return;
+    final player = pp;
+    final controller = player.controller;
+    final source = dp.state.currentStream.url;
+    bool current() => mounted && pp == player && player.isOffline && !player.playbackFailed &&
+        controller.activeMediaUrl == source && dp.state.currentStream.url == source && !dp.state.controlsLocked;
+    if (!current() || !path.isAbsolute(source) || controller.isInitialized != true) {
+      AppNotification.warning(loc.ncmOpenFailed);
+      return;
+    }
+    _openingOutput = true;
+    var resume = false;
+    try {
+      final ext = path.extension(source).toLowerCase();
+      final info = const {'.mp4', '.m4v', '.mkv', '.webm', '.mov', '.3gp', '.avi'}.contains(ext)
+          ? await inspectAttachment(File(source), ext.substring(1)) : null;
+      if (!current()) return;
+      if (info == null || !info.mime.startsWith('video/')) {
+        AppNotification.warning(loc.ncmUnsafeFile);
+        return;
+      }
+      resume = controller.isPlaying == true;
+      if (resume) await controller.pause();
+      if (!current()) return;
+      final result = await OpenFile.open(source, type: info.mime);
+      if (result.type == ResultType.done) return;
+    } on Exception {
+      // The Android intent may have no eligible handler or file grant.
+    } finally {
+      _openingOutput = false;
+    }
+    if (!current()) return;
+    AppNotification.error(loc.ncmOpenFailed);
+    if (resume) await player.play();
+  }
+
   List<(Object, String, VoidCallback)> get _actions => [
     (AppIcons.hdd, loc.pcQuality, _openQualitySheet),
     (AppIcons.serverStack01, loc.pcServers, _openServersSheet),
@@ -577,6 +632,8 @@ class _AndroidPlayerControlsState extends State<AndroidPlayerControls> {
     (AppIcons.timer01, loc.pcSpeed, _openSpeedSheet),
     (AppIcons.audioWave01, loc.pcAudioFx, _openAudioFxSheet),
     (AppIcons.pictureInPictureOn, loc.pcPip, _enterPip),
+    (Icons.cast_rounded, loc.pcCastSettings, _castScreen),
+    if (pp.isOffline) (AppIcons.arrowUpRight01, loc.pcExternalPlayer, _openExternalPlayer),
     (AppIcons.fitToScreen, loc.pcFit, _openFitSheet),
   ];
 

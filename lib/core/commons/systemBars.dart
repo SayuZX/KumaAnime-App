@@ -31,6 +31,16 @@ Future<void> hideSystemBars() async {
   } catch (_) {}
 }
 
+Future<bool> openCastSettings() async {
+  try {
+    return await _channel.invokeMethod<bool>('openCastSettings') == true;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
 Future<bool> enterPip() async {
   if (!Platform.isAndroid) return false;
   try {

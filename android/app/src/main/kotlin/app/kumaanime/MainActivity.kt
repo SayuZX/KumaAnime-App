@@ -571,6 +571,7 @@ class MainActivity: FlutterFragmentActivity() {
                     }
                     result.success(null)
                 }
+                "openCastSettings" -> result.success(openCastSettings(this))
                 "setPipAutoEnterEnabled" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     val numerator = call.argument<Int>("numerator") ?: 16

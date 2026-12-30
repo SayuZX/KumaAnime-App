@@ -10263,6 +10263,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get pcPip => 'Picture in picture';
 
   @override
+  String get pcCastSettings => 'Transmisikan layar';
+
+  @override
+  String get pcCastUnavailable =>
+      'Transmisi layar tidak tersedia di perangkat ini.';
+
+  @override
+  String get pcExternalPlayer => 'Buka di pemutar lain';
+
+  @override
   String get pcFit => 'Tampilan';
 
   @override

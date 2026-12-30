@@ -10349,6 +10349,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pcPip => 'Picture in picture';
 
   @override
+  String get pcCastSettings => 'Cast screen';
+
+  @override
+  String get pcCastUnavailable =>
+      'Screen casting isn’t available on this device.';
+
+  @override
+  String get pcExternalPlayer => 'Open in another player';
+
+  @override
   String get pcFit => 'Fit';
 
   @override
