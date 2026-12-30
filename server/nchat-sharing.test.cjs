@@ -42,7 +42,10 @@ test('bundled greetings reach the peer once, survive forwarding and never accept
     await db.doc(`users/${uid}`).create({uid, username: uid, role: 'member', anonymous: false});
   }
   await db.doc(room).create({kind: 'direct', participants});
-  const refs = ['waving', 'hello', 'happy', 'peek', 'heart'].map(id => `nova:greeting/${id}`);
+  const refs = [
+    ...['waving', 'hello', 'happy', 'peek', 'heart'].map(id => `nova:greeting/${id}`),
+    ...['wave', 'jump', 'wink', 'peek'].map(id => `nchat.bunny.${id}.v1`),
+  ];
   const greet = (key, mediaUrl, extra) => send('bunny', roomId, key, {
     message: {type: 'sticker', text: '', mediaUrl, ...extra},
   });
@@ -63,6 +66,8 @@ test('bundled greetings reach the peer once, survive forwarding and never accept
   for (const [ref, extra] of [
     ['nova:greeting/unknown'], ['nova:greeting/../waving'], ['nova:greeting/hello?x'], [' nova:greeting/heart'],
     [refs[0], {type: 'video'}], [refs[0], {subtype: 'event'}], [refs[0], {text: 'hidden'}],
+    ['nchat.bunny.wave.v2'], ['nchat.bunny.wave.v1?extra'], ['nchat.bunny.jump.v1 '],
+    [refs.at(-1), {type: 'text'}], [refs.at(-1), {fileSize: 1}], [refs.at(-1), {text: 'caption'}],
   ]) await assert.rejects(greet('reject-greeting', ref, extra), {code: 'invalid-argument'});
   assert.equal((await read('peer', `${room}/messages`)).docs.length, refs.length + 1);
 });

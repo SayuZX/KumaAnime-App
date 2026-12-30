@@ -118,6 +118,9 @@ functions/.secret*
 /assets/img/*
 !/assets/img/bunny/
 !/assets/img/greetings/
+!/assets/stickers/
+/assets/stickers/*
+!/assets/stickers/bunny/
 !/assets/policies/
 !/shaders/
 /shaders/*
