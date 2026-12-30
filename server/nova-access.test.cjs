@@ -314,7 +314,7 @@ test('support commits derive the sender, bind each preview and attachment, and q
   process.env.NOVA_NCHAT_OUTBOX = '1';
   t.after(() => { if (env == null) delete process.env.NOVA_NCHAT_OUTBOX; else process.env.NOVA_NCHAT_OUTBOX = env; });
   const path = 'chats/support_alice';
-  await seed('users/alice', member('alice'));
+  await seed('users/alice', member('alice', {photoURL: '', avatarUrl: 'https://example.org/member.webp'}));
   await seed('users/bob', member('bob'));
   assert.equal(await get(path), undefined);
   await denied(commit(bob, [set(path, supportRoom())]));
@@ -328,6 +328,7 @@ test('support commits derive the sender, bind each preview and attachment, and q
   const msg = (await get(`${path}/messages/msg1`)).data;
   assert.equal(msg.senderRole, 'member');
   assert.equal(msg.senderName, 'alice');
+  assert.equal(msg.senderAvatar, 'https://example.org/member.webp');
   assert.notDeepEqual(msg.createdAt, time);
   assert.equal((await get(path)).data.waitingForStaff, true);
   await denied(commit(alice, send));
@@ -336,7 +337,8 @@ test('support commits derive the sender, bind each preview and attachment, and q
   await denied(read('chats', {where: [['kind', '==', 'support']]}, bob));
   await seed('users/bob', member('bob', {role: 'moderator'}));
   assert.equal((await read('chats', {where: [['kind', '==', 'support']]}, bob)).docs[0].path, path);
-  await commit(bob, sendSupport(bob, 'msg2', true));
+  await commit({...bob, picture: 'https://example.org/private.webp'}, sendSupport(bob, 'msg2', true));
+  assert.equal((await get(`${path}/messages/msg2`)).data.senderAvatar, '');
   assert.equal((await get(path)).data.unread.alice, 1);
   await commit(alice, [update(path, {'unread.alice': 0, 'lastRead.alice': time})]);
   const upload = {ownerUid: 'alice', conversationId: 'support_alice', clientUploadId: 'f', kind: 'image', fileName: 'a.jpg',

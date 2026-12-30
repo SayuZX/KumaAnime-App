@@ -94,6 +94,44 @@ test('owner edits reach another member, group cards and contacts, then privacy r
   for (const key of ['avatar', 'avatarUrl', 'photoURL', 'banner', 'bannerUrl', 'aboutMe', 'bio']) assert.equal(cleared[key], '');
 });
 
+test('banner variations replace custom covers atomically, persist across restart and follow banner privacy', async t => {
+  const store = await setup(t);
+  const path = 'users/a';
+  const custom = 'https://example.org/banner.webp';
+  const avatar = 'https://example.org/avatar.webp';
+  await store.db.doc(path).update({banner: custom, avatar, googlePhotoUrl: 'https://lh3.googleusercontent.com/a'});
+  const read = async uid => (await readData(store.db, claims(uid), {path})).docs[0];
+  const save = (data, uid = 'a', reads = []) => commitData(store.db, claims(uid), {
+    reads, writes: [{op: 'update', path, data}],
+  });
+  const prior = await read('a');
+  await denied(save({bannerSeed: 16}, 'b'));
+  await denied(save({googlePhotoUrl: custom}));
+  for (const seed of [-1, 2147483648, '1', 1.5, {}]) await invalid(save({bannerSeed: seed}));
+  await invalid(save({bannerSeed: 2, bannerUrl: custom}));
+  assert.equal((await read('b')).data.banner, custom);
+  await save({bannerSeed: 87, bannerUrl: ''});
+  await assert.rejects(save({bannerUrl: custom}, 'a', [{path, version: prior.version}]), {code: 'aborted'});
+  await store.reopen();
+  const peer = (await read('b')).data;
+  assert.equal(peer.avatar, avatar);
+  assert.equal(peer.googlePhotoUrl, undefined);
+  assert.equal(peer.banner, '');
+  assert.equal(peer.bannerUrl, '');
+  assert.equal(peer.bannerSeed, 87);
+  await save({bannerUrl: custom});
+  assert.equal((await read('b')).data.bannerSeed, 0);
+  await save({bannerSeed: 2147483647});
+  assert.equal((await read('b')).data.banner, '');
+  await commitData(store.db, claims('a'), {writes: [{op: 'set', path: `${path}/nchatSettings/account`, data: {
+    version: 1, revision: 1, values: {bannerPrivacy: 'nobody'},
+  }}]});
+  assert.equal((await read('b')).data.bannerSeed, undefined);
+  assert.equal((await read('a')).data.bannerSeed, 2147483647);
+  await save({bannerSeed: 0, bannerUrl: ''});
+  assert.equal((await read('a')).data.bannerSeed, 0);
+});
+
 test('private notes preserve hidden fields and reject concurrent device edits and other accounts', async t => {
   const {db} = await setup(t);
   const path = 'users/a/private/profile';

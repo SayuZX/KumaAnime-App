@@ -97,7 +97,7 @@ async function state(ctx, write) {
 async function sender(ctx) {
   const profile = await ctx.profile();
   const name = profile?.displayName ?? profile?.nickname ?? profile?.username ?? ctx.claims.name ?? (ctx.registered ? 'Nova' : 'Guest');
-  const avatar = profile?.photoURL ?? profile?.avatarUrl ?? profile?.avatar ?? ctx.claims.picture ?? '';
+  const avatar = profile?.photoURL || profile?.avatarUrl || profile?.avatar || '';
   return {name: text(name, 100) ? name.trim() : 'Nova', avatar: text(avatar, 2048) ? avatar.trim() : '',
     role: roleOf(profile) || (ctx.registered ? 'member' : 'guest')};
 }

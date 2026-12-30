@@ -121,12 +121,14 @@ test('Google registration survives restart, reuses subject despite a changed ema
   assert.equal(profile.username, '');
   assert.equal(profile.displayName, identity.name);
   assert.equal(profile.avatarUrl, identity.picture);
+  assert.equal(profile.googlePhotoUrl, identity.picture);
   assert.equal((await db.doc(`${path}/nchatSettings/account`).get()).get('values').avatarPrivacy, 'friends');
   assert.deepEqual(notices, ['Welcome to Nova']);
   await security(signedIn, 'register', device);
   await request(signedIn, 'auth/google/unlink', {locale: 'en'}, 412);
   await request({...signedIn, firebase: {...signedIn.firebase, identities: {'google.com': [randomUUID()]}}}, 'data', {path}, 401);
-  await db.doc(path).update({displayName: 'Edited', username: 'ayu', nchatSetup: 'complete', subscriptionLifetime: true});
+  await db.doc(path).update({displayName: 'Edited', username: 'ayu', nchatSetup: 'profile', subscriptionLifetime: true,
+    avatar: '', avatarUrl: '', photoURL: ''});
   await stop();
   await start();
   assert.deepEqual(await startGoogle(other, {...identity, email: 'changed@example.test'}),
@@ -135,17 +137,42 @@ test('Google registration survives restart, reuses subject despite a changed ema
   assert.equal(link.mock.callCount(), 1);
   const saved = (await db.doc(path).get()).data();
   assert.equal(saved.displayName, 'Edited');
+  assert.equal(saved.nchatSetup, 'profile');
+  assert.equal(saved.avatarUrl, '');
+  assert.equal(saved.googlePhotoUrl, identity.picture);
   assert.equal(saved.subscriptionLifetime, true);
   assert.ok(!JSON.stringify(saved).includes(identity.sub));
 });
 
+test('linking a guest preserves the uploaded avatar and offers the verified Google photo only to its owner', async t => {
+  const jwt = signedIdentity(t);
+  const identity = {sub: randomUUID(), email: `${randomUUID()}@gmail.com`, picture: 'https://lh3.googleusercontent.com/profile'};
+  const account = user(randomUUID());
+  const profile = db.doc(`users/${account.uid}`);
+  const existing = 'https://example.org/portrait.webp';
+  await profile.create({uid: account.uid, role: 'guest', anonymous: true, avatar: existing, photoURL: ''});
+  t.mock.method(mailer, 'sendMessage', async () => {});
+  t.mock.method(auth, 'getUser', async uid => uid === account.uid ? account : missing());
+  t.mock.method(auth, 'getUserByEmail', async () => missing());
+  t.mock.method(auth, 'getUserByProviderUid', async () => missing());
+  t.mock.method(auth, 'updateUser', async (_, patch) => Object.assign(account, {
+    email: patch.email, emailVerified: patch.emailVerified, providerData: [patch.providerToLink],
+  }));
+  await request(guest(account.uid), 'auth/google', jwt(identity));
+  const saved = (await profile.get()).data();
+  assert.equal(saved.avatar, existing);
+  assert.equal(saved.avatarUrl, existing);
+  assert.equal(saved.photoURL, existing);
+  assert.equal(saved.googlePhotoUrl, identity.picture);
+});
+
 test('an email collision requires a new password auth_time; unlink consumes a separate proof and revokes sessions', async t => {
   const jwt = signedIdentity(t);
-  const identity = {sub: randomUUID(), email: `${randomUUID()}@gmail.com`};
+  const identity = {sub: randomUUID(), email: `${randomUUID()}@gmail.com`, picture: 'https://lh3.googleusercontent.com/member'};
   const account = user(randomUUID(), identity.email);
   const owner = login(account);
   const path = `users/${owner.uid}`;
-  await db.doc(path).create({uid: account.uid, username: 'member1', anonymous: false, provider: 'password'});
+  await db.doc(path).create({uid: account.uid, username: 'member1', anonymous: false, provider: 'password', avatar: 'custom'});
   const notices = [];
   t.mock.method(mailer, 'sendMessage', async (_, message) => notices.push(message.subject));
   t.mock.method(auth, 'getUser', async uid => uid === account.uid ? account : missing());
@@ -176,6 +203,8 @@ test('an email collision requires a new password auth_time; unlink consumes a se
   await request(owner, 'auth/google/link', jwt({...identity, email: 'different@gmail.com'}), 412);
   assert.deepEqual(await request(owner, 'auth/google/link', jwt(identity)), {linked: true});
   assert.equal(account.providerData[1].uid, identity.sub);
+  assert.equal((await db.doc(path).get()).get('avatar'), 'custom');
+  assert.equal((await db.doc(path).get()).get('googlePhotoUrl'), identity.picture);
   await request(owner, 'auth/google/unlink', {locale: 'en'}, 412);
   await authenticate();
   assert.deepEqual(await request(owner, 'auth/google/unlink', {locale: 'en'}), {unlinked: true});
@@ -183,6 +212,7 @@ test('an email collision requires a new password auth_time; unlink consumes a se
   assert.deepEqual(account.providerData.map(p => p.providerId), ['password']);
   assert.deepEqual(notices, ['Google connected to Nova', 'Google disconnected from Nova']);
   assert.equal((await db.doc(`nchat_security/${owner.uid}`).get()).get('googleSubject'), undefined);
+  assert.equal((await db.doc(path).get()).get('googlePhotoUrl'), undefined);
   await security(owner, 'register', device, 401);
 });
 
