@@ -676,6 +676,8 @@ class MainActivity: FlutterFragmentActivity() {
         nchatLocation = null
         readerBridge?.dispose()
         readerBridge = null
+        launcherIconManager?.dispose()
+        launcherIconManager = null
         updates?.dispose()
         updates = null
         super.cleanUpFlutterEngine(flutterEngine)
