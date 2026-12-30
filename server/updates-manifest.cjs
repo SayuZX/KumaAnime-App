@@ -88,6 +88,8 @@ function validateCore(entry) {
   if (entry.critical || entry.mandatoryReason != null) check(typeof entry.mandatoryReason === 'string' && entry.mandatoryReason.trim(), 'Missing mandatory reason');
   if (distribution === 'apk') {
     check(files.length === 1 && files[0].path === 'nova.apk' && !entry.storeUrl, 'Invalid APK');
+    if (entry.minSdkVersion != null) check(Number.isSafeInteger(entry.minSdkVersion) && entry.minSdkVersion > 0,
+      'Invalid minimum Android SDK');
   } else {
     const store = new URL(entry.storeUrl);
     check(Object.hasOwn(stores, distribution) && store.origin === `https://${stores[distribution]}` && !store.hash &&
@@ -165,7 +167,7 @@ function validateDelta(entry, channel, key, object) {
     edges.set(edgeId, edge);
   }
   for (const {to, parts, size} of edges.values()) {
-    check(parts.size === to.members.size && size < to.size * 0.9, 'Incomplete or inefficient patch set');
+    check(parts.size === to.members.size && Number.isSafeInteger(size), 'Incomplete or oversized patch set');
   }
 }
 

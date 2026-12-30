@@ -13,7 +13,6 @@ const {generate, reconstruct} = require('./patch.cjs');
 
 const layout = set => set.parts.map(part => part.name).join(':');
 const base = set => set.parts[0].sha256;
-const total = parts => parts.reduce((sum, part) => sum + part.size, 0);
 
 function inputSets(spec) {
   const part = (name, file) => {
@@ -95,7 +94,6 @@ async function edge(source, target, entry, {object, options, signerSha256, appli
       rebuilt.push({name: input.name, file: output});
     }
     await inspectSet(rebuilt, {architecture, version: target.version, versionCode: target.versionCode});
-    if (total(generated) * 10 >= total(target.parts) * 9) return [];
     const sourceBase = base(source), targetBase = base(target), patches = [];
     for (const [i, {file, sha256, size}] of generated.entries()) {
       const from = source.parts[i], to = target.parts[i], part = to.name;
@@ -123,6 +121,7 @@ async function packApk(spec, entry, previous, object, options) {
   const sets = inputSets(spec);
   const identity = await inspectSet(sets[0], {architecture, version, versionCode}, true);
   const {applicationId, signerSha256} = identity;
+  entry.minSdkVersion = identity.minSdkVersion;
   check(!previous?.delta || previous.delta.signerSha256 === signerSha256, 'Release signer does not match history');
   for (const files of sets) {
     const info = files === sets[0] ? identity : await inspectSet(files, {architecture, version}, true);

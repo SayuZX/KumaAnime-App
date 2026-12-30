@@ -141,6 +141,13 @@ test('signed delta rejects invalid part identities, cross-channel objects and in
   }
 });
 
+test('a complete signed patch stays eligible even when most bytes change', async t => {
+  const {core, verify} = await deltaFixture(t);
+  const patch = core.delta.patches[0];
+  patch.size = Math.ceil(patch.targetSize * 0.95);
+  assert.equal(verify(core).modules[0].delta.patches[0].size, patch.size);
+});
+
 test('promotion and local checks cover previous split APKs and every patch before distribution', async t => {
   const {core, dir, source, publish, verify, objects} = await deltaFixture(t);
   const digest = core.delta.patches.at(-1).sha256;

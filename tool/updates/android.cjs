@@ -62,7 +62,7 @@ async function inspectSet(parts, expected = {}, redistribute = false) {
   check(signerSha256 && digest.test(signerSha256), 'Set NOVA_ANDROID_CERT_SHA256 to the existing official signing certificate digest');
   check(parts[0]?.name === 'base', 'Release set must start with base.apk');
   const abis = new Set(), decoders = new Set(), requirements = new Map();
-  let installer = false;
+  let installer = false, minSdkVersion;
   let version = expected.version, versionCode = expected.versionCode;
   for (const {name, file} of parts) {
     check(!requirements.has(name) && (await lstat(file)).isFile(), 'Expected a unique regular APK');
@@ -85,6 +85,8 @@ async function inspectSet(parts, expected = {}, redistribute = false) {
     const paths = execFileSync('unzip', ['-Z1', file], text);
     for (const match of paths.matchAll(/^lib\/([^/]+)\/libnova_patch\.so$/gm)) decoders.add(match[1]);
     if (name === 'base') {
+      minSdkVersion = Number(/^sdkVersion:'(\d+)'/m.exec(metadata)?.[1]);
+      check(Number.isSafeInteger(minSdkVersion) && minSdkVersion > 0, 'Missing minimum Android SDK');
       const independent = /^uses-permission: name='android\.permission\.REQUEST_INSTALL_PACKAGES'/m.test(metadata);
       if (redistribute) check(independent, 'Expected the independent Nova distribution, not a Play build');
       installer = independent && [...xml.matchAll(/E: receiver\b[^\n]*\n((?:\s*A: [^\n]*\n?)+)/g)].some(([, attrs]) =>
@@ -100,7 +102,7 @@ async function inspectSet(parts, expected = {}, redistribute = false) {
     (expected.architecture == null || expected.architecture === architecture), 'Incorrect APK architecture');
   const updaterVersion = installer && wanted.every(abi => decoders.has(abi)) ? 1 : 0;
   if (redistribute) check(updaterVersion, 'APK missing its private install receiver or native patch decoder for a supported ABI');
-  return {applicationId, signerSha256, architecture, version, versionCode, updaterVersion};
+  return {applicationId, signerSha256, architecture, version, versionCode, updaterVersion, minSdkVersion};
 }
 
 module.exports = {inspectSet};
