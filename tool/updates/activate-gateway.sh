@@ -3,6 +3,7 @@
 # The existing NChat binary, identity, database and media storage stay in place.
 set -euo pipefail
 umask 022
+[[ $EUID == 0 ]]
 : "${NOVA_BASE_RELEASE:?Pin the active release before staging}"
 : "${NOVA_GATEWAY_SHA256:?Pin the current gateway}"
 : "${NOVA_INGRESS_SHA256:?Pin the current nginx include}"
@@ -34,29 +35,46 @@ const assert = require('node:assert/strict');
 const input = process.argv[2];
 const path = 'server/nchat.cjs';
 let src = fs.readFileSync(path,'utf8');
-assert(!src.includes('mountUpdates'));
-const anchor = "const {mountLive} = require('./nova-live.cjs');";
-const health = /^  api\.get\('\/health',.*$/gm;
-assert.equal(src.split(anchor).length, 2);
-assert.equal(src.match(health)?.length, 1);
-src = src.replace(anchor, `${anchor}\nconst {mountUpdates} = require('./updates.cjs');`)
-  .replace(health, "$&\n  if (mode === 'active') mountUpdates(api, authenticate);");
+const load = "const {mountUpdates} = require('./updates.cjs');";
+const mount = "  if (mode === 'active') mountUpdates(api, authenticate);";
+if (src.includes('mountUpdates')) {
+  assert.equal(src.split('mountUpdates').length, 3);
+  assert(src.includes(load) && src.includes(mount), 'Unexpected updates integration');
+} else {
+  const anchor = "const {mountLive} = require('./nova-live.cjs');";
+  const health = /^  api\.get\('\/health',.*$/gm;
+  assert.equal(src.split(anchor).length, 2);
+  assert.equal(src.match(health)?.length, 1);
+  src = src.replace(anchor, `${anchor}\n${load}`).replace(health, `$&\n${mount}`);
+  fs.writeFileSync(path, src);
+}
 const conf = 'server/nchat.nginx';
 const current = fs.readFileSync(conf,'utf8');
-assert(!current.includes('/nova-api/updates/'));
 const block = fs.readFileSync(input+'/'+conf, 'utf8').match(/location \^~ \/nova-api\/updates\/ \{[^]*?location \^~ \/nova-api\/nchat\/v2\/updates\/ \{ return 404; \}/);
 assert(block);
-fs.writeFileSync(path,src);
-fs.writeFileSync(conf,block[0]+'\n\n'+current);
+if (current.includes('/nova-api/updates/') || current.includes('/nova-api/nchat/v2/updates/')) {
+  assert(current.includes(block[0]), 'Unexpected updates ingress; review before activation');
+} else {
+  fs.writeFileSync(conf, block[0]+'\n\n'+current);
+}
 NODE
-"$node" --check server/nchat.cjs
+for file in server/{nchat,updates,updates-manifest}.cjs tool/updates/{verify,promote}.cjs; do "$node" --check "$file"; done
 runuser -u nova-nchat -- env NOVA_UPDATE_PUBLIC_KEY="$NOVA_UPDATE_PUBLIC_KEY" "$node" tool/updates/verify.cjs --root /var/lib/nova/updates --channel stable --base-url "$NOVA_API_BASE_URL"
 verify_source
 nginx -t
 curl -fsS http://127.0.0.1:3087/health | grep -q '"ok":true'
 dropin=/etc/systemd/system/nova-nchat.service.d/updates.conf
-[[ ! -e $dropin ]]
-install -d -m 755 "$(dirname "$dropin")"
+config='[Service]
+EnvironmentFile=/etc/nova/updates.env
+ReadOnlyPaths=/var/lib/nova/updates'
+[[ ! -L $dropin ]]
+create_dropin=false
+if [[ -e $dropin ]]; then
+  [[ -f $dropin && $(<"$dropin") == "$config" ]]
+else
+  install -d -m 755 "$(dirname "$dropin")"
+  create_dropin=true
+fi
 swap() {
   local link="$base/.nova-update-$$"
   ln -s "$1" "$link"
@@ -66,7 +84,7 @@ recover() {
   trap - ERR INT TERM
   if [[ $(readlink -f "$base/current") == "$next" ]]; then
     swap "$release"
-    rm -f "$dropin"
+    if $create_dropin; then rm -f "$dropin"; fi
     systemctl daemon-reload
     systemctl restart nova-nchat
     nginx -t && systemctl reload nginx
@@ -75,12 +93,15 @@ recover() {
 }
 trap recover ERR INT TERM
 swap "$next"
-printf '[Service]\nEnvironmentFile=/etc/nova/updates.env\nReadOnlyPaths=/var/lib/nova/updates\n' > "$dropin"
+if $create_dropin; then printf '%s\n' "$config" > "$dropin"; fi
 nginx -t
 systemctl daemon-reload
 systemctl restart nova-nchat
 curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:3087/health | grep -q '"ok":true'
 curl -fsS 'http://127.0.0.1:3087/v2/updates/manifest?channel=stable' | cmp - /var/lib/nova/updates/stable/manifest.json
+for view in check latest patches changelog; do
+  curl -fsS --max-time 8 "http://127.0.0.1:3087/v2/updates/$view?channel=stable" >/dev/null
+done
 systemctl reload nginx
 curl --retry 4 --retry-all-errors --retry-delay 1 --max-time 8 -fsS "$NOVA_API_BASE_URL/updates/manifest?channel=stable" | cmp - /var/lib/nova/updates/stable/manifest.json
 curl -fsS "$NOVA_API_BASE_URL/nchat/health" | grep -q '"ok":true'

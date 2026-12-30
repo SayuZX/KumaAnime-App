@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {generateKeyPairSync} = require('node:crypto');
+const {createHash, generateKeyPairSync, sign} = require('node:crypto');
 const {once} = require('node:events');
 const {mkdtemp, mkdir, readFile, rm, writeFile, symlink, copyFile, link} = require('node:fs/promises');
 const {createRequire} = require('node:module');
@@ -51,8 +51,148 @@ async function fixture(t, channel = 'stable') {
     return (path, headers = {}, method = 'GET') => fetch(`http://127.0.0.1:${server.address().port}/v2/updates/${path}`, {headers, method});
   }
   const live = () => current(dir, channel, key, origin);
-  return {dir, key, live, map, resources, stage, start};
+  return {dir, key, live, map, resources, stage, start, context, signingKey, temp};
 }
+
+async function deltaFixture(t, channel = 'stable') {
+  const {context, dir, key, signingKey, start, temp} = await fixture(t, channel);
+  const stage = join(temp, 'delta'), source = join(stage, channel);
+  const objects = new Map();
+  const sha = data => createHash('sha256').update(data).digest('hex');
+  function object(bytes, suffix = '') {
+    const sha256 = sha(bytes);
+    objects.set(sha256, bytes);
+    return {size: bytes.length, sha256, url: `${origin}/updates/files/${channel}/${sha256}${suffix}`};
+  }
+  function release(seq, names) {
+    const parts = names.map((name, index) => {
+      const bytes = Buffer.alloc(64, name.length);
+      bytes[0] = seq + 10 * names.length + index;
+      return {name, ...object(bytes)};
+    });
+    return {version: `5.0.261229.0${seq}`, versionCode: 261229000 + 10 * seq, parts};
+  }
+  const singles = [1, 2].map(seq => release(seq, ['base']));
+  const splits = [1, 2].map(seq => release(seq, ['base', 'config.en']));
+  const releaseDate = '2026-12-29T03:00:00.000Z';
+  const identity = {applicationId: 'app.kumaanime', signerSha256: sha('certificate')};
+  function edge([from, to]) {
+    const sourceBase = from.parts[0].sha256, targetBase = to.parts[0].sha256;
+    return from.parts.map(({name: part, size: sourceSize, sha256: sourceSha256}, i) => {
+      const {size: targetSize, sha256: targetSha256} = to.parts[i];
+      // Single-stream HDIFFSF20: one changed literal followed by a 63-byte unchanged cover.
+      const data = Buffer.concat([Buffer.from('HDIFFSF20&\0'),
+        Buffer.from([64, 64, 1, 4, 7, 0, 3, 1, 1, 1, 63, 63, objects.get(targetSha256)[0]])]);
+      const file = object(data, '.patch');
+      const suffix = to.parts.length === 1 ? '' : `-${part}-${targetBase.slice(0, 8)}`;
+      return {...identity, ...file, id: `${sourceBase}:${targetBase}:${part}`, channel, architecture: 'universal',
+        algorithm: 'hdiff-sf20', minUpdaterVersion: 1, part, sourceBase, targetBase,
+        sourceVersion: from.version, targetVersion: to.version, sourceVersionCode: from.versionCode,
+        targetVersionCode: to.versionCode, sourceSize, targetSize, sourceSha256, targetSha256,
+        path: `Nova-universal-${from.version}-to-${to.version}${suffix}.patch`, releaseDate, notes: 'New release',
+        signature: sign(null, Buffer.from(file.sha256, 'hex'), signingKey).toString('base64')};
+    });
+  }
+  const delta = {...identity, releases: [...singles, ...splits], patches: [...edge(singles), ...edge(splits)]};
+  const {version, versionCode, parts} = singles[1];
+  const core = {id: 'core', platform: 'android', distribution: 'apk', architecture: 'universal', version,
+    buildNumber: String(versionCode), minAppVersion: floor, minimumSupportedVersion: floor, required: false,
+    dependencies: {}, files: [{path: 'nova.apk', ...parts[0]}], notes: 'New release', releaseDate, delta};
+  function envelope(entry) {
+    const bytes = Buffer.from(JSON.stringify({schema: 1, channel, publishedAt: releaseDate, generation: Date.parse(releaseDate),
+      previousDigest: null, previousGeneration: 0, modules: [entry]}));
+    return JSON.stringify({payload: bytes.toString('base64'), signature: sign(null, bytes, signingKey).toString('base64')});
+  }
+  await mkdir(join(source, 'objects'), {recursive: true});
+  for (const [digest, bytes] of objects) await writeFile(join(source, 'objects', digest), bytes);
+  await writeFile(join(source, 'manifest.json'), envelope(core));
+  return {core, dir, objects, source, start, publish: () => promote({...context, stage}),
+    verify: entry => verifyManifest(envelope(entry), channel, key, origin)};
+}
+
+test('signed delta rejects invalid part identities, cross-channel objects and incomplete split edges', async t => {
+  const {core, verify} = await deltaFixture(t, 'internal');
+  const {delta, ...legacy} = core;
+  assert.deepEqual(verify(legacy).modules, [legacy]);
+  assert.deepEqual(verify(core).modules, [core]);
+  assert.throws(() => verify({...core, ...app[0], files: []}), /delta module/);
+  for (const change of [
+    d => { d.patches[0].signature = d.patches[1].signature; },
+    d => { d.patches[0].sourceSha256 = d.patches[0].targetSha256; },
+    d => { d.patches[0].sourceVersionCode++; },
+    d => { d.patches[0].architecture = 'arm64-v8a'; },
+    d => { d.patches[0].path = '../release.patch'; },
+    d => { d.patches[0].url = d.patches[0].url.slice(0, -6); },
+    d => { d.patches[0].url = d.patches[0].url.replace(origin, 'https://other.example'); },
+    d => { d.patches[0].sourceBase = d.releases[2].parts[0].sha256; },
+    d => { d.patches[2].minUpdaterVersion++; },
+    d => { d.patches.pop(); },
+    d => { d.patches.push({...d.patches[0], path: 'duplicate.patch'}); },
+    d => { d.releases[2].parts.reverse(); },
+    d => { d.releases[1].versionCode++; },
+    d => { d.releases[0].parts[0].url = d.releases[0].parts[0].url.replace(origin, 'https://other.example'); },
+  ]) {
+    const candidate = structuredClone(delta);
+    change(candidate);
+    assert.throws(() => verify({...core, delta: candidate}), String(change));
+  }
+});
+
+test('promotion and local checks cover previous split APKs and every patch before distribution', async t => {
+  const {core, dir, source, publish, verify, objects} = await deltaFixture(t);
+  const digest = core.delta.patches.at(-1).sha256;
+  const path = join(source, 'objects', digest);
+  await writeFile(path, Buffer.alloc(objects.get(digest).length));
+  await assert.rejects(verifyLocal(source, verify(core)), /Invalid HDiffPatch format/);
+  await assert.rejects(publish(), /Invalid HDiffPatch format/);
+  await assert.rejects(readFile(join(dir, 'manifest.json')), {code: 'ENOENT'});
+  await writeFile(path, objects.get(digest));
+  await publish();
+  const payload = verify(core);
+  await verifyLocal(dir, payload);
+  await rm(join(dir, 'objects', core.delta.releases[2].parts[1].sha256));
+  await assert.rejects(verifyLocal(dir, payload), {code: 'ENOENT'});
+});
+
+test('discovery filters exact source identities and patch downloads use signed names and byte ranges', async t => {
+  const {core, publish, start, objects} = await deltaFixture(t);
+  await publish();
+  const request = await start();
+  const [patch, ...split] = core.delta.patches;
+  const query = `architecture=universal&version=${floor}&versionCode=${patch.sourceVersionCode}&sourceBase=${patch.sourceBase}`;
+  const check = await (await request(`check?${query}`)).json();
+  assert.deepEqual(check.patches, [patch]);
+  assert.equal(check.modules[0].version, core.version);
+  assert.deepEqual((await (await request(`patches?sourceBase=${split[0].sourceBase}`)).json()).patches, split);
+  for (const filter of ['signerSha256=' + 'f'.repeat(64), 'distribution=play', 'applicationId=other']) {
+    assert.deepEqual((await (await request(`patches?${query}&${filter}`)).json()).patches, []);
+  }
+  assert.equal((await request('check?version=bad')).status, 400);
+  assert.equal((await (await request('latest')).json()).modules[0].files[0].sha256, patch.targetSha256);
+  assert.equal((await (await request('changelog')).json()).changelog[0].notes, core.notes);
+  const path = `files/stable/${patch.sha256}.patch`;
+  const response = await request(path, {Range: 'bytes=4-', 'If-Range': `"${patch.sha256}"`});
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('content-disposition'), `attachment; filename="${patch.path}"`);
+  assert.match(response.headers.get('cache-control'), /immutable/);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), objects.get(patch.sha256).subarray(4));
+  assert.equal((await request(path.slice(0, -6))).status, 404);
+  assert.equal((await request(`files/stable/${patch.targetSha256}.patch`)).status, 404);
+});
+
+test('private patch bytes and discovery views require an internal claim and never allow CDN storage', async t => {
+  const {core, publish, start} = await deltaFixture(t, 'internal');
+  await publish();
+  const request = await start();
+  for (const path of ['check', 'latest', 'patches', 'changelog'].map(name => `${name}?channel=internal`)
+    .concat(`files/internal/${core.delta.patches[0].sha256}.patch`)) {
+    assert.equal((await request(path, {Range: 'bytes=0-1'}, 'HEAD')).status, 403);
+    const response = await request(path, {Authorization: 'Bearer member'});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    await response.arrayBuffer();
+  }
+});
 
 test('signed snapshots preserve independent app, store and unchanged World modules', async t => {
   const {dir, stage, live, map} = await fixture(t);
