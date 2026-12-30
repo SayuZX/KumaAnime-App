@@ -1,13 +1,13 @@
 import {createHash} from 'node:crypto';
-import {createWriteStream} from 'node:fs';
+import {constants, createReadStream, createWriteStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
-import {readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {lstat, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {abis, check, compare, maxEnvelope, releaseKey, stableManifest} from './manifest.mjs';
+import {abis, check, checkPatchHeader, compare, maxEnvelope, maxPatchHeader, releaseKey, stableManifest} from './manifest.mjs';
 import {compatiblePatch, legacyOrigin, stablePath, trustedFile, updateOrigin} from '../public/assets/update-files.js';
 
 const apkMagic = Buffer.from([0x50, 0x4b, 3, 4]);
-const patchMagic = Buffer.from('HDIFFSF20');
+const patchMagic = Buffer.from('HDIFFSF20&\0');
 const repo = 'SayuZX/KumaAnime-App';
 const github = `https://github.com/${repo}/releases`;
 const api = `https://api.github.com/repos/${repo}/releases`;
@@ -30,10 +30,10 @@ function get(request, url, headers) {
   return request(url, {headers, redirect: 'manual', signal: AbortSignal.timeout(12_000)});
 }
 
-// Check only the magic bytes and total length. A 200 HTML error page, expired
-// redirect or partial upload must never turn into an installer link.
+// Read only the format header. A 200 HTML error page, expired redirect or
+// delta for different APK sizes must never turn into an installer link.
 async function probe(request, file, magic, requireIdentity = false) {
-  const length = Math.max(4, magic.length);
+  const length = magic === patchMagic ? Math.min(file.size, maxPatchHeader) : Math.max(4, magic.length);
   const headers = {Range: `bytes=0-${length - 1}`, 'Accept-Encoding': 'identity'};
   let response = await get(request, file.url, headers);
   if (file.url.startsWith(`${github}/download/`) && response.status === 302) {
@@ -50,6 +50,7 @@ async function probe(request, file, magic, requireIdentity = false) {
     if (file.sha256 && (etag || requireIdentity)) check(etag === `"${file.sha256}"`, 'Incorrect artifact identity');
     const data = await bytes(response, length);
     check(data.length === length && data.subarray(0, magic.length).equals(magic), 'Incorrect artifact format');
+    if (magic === patchMagic) checkPatchHeader(data, file.size, file);
   } finally {
     if (!response.bodyUsed) await response.body?.cancel();
   }
@@ -133,6 +134,19 @@ function history(cache, releases, latest) {
   return [...entries.values()].sort((a, b) => Date.parse(b.releaseDate) - Date.parse(a.releaseDate)).slice(0, historyLimit);
 }
 
+export async function verifiedMirror(path, {size, sha256}) {
+  try {
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.size !== size) return false;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path, {flags: constants.O_RDONLY | constants.O_NOFOLLOW})) hash.update(chunk);
+    return hash.digest('hex') === sha256;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 export async function verifyDownload(request, {url, size, sha256}, destination) {
   const response = await request(url, {redirect: 'error', headers: {'Accept-Encoding': 'identity'}, signal: AbortSignal.timeout(180_000)});
   if (response.status !== 200 || Number(response.headers.get('content-length')) !== size) {
@@ -162,7 +176,8 @@ async function publicObject(request, file, known, patch = false) {
   const {sha256, size} = file;
   const url = updateOrigin + stablePath + sha256 + suffix;
   const object = {url, sha256, size};
-  await probe(request, object, patch ? patchMagic : apkMagic, true);
+  await probe(request, patch ? {...object, sourceSize: file.sourceSize, targetSize: file.targetSize} : object,
+    patch ? patchMagic : apkMagic, true);
   if (known.get(sha256) !== size) await verifyDownload(request, object);
   return object;
 }
@@ -176,13 +191,13 @@ async function androidDownload(request, core, known) {
   const sources = delta.releases.filter(entry => entry.parts.length === 1 && compare(entry.version, core.version) < 0)
     .sort((a, b) => b.versionCode - a.versionCode);
   apk.previous = [];
-  for (const {version, versionCode, parts: [base]} of sources) {
-    const prior = {version, buildNumber: String(versionCode), sha256: base.sha256, size: base.size};
+  for (const {version, versionCode, updaterVersion = 0, parts: [base]} of sources) {
+    const prior = {version, buildNumber: String(versionCode), updaterVersion, sha256: base.sha256, size: base.size};
     const old = await optional('Previous APK', () => publicObject(request, base, known));
     if (old) prior.url = old.url;
     // A local import is one file. Never offer a split member or a chain step.
     const edge = delta.patches.find(item => item.sourceBase === base.sha256 && item.targetBase === sha256 && item.part === 'base');
-    if (compatiblePatch(edge, base, apk)) {
+    if (compatiblePatch(edge, prior, apk)) {
       const patch = await optional('Incremental patch', () => publicObject(request, edge, known, true));
       if (patch) prior.patch = {...patch, path: edge.path, minUpdaterVersion: edge.minUpdaterVersion,
         sourceSha256: edge.sourceSha256, targetSha256: edge.targetSha256};
@@ -239,10 +254,11 @@ export async function syncReleases(destination, {request = fetch, key = releaseK
     response = await get(request, legacyOrigin + path);
   }
   const payload = stableManifest(await bytes(response, maxEnvelope), key);
-  check(!cache || payload.generation >= cache.generation, 'Stale signed manifest');
+  check(!cache || payload.generation > cache.generation || (payload.generation === cache.generation &&
+    (!cache.manifestDigest || payload.digest === cache.manifestDigest)), 'Stale or conflicting signed manifest');
   const releases = await optional('GitHub Releases', () => publicReleases(request)) ?? [];
   const latest = await latestRelease(request, payload.modules, releases, cache);
-  const result = {schema: 1, generation: payload.generation, checkedAt: new Date().toISOString(),
+  const result = {schema: 1, generation: payload.generation, manifestDigest: payload.digest, checkedAt: new Date().toISOString(),
     latest, history: history(cache, releases, latest)};
   const temp = `${destination}.${process.pid}.tmp`;
   try {
