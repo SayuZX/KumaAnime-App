@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
 import java.nio.file.Files
 
 plugins {
@@ -54,6 +55,13 @@ if (!(distribution in ['apk', 'play']) || (dartOptions.NOVA_DISTRIBUTION && dist
     throw new GradleException('NovaDistribution must be apk or play and agree with NOVA_DISTRIBUTION')
 }
 dartOptions.NOVA_DISTRIBUTION = distribution
+def apiBase = dartOptions.getOrDefault('NOVA_API_BASE_URL', 'https://ai.axiomcreative.xyz/nova-api').replaceFirst('/+$', '')
+if (apiBase) {
+    def origin = new URI(apiBase)
+    if (origin.scheme != 'https' || !origin.host || origin.userInfo || origin.query != null || origin.fragment != null) {
+        throw new GradleException('NOVA_API_BASE_URL must be an HTTPS origin with an optional base path')
+    }
+}
 project.ext.set('dart-defines', dartOptions.collect { key, value ->
     "${key}=${value}".getBytes('UTF-8').encodeBase64().toString()
 }.join(','))
@@ -106,6 +114,7 @@ android {
         manifestPlaceholders.novaImpeller = novaImpeller
         buildConfigField 'boolean', 'NOVA_GODOT', novaGodot.toString()
         buildConfigField 'boolean', 'NOVA_PLAY', (distribution == 'play').toString()
+        buildConfigField 'String', 'NOVA_API_BASE_URL', JsonOutput.toJson(apiBase)
         minSdkVersion 24
         targetSdk = distribution == 'play' ? 36 : 34
         versionCode = benchmarkVersion ? benchmarkVersion.toInteger() : flutter.versionCode
@@ -215,7 +224,6 @@ flutter {
 dependencies {
     implementation platform('com.google.firebase:firebase-bom:34.15.0')
     implementation 'com.google.firebase:firebase-auth'
-    implementation 'com.google.firebase:firebase-firestore'
 }
 
 // Flutter's standard app-debug.apk is a working path. Keep each engine's
