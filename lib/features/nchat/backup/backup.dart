@@ -98,14 +98,15 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
       final value = enter
           ? null
           : (show ? await account.recovery() : await BackupKey.generate());
-      if (!_active || _service.account?.id != account.id) return;
+      if (!_active || _service.account?.id != account.id || (show && value == null))
+        return;
       final confirmed = await guard.sensitive(() async {
-        if (!_active) return null;
+        if (!_active || _service.account?.id != account.id) return null;
         return showDialog<String>(
           context: context,
           barrierDismissible: false,
           builder: (_) =>
-              _KeyDialog(owner: account.owner, value: value, reveal: show),
+              _KeyDialog(account: account, value: value, reveal: show),
         );
       });
       if (!_active ||
@@ -130,6 +131,8 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
   }
 
   Future<void> _delete([BackupVersion? version]) async {
+    final account = _service.account;
+    if (!_active || account == null) return;
     final l = loc;
     final all = version == null;
     final confirmed = await AppDialog.confirm(
@@ -142,10 +145,13 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
       cancelLabel: l.ncCancel,
       danger: true,
     );
-    if (_active && confirmed) await _service.remove(_owner!, version: version);
+    if (_active && confirmed && _service.account?.id == account.id)
+      await _service.remove(_owner!, version: version);
   }
 
   Future<void> _disconnect() async {
+    final account = _service.account;
+    if (!_active || account == null) return;
     final l = loc;
     final confirmed = await AppDialog.confirm(
       context,
@@ -155,7 +161,8 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
       cancelLabel: l.ncCancel,
       danger: true,
     );
-    if (_active && confirmed) await _service.disconnect(_owner!);
+    if (_active && confirmed && _service.account?.id == account.id)
+      await _service.disconnect(_owner!);
   }
 
   Future<void> _configure(BackupPolicy policy) async {
@@ -188,7 +195,8 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
           final account = _service.account;
           final busy = _service.busy;
           final latest = _service.history.firstOrNull;
-          final unlocked = !_service.locked;
+          final reconnect = account?.needsConsent == true;
+          final unlocked = !_service.locked && !reconnect;
           final idle = !busy && !_service.pending;
           return UsageBody(
             children: [
@@ -263,7 +271,7 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
                     ],
                     _Progress(service: _service),
                     const SizedBox(height: AppSpacing.md),
-                    if (account == null)
+                    if (account == null || reconnect)
                       AppButton.primary(
                         label: l.nbConnect,
                         expand: true,
@@ -354,11 +362,12 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
                           ? l.nbUnlimited
                           : formatTraffic(context, _service.available!),
                     ),
-                  NChatSettingsAction(
-                    label: l.nbSwitch,
-                    icon: AppIcons.userSwitch,
-                    onTap: busy ? null : () => _service.connect(uid),
-                  ),
+                  if (!reconnect)
+                    NChatSettingsAction(
+                      label: l.nbSwitch,
+                      icon: AppIcons.userSwitch,
+                      onTap: busy ? null : () => _service.connect(uid),
+                    ),
                   if (!restore)
                     NChatSettingsAction(
                       label: l.nbDisconnect,
@@ -371,18 +380,18 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
                     policy: _service.policy,
                     onChanged: busy ? null : _configure,
                   ),
-                if (!restore)
+                if (!restore && (!reconnect || _service.hasKey))
                   UsageSection(l.nbEncryption, [
                     NChatSettingsAction(
                       icon: AppIcons.lock,
-                      label: !unlocked
+                      label: _service.locked
                           ? l.nbUnlock
                           : _service.hasKey
                           ? l.nbShow
                           : l.nbKey,
                       onTap: busy
                           ? null
-                          : () => _key(show: unlocked && _service.hasKey),
+                          : () => _key(show: !_service.locked && _service.hasKey),
                     ),
                   ], note: l.nbProtected),
                 if (unlocked && latest != null)
@@ -428,7 +437,7 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
         ),
       ),
     );
-    if (!_active || action == null) return;
+    if (!_active || action == null || !_service.history.contains(version)) return;
     if (action) {
       await _service.transfer(_owner!, target: version.head.id);
     } else {

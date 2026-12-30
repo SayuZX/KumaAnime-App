@@ -2,11 +2,11 @@ part of 'backup.dart';
 
 class _KeyDialog extends StatefulWidget {
   const _KeyDialog({
-    required this.owner,
+    required this.account,
     required this.value,
     required this.reveal,
   });
-  final String owner;
+  final BackupAccount account;
   final String? value;
   final bool reveal;
   @override
@@ -38,8 +38,13 @@ class _KeyDialogState extends State<_KeyDialog> with WidgetsBindingObserver {
     if (_visible != shown) setState(() => _visible = shown);
   }
 
+  bool get _active =>
+      _visible &&
+      widget.account.owner == storageOwner &&
+      ChatBackup.instance.account?.id == widget.account.id;
+
   void _submit() {
-    if (!_visible || widget.owner != storageOwner) return;
+    if (!_active) return;
     final value = widget.value ?? _field.text.trim();
     if (!RegExp(r'^[a-zA-Z0-9_-]{43}$').hasMatch(value)) {
       setState(() => _invalid = true);
@@ -61,7 +66,7 @@ class _KeyDialogState extends State<_KeyDialog> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: SingleChildScrollView(
             child: ListenableBuilder(
-              listenable: NChatSettings.instance,
+              listenable: Listenable.merge([NChatSettings.instance, ChatBackup.instance]),
               builder: (context, _) => Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -70,7 +75,7 @@ class _KeyDialogState extends State<_KeyDialog> with WidgetsBindingObserver {
                     header: true,
                     child: Text(loc.nbKey, style: text.subtitle),
                   ),
-                  if (_visible && widget.owner == storageOwner) ...[
+                  if (_active) ...[
                     const SizedBox(height: AppSpacing.md),
                     Text(
                       widget.value == null ? loc.nbEnter : loc.nbKeyHint,

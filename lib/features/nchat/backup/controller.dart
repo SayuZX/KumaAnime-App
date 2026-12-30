@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
@@ -42,6 +43,7 @@ class ChatBackup extends ChangeNotifier {
   ChatBackup._();
   static final instance = ChatBackup._();
   late final _schedule = BackupScheduler(_scheduled);
+  final _google = BackupGoogle();
   final progress = ValueNotifier<BackupProgress>((
     stage: BackupStage.idle,
     fraction: 0,
@@ -148,9 +150,8 @@ class ChatBackup extends ChangeNotifier {
     _owner = owner;
     _account = null;
     _policy = BackupPolicy();
-    _busy = _pause = _locked = _hasKey = _hasData = false;
-    _available = _estimate = null;
-    _history = const [];
+    _busy = _pause = false;
+    _clearRemote();
     _pending = null;
     _failure = null;
     _progress(BackupStage.idle);
@@ -180,7 +181,7 @@ class ChatBackup extends ChangeNotifier {
       if (propagate) throw const BackupFailure(BackupIssue.busy);
       return;
     }
-    final epoch = _epoch;
+    final epoch = ++_epoch;
     _busy = true;
     _failure = null;
     _progress(BackupStage.checking);
@@ -196,6 +197,14 @@ class ChatBackup extends ChangeNotifier {
         if (error is BackupFailure && error.issue == BackupIssue.locked)
           _locked = true;
         _failure = error;
+        final account = _account;
+        if (account != null &&
+            _drive?.googleId == account.id &&
+            (error is BackupFailure && error.issue == BackupIssue.auth ||
+                error is GoogleSignInException &&
+                    error.code == GoogleSignInExceptionCode.userMismatch)) {
+          await _suspend(account, epoch);
+        }
       }
       if (propagate) rethrow;
     } finally {
@@ -212,27 +221,64 @@ class ChatBackup extends ChangeNotifier {
     }
   }
 
+  Future<void> _suspend(BackupAccount account, int epoch) async {
+    _clearRemote();
+    try {
+      final revoked = await account.suspend();
+      if (epoch != _epoch) return;
+      _account = revoked;
+      await (await LocalMedia.open(account.owner)).syncBackups(const {});
+      final hasKey = await revoked.recovery() != null;
+      if (epoch == _epoch) _hasKey = hasKey;
+    } on BackupFailure catch (failure) {
+      if (epoch == _epoch) _failure = failure;
+    } on PlatformException {
+      if (epoch == _epoch) _failure = const BackupFailure(BackupIssue.storage);
+    } on HiveError {
+      if (epoch == _epoch) _failure = const BackupFailure(BackupIssue.storage);
+    } on IOException {
+      if (epoch == _epoch) _failure = const BackupFailure(BackupIssue.storage);
+    }
+  }
+
+  void _clearRemote() {
+    _history = const [];
+    _available = _estimate = null;
+    _locked = _hasKey = _hasData = false;
+  }
+
   Future<void> _load(String owner, int epoch, Box box) async {
     final policy = await BackupPolicy.read(owner);
     final account = await BackupAccount.read(owner);
     final pending = account == null ? null : box.get(_job(account.scope));
+    final revokedKey = account != null && account.needsConsent &&
+        await account.recovery() != null;
     _guard(owner, epoch);
+    if (_account?.id != account?.id || account?.needsConsent == true) {
+      _clearRemote();
+    }
     _account = account;
+    if (account?.needsConsent == true) _hasKey = revokedKey;
     _policy = policy;
-    _pending = pending is Map ? pending['target'] as String? : null;
+    _pending = pending is Map && pending['target'] is String
+        ? pending['target'] as String
+        : null;
     _pause = pending is Map && pending['paused'] == true;
   }
 
   BackupDrive _client(BackupAccount account, int epoch, {bool upload = false}) {
     final uid = account.owner;
-    return _drive = account.drive(() async {
-      _guard(uid, epoch);
-      if (upload) {
+    _guard(uid, epoch);
+    return _drive = _google.drive(
+      account,
+      guard: () => _guard(uid, epoch),
+      check: () async {
+        if (!upload) return;
         if (_pause) throw const BackupFailure(BackupIssue.paused);
         await _policy.check();
-        _guard(uid, epoch);
-      }
-    });
+        if (_pause) throw const BackupFailure(BackupIssue.paused);
+      },
+    );
   }
 
   Future<BackupArchive> _open(
@@ -261,11 +307,14 @@ class ChatBackup extends ChangeNotifier {
     int epoch,
     Box box, {
     String? recovery,
+    ({BackupDrive drive, List<DriveFile> files})? linked,
   }) async {
     final account = _account;
     if (account == null) return;
-    final drive = _client(account, epoch);
-    final files = await drive.list();
+    if (account.needsConsent) throw disconnected;
+    final drive = linked?.drive ?? _client(account, epoch);
+    if (drive.googleId != account.id) throw accountChanged;
+    final files = linked?.files ?? await drive.list();
     final quota = await drive.available();
     final secret = recovery ?? await account.recovery();
     _guard(uid, epoch);
@@ -284,10 +333,11 @@ class ChatBackup extends ChangeNotifier {
         final archive = await _open(drive, key, files: files, quota: quota);
         if (recovery != null) await account.remember(recovery);
         await (await LocalMedia.open(uid)).syncBackups(archive.backedUp);
-        if (_history.isNotEmpty)
+        _guard(uid, epoch);
+        if (archive.versions.isNotEmpty)
           await box.put(
             _last(account.scope),
-            _history.first.date.millisecondsSinceEpoch,
+            archive.versions.first.date.millisecondsSinceEpoch,
           );
       } finally {
         key.destroy();
@@ -307,25 +357,38 @@ class ChatBackup extends ChangeNotifier {
   });
 
   Future<void> connect(String uid) => _run(uid, (epoch, box) async {
-    final old = _account;
-    final selected = await BackupAccount.connect(uid, switching: old != null);
-    _guard(uid, epoch);
-    await selected.save();
-    if (old?.id != selected.id) {
-      await (await LocalMedia.open(uid)).syncBackups(const {});
-      _guard(uid, epoch);
-      _history = const [];
-      _available = _estimate = null;
-      _locked = _hasKey = _hasData = false;
-    }
     await _load(uid, epoch, box);
-    await _refresh(uid, epoch, box);
+    final old = _account;
+    final selected = await _google.connect(
+      uid,
+      switching: old != null,
+      guard: () => _guard(uid, epoch),
+    );
+    // An OAuth token alone does not prove access to the appDataFolder.
+    final drive = _client(selected, epoch);
+    final files = await drive.list();
+    await drive.check();
+    if (old?.id != selected.id) {
+      // Consent to Drive does not transfer a previous destination's scheduled
+      // uploads or authorize resuming an old restore on a new account.
+      await _policy.stopAutomatic(uid);
+      await box.deleteAll([
+        if (old != null) _job(old.scope),
+        _job(selected.scope),
+      ]);
+      await (await LocalMedia.open(uid)).syncBackups(const {});
+    }
+    await drive.check();
+    await selected.save();
+    await _load(uid, epoch, box);
+    await _refresh(uid, epoch, box, linked: (drive: drive, files: files));
   });
 
   Future<void> disconnect(String uid) => _run(uid, (epoch, box) async {
     final account = _account;
     if (account == null) return;
     await account.disconnect();
+    await _policy.stopAutomatic(uid);
     await box.delete(_job(account.scope));
     await (await LocalMedia.open(uid)).syncBackups(const {});
     _guard(uid, epoch);
@@ -361,19 +424,19 @@ class ChatBackup extends ChangeNotifier {
   Future<void> _scheduled() async {
     final uid = storageOwner;
     if (uid == null || uid != NChatSettings.instance.owner || _busy) return;
+    final epoch = _epoch;
     try {
       final box = await appBox();
       if (box.get(_marker(uid)) case bool available)
         await _hint(uid, box, available);
       final account = await BackupAccount.read(uid);
-      if (account == null || storageOwner != uid || _busy) return;
+      if (account == null ||
+          account.needsConsent ||
+          storageOwner != uid ||
+          epoch != _epoch) return;
       final job = box.get(_job(account.scope));
-      if (job is Map && job['paused'] == true) return;
       final policy = await BackupPolicy.read(uid);
-      if (job is Map &&
-          job['target'] == 'backup' &&
-          policy.frequency == BackupFrequency.never)
-        return;
+      if (job != null && !policy.canResume(job)) return;
       final last = box.get(_last(account.scope)) as int?;
       if (job == null &&
           !policy.due(
@@ -382,7 +445,9 @@ class ChatBackup extends ChangeNotifier {
           ))
         return;
       if (job == null && await account.recovery() == null) return;
-      if (uid != storageOwner || _busy) return;
+      if (uid != storageOwner ||
+          uid != NChatSettings.instance.owner ||
+          epoch != _epoch) return;
       await transfer(uid, target: job is Map ? job['target'] : null);
     } on Exception {
       // No interactive errors on startup. The backup page retries reads and
@@ -395,10 +460,11 @@ class ChatBackup extends ChangeNotifier {
   Future<void> pause(String uid) async {
     final account = _account;
     if (uid != storageOwner || account == null || _pending != 'backup') return;
+    final epoch = _epoch;
     _pause = true;
     notifyListeners();
     final box = await appBox();
-    if (_pending == 'backup')
+    if (epoch == _epoch && _pending == 'backup' && uid == storageOwner)
       await box.put(_job(account.scope), {'target': 'backup', 'paused': true});
   }
 
@@ -413,7 +479,7 @@ class ChatBackup extends ChangeNotifier {
   }) => _run(uid, (epoch, box) async {
     await _load(uid, epoch, box);
     final account = _account;
-    if (account == null) throw disconnected;
+    if (account == null || account.needsConsent) throw disconnected;
     final secret = await account.recovery();
     if (secret == null) throw const BackupFailure(BackupIssue.locked);
     _guard(uid, epoch);
@@ -424,6 +490,7 @@ class ChatBackup extends ChangeNotifier {
       _pending = target ?? 'backup';
       _pause = false;
       await box.put(_job(account.scope), {'target': _pending, 'paused': false});
+      _guard(uid, epoch);
       notifyListeners();
     }
     final drive = _client(account, epoch, upload: upload);
@@ -431,6 +498,10 @@ class ChatBackup extends ChangeNotifier {
     final key = await BackupKey.unlock(account.scope, secret);
     try {
       final archive = await _open(drive, key);
+      void report(BackupStage stage, [double value = 0]) {
+        _guard(uid, epoch);
+        _progress(stage, value);
+      }
       if (upload) {
         _progress(BackupStage.saving);
         final inventory = await BackupInventory.load(chats, _policy);
@@ -439,19 +510,20 @@ class ChatBackup extends ChangeNotifier {
           _policy,
           chats,
           inventory,
-          (value) => _progress(BackupStage.saving, value),
+          (value) => report(BackupStage.saving, value),
         ).collect();
-        _progress(BackupStage.verifying);
+        report(BackupStage.verifying);
         final version = await archive.commit(items);
         _guard(uid, epoch);
         await box.put(
           _last(account.scope),
           version.date.millisecondsSinceEpoch,
         );
+        _guard(uid, epoch);
         _available = archive.available;
         _hasData = true;
         await inventory.vault.syncBackups(archive.backedUp);
-        _progress(BackupStage.saved, 1);
+        report(BackupStage.saved, 1);
       } else {
         final version = archive.versions
             .where(
@@ -469,12 +541,13 @@ class ChatBackup extends ChangeNotifier {
           archive,
           chats,
           (media, value) =>
-              _progress(media ? BackupStage.media : BackupStage.chats, value),
+              report(media ? BackupStage.media : BackupStage.chats, value),
         );
         await BackupRestore.clean(uid);
         await restore.restore(version, only: only);
         _guard(uid, epoch);
         await (await LocalMedia.open(uid)).syncBackups(archive.backedUp);
+        _guard(uid, epoch);
         if (restore.skipped)
           _failure = const BackupFailure(BackupIssue.missing);
         _progress(BackupStage.restored, 1);
@@ -518,9 +591,11 @@ class ChatBackup extends ChangeNotifier {
                 .firstOrNull;
             if (selected == null) throw invalidBackup;
             await archive.remove(selected);
+            _guard(uid, epoch);
             _hasData = archive.hasData;
             if (_pending == version.head.id) {
               await box.delete(_job(account.scope));
+              _guard(uid, epoch);
               _pending = null;
             }
             if (archive.versions.isEmpty) {
@@ -536,7 +611,9 @@ class ChatBackup extends ChangeNotifier {
             key.destroy();
           }
         }
-        _available = await drive.available();
+        final available = await drive.available();
+        _guard(uid, epoch);
+        _available = available;
         if (!_hasData) await _hint(uid, box, false);
       });
 }

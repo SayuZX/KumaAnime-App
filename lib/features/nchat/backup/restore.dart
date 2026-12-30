@@ -134,7 +134,9 @@ class BackupRestore {
     }
     await _stage(item.file, (source) async {
       final latest = await chats.verify(room, item.message);
-      if (latest == null || mediaIdOf(latest.mediaUrl) != item.id) {
+      await chats.check();
+      if (latest == null || latest.expiresAt != null ||
+          mediaIdOf(latest.mediaUrl) != item.id) {
         skipped = true;
         return;
       }
@@ -153,6 +155,9 @@ class BackupRestore {
   }
 
   Future<void> restore(BackupVersion version, {String? only}) async {
+    if (archive.drive.owner != owner || !archive.versions.contains(version))
+      throw accountChanged;
+    await chats.check();
     final rooms = await chats.conversations();
     final vault = await LocalMedia.open(owner);
     final cache = await NChatDownloads.instance.cacheFor(owner);
@@ -177,6 +182,7 @@ class BackupRestore {
           skipped = true;
         } else if (item.kind == BackupKind.chat) {
           final page = await decodePage(await archive.bytes(item.file));
+          await chats.check();
           if (!await chats.restorePage(rooms[item.room]!, page, box))
             skipped = true;
         } else if (item.kind == BackupKind.preferences) {
@@ -194,6 +200,7 @@ class BackupRestore {
         advance(wall.file.size);
       }
       for (final entry in preferences.entries) {
+        await chats.check();
         for (final key in AppearanceConfig.localKeys) {
           if (!walls.containsKey(entry.value[key])) entry.value.remove(key);
         }

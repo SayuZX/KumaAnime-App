@@ -86,6 +86,20 @@ class BackupPolicy {
     media: media ?? this.media,
   );
 
+  Future<void> stopAutomatic(String owner) async {
+    if (frequency != BackupFrequency.manual && frequency != BackupFrequency.never) {
+      await withChanges(frequency: BackupFrequency.manual).save(owner);
+    }
+  }
+
+  bool canResume(Object job) {
+    if (job case {'target': String target, 'paused': false}) {
+      return target.isNotEmpty &&
+          (target != 'backup' || frequency != BackupFrequency.never);
+    }
+    return false;
+  }
+
   bool due(DateTime? last, DateTime now) {
     if (frequency == BackupFrequency.never ||
         frequency == BackupFrequency.manual)
@@ -136,7 +150,7 @@ class BackupScheduler with WidgetsBindingObserver {
   BackupScheduler(this.run);
   final Future<void> Function() run;
   Timer? _timer;
-  bool _running = false;
+  bool _running = false, _pending = false;
   NChatNetwork? _last;
   void start() {
     if (_timer != null) return;
@@ -159,10 +173,16 @@ class BackupScheduler with WidgetsBindingObserver {
   }
 
   Future<void> tick() async {
-    if (_running) return;
+    if (_running) {
+      _pending = true;
+      return;
+    }
     _running = true;
     try {
-      await run();
+      do {
+        _pending = false;
+        await run();
+      } while (_pending);
     } finally {
       _running = false;
     }

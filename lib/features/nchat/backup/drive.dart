@@ -71,6 +71,7 @@ class BackupDrive {
     required this.token,
     required this.check,
     this.transfer,
+    this.onClose,
     Uri? endpoint,
   }) : scope = backupScope(owner, googleId),
        _endpoint = endpoint ?? Uri.https('www.googleapis.com', '/') {
@@ -85,13 +86,17 @@ class BackupDrive {
   final Future<String> Function(bool renew) token;
   final Future<void> Function() check;
   final void Function(int up, int down)? transfer;
+  final void Function()? onClose;
   final Uri _endpoint;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   static const _timeout = Duration(seconds: 45);
   static const _fields = 'id,name,size,sha256Checksum';
   static const maxObject = 4 * 1024 * 1024;
 
-  void close() => _client.close(force: true);
+  void close() {
+    onClose?.call();
+    _client.close(force: true);
+  }
 
   Future<Uint8List> _request(
     String method,

@@ -283,7 +283,10 @@ class BackupChats {
       );
     }
     if (accepted.isNotEmpty) {
+      await check();
+      guard();
       await RestoredHistory.insert(owner, room.id, accepted);
+      await check();
       guard();
       await mergeWindow(box, owner, room.id, accepted);
     }

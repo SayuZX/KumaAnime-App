@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,8 +12,12 @@ import '../settings/storage/usage.dart';
 import 'drive.dart';
 
 class BackupAccount {
-  const BackupAccount(this.owner, this.id, this.email);
+  BackupAccount(this.owner, this.id, this.email, {this.needsConsent = false}) {
+    if (owner.isEmpty) throw accountChanged;
+    if (id.trim().isEmpty || email.trim().isEmpty) throw disconnected;
+  }
   final String owner, id, email;
+  final bool needsConsent;
   String get scope => backupScope(owner, id);
   static const _secure = FlutterSecureStorage(
     iOptions: IOSOptions(
@@ -30,88 +35,163 @@ class BackupAccount {
   static Future<BackupAccount?> read(String owner) async {
     final value = await _secure.read(key: _accountKey(owner));
     if (value == null) return null;
-    if (jsonDecode(value) case [String id, String email])
-      return BackupAccount(owner, id, email);
-    throw disconnected;
+    return switch (jsonDecode(value)) {
+      [String id, String email] => BackupAccount(owner, id, email),
+      [String id, String email, 'revoked'] =>
+        BackupAccount(owner, id, email, needsConsent: true),
+      _ => throw disconnected,
+    };
   }
 
-  Future<void> save() =>
-      _secure.write(key: _accountKey(owner), value: jsonEncode([id, email]));
+  Future<void> save() => _secure.write(
+    key: _accountKey(owner),
+    value: jsonEncode([id, email, if (needsConsent) 'revoked']),
+  );
+
+  static bool get supported => Platform.isIOS || Platform.isAndroid;
+
+  Future<BackupAccount> suspend() async {
+    if ((await read(owner))?.id != id) throw accountChanged;
+    final suspended = BackupAccount(owner, id, email, needsConsent: true);
+    await suspended.save();
+    return suspended;
+  }
+
+  Future<void> disconnect() async {
+    // The SDK is shared with Nova and music. Even signOut acts on the current
+    // Google identity, not necessarily the Drive account being detached.
+    if ((await read(owner))?.id != id) throw accountChanged;
+    await _secure.delete(key: _accountKey(owner));
+    await forget();
+  }
+}
+
+class BackupGoogle {
+  BackupGoogle({
+    Future<void> Function() initialize = initializeNovaGoogle,
+    bool? restoreSignIn,
+  }) : _initialize = initialize,
+       _restoreSignIn = restoreSignIn ?? Platform.isIOS;
+
+  final Future<void> Function() _initialize;
+  final bool _restoreSignIn;
   static const _scopes = [driveScope];
   static final _google = GoogleSignIn.instance;
-  static Future<void> _initialize() async {
+
+  Future<void> _ready() async {
     try {
-      await initializeNovaGoogle();
+      await _initialize();
     } on NovaGoogleUnavailable {
       throw const BackupFailure(BackupIssue.unsupported);
     }
   }
 
-  static bool get supported => Platform.isIOS || Platform.isAndroid;
-
-  static Future<BackupAccount> connect(
+  Future<BackupAccount> connect(
     String owner, {
     required bool switching,
+    required void Function() guard,
   }) async {
-    await _initialize();
+    await _ready();
+    guard();
     if (!_google.supportsAuthenticate())
       throw const BackupFailure(BackupIssue.unsupported);
-    if (switching) await _google.signOut();
+    if (switching) {
+      await _google.signOut();
+      guard();
+    }
     final selected = await _google.authenticate(scopeHint: _scopes);
+    guard();
+    final account = BackupAccount(owner, selected.id, selected.email);
     final client = selected.authorizationClient;
-    if (await client.authorizationForScopes(_scopes) == null)
+    var grant = await client.authorizationForScopes(_scopes);
+    guard();
+    if (grant == null) {
       await client.authorizeScopes(_scopes);
-    return BackupAccount(owner, selected.id, selected.email);
+      guard();
+      // A completed consent sheet can still leave the requested scope absent.
+      grant = await client.authorizationForScopes(_scopes);
+      guard();
+    }
+    if (grant == null || grant.accessToken.isEmpty) throw disconnected;
+    return account;
   }
 
-  Future<void> disconnect() async {
-    await _initialize();
-    // GoogleSignIn.disconnect revokes *all* cached accounts on Android. Detach
-    // just this owner's local link; never revoke another account or Nova auth.
-    await _google.signOut();
-    await _secure.delete(key: _accountKey(owner));
-    await forget();
-  }
-
-  BackupDrive drive(Future<void> Function() check) {
+  BackupDrive drive(
+    BackupAccount account, {
+    required void Function() guard,
+    required Future<void> Function() check,
+  }) {
+    if (account.needsConsent) throw disconnected;
     String? access;
     DateTime? expires;
+    var invalidated = false;
+    void invalidate() {
+      invalidated = true;
+      access = null;
+    }
+
+    void active() {
+      guard();
+      if (invalidated) throw disconnected;
+    }
+
+    final events = _google.authenticationEvents.listen((event) {
+      if (event is! GoogleSignInAuthenticationEventSignIn ||
+          event.user.id != account.id) {
+        invalidate();
+      }
+    }, onError: (Object _) => invalidate());
     return BackupDrive(
-      owner: owner,
-      googleId: id,
-      check: check,
+      owner: account.owner,
+      googleId: account.id,
+      check: () async {
+        active();
+        await check();
+        active();
+      },
+      onClose: () {
+        invalidate();
+        unawaited(events.cancel());
+      },
       transfer: (up, down) => NChatUsage.instance.transfer(
-        owner,
+        account.owner,
         kind: TrafficKind.media,
         up: up,
         down: down,
       ),
       token: (renew) async {
+        active();
         final current = access;
         if (!renew && current != null && expires!.isAfter(DateTime.now()))
           return current;
-        await _initialize();
-        if (renew && current != null)
+        access = null;
+        await _ready();
+        active();
+        if (renew && current != null) {
           await _google.authorizationClient.clearAuthorizationToken(
             accessToken: current,
           );
+          active();
+        }
         // The Android lightweight authentication flow may present an account
         // sheet. A scheduler must never show one or guess a default account.
-        if (Platform.isIOS) {
+        if (_restoreSignIn) {
           final restored = await _google.attemptLightweightAuthentication();
-          if (restored?.id != id) throw disconnected;
+          active();
+          if (restored?.id != account.id) throw disconnected;
         }
         final auth = await platform.GoogleSignInPlatform.instance
             .clientAuthorizationTokensForScopes(
               platform.ClientAuthorizationTokensForScopesParameters(
                 request: platform.AuthorizationRequestDetails(
                   scopes: _scopes,
-                  email: email,
-                  userId: id,
+                  email: account.email,
+                  userId: account.id,
                   promptIfUnauthorized: false,
                 ),
               ),
             );
+        active();
         if (auth == null || auth.accessToken.isEmpty) throw disconnected;
         expires = DateTime.now().add(const Duration(minutes: 45));
         return access = auth.accessToken;
