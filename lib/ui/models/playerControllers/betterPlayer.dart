@@ -4,6 +4,7 @@ import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/core/audio/fx/androidFxChannel.dart';
 import 'package:kumaanime/core/audio/fx/audioFxSettings.dart';
+import 'package:kumaanime/core/audio/spatial/spatial_audio.dart';
 import 'package:kumaanime/core/commons/extractQuality.dart';
 import 'package:kumaanime/ui/models/playerControllers/videoController.dart';
 import 'package:kumaanime/ui/models/widgets/player/playerUtils.dart';
@@ -28,8 +29,8 @@ class BetterPlayerWrapper implements VideoController {
   int? _fxSessionId;
   int _fxAttachGeneration = 0;
   Timer? _fxTimer;
-  bool? _playerFxAvailable;
-  int _playerStatusGeneration = 0;
+  bool _watchingSession = false;
+  int _reportedSession = 0;
   bool _disposed = false;
   bool _loading = false;
   int _loadGeneration = 0;
@@ -68,10 +69,8 @@ class BetterPlayerWrapper implements VideoController {
     final generation = ++_loadGeneration;
     _loading = true;
     _fxAttachGeneration++;
-    _playerStatusGeneration++;
     _fxTimer?.cancel();
     _fxSessionId = null;
-    _playerFxAvailable = null;
     _selectedAudioTrack = null;
     await AndroidFxChannel.detach();
     if (_disposed || generation != _loadGeneration) return;
@@ -115,8 +114,7 @@ class BetterPlayerWrapper implements VideoController {
     await setup;
     if (_disposed || generation != _loadGeneration) return;
     _loading = false;
-    final settings = _pendingFx;
-    if (settings != null) unawaited(_applyPlayerFx(settings));
+    if (_pendingFx != null) _startFxWatch();
     _watchRealAspectRatio();
   }
 
@@ -159,12 +157,20 @@ class BetterPlayerWrapper implements VideoController {
     }
   }
 
+  void _onSpatialChange() {
+    final session = SpatialAudioService.instance.videoSession;
+    if (_reportedSession == session) return;
+    _reportedSession = session;
+    if (_fxSessionId != session) _startFxWatch();
+  }
+
   void _startFxWatch() {
-    if (_disposed ||
-        _playerFxAvailable != false ||
-        kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android)
-      return;
+    if (_disposed || _loading || _pendingFx == null || kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_watchingSession) {
+      _watchingSession = true;
+      SpatialAudioService.instance.addListener(_onSpatialChange);
+    }
     _fxTimer?.cancel();
     final generation = ++_fxAttachGeneration;
     unawaited(_checkFxSession(generation, 0));
@@ -195,7 +201,6 @@ class BetterPlayerWrapper implements VideoController {
     }
     if (_disposed || generation != _fxAttachGeneration) return;
     if (_fxSessionId != null) {
-      // Session attached; re-watch only when a new source starts.
       return;
     }
     if (attempt >= 9) {
@@ -212,93 +217,16 @@ class BetterPlayerWrapper implements VideoController {
   void applyAudioFx(AudioFxSettings settings) {
     if (_disposed) return;
     _pendingFx = settings;
-    if (controller.videoPlayerController == null) return;
-    if (_playerFxAvailable == false) {
-      if (_fxSessionId != null) {
-        unawaited(AndroidFxChannel.applyFx(settings));
-      } else {
-        _startFxWatch();
-      }
-      return;
-    }
-    unawaited(_applyPlayerFx(settings));
-  }
-
-  Future<void> _applyPlayerFx(AudioFxSettings settings) async {
-    final loadGeneration = _loadGeneration;
-    try {
-      final status = await controller.applyAudioFx(
-        AndroidFxChannel.arguments(settings),
-      );
-      if (_disposed ||
-          loadGeneration != _loadGeneration ||
-          !identical(settings, _pendingFx) ||
-          status.isEmpty)
-        return;
-      if (status['mode'] == 'idle') {
-        _playerFxAvailable = false;
-        AndroidFxChannel.publishPlayerStatus(status);
-        _startFxWatch();
-      } else {
-        _onPlayerFxStatus(status);
-      }
-    } catch (error) {
-      if (_disposed ||
-          loadGeneration != _loadGeneration ||
-          !identical(settings, _pendingFx))
-        return;
-      _playerFxAvailable = false;
-      Logs.player.log('[FX] PCM backend unavailable: $error');
+    if (controller.videoPlayerController == null || _loading) return;
+    if (_fxSessionId == null) {
       _startFxWatch();
+    } else {
+      unawaited(AndroidFxChannel.applyFx(settings));
     }
   }
 
   void _onPlayerEvent(BetterPlayerEvent event) {
-    if (_disposed) return;
-    onEvent?.call(event);
-    if (event.betterPlayerEventType != BetterPlayerEventType.audioFxChanged) {
-      return;
-    }
-    final status = event.parameters;
-    if (status == null) return;
-    final settings = _pendingFx;
-    if (status['available'] == true &&
-        _playerFxAvailable == false &&
-        settings != null) {
-      unawaited(_applyPlayerFx(settings));
-      return;
-    }
-    _onPlayerFxStatus(status);
-  }
-
-  void _onPlayerFxStatus(Map<dynamic, dynamic> status) {
-    if (_disposed) return;
-    if (status['available'] == true) {
-      _usePlayerFx(status);
-      return;
-    }
-    if (status['mode'] == 'idle') {
-      _playerFxAvailable = false;
-      AndroidFxChannel.publishPlayerStatus(status);
-      _startFxWatch();
-      return;
-    }
-    _playerFxAvailable = false;
-    AndroidFxChannel.publishPlayerStatus(status);
-    _startFxWatch();
-  }
-
-  void _usePlayerFx(Map<dynamic, dynamic> status) {
-    _playerFxAvailable = true;
-    _fxTimer?.cancel();
-    _fxSessionId = null;
-    _fxAttachGeneration++;
-    final generation = ++_playerStatusGeneration;
-    unawaited(() async {
-      await AndroidFxChannel.detach();
-      if (_disposed || generation != _playerStatusGeneration) return;
-      AndroidFxChannel.publishPlayerStatus(status);
-    }());
+    if (!_disposed) onEvent?.call(event);
   }
 
   @override
@@ -371,7 +299,7 @@ class BetterPlayerWrapper implements VideoController {
     }
     await player.play();
     if (_disposed || !identical(player, controller)) return;
-    if (_playerFxAvailable == false && _fxSessionId == null) _startFxWatch();
+    if (_fxSessionId == null) _startFxWatch();
   }
 
   @override
@@ -390,6 +318,7 @@ class BetterPlayerWrapper implements VideoController {
     _disposed = true;
     _loadGeneration++;
     _fxTimer?.cancel();
+    if (_watchingSession) SpatialAudioService.instance.removeListener(_onSpatialChange);
     controller.removeEventsListener(_onPlayerEvent);
     _pendingFx = null;
     _selectedAudioTrack = null;
@@ -517,7 +446,7 @@ class BetterPlayerWrapper implements VideoController {
       throw StateError('Playback source changed');
     _selectedAudioTrack = aud;
     await getAudioTracks();
-    if (_playerFxAvailable == false) _startFxWatch();
+    _startFxWatch();
   }
 
   @override
@@ -536,10 +465,6 @@ class BetterPlayerWrapper implements VideoController {
       height,
       qs.bandwidth ?? 0,
     );
-    if (!_disposed &&
-        generation == _loadGeneration &&
-        _playerFxAvailable == false) {
-      _startFxWatch();
-    }
+    if (generation == _loadGeneration) _startFxWatch();
   }
 }

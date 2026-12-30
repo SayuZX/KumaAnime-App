@@ -5,7 +5,6 @@ import 'package:kumaanime/core/audio/fx/audioFxSettings.dart';
 
 class AndroidFxChannel {
   static const _channel = MethodChannel('kumaanime.app/audiofx');
-  static void Function(String key, String name)? _deviceHandler;
   static bool _handlerInstalled = false;
   static final status =
       ValueNotifier<Map<dynamic, dynamic>>(const {'mode': 'idle'});
@@ -24,22 +23,11 @@ class AndroidFxChannel {
     _updateStatus({'mode': 'off', 'error': reason});
   }
 
-  static void setDeviceChangedHandler(
-      void Function(String key, String name) handler) {
-    _deviceHandler = handler;
-    _installHandler();
-  }
-
   static void _installHandler() {
     if (_handlerInstalled) return;
     _handlerInstalled = true;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'onAudioDeviceChanged') {
-        final args = (call.arguments as Map?) ?? {};
-        final key = args['key']?.toString() ?? '';
-        final name = args['name']?.toString() ?? '';
-        if (key.isNotEmpty) _deviceHandler?.call(key, name);
-      } else if (call.method == 'onFxStatusChanged' && call.arguments is Map) {
+      if (call.method == 'onFxStatusChanged' && call.arguments is Map) {
         final value = call.arguments as Map;
         if (value['sessionId'] == _sessionId) _updateStatus(value);
       }
@@ -109,15 +97,4 @@ class AndroidFxChannel {
     }
   }
 
-  static Future<Map<String, String>?> getActiveAudioDevice() async {
-    try {
-      final res = await _channel.invokeMethod('getActiveAudioDevice');
-      if (res is Map) {
-        return res.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
 }

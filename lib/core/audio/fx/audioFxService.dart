@@ -7,6 +7,7 @@ import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/audio/fx/androidFxChannel.dart';
 import 'package:kumaanime/core/audio/fx/audioFxProfile.dart';
 import 'package:kumaanime/core/audio/fx/audioFxSettings.dart';
+import 'package:kumaanime/core/audio/spatial/spatial_audio.dart';
 import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/features/settings/controllers/settings_save.dart';
@@ -32,7 +33,8 @@ class AudioFxService extends ChangeNotifier {
   Map<String, AudioFxSettings> _deviceMemory = {};
   VideoController? _controller;
   Timer? _persistDebounce;
-  bool _inited = false;
+  Future<void>? _initializing;
+  bool _binauralVideo = false;
   int _revision = 0;
   late var _saved = _snapshot();
 
@@ -68,9 +70,9 @@ class AudioFxService extends ChangeNotifier {
     return Hive.isBoxOpen(name) ? Hive.box(name) : await Hive.openBox(name);
   }
 
-  Future<void> init() async {
-    if (_inited) return;
-    _inited = true;
+  Future<void> init() => _initializing ??= _initialize();
+
+  Future<void> _initialize() async {
     try {
       final box = await _box();
 
@@ -79,7 +81,7 @@ class AudioFxService extends ChangeNotifier {
         _current = AudioFxSettings.fromMap(state['settings'] as Map?);
         _autoProfileEnabled = state['autoProfile'] != false;
         _perDeviceMemoryEnabled = state['perDeviceMemory'] != false;
-        _activeDeviceKey = (state['activeDeviceKey'] as String?) ?? 'default';
+        if (!_androidFx) _activeDeviceKey = (state['activeDeviceKey'] as String?) ?? 'default';
       }
 
       final profileList = box.get(_profilesKey) as List?;
@@ -102,13 +104,24 @@ class AudioFxService extends ChangeNotifier {
 
     _saved = _snapshot();
     if (_androidFx) {
-      AndroidFxChannel.setDeviceChangedHandler((key, name) {
-        onOutputDeviceChanged(key);
-      });
-      unawaited(AndroidFxChannel.getActiveAudioDevice().then((device) {
-        final key = device?['key'];
-        if (key != null && key.isNotEmpty) onOutputDeviceChanged(key);
-      }));
+      final spatial = SpatialAudioService.instance;
+      await spatial.init();
+      spatial.addListener(_syncOutput);
+      _syncOutput();
+    }
+    if (_controller != null) _applyToController();
+    notifyListeners();
+  }
+
+  void _syncOutput() {
+    final spatial = SpatialAudioService.instance;
+    final changed = _binauralVideo != spatial.spatialVideo;
+    _binauralVideo = spatial.spatialVideo;
+    if (spatial.deviceKey != _activeDeviceKey) {
+      onOutputDeviceChanged(spatial.deviceKey);
+    } else if (changed && playerAttached) {
+      _applyToController();
+      notifyListeners();
     }
   }
 
@@ -301,7 +314,8 @@ class AudioFxService extends ChangeNotifier {
   bool supportsEffect(String effect) =>
       effectsSupported &&
       (!_androidFx ||
-          (playerAttached && AndroidFxChannel.status.value[effect] == true));
+          (playerAttached && !(effect == 'virtualizer' && _binauralVideo) &&
+              AndroidFxChannel.status.value[effect] == true));
 
   void _onEngineStatusChanged() {
     if (!_androidFx || !playerAttached) return;
@@ -319,7 +333,9 @@ class AudioFxService extends ChangeNotifier {
       return;
     }
     try {
-      controller.applyAudioFx(_current);
+      controller.applyAudioFx(_binauralVideo && _current.virtualizerStrength > 0
+          ? _current.copyWith(virtualizerStrength: 0)
+          : _current);
       if (!_androidFx) _engineMode = effectsSupported ? 'software' : 'off';
     } catch (e) {
       _engineMode = 'off';
