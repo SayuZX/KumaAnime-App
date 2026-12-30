@@ -113,6 +113,7 @@ jobs:
       NOVA_RELEASE_CHANNEL: ${{ inputs.channel }}
       NOVA_UPDATE_PUBLIC_KEY: ${{ vars.NOVA_UPDATE_PUBLIC_KEY }}
       NOVA_API_BASE_URL: ${{ vars.NOVA_API_BASE_URL }}
+      NOVA_UPDATE_BASE_URL: ${{ vars.NOVA_UPDATE_BASE_URL || 'https://nova.axiomcreative.xyz/api' }}
       NOVA_ANDROID_CERT_SHA256: ${{ vars.NOVA_ANDROID_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v4
@@ -148,6 +149,14 @@ jobs:
           dart tool/obfuscate_assets.dart
           mkdir -p build release
           node -e 'console.log(require("./tool/updates/publish.cjs").changelog(process.env.NOVA_RELEASE_CHANNEL,"app"))' > build/release-notes.txt
+      - name: Install pinned HDiffPatch tools and test the Android decoder
+        run: |
+          bin="$RUNNER_TEMP/nova-delta"
+          bash tools/delta_update/setup.sh "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          npm --prefix functions ci --ignore-scripts
+          PATH="$bin:$PATH" node --test tools/delta_update/*.test.cjs server/updates.test.cjs site/test/releases.test.mjs
+          flutter test --no-pub test/{delta_update,modular_update,update_center,update_transfers}_test.dart
       - name: Configure official Android signer (no debug fallback)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -171,6 +180,7 @@ jobs:
           # Flutter regenerates the release registrant only when Pub is enabled.
           args=(--release --tree-shake-icons --build-name="$BUILD_NAME" --build-number="$ANDROID_CODE"
             --dart-define="NOVA_UPDATE_PUBLIC_KEY=${NOVA_UPDATE_PUBLIC_KEY:?}" --dart-define="NOVA_API_BASE_URL=${NOVA_API_BASE_URL:?}"
+            --dart-define="NOVA_UPDATE_BASE_URL=${NOVA_UPDATE_BASE_URL:?}"
             --dart-define="NOVA_RELEASE_CHANNEL=$NOVA_RELEASE_CHANNEL" --dart-define="NOVA_DISPLAY_VERSION=$NOVA_DISPLAY_VERSION")
           flutter build apk "${args[@]}" --dart-define=NOVA_DISTRIBUTION=apk --split-debug-info=build/debug-info/universal
           mv build/app/outputs/flutter-apk/app-release.apk "release/nova-$NOVA_DISPLAY_VERSION-universal.apk"
@@ -206,6 +216,8 @@ jobs:
           NOVA_UPDATE_CDN: ${{ vars.NOVA_UPDATE_CDN }}
           NOVA_MIN_APP_VERSION: ${{ vars.NOVA_MIN_APP_VERSION }}
           NOVA_AVATAR_APPROVED_SHA256: ${{ vars.NOVA_AVATAR_APPROVED_SHA256 }}
+          NOVA_DELTA_PREVIOUS: ${{ vars.NOVA_DELTA_PREVIOUS || '3' }}
+          NOVA_PACKED_APK_APPROVED_SHA256: ${{ vars.NOVA_PACKED_APK_APPROVED_SHA256 }}
           NOVA_MANDATORY_REASON: ${{ vars.NOVA_MANDATORY_REASON }}
           NOVA_CRITICAL_UPDATE: ${{ vars.NOVA_CRITICAL_UPDATE }}
           NOVA_INTERNAL_TOKEN: ${{ inputs.channel == 'internal' && secrets.NOVA_INTERNAL_TOKEN || '' }}
