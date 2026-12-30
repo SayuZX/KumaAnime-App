@@ -6,6 +6,7 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 part 'module_card.dart';
+part 'patch.dart';
 part 'prompts.dart';
 part 'resource_manager.dart';
 part 'strings.dart';
@@ -241,10 +242,16 @@ class _UpdateCenterPageState extends State<UpdateCenterPage> {
             _Section.downloads,
             AppIcons.download01,
             detail:
-                '$queued · ${l.updateState(modules.firstWhere((m) => m._inQueue).status)}',
+                '$queued · ${l._stage(modules.firstWhere((m) => m._inQueue))}',
           ),
         ]),
       ],
+      const SizedBox(height: AppSpacing.lg),
+      _Group([
+        if (updates.canImportPatch) _ImportPatch(updates),
+        _link(_Section.history, AppIcons.workHistory),
+        _ClearCache(updates),
+      ]),
       _Heading(l.updatePacks),
       _Group([
         _link(
@@ -276,7 +283,6 @@ class _UpdateCenterPageState extends State<UpdateCenterPage> {
       const SizedBox(height: AppSpacing.lg),
       _Group([
         _link(_Section.changelog, AppIcons.sparkles),
-        _link(_Section.history, AppIcons.workHistory),
         _link(
           _Section.preferences,
           AppIcons.slidersHorizontal,

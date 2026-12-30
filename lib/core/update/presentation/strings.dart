@@ -49,6 +49,71 @@ extension UpdateStrings on AppLocalizations {
   String get updateStorage => _id ? 'Ruang terpakai' : 'Storage used';
   String get updateFree => _id ? 'Ruang tersedia' : 'Free space';
   String get updateSize => _id ? 'Ukuran unduhan' : 'Download size';
+  String _externalUpdate(String source) => source == 'play'
+      ? (_id ? 'Buka Google Play' : 'Open Google Play')
+      : (_id ? 'Perbarui di situs Nova' : 'Update on Nova website');
+  String get _fullApk => _id ? 'APK lengkap' : 'Full APK';
+  String get _downloadFull => _id ? 'Unduh APK lengkap' : 'Download full APK';
+  String get _redownload => _id ? 'Unduh ulang patch' : 'Redownload patch';
+  String get _localPatch => _id ? 'Pasang patch lokal' : 'Install local patch';
+  String get _targetVersion => _id ? 'Versi tujuan' : 'Target version';
+  String get _localHint => _id
+      ? 'Pilih berkas .patch dari situs resmi Nova.'
+      : 'Choose a .patch file from the official Nova website.';
+  String get _apply => _id ? 'Terapkan patch' : 'Apply patch';
+  String get _stageForImport =>
+      _id ? 'Memeriksa berkas .patch…' : 'Checking the .patch file…';
+  String get _confirmPatch => _id
+      ? 'Nova akan membuat dan memverifikasi APK baru. Android akan meminta izin sebelum memasangnya.'
+      : 'Nova will rebuild and verify the APK. Android will ask before installing it.';
+  String get _ready => _id ? 'Siap dipasang' : 'Ready to install';
+  String _patchType(int steps) => steps > 1
+      ? (_id ? '$steps patch bertahap' : '$steps incremental patches')
+      : (_id ? 'Patch inkremental' : 'Incremental patch');
+  String _downloadLabel(ModuleState m) {
+    if (m.patchCount > 0) {
+      final label = _id ? 'Unduh patch' : 'Download patch';
+      return '$label · ${_bytes(m.downloadSize)}';
+    }
+    return m.fullSize > 0 ? _downloadFull : updateNow;
+  }
+
+  String _savings(int full, int patch) {
+    final saved = full - patch;
+    final percent = saved * 100 / full;
+    final rounded = percent >= 99.95 ? '>99.9' : percent.toStringAsFixed(1);
+    final value = _id ? rounded.replaceFirst('.', ',') : rounded;
+    return '${_id ? 'Hemat' : 'Save'} ${_bytes(saved)} · $value%';
+  }
+
+  String _stage(ModuleState m) {
+    if (m.id != 'core') return updateState(m.status);
+    final stage = switch (m.status) {
+      UpdateStatus.restartRequired => 'ready',
+      UpdateStatus.success => 'complete',
+      UpdateStatus.installing => 'installing',
+      UpdateStatus.downloading =>
+        m.patchStage ?? (m.patchCount > 0 ? 'downloading' : null),
+      UpdateStatus.verifying || UpdateStatus.queued => m.patchStage,
+      _ => null,
+    };
+    return switch (stage) {
+      'preparing' => _id ? 'Menyiapkan pembaruan' : 'Preparing update',
+      'downloading' when m.patchCount > 0 =>
+        _id ? 'Mengunduh patch' : 'Downloading patch',
+      'downloading' => _id ? 'Mengunduh APK' : 'Downloading APK',
+      'verifyingPatch' => _id ? 'Memverifikasi patch' : 'Verifying patch',
+      'applying' => _id ? 'Menerapkan patch' : 'Applying patch',
+      'rebuilding' => _id ? 'Membuat ulang aplikasi' : 'Rebuilding application',
+      'verifyingApk' =>
+        _id ? 'Memverifikasi aplikasi' : 'Verifying application',
+      'ready' => _ready,
+      'installing' => _id ? 'Memasang pembaruan' : 'Installing update',
+      'complete' => _id ? 'Pembaruan selesai' : 'Update complete',
+      _ => updateState(m.status),
+    };
+  }
+
   String get updateChecked => _id ? 'Terakhir dicek' : 'Last checked';
   String get updateNever => _id ? 'Belum dicek' : 'Not checked yet';
   String get updateDate => _id ? 'Tanggal rilis' : 'Release date';
@@ -158,6 +223,11 @@ extension UpdateStrings on AppLocalizations {
       _id
           ? 'Verifikasi gagal. Paket tidak dipasang.'
           : 'Verification failed. The package was not installed.',
+    'patch' =>
+      _id
+          ? 'Patch tidak dapat diterapkan. Pilih patch yang sesuai dengan versi Nova ini atau unduh APK lengkap.'
+          : 'Could not apply the patch. Choose a patch for this version of Nova or download the full APK.',
+    'cancelled' => _id ? 'Pemasangan dibatalkan.' : 'Installation cancelled.',
     'incompatible' => updateState(UpdateStatus.incompatible),
     'unauthorized' =>
       _id

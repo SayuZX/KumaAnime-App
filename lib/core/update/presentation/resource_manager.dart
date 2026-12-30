@@ -183,7 +183,6 @@ List<Widget> _preferences(
 }) {
   final l = AppLocalizations.of(context);
   final prefs = updates.preferences;
-  final busy = updates.modules.any((m) => m._inQueue);
   final channels = {
     for (final channel in updateChannels)
       if (channel != 'internal' || updates.internalAllowed)
@@ -273,20 +272,39 @@ List<Widget> _preferences(
         description: '${l.updateStorage}: ${l._bytes(updates.storageBytes)}',
         onTap: storage,
       ),
-      FluentTile(
-        icon: AppIcons.eraser,
-        title: l.updateClear,
-        enabled: !busy,
-        onTap: () async {
-          final clear = await AppDialog.confirm(
-            context,
-            title: l.updateClear,
-            body: l.updateClearBody,
-            confirmLabel: l.caClear,
-          );
-          if (clear) await updates.clearCache();
-        },
-      ),
+      _ClearCache(updates),
     ]),
   ];
+}
+
+class _ClearCache extends StatelessWidget {
+  const _ClearCache(this.updates);
+  final UpdateController updates;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final failed = updates.core.status == UpdateStatus.failed;
+    final busy = updates.modules.any(
+      (m) => m._inQueue && !(failed && m.id == 'core'),
+    );
+    return FluentTile(
+      icon: AppIcons.eraser,
+      title: l.updateClear,
+      enabled: !busy,
+      onTap: () async {
+        final clear = await AppDialog.confirm(
+          context,
+          title: l.updateClear,
+          body: l.updateClearBody,
+          confirmLabel: l.caClear,
+        );
+        if (!clear) return;
+        if (failed && updates.core.status == UpdateStatus.failed) {
+          await updates.cancel('core');
+        }
+        await updates.clearCache();
+      },
+    );
+  }
 }
