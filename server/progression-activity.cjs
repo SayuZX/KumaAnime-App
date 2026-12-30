@@ -114,6 +114,23 @@ async function groupPulse(db, peer, others, group, now) {
   peer.badgePulse = now;
 }
 
+// A shared clock is not a watch-completion receipt. Only overlapping live
+// attendance contributes to Together, never to billing, episodes or orbs.
+async function togetherActivity({db, tx, uid}, from, until) {
+  const checkpoint = db.doc(`nova_progression/${uid}/limits/together`);
+  let start = Math.max(from, (await tx.get(checkpoint)).get('through') ?? 0);
+  if (start >= until) return;
+  tx.set(checkpoint, {through: until});
+  while (start < until) {
+    const day = windowAt('daily', start);
+    const end = Math.min(day.end, until);
+    recordMilestones(tx, uid, start, {togetherMillis: end - start}, db);
+    tx.set(db.doc(`quest_pending/${day.start}_${uid}`), {uid, at: end - 1});
+    start = end;
+  }
+  notify(tx, db, uid);
+}
+
 async function credit(ctx, kind, receipt, now, manga = false) {
   const {tx, db, uid} = ctx;
   const day = windowAt('daily', now).start;
@@ -160,4 +177,4 @@ async function collectTrack(ctx, track, now) {
 }
 
 module.exports = {observeChapters, observeCinema, observeCinemaPage, collectCinema, readingProgress, collectTrack, notify,
-  badgeActivity, prepareReaction, directPulse, groupPulse, foundClan};
+  badgeActivity, prepareReaction, directPulse, groupPulse, togetherActivity, foundClan};

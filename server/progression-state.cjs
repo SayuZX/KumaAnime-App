@@ -9,10 +9,10 @@ const {maxLegacyRank, recordRanks, rankState} = require('./badge-rank.cjs');
 
 const fields = ['earned', 'watch', 'reading', 'music', 'clan', 'community', 'world', 'completion', 'login'];
 const metrics = new Set([...fields, 'movie', 'anime', 'event', 'message', 'achievements', 'rewardXp', 'bunny', 'gifts',
-  'friendDays', 'callMillis', 'reactions', 'hostedCalls', 'communityDays', 'nightDays', 'morningDays', 'nightMovies',
+  'friendDays', 'callMillis', 'togetherMillis', 'reactions', 'hostedCalls', 'communityDays', 'nightDays', 'morningDays', 'nightMovies',
   'premiere', 'series', 'foundedClan', 'movieLibrary', 'collections', 'mangaChapters', 'badgeMissions', 'questAchievements']);
 const privacyKeys = {anime: 'watchingPrivacy', movie: 'watchingPrivacy', manga: 'watchingPrivacy',
-  music: 'listeningPrivacy', world: 'worldPrivacy'};
+  together: 'watchingPrivacy', music: 'listeningPrivacy', world: 'worldPrivacy'};
 const count = value => integer(value, 0, Number.MAX_SAFE_INTEGER) ? value : 0;
 const root = db.doc('nova_rank/user');
 const pageSize = 30;

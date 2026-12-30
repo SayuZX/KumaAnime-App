@@ -50,6 +50,12 @@ function catalog(now, config, prepared = badgeCatalog(now, config)) {
     award.hidden = rule.hidden;
     return award;
   });
+  const together = item('achievement', 'all', ['together', 'uncommon', 'togetherMinutes', 5, 10,
+    'In sync', 'Seirama', 'Watch with another member for 5 minutes in Nova Together.',
+    'Tonton bersama anggota lain selama 5 menit di Nova Together.']);
+  together.category = 'community';
+  together.badge = '';
+  awards.push(together);
   const ranks = prepared.badges.filter(badge => badge.group === 'rank').map(({tier, name, requirement, rarity: tierRarity}) => {
     const rank = tier - 1;
     const id = `rank_${rank}`;

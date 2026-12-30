@@ -77,7 +77,7 @@ test('daily login and claims serialize across devices without replacing legacy X
   assert.equal(first.streak, 1);
   assert.equal(first.report.daily.login, 1);
   assert.deepEqual(first.fresh, ['start']);
-  assert.equal(first.achievements.length, 12);
+  assert.equal(achievement(first, 'together').claimable, false);
   assert.equal(first.achievements.find(a => a.id === 'hidden').title, 'Hidden achievement');
   assert.equal(first.ranks.length, 9);
   const welcome = achievement(first, 'start');

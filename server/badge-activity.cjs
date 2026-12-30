@@ -74,6 +74,7 @@ async function badgeMetrics(tx, uid, user, account, now, source, prepared) {
     const row = Object.assign(rows[period], media[period]);
     row.messages = count(row.message);
     row.callSeconds = Math.floor(count(row.callMillis) / 1000);
+    row.togetherMinutes = Math.floor(count(row.togetherMillis) / 60000);
     row.championshipWin = Number(adjudicated && win.at >= windows[period].start);
     row.milestones = count(row.completion) + count(row.badgeMissions) + Math.max(0, count(row.achievements) - count(row.questAchievements));
     row.categories = Number(!!(row.movie || row.anime || row.series)) + Number(!!row.reading) +

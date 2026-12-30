@@ -220,6 +220,9 @@ const initialMissions = [
   challenge('premium', 'premium', 'weekly', 'anime', 3, 15, 'nova_profile_premium',
     'Premium screenings', 'Tayangan Premium', 'Finish 3 episodes this week and claim with an active Premium subscription.',
     'Selesaikan 3 episode minggu ini dan klaim dengan langganan Premium aktif.', [], {premium: true}),
+  challenge('together', 'premium', 'weekly', 'togetherMinutes', 10, 15, 'nova_nchat_on_call',
+    'Watch Together', 'Nonton bareng', 'Watch with another member for 10 minutes in Nova Together this week.',
+    'Tonton bersama anggota lain selama 10 menit di Nova Together minggu ini.'),
   challenge('world', 'world', 'weekly', 'worldQuests', 3, 20, 'nova_new_horizon',
     'Out past the gate', 'Di balik gerbang', 'Finish 3 Nova World quests this week.', 'Selesaikan 3 misi Nova World minggu ini.', ['nova_new_horizon']),
 ];
@@ -283,7 +286,7 @@ function initialEvents(now, mainGoals) {
 }
 
 const metrics = new Set(['login', 'message', 'community', 'completion', 'achievements', 'world', 'earned',
-  'championshipWin', 'seasonalGoals', ...definitions.map(item => item.metric)]);
+  'championshipWin', 'seasonalGoals', 'togetherMinutes', ...definitions.map(item => item.metric)]);
 const lifetimeOnly = new Set(['core', 'premium', 'verified', 'creator', 'moderator', 'developer', 'bugHunter',
   'earlyAccess', 'supporter', 'verifiedAccount', 'friends', 'bestStreak', 'foundedClan', 'collections', 'movieLibrary',
   'musicPlaylistSize', 'musicPlaylists', 'musicStreak']);
