@@ -131,7 +131,7 @@ class _NChatAboutPageState extends State<NChatAboutPage> {
                 icon: AppIcons.informationCircle,
                 title: _package!.appName,
                 detail: '${l.ncAppVersion} ${buildLabel(_package)}',
-                onTap: _tap,
+                onTap: _service.isLoaded ? _tap : null,
                 trailing: const SizedBox.shrink(),
               ),
             HubRow(

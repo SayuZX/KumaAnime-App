@@ -63,7 +63,7 @@ class Logbook {
   /// Clears the current log buffer
   void clearLog() {
     _logBuffer.clear();
-    logNotifier.value.clear();
+    logNotifier.value = const [];
   }
 
   /// Writes the current log buffer to disk and flushes the buffer

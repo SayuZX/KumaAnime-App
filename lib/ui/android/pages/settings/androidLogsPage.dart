@@ -84,33 +84,48 @@ class _AndroidLogsPageState extends State<AndroidLogsPage> {
 
   Future<void> _copyAll(AppLocalizations loc) async {
     final logs = _visible(_selected.logNotifier.value);
-    if (logs.isEmpty) return;
+    if (logs.isEmpty) {
+      AppNotification.info(_selected.logNotifier.value.isEmpty
+          ? loc.logNoLogsYet
+          : loc.logNoMatches);
+      return;
+    }
     try {
       await Clipboard.setData(ClipboardData(text: logs.join('\n')));
       if (mounted) AppNotification.success(loc.logCopied);
-    } on PlatformException catch (error) {
-      if (mounted) AppNotification.error(novaErrorText(loc, error, fallback: loc.nsLogCopyFailed));
+    } on PlatformException {
+      if (mounted) AppNotification.error(loc.nsLogCopyFailed);
+    } on MissingPluginException {
+      if (mounted) AppNotification.error(loc.nsLogCopyFailed);
     }
   }
 
   void _clear(AppLocalizations loc) {
     _selected.clearLog();
-    setState(() {});
     AppNotification.success(loc.logCleared);
   }
 
-  Future<void> _saveLogs(AppLocalizations loc) async {
+  Future<void> _saveLogs() async {
     if (_saving) return;
+    final loc = AppLocalizations.of(context);
+    final snapshots = {
+      for (final logger in _loggers)
+        if (logger.logNotifier.value.isNotEmpty)
+          logger.tag: logger.logNotifier.value,
+    };
+    if (snapshots.isEmpty) {
+      AppNotification.info(loc.logNoLogsYet);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final downloadPath = await DownloaderHelper().getDownloadsPath();
       final dir = Directory('$downloadPath/logs/${Logs.app.session}/');
       await dir.create(recursive: true);
-      for (final logger in _loggers) {
-        final lines = logger.logNotifier.value;
-        if (lines.isEmpty) continue;
-        await File('${dir.path}/${logger.tag}.txt')
-            .writeAsString(lines.join('\n'), mode: FileMode.append);
+      for (final entry in snapshots.entries) {
+        await File('${dir.path}${entry.key}.txt').writeAsString(
+          entry.value.join('\n'),
+        );
       }
       if (mounted) AppNotification.success(loc.logSavedToDownloads);
     } on FileSystemException catch (error) {
@@ -157,7 +172,7 @@ class _AndroidLogsPageState extends State<AndroidLogsPage> {
           AppIconButton(
             icon: _saving ? AppIcons.hourglass : AppIcons.download04,
             tooltip: loc.logSaveTooltip,
-            onPressed: _saving ? null : () => _saveLogs(loc),
+            onPressed: _saving ? null : _saveLogs,
           ),
         ],
       ),

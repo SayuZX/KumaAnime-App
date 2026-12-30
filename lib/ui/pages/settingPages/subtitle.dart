@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:hive/hive.dart' show HiveError;
 import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/notifications/native_notifications.dart';
@@ -32,6 +33,7 @@ class SubtitleSettingPage extends StatefulWidget {
 
 class _SubtitleSettingPageState extends State<SubtitleSettingPage> {
   _SubtitleDraft? _draft;
+  HiveError? _loadError;
   bool _preview = false;
   int _sample = 0;
 
@@ -43,13 +45,18 @@ class _SubtitleSettingPageState extends State<SubtitleSettingPage> {
   }
 
   Future<void> _load() async {
-    final preferences = await UserPreferences.getUserPreferences();
-    if (!mounted) return;
-    setState(
-      () => _draft = _SubtitleDraft(
-        preferences.subtitleSettings ?? const SubtitleSettings(),
-      ),
-    );
+    if (_loadError != null) setState(() => _loadError = null);
+    try {
+      final preferences = await UserPreferences.getUserPreferences();
+      if (!mounted) return;
+      setState(
+        () => _draft = _SubtitleDraft(
+          preferences.subtitleSettings ?? const SubtitleSettings(),
+        ),
+      );
+    } on HiveError catch (error) {
+      if (mounted) setState(() => _loadError = error);
+    }
   }
 
   @override
@@ -73,6 +80,12 @@ class _SubtitleSettingPageState extends State<SubtitleSettingPage> {
     final loc = AppLocalizations.of(context);
     final draft = _draft;
     final title = loc.subSettingsTitle;
+    if (_loadError case final error?) {
+      return SettingsDetail(
+        title: title,
+        children: [NovaErrorState(error: error, onRetry: _load)],
+      );
+    }
     if (draft == null) {
       return widget.android
           ? SettingsDetail(

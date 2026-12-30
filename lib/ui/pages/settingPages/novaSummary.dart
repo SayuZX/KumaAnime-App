@@ -79,6 +79,8 @@ abstract final class NovaLinks {
       }
     } on PlatformException {
       AppNotification.error(l.ncLinkInvalid);
+    } on MissingPluginException {
+      AppNotification.error(l.ncLinkInvalid);
     }
   }
 
