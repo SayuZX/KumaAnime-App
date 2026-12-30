@@ -247,6 +247,66 @@ void main() {
     },
   );
 
+  testWidgets('renewal, expiry and redaction update an open badge collection', (
+    tester,
+  ) async {
+    await _screen(tester);
+    final repo = _ProfileFixture();
+    Future<void> show(ProfileData membership) async {
+      await tester.pumpWidget(
+        _host(_layout(repo, {
+          'displayName': 'Nora',
+          'role': 'member',
+          'badges': ['TRANSLATOR', 'EARLY_SUPPORTER'],
+          ...membership,
+        }, (_) {}, access: const {})),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const benefits = {
+      'subscriptionActive': true,
+      'subscriberRole': 'premium',
+      'subscriptionBadgeIds': ['PREMIUM', 'EARLY_ACCESS', 'PREMIUM'],
+    };
+    await show({...benefits, 'clanId': 'clan1', 'clanTag': 'OWL'});
+    expect(find.text('OWL'), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
+    expect(find.text('Early Access'), findsNothing);
+    final more = find.textContaining('(+1)');
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Early Access'), findsOneWidget);
+    expect(find.byType(NChatSubscriptionBenefitBadge), findsNWidgets(2));
+    await show({
+      ...benefits,
+      'subscriptionActiveUntil': DateTime.utc(2000),
+      'clanId': '',
+      'clanTag': 'OWL',
+    });
+    expect(find.text('OWL'), findsNothing);
+    expect(find.text('Premium'), findsNothing);
+    expect(find.text('Early Access'), findsNothing);
+    expect(find.text('Translator'), findsOneWidget);
+    await show({
+      'subscriberRole': 'supporter',
+      'subscriptionLifetime': true,
+      'socialLinks': ['https://example.org/nora'],
+      'connections': [
+        {'platform': 'Forum', 'handle': 'Nora Reader', 'verified': true},
+      ],
+    });
+    expect(find.text('Supporter'), findsOneWidget);
+    expect(find.text('example.org'), findsOneWidget);
+    expect(find.text('Nora Reader'), findsOneWidget);
+    await show({});
+    expect(find.text('Supporter'), findsNothing);
+    expect(find.text('Nora Reader'), findsNothing);
+    expect(find.text('example.org'), findsNothing);
+    expect(find.text('Translator'), findsOneWidget);
+  });
+
   testWidgets('owner keeps banner, avatar and actions across Main and Board', (
     tester,
   ) async {

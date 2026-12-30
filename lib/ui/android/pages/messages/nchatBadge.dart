@@ -68,9 +68,11 @@ String nchatSubscriberRoleFrom(Map<String, dynamic>? data) {
 
 bool nchatSubscriptionActiveFrom(Map<String, dynamic>? data) {
   if (data == null) return false;
-  if (data['subscriptionActive'] == true ||
-      data['subscriptionLifetime'] == true)
-    return true;
+  if (data['subscriptionLifetime'] == true) return true;
+  // Visitors receive a server projection, not the owner's billing deadline.
+  if (!data.containsKey('subscriptionActiveUntil')) {
+    return data['subscriptionActive'] == true;
+  }
   final expiry = data['subscriptionActiveUntil'];
   final until = expiry is Timestamp
       ? expiry.toDate()

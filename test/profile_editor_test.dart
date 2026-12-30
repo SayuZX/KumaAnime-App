@@ -18,6 +18,8 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'nova_capture.dart';
+
 void main() {
   testWidgets('long names keep visitor identity readable without edit controls', (
     tester,
@@ -168,6 +170,91 @@ void main() {
       });
     },
   );
+
+  testWidgets('theme swatches preview real banners and restore the saved accent', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      final box = await Hive.openBox(
+        HiveBox.kumaanime.boxName,
+        bytes: Uint8List(0),
+      );
+      await box.put('socialProfile', {'displayName': 'Alya', 'username': 'alya'});
+      await SocialService.instance.init();
+      await DecorationCache.instance.load();
+      await loadNovaFonts();
+    });
+    addTearDown(Hive.close);
+    Future<void> tap(Finder target) async {
+      await Scrollable.ensureVisible(tester.element(target), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    NovaProfileBanner banner() => tester.widget(find.byType(NovaProfileBanner));
+    for (final (size, dark, scale) in [
+      (const Size(375, 812), false, 1.0),
+      (const Size(844, 390), true, 1.5),
+    ]) {
+      tester.view.physicalSize = size;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          theme: AppTheme.build(dark ? AppColors.dark : AppColors.light),
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: true,
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: child!,
+          ),
+          home: const Scaffold(),
+        ),
+      );
+      void open() => navigator.currentState!.push(
+        MaterialPageRoute<bool>(builder: (_) => const EditProfilePage()),
+      );
+      open();
+      await tester.pumpAndSettle();
+      await tap(find.text('Appearance'));
+      for (final name in ['Blue', 'Purple', 'Amber', 'Rose']) {
+        await tap(find.byTooltip(name));
+        await tap(find.byTooltip('Preview'));
+        final accent = nchatAccentThemes[name.toLowerCase()]!;
+        expect(banner().accent, dark ? accent.dark : accent.light);
+      }
+      final before = banner().tint;
+      final color = dark ? Colors.blue : Colors.red;
+      final hex = color.toARGB32().toRadixString(16).substring(2).toUpperCase();
+      await tap(find.byTooltip('#$hex'));
+      await tap(find.byTooltip('Preview'));
+      final tint = banner().tint;
+      expect(tint, isNot(before));
+      expect(SocialService.instance.profile.accentColor, isNot(color.toARGB32()));
+      await captureNova(tester, '19-theme-editor-${size.width.toInt()}');
+      await tap(find.text('Save changes'));
+      expect(find.byType(EditProfilePage), findsNothing);
+      await tester.runAsync(SocialService.instance.init);
+      final profile = await SocialService.instance.profileForEditing();
+      expect(profile.themeId, 4);
+      expect(profile.accentColor, color.toARGB32());
+      open();
+      await tester.pumpAndSettle();
+      expect(banner().tint, tint);
+      expect(find.byTooltip('Reset'), findsNothing);
+    }
+  });
 
   testWidgets('profile drafts stay private until saved and reset on request', (
     tester,
