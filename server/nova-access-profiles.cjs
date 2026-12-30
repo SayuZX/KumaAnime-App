@@ -3,6 +3,8 @@
 const {FieldValue, Timestamp, fail, allow, valid, list, map, text, integer, member, empty, bool, only, exact, pick, https,
   serverTime, uidKey, roleOf, canChat, segment} = require('./nova-access-common.cjs');
 
+const {registerDevice} = require('./nchat-notifications.cjs');
+
 const publicFields = [
   'uid', 'username', 'nickname', 'displayName', 'anonymous', 'role', 'roles', 'edition', 'verified', 'badge', 'badges',
   'avatar', 'avatarUrl', 'photoURL', 'avatarFrameId', 'avatarDecorationId', 'banner', 'bannerUrl', 'bio', 'aboutMe',
@@ -307,13 +309,13 @@ function userChild(ctx, write) {
       break;
     case 'devices':
       allow(uidKey(id) && op !== 'update');
-      if (op === 'delete') return;
+      if (op === 'delete') return registerDevice(ctx, write);
       valid(exact(data, ['fcmToken', 'platform', 'locale', 'notificationsAllowed', 'updatedAt']) && text(data.fcmToken, 4096) &&
         data.fcmToken.length > 0 && !/\s/.test(data.fcmToken) && text(data.platform, 32) && text(data.locale, 64) && bool(data.notificationsAllowed));
       data.updatedAt = serverTime(data.updatedAt, true);
       ctx.charge('deviceRegistrations', 30);
       if (ctx.registered) ctx.notifications.push(write.path);
-      break;
+      return registerDevice(ctx, write);
     case 'stickerPacks':
       allow(op !== 'update');
       if (op === 'delete') return;

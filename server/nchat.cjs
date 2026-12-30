@@ -24,7 +24,7 @@ const {novaLeaderboard} = require('./leaderboard.cjs');
 const {socialProfile} = require('./social-profile.cjs');
 const {nchatCallRoom} = require('./call-rooms.cjs');
 const {nchatSearch} = require('./nchat-search.cjs');
-const {nchatSecurity, bindSession, checkNChatSession} = require('./nchat-security.cjs');
+const {nchatSecurity, bindSession, checkNChatSession, recoverAccountDeletions} = require('./nchat-security.cjs');
 const {readData, commitData, lookupEmail} = require('./nova-access.cjs');
 const {mountLive} = require('./nova-live.cjs');
 const {mountMedia} = require('./media/index.cjs');
@@ -184,6 +184,7 @@ async function main() {
   const stops = [stopLive];
   if (mode === 'active') {
     if (env.NOVA_NCHAT_OUTBOX !== '1' || !env.NOVA_REWARD_PROJECTION) throw new Error('missing_workers');
+    await recoverAccountDeletions();
     stops.push(sdk('./lib/src/nchat/outbox.js').startOutbox());
     stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker());
     stops.push(nchatCallRoom.start());

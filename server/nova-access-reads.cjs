@@ -254,6 +254,7 @@ async function grant(ctx, keys, query = {}) {
       if (collection === 'users' && keys.length <= 4 && privateChildren.has(sub)) {
         if (sub === 'blocks' && id !== uid && item === uid) return existsOnly;
         allow(id === uid);
+        if (sub === 'devices') return {project: project(['platform', 'locale', 'notificationsAllowed', 'updatedAt'])};
         if (sub === 'friends') return {fields:privateChildren.get(sub),project:async (data, peer) => {
           const card = pick(data, ['uid','status','since']);
           const profile = await ctx.data(`users/${peer}`);

@@ -4,8 +4,10 @@ const {createRequire} = require('node:module');
 const {resolve} = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
-const {db, auth, messaging} = sdk('./lib/src/core/firebase.js');
-const {allow, valid, fail, text, uidKey, pick} = require('./nova-access-common.cjs');
+const {db, auth} = sdk('./lib/src/core/firebase.js');
+const {deliverPush, targetsFor} = sdk('./lib/src/notifications/messageNotifications.js');
+const {FieldValue, allow, valid, fail, text, uidKey, pick} = require('./nova-access-common.cjs');
+const {removeDevice} = require('./nchat-notifications.cjs');
 
 // Firebase auth_time survives token rotation but is only precise to a second.
 // Keep the installation proof private, distinct from public handles and FCM IDs.
@@ -66,9 +68,24 @@ function disconnect(uid, predicate) {
   }
 }
 
-async function hiddenDevices(uid) {
-  const state = (await security(uid).get()).data();
-  return new Set((state?.rows ?? []).filter(row => (row.hidden || expired(row)) && row.push).map(row => row.push));
+function devicePolicy(state, devices) {
+  const active = new Map();
+  if (state?.deleted || state?.deleting) return active;
+  const installations = new Map();
+  for (const device of devices) {
+    const key = device.get('installation');
+    // Unbound clients predate the session registry. Modern clients must
+    // finish linking their push ID before receiving any private data.
+    if (!state && !key) active.set(device.id, false);
+    if (key) installations.set(device.id, key);
+  }
+  for (const row of state?.rows ?? []) {
+    if (!row.push || expired(row) || state.retired?.includes(row.key)) continue;
+    const key = installations.get(row.push);
+    if (key && key !== row.key) continue;
+    active.set(row.push, row.hidden === true || active.get(row.push) === true);
+  }
+  return active;
 }
 
 function field(value, length) {
@@ -112,20 +129,40 @@ function record(state, row, event) {
   state.activity.length = Math.min(historyLimit, state.activity.length);
 }
 
-async function alertDevices(uid, ids) {
-  if (!ids.length) return;
-  const targets = await db.getAll(...ids.map(id => db.doc(`users/${uid}/devices/${id}`)));
-  const messages = [];
-  for (const target of targets) {
-    const device = target.data();
-    if (!device?.notificationsAllowed || !device.fcmToken) continue;
-    const notification = device.locale?.startsWith('id')
-      ? {title: 'Login baru di NChat', body: 'Periksa perangkat terhubung jika ini bukan Anda.'}
-      : {title: 'New NChat sign-in', body: 'Review connected devices if this wasn’t you.'};
-    messages.push({token: device.fcmToken, notification,
-      data: {kind: 'security', recipientUid: uid, ...notification}});
+function queueLogin(tx, ref, state, current) {
+  if (!state.alerts || process.env.NOVA_NCHAT_OUTBOX !== '1') return;
+  // Lease each recipient separately: retrying one token must not alert all
+  // successful siblings again. Never put a token or installation proof here.
+  for (const row of state.rows) {
+    if (!row.push || row.push === current.push || (row.key && row.key === current.key)) continue;
+    tx.create(db.collection('nchat_outbox').doc(), {
+      source: ref, ownerUid: ref.id, login: current.handle, recipient: row.handle,
+      attempts: 0, dueAt: FieldValue.serverTimestamp(),
+    });
   }
-  if (messages.length) await messaging.sendEach(messages);
+}
+
+async function dispatchLogin(ref, uid, login, recipient) {
+  if (ref.path !== `nchat_security/${uid}` || recipient === login) return;
+  const state = (await ref.get()).data();
+  if (!state?.alerts || state.deleted || state.deleting) return;
+  const active = state.rows.filter(row => !expired(row) && !state.retired?.includes(row.key));
+  const sender = active.find(row => row.handle === login);
+  const receiver = active.find(row => row.handle === recipient);
+  if (!receiver?.push || (sender?.key && sender.key === receiver.key)) return;
+  const targets = await targetsFor(uid, 'securityNotifications');
+  const target = targets.find(item => item.refs.some(device => device.id === receiver.push));
+  if (!target) return;
+  // Two registrations may alias one FCM token during a token refresh.
+  const matches = row => target.refs.some(device => device.id === row.push);
+  if ((sender && matches(sender)) || active.find(matches) !== receiver) return;
+  const result = await deliverPush([target], id => ({
+    kind: 'security', recipientUid: uid, updateId: digest(`login:${uid}:${login}`),
+    title: id ? 'Login baru di NChat' : 'New NChat sign-in',
+    body: id ? 'Periksa perangkat terhubung jika ini bukan Anda.' : 'Review connected devices if this wasn’t you.',
+  }));
+  if (result.transient) throw new Error('security_alert_delivery_transient');
+  if (result.failure) console.warn('security_alert_delivery_failed');
 }
 
 async function exportAccount(uid, token) {
@@ -141,26 +178,36 @@ async function deleteAccount(uid, token) {
   const ref = security(uid);
   await db.runTransaction(async tx => {
     requireVerified(assertAllowed((await tx.get(ref)).data(), token), nowSeconds());
-    tx.set(ref, {deleting: true}, {merge: true});
+    tx.set(ref, {deleting: true});
   });
+  await finishAccountDeletion(ref);
+  return {deleted: true};
+}
+
+// Auth and SQLite cannot share a transaction. Keep the confirmed intent and
+// session denial durable until every idempotent cleanup step has committed.
+async function finishAccountDeletion(ref) {
+  const uid = ref.id;
   disconnect(uid, () => true);
   try {
     await auth.deleteUser(uid);
   } catch (error) {
-    if (error.code !== 'auth/user-not-found') {
-      await ref.set({deleting: false}, {merge: true});
-      throw error;
-    }
+    if (error.code !== 'auth/user-not-found') throw error;
   }
-  // Billing ledgers, shared messages, and other people's records are not part
-  // of the private account subtree. The tombstone blocks cached bearer tokens.
+  // Shared messages, billing ledgers and other users' records are retained.
+  await db.recursiveDelete(db.doc(`users/${uid}`));
   await db.runTransaction(async tx => {
     const handles = await tx.get(db.collection('usernames').where('uid', '==', uid));
+    const tokens = await tx.get(db.collection('nchat_push_owners').where('uid', '==', uid));
     for (const doc of handles.docs) tx.delete(doc.ref);
+    for (const doc of tokens.docs) tx.delete(doc.ref);
     tx.set(ref, {deleted: true});
   });
-  await db.recursiveDelete(db.doc(`users/${uid}`));
-  return {deleted: true};
+}
+
+async function recoverAccountDeletions() {
+  const pending = await db.collection('nchat_security').where('deleting', '==', true).select().get();
+  for (const doc of pending.docs) await finishAccountDeletion(doc.ref);
 }
 
 function requireVerified(current, now) {
@@ -187,7 +234,6 @@ async function run({auth: {uid, token}, data}) {
   }
   const ref = security(uid);
   const removed = [];
-  const alert = new Set();
   const result = await db.runTransaction(async tx => {
     const state = {through: 0, except: 0, alerts: true, revoked: [], retired: [], rows: [], activity: [], ...(await tx.get(ref)).data()};
     let current = assertAllowed(state, token);
@@ -204,6 +250,9 @@ async function run({auth: {uid, token}, data}) {
         os: field(data.os, 120), version: field(data.version, 40), lastActive: Date.now(), hidden: data.hidden === true};
       if (data.push != null) {
         valid(uidKey(data.push));
+        const device = await tx.get(db.doc(`users/${uid}/devices/${data.push}`));
+        const installation = device.get('installation');
+        allow(!installation || installation === token.sessionKey);
         details.push = data.push;
       }
       if (!current && token.sessionKey) {
@@ -229,12 +278,16 @@ async function run({auth: {uid, token}, data}) {
         const name = data.deviceName == null ? '' : field(data.deviceName, 48);
         current = {handle: randomUUID(), time, key: token.sessionKey ?? null,
           signedIn: time * 1000, name, trusted: false, ...details};
-        if (state.alerts) {
-          for (const row of state.rows) if (row.push && row.push !== details.push) alert.add(row.push);
-        }
+        queueLogin(tx, ref, state, current);
         record(state, current, 'login');
         state.rows.push(current);
-      } else Object.assign(current, details);
+      } else {
+        if (details.push && current.push && current.push !== details.push &&
+            !state.rows.some(row => row !== current && row.push === current.push)) {
+          await removeDevice(tx, db.doc(`users/${uid}/devices/${current.push}`));
+        }
+        Object.assign(current, details);
+      }
     } else if (action === 'resume') {
       // Move only the session that requested this one-use proof. A new login
       // must not be able to take over another device's trusted designation.
@@ -289,7 +342,9 @@ async function run({auth: {uid, token}, data}) {
       }
     }
     for (const row of removed) {
-      if (row.push && !state.rows.some(other => other.push === row.push)) tx.delete(db.doc(`users/${uid}/devices/${row.push}`));
+      if (row.push && !state.rows.some(other => other.push === row.push)) {
+        await removeDevice(tx, db.doc(`users/${uid}/devices/${row.push}`));
+      }
     }
     tx.set(ref, state);
     if (challenge) return {proof: challenge};
@@ -297,8 +352,8 @@ async function run({auth: {uid, token}, data}) {
   });
   if (action === 'others') disconnect(uid, other => other.auth_time !== time || other.sessionKey !== token.sessionKey);
   else if (removed.length) disconnect(uid, other => removed.some(row => sameSession(row, other)));
-  if (alert.size) alertDevices(uid, [...alert]).catch(() => console.warn('security_alert_delivery_failed'));
   return result;
 }
 
-module.exports = {nchatSecurity: {run}, bindSession, checkNChatSession, sessionView, sessionRevoked, hiddenDevices};
+module.exports = {nchatSecurity: {run}, bindSession, checkNChatSession, sessionView, sessionRevoked,
+  devicePolicy, dispatchLogin, recoverAccountDeletions};
