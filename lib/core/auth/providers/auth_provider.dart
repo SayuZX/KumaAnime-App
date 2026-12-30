@@ -78,6 +78,14 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> retryGuest() async {
+    if (_disposed || _busy) return;
+    if (!_initialized) await initialize();
+    if (!_disposed && !_busy && _repository.session == null) {
+      await _ensureGuest();
+    }
+  }
+
   Future<void> _ensureGuest() =>
       _guestSignIn ??= _startGuest().whenComplete(() => _guestSignIn = null);
 

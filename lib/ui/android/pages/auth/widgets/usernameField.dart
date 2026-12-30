@@ -8,45 +8,85 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 enum UsernameFieldState { idle, checking, available, unavailable }
 
-class UsernameAvailabilityField extends StatefulWidget {
+class NChatUsernameField extends StatefulWidget {
   final TextEditingController controller;
   final bool enabled;
-  final String? exceptUid;
+  final String exceptUid;
+  final String original, rejected;
+  final Future<bool> Function(String handle, String owner)? isTaken;
   final ValueChanged<bool> onValidityChanged;
 
-  const UsernameAvailabilityField({
+  const NChatUsernameField({
     super.key,
     required this.controller,
     required this.onValidityChanged,
     this.enabled = true,
-    this.exceptUid,
+    required this.exceptUid,
+    this.isTaken,
+    this.original = '',
+    this.rejected = '',
   });
 
   @override
-  State<UsernameAvailabilityField> createState() =>
-      _UsernameAvailabilityFieldState();
+  State<NChatUsernameField> createState() => _NChatUsernameFieldState();
 }
 
-class _UsernameAvailabilityFieldState extends State<UsernameAvailabilityField> {
+class _NChatUsernameFieldState extends State<NChatUsernameField> {
   late final UserRepository _users = UserRepository();
 
   Timer? _debounce;
   UsernameFieldState _state = UsernameFieldState.idle;
   UsernameIssue? _issue;
   int _requestId = 0;
+  String? _last;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_read);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _read();
+    });
+  }
+
+  @override
+  void didUpdateWidget(NChatUsernameField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_read);
+      widget.controller.addListener(_read);
+    }
+    if (oldWidget.exceptUid != widget.exceptUid ||
+        oldWidget.controller != widget.controller ||
+        oldWidget.rejected != widget.rejected ||
+        oldWidget.original != widget.original) {
+      _requestId++;
+      _last = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _read();
+      });
+    }
+  }
+
+  void _read() {
+    final handle = UsernamePolicy.normalize(widget.controller.text);
+    if (_last == handle) return;
+    _last = handle;
+    _onChanged(handle);
+  }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_read);
     _debounce?.cancel();
     super.dispose();
   }
 
   void _setValidity(bool valid) => widget.onValidityChanged(valid);
 
-  void _onChanged(String raw) {
+  void _onChanged(String handle) {
     _debounce?.cancel();
     _requestId++;
-    final handle = UsernamePolicy.normalize(raw);
 
     if (handle.isEmpty) {
       setState(() {
@@ -57,6 +97,22 @@ class _UsernameAvailabilityFieldState extends State<UsernameAvailabilityField> {
       return;
     }
 
+    if (handle == widget.rejected) {
+      setState(() {
+        _state = UsernameFieldState.unavailable;
+        _issue = UsernameIssue.taken;
+      });
+      _setValidity(false);
+      return;
+    }
+    if (handle == UsernamePolicy.normalize(widget.original)) {
+      setState(() {
+        _state = UsernameFieldState.available;
+        _issue = null;
+      });
+      _setValidity(true);
+      return;
+    }
     final check = UsernamePolicy.validateFormat(handle);
     if (!check.ok) {
       setState(() {
@@ -81,10 +137,9 @@ class _UsernameAvailabilityFieldState extends State<UsernameAvailabilityField> {
   Future<void> _check(String handle) async {
     final id = _requestId;
     try {
-      final taken = await _users.isUsernameTaken(
-        handle,
-        exceptUid: widget.exceptUid,
-      );
+      final taken =
+          await (widget.isTaken?.call(handle, widget.exceptUid) ??
+              _users.isUsernameTaken(handle, exceptUid: widget.exceptUid));
       if (!mounted || id != _requestId) return;
       setState(() {
         _state = taken
@@ -93,7 +148,7 @@ class _UsernameAvailabilityFieldState extends State<UsernameAvailabilityField> {
         _issue = taken ? UsernameIssue.taken : null;
       });
       _setValidity(!taken);
-    } catch (_) {
+    } on Exception {
       if (!mounted || id != _requestId) return;
       setState(() {
         _state = UsernameFieldState.unavailable;
@@ -180,8 +235,8 @@ class _UsernameAvailabilityFieldState extends State<UsernameAvailabilityField> {
           prefixIcon: AppIcons.at,
           enabled: widget.enabled,
           maxLength: UsernamePolicy.maxLength,
-          textInputAction: TextInputAction.next,
-          onChanged: _onChanged,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
         ),
         if (message.isNotEmpty)
           Padding(
@@ -202,6 +257,13 @@ class _UsernameAvailabilityFieldState extends State<UsernameAvailabilityField> {
                       ),
                     ),
                   ),
+                  if (_issue == UsernameIssue.unknown)
+                    TextButton(
+                      onPressed: widget.enabled
+                          ? () => _onChanged(_last!)
+                          : null,
+                      child: Text(loc.retry),
+                    ),
                 ],
               ),
             ),

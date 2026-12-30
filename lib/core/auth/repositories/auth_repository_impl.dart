@@ -5,6 +5,8 @@ import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/notifications/pushNotificationService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/features/nchat/settings/security/session_client.dart';
+import 'package:kumaanime/features/registration/checkpoint.dart';
+import 'package:kumaanime/features/registration/verification.dart';
 
 import '../models/app_user.dart';
 import '../models/user_role.dart';
@@ -192,19 +194,15 @@ class AuthRepositoryImpl implements AuthRepository {
     if (password.length < PasswordPolicy.minLength) {
       throw FirebaseAuthException(code: 'weak-password');
     }
-    if (_auth.currentUser == null && handle.isNotEmpty) {
-      // The handle index requires a uid even when startup ran offline.
-      await signInAnonymously();
-    }
     final guest = _auth.currentUser;
-    if (guest != null && !guest.isAnonymous) {
-      throw FirebaseAuthException(code: 'operation-not-allowed');
+    if (guest == null || !guest.isAnonymous) {
+      throw FirebaseAuthException(code: 'no-current-user');
     }
 
     // Reserve before linking. Losing the transaction must not create a member
     // account that the registration form would then ask to register again.
     var reserved = false;
-    if (guest != null && handle.isNotEmpty) {
+    if (handle.isNotEmpty) {
       try {
         final claim = await _users.claimUsername(handle, guest.uid);
         if (claim == UsernameClaim.taken) {
@@ -222,33 +220,31 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       final UserCredential result;
       try {
-        if (guest == null) {
-          result = await _auth.createUserWithEmailAndPassword(
-            email: mail,
-            password: password,
-          );
-        } else {
-          if (_auth.currentUser?.uid != guest.uid ||
-              _auth.currentUser?.isAnonymous != true) {
-            throw FirebaseAuthException(code: 'no-current-user');
-          }
-          result = await guest.linkWithCredential(
-            EmailAuthProvider.credential(email: mail, password: password),
-          );
+        if (_auth.currentUser?.uid != guest.uid ||
+            _auth.currentUser?.isAnonymous != true) {
+          throw FirebaseAuthException(code: 'no-current-user');
         }
-      } on FirebaseAuthException {
-        if (reserved && guest != null) {
+        result = await guest.linkWithCredential(
+          EmailAuthProvider.credential(email: mail, password: password),
+        );
+      } on FirebaseAuthException catch (error) {
+        // An interrupted link may already have committed. Keep its claim for
+        // recovery until we know that Firebase definitely rejected the link.
+        if (reserved &&
+            const {
+              'email-already-in-use',
+              'credential-already-in-use',
+              'invalid-email',
+              'weak-password',
+            }.contains(error.code) &&
+            _auth.currentUser?.uid == guest.uid &&
+            _auth.currentUser?.isAnonymous == true) {
           await _users.releaseUsername(handle, guest.uid);
         }
         rethrow;
       }
       final user = _requireCurrent(result);
-      await _syncMember(
-        user,
-        name: name,
-        requested: handle,
-        linked: guest != null,
-      );
+      await _syncMember(user, name: name, requested: handle, linked: true);
       _requireCurrent(result);
       try {
         await user.updateDisplayName(name);
@@ -291,6 +287,14 @@ class AuthRepositoryImpl implements AuthRepository {
       final existing = await _users.getUser(uid);
       if (_auth.currentUser?.uid != uid) return;
       if (existing == null) await _users.ensureGuest(uid);
+      if (!linked &&
+          existing?.anonymous == true &&
+          await const RegistrationCheckpoints().repairLinkedProfile(
+            user,
+            _users,
+          )) {
+        return;
+      }
       final previous = existing?.username ?? '';
       if (existing?.anonymous == false && previous.isNotEmpty) {
         unawaited(_users.reserveUsername(previous, uid));
@@ -329,6 +333,8 @@ class AuthRepositoryImpl implements AuthRepository {
       // Credentials are already committed. A profile outage is not a failed
       // login, and retrying registration would now report a duplicate email.
       Logs.app.log('[AUTH] member sync unavailable: ${error.code}');
+    } on RegistrationFailure catch (error) {
+      Logs.app.log('[AUTH] pending registration: ${error.code}');
     }
   }
 
