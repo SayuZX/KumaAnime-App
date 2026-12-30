@@ -30,7 +30,7 @@ async function reconstruct(source, patch, output, target, targetIdentity, benchm
   const application = run('nova-apply', [source, patch, output, String(targetIdentity.size)], benchmark);
   const reconstructed = await fileHash(output, targetIdentity.size);
   check(reconstructed.sha256 === targetIdentity.sha256, 'Reconstructed APK digest mismatch');
-  execFileSync('cmp', ['-s', output, target], {env: {PATH: process.env.PATH}});
+  if (target) execFileSync('cmp', ['-s', output, target], {env: {PATH: process.env.PATH}});
   return {application, reconstructed};
 }
 
