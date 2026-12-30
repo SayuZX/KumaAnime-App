@@ -13403,6 +13403,105 @@ class AppLocalizationsId extends AppLocalizations {
   String get subCheckoutTitle => 'Pembayaran';
 
   @override
+  String get subComparePlans => 'Bandingkan manfaat';
+
+  @override
+  String get subQrisGuide => 'Cara bayar';
+
+  @override
+  String get subQrisInactive =>
+      'Penyedia belum mengaktifkan QRIS untuk merchant ini.';
+
+  @override
+  String get subQrisOutage =>
+      'QRIS sedang terganggu. Jika sudah membayar, jangan bayar lagi.';
+
+  @override
+  String get subQrisUnverified =>
+      'Pembayaran belum terverifikasi. Jika saldo terpotong, hubungi dukungan dengan ID tagihan.';
+
+  @override
+  String get subQrisPending => 'Kode belum tersedia. Nova akan mengecek lagi.';
+
+  @override
+  String get subQrisScan =>
+      'Pindai QRIS lewat mobile banking atau dompet digital. Di ponsel yang sama, unduh kode lalu pilih dari galeri.';
+
+  @override
+  String get subQrisVerify =>
+      'Cocokkan nama merchant dan nominal. Konfirmasi sekali saja.';
+
+  @override
+  String get subQrisMerchant => 'Merchant';
+
+  @override
+  String get subQrisDownload => 'Unduh kode QR';
+
+  @override
+  String get subQrisSaved =>
+      'Kode QR tersimpan. Gunakan sebelum invoice kedaluwarsa.';
+
+  @override
+  String get subQrisSaveFailed =>
+      'Kode QR gagal disimpan. Coba lagi atau pindai dari perangkat lain.';
+
+  @override
+  String get subQrisCancel => 'Batalkan pembayaran';
+
+  @override
+  String get subQrisCancelTitle => 'Batalkan pembayaran ini?';
+
+  @override
+  String get subQrisKeep => 'Pertahankan invoice';
+
+  @override
+  String get subQrisCancelWarning =>
+      'Jangan gunakan kode tersimpan. Sudah membayar? Cek status. Pembatalan tidak mengembalikan dana.';
+
+  @override
+  String get subQrisCancelled => 'Kode QR ini tidak berlaku lagi.';
+
+  @override
+  String get subQrisGenerate => 'Buat QRIS baru';
+
+  @override
+  String get subQrisClosing =>
+      'Waktu pembayaran habis. Jangan bayar lagi. Menunggu konfirmasi akhir.';
+
+  @override
+  String get subQrisAuto =>
+      'Status diperbarui otomatis. Bukti pembayaran ada di riwayat transaksi.';
+
+  @override
+  String get subQrisChecking => 'Memeriksa pembayaran';
+
+  @override
+  String get subQrisProcessing => 'Menyiapkan QRIS';
+
+  @override
+  String get subQrisReceived =>
+      'Pembayaran diterima. Keanggotaan sedang diperiksa. Jangan bayar lagi.';
+
+  @override
+  String get subQrisReceipt => 'Bukti pembayaran';
+
+  @override
+  String get subQrisVerified => 'Pembayaran terverifikasi.';
+
+  @override
+  String get subQrisRestore => 'Pulihkan keanggotaan';
+
+  @override
+  String get subQrisWindow => 'Sisa waktu';
+
+  @override
+  String get subQrisCheck => 'Cek status';
+
+  @override
+  String get subQrisUnavailable =>
+      'Invoice tidak bisa dibuka. Periksa riwayat transaksi.';
+
+  @override
   String get subChoose => 'Pilih paket';
 
   @override

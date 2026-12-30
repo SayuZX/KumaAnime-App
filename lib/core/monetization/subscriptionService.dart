@@ -12,17 +12,37 @@ import 'package:kumaanime/core/monetization/subscriptionModels.dart';
 
 const _invalidResponse = MonetizationException('internal', 'invalid_response');
 
+Future<Map<String, dynamic>> _request(
+  String name, [
+  Map<String, dynamic> data = const {},
+]) => callNovaFunction(name, data).timeout(
+  const Duration(seconds: 35),
+  onTimeout: () => throw const MonetizationException(
+    'deadline-exceeded',
+    'backend_unavailable',
+  ),
+);
+
 DateTime _serverTime(Map<String, dynamic> m) {
   final ms = m['serverTimeMs'];
   if (ms is! int || ms <= 0 || ms > 8640000000000000) throw _invalidResponse;
   return DateTime.fromMillisecondsSinceEpoch(ms);
 }
 
-PaymentTransaction _transaction(Object? raw, BillingDistribution policy, DateTime? serverTime) {
+PaymentTransaction _transaction(
+  Object? raw,
+  BillingDistribution policy,
+  DateTime? serverTime,
+) {
   final m = MonetizationRead.map(raw);
   final id = MonetizationRead.str(m['id']);
   if (id.isEmpty) throw _invalidResponse;
-  return PaymentTransaction.fromMap(id, m, distribution: policy, serverTime: serverTime);
+  return PaymentTransaction.fromMap(
+    id,
+    m,
+    distribution: policy,
+    serverTime: serverTime,
+  );
 }
 
 class SubscriptionState {
@@ -42,6 +62,9 @@ class SubscriptionState {
     required this.serverTime,
   });
 
+  PaymentTransaction? get openInvoice =>
+      transactions.where((tx) => tx.isQris && !tx.status.terminal).firstOrNull;
+
   factory SubscriptionState.fromMap(
     Map<String, dynamic> m, {
     BillingDistribution? distribution,
@@ -50,7 +73,9 @@ class SubscriptionState {
     final access = MonetizationRead.map(m['access']);
     const readOnly = BillingDistribution(android: false, direct: false);
     final visible = access['visible'] == true;
-    final policy = visible ? distribution ?? BillingDistribution.current : readOnly;
+    final policy = visible
+        ? distribution ?? BillingDistribution.current
+        : readOnly;
     final catalog = SubscriptionCatalog.fromMap(
       MonetizationRead.map(m['catalog']),
       distribution: policy,
@@ -98,12 +123,26 @@ class InvoiceState {
   final PaymentTransaction transaction;
   final DateTime serverTime;
 
-  const InvoiceState({required this.transaction, required this.serverTime});
+  // Include transit time conservatively so a delayed reply cannot extend a code's life.
+  final Duration transit;
+  const InvoiceState({
+    required this.transaction,
+    required this.serverTime,
+    this.transit = Duration.zero,
+  });
 
-  factory InvoiceState.fromMap(Map<String, dynamic> m) {
+  factory InvoiceState.fromMap(
+    Map<String, dynamic> m, {
+    Duration transit = Duration.zero,
+  }) {
     final time = _serverTime(m);
     return InvoiceState(
-      transaction: _transaction(m['transaction'], BillingDistribution.current, time),
+      transaction: _transaction(
+        m['transaction'],
+        BillingDistribution.current,
+        time,
+      ),
+      transit: transit,
       serverTime: time,
     );
   }
@@ -115,16 +154,24 @@ class SubscriptionService {
   static final SubscriptionService instance = SubscriptionService._();
   final _requests = CheckoutRequests(FlutterSecureStorage());
   final _states = <String, Future<SubscriptionState>>{};
-  final _invoices = <(String, String), Future<InvoiceState>>{};
+  final _orders =
+      <String, ({String tier, int price, Future<CheckoutSession> result})>{};
   final _changed = StreamController<String>.broadcast();
 
   Stream<void> get accountChanges {
     final auth = FirebaseAuth.instance;
     final uid = auth.currentUser?.uid;
-    return auth.authStateChanges().where((user) => user?.uid != uid).take(1).map<void>((_) {});
+    return auth
+        .authStateChanges()
+        .where((user) => user?.uid != uid)
+        .take(1)
+        .map<void>((_) {});
   }
 
-  Future<void> _settle(String uid, Iterable<PaymentTransaction> transactions) async {
+  Future<void> _settle(
+    String uid,
+    Iterable<PaymentTransaction> transactions,
+  ) async {
     if (!BillingDistribution.current.allows('axiom', 'qris')) return;
     try {
       await _requests.settle(uid, transactions);
@@ -137,16 +184,29 @@ class SubscriptionService {
 
   Future<SubscriptionState> fetchState() async {
     final uid = billingUid;
-    return _states.putIfAbsent(uid, () async {
-      try {
-        final state = SubscriptionState.fromMap(await callNovaFunction('subscriptionGetState'));
-        await _settle(uid, state.transactions);
-        requireBillingUid(uid);
-        return state;
-      } finally {
-        _states.remove(uid);
-      }
+    return _states.putIfAbsent(uid, () {
+      late final Future<SubscriptionState> pending;
+      pending = _loadState(uid).whenComplete(() {
+        if (identical(_states[uid], pending)) _states.remove(uid);
+      });
+      return pending;
     });
+  }
+
+  Future<SubscriptionState> _loadState(String uid) async {
+    final state = SubscriptionState.fromMap(
+      await _request('subscriptionGetState'),
+    );
+    await _settle(uid, state.transactions);
+    requireBillingUid(uid);
+    return state;
+  }
+
+  void _invalidate(String uid) {
+    // A request already in flight can predate an order or access change. A
+    // returning page must not join it instead of reading its new membership.
+    _states.remove(uid);
+    _changed.add(uid);
   }
 
   Stream<SubscriptionState> watchState() {
@@ -157,11 +217,22 @@ class SubscriptionService {
     final invalidations = <Stream<void>>[
       _changed.stream.where((id) => id == uid).map<void>((_) {}),
       if (novaApiBaseUrl.isEmpty) ...[
-        FirebaseFirestore.instance.collection('entitlements').doc(uid).snapshots().skip(1).map<void>((_) {}),
-        FirebaseFirestore.instance.collection('payment_transactions').where('uid', isEqualTo: uid)
-            .orderBy('createdAt', descending: true).limit(1).snapshots()
+        FirebaseFirestore.instance
+            .collection('entitlements')
+            .doc(uid)
+            .snapshots()
+            .skip(1)
+            .map<void>((_) {}),
+        FirebaseFirestore.instance
+            .collection('payment_transactions')
+            .where('uid', isEqualTo: uid)
+            .orderBy('createdAt', descending: true)
+            .limit(1)
+            .snapshots()
             .map((s) => s.docs.isEmpty ? null : _paymentSignal(s.docs.first))
-            .distinct().skip(1).map<void>((_) {}),
+            .distinct()
+            .skip(1)
+            .map<void>((_) {}),
       ],
     ];
     return billingUpdates(
@@ -180,56 +251,93 @@ class SubscriptionService {
 
   static Object _paymentSignal(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
-    return (doc.id, data?['status'], data?['expiresAt'], data?['entitlementApplied'],
-        data?['payload'] is Map && (data!['payload'] as Map).isNotEmpty);
+    return (
+      doc.id,
+      data?['status'],
+      data?['expiresAt'],
+      data?['entitlementApplied'],
+      data?['payload'] is Map && (data!['payload'] as Map).isNotEmpty,
+    );
   }
 
   Future<PaymentPage> history({String? after}) async {
     final uid = billingUid;
-    final page = PaymentPage.fromMap(await callNovaFunction('subscriptionHistory', {
-      if (after != null) 'after': after,
-    }));
+    final page = PaymentPage.fromMap(
+      await _request('subscriptionHistory', {
+        if (after != null) 'after': after,
+      }),
+    );
     await _settle(uid, page.transactions);
     requireBillingUid(uid);
     return page;
   }
 
-  Future<InvoiceState> invoice(String transactionId) async {
+  Future<InvoiceState> invoice(String transactionId) =>
+      _readInvoice(transactionId, cancel: false);
+
+  Future<InvoiceState> cancelInvoice(String transactionId) =>
+      _readInvoice(transactionId, cancel: true);
+
+  Future<InvoiceState> _readInvoice(
+    String transactionId, {
+    required bool cancel,
+  }) async {
+    if (cancel && !BillingDistribution.current.allows('axiom', 'qris')) {
+      throw const MonetizationException(
+        'failed-precondition',
+        'distribution_not_allowed',
+      );
+    }
     final uid = billingUid;
-    final key = (uid, transactionId);
-    return _invoices.putIfAbsent(key, () async {
-      try {
-        final state = InvoiceState.fromMap(await callNovaFunction('subscriptionInvoice', {
-          'transactionId': transactionId,
-        }));
-        final t = state.transaction;
-        if (t.id != transactionId) throw _invalidResponse;
-        if (t.status.terminal) {
-          await _settle(uid, [t]);
-          _changed.add(uid);
-        }
-        requireBillingUid(uid);
-        return state;
-      } finally {
-        _invoices.remove(key);
-      }
-    });
+    final elapsed = Stopwatch()..start();
+    final raw = await _request(
+      cancel ? 'subscriptionCancel' : 'subscriptionInvoice',
+      {'transactionId': transactionId},
+    );
+    requireBillingUid(uid);
+    final state = InvoiceState.fromMap(raw, transit: elapsed.elapsed);
+    final tx = state.transaction;
+    if (tx.id != transactionId || (cancel && !tx.isQris))
+      throw _invalidResponse;
+    if (cancel && !tx.status.terminal) {
+      if (tx.issue != null)
+        throw MonetizationException('unavailable', tx.issue!);
+      throw _invalidResponse;
+    }
+    if (tx.status.terminal) {
+      await _settle(uid, [tx]);
+      _invalidate(uid);
+    }
+    return state;
   }
 
   Stream<InvoiceState> watchInvoice(String transactionId) {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || user.isAnonymous) return Stream.error(accountChanged);
     if (!RegExp(r'^[A-Za-z0-9_-]{8,100}$').hasMatch(transactionId)) {
-      return Stream.error(const MonetizationException('invalid-argument', 'invalid_transaction'));
+      return Stream.error(
+        const MonetizationException('invalid-argument', 'invalid_transaction'),
+      );
     }
     return billingUpdates(
       accountChanges: accountChanges,
       invalidations: novaApiBaseUrl.isEmpty
-          ? [FirebaseFirestore.instance.collection('payment_transactions').doc(transactionId).snapshots().map(_paymentSignal).distinct().skip(1).map<void>((_) {})]
+          ? [
+              FirebaseFirestore.instance
+                  .collection('payment_transactions')
+                  .doc(transactionId)
+                  .snapshots()
+                  .map(_paymentSignal)
+                  .distinct()
+                  .skip(1)
+                  .map<void>((_) {}),
+            ]
           : const [],
       interval: const Duration(seconds: 8),
       load: () => invoice(transactionId),
-      terminal: (state) => state.transaction.status.terminal,
+      terminal: (state) =>
+          state.transaction.status.terminal &&
+          !state.transaction.needsAccessSync,
     );
   }
 
@@ -239,12 +347,39 @@ class SubscriptionService {
     required String gateway,
   }) async {
     if (!BillingDistribution.current.allows(gateway, method)) {
-      throw const MonetizationException('failed-precondition', 'gateway_unavailable');
+      throw const MonetizationException(
+        'failed-precondition',
+        'distribution_not_allowed',
+      );
     }
     final uid = billingUid;
+    final current = _orders[uid];
+    if (current != null) {
+      if (current.tier == tier.id && current.price == tier.price)
+        return current.result;
+      throw const MonetizationException(
+        'failed-precondition',
+        'payment_in_progress',
+      );
+    }
+    final result = _createOrder(uid, tier, method, gateway);
+    _orders[uid] = (tier: tier.id, price: tier.price, result: result);
+    try {
+      return await result;
+    } finally {
+      _orders.remove(uid);
+    }
+  }
+
+  Future<CheckoutSession> _createOrder(
+    String uid,
+    SubscriptionTier tier,
+    String method,
+    String gateway,
+  ) async {
     final id = await _requests.reserve(uid, tier);
     requireBillingUid(uid);
-    final response = await callNovaFunction('subscriptionCheckout', {
+    final response = await _request('subscriptionCheckout', {
       'kind': 'subscription',
       'tierId': tier.id,
       'method': method,
@@ -253,35 +388,30 @@ class SubscriptionService {
       'expectedGateway': gateway,
     });
     final session = CheckoutSession.fromMap(response, tier.name);
-    if (session.transactionId.isEmpty || session.gateway != gateway ||
-        session.amount != tier.price || session.currency != 'IDR' ||
-        session.status == PaymentStatus.unknown || session.serverTime == null ||
+    if (!RegExp(r'^[A-Za-z0-9_-]{8,100}$').hasMatch(session.transactionId) ||
+        session.gateway != gateway ||
+        session.amount != tier.price ||
+        session.currency != 'IDR' ||
+        session.status == PaymentStatus.unknown ||
+        session.serverTime == null ||
         (response['method'] ?? method) != method ||
         (response['kind'] ?? 'subscription') != 'subscription') {
       throw _invalidResponse;
     }
     if (session.status.terminal) await _requests.release(uid, id);
     requireBillingUid(uid);
-    _changed.add(uid);
+    _invalidate(uid);
     return session;
   }
 
   Future<SubscriptionState> restore() async {
     final uid = billingUid;
-    final sync = await callNovaFunction('subscriptionSyncAccess', const {'reconcile': true});
+    final sync = await _request('subscriptionSyncAccess', const {
+      'reconcile': true,
+    });
     requireBillingUid(uid);
     if (sync['uid'] != uid || sync['active'] is! bool) throw _invalidResponse;
-    // Don't return a state request started before the membership sync.
-    final previous = _states[uid];
-    if (previous != null) {
-      try {
-        await previous;
-      } on MonetizationException {
-        requireBillingUid(uid);
-      }
-    }
-    requireBillingUid(uid);
-    _changed.add(uid);
+    _invalidate(uid);
     return fetchState();
   }
 }

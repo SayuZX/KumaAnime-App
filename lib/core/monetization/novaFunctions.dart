@@ -285,21 +285,31 @@ Future<Map<String, dynamic>> _callNovaHttp(
         FirebaseAuth.instance.currentUser?.uid != uid) {
       throw accountChanged;
     }
-    final response = await http
-        .post(
-          Uri.parse('$base/$name'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-          body: jsonEncode(data),
-        )
-        .timeout(const Duration(seconds: 30));
+    final endpoint = Uri.tryParse('$base/$name');
+    if (endpoint == null || endpoint.scheme != 'https' || endpoint.host.isEmpty ||
+        endpoint.userInfo.isNotEmpty || endpoint.hasQuery || endpoint.hasFragment ||
+        !RegExp(r'^[A-Za-z][A-Za-z0-9]*$').hasMatch(name)) {
+      throw const MonetizationException('unavailable', 'backend_unavailable');
+    }
+    final request = http.Request('POST', endpoint)
+      ..followRedirects = false
+      ..headers.addAll({
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      })
+      ..bodyBytes = utf8.encode(jsonEncode(data));
+    final client = http.Client();
+    final http.Response response;
+    try {
+      response = await client.send(request).then(http.Response.fromStream).timeout(const Duration(seconds: 30));
+    } finally {
+      client.close();
+    }
     if (FirebaseAuth.instance.currentUser?.uid != uid) throw accountChanged;
     Object? decoded;
     try {
-      decoded = jsonDecode(response.body);
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
       decoded = null;
     }

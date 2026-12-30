@@ -8,12 +8,12 @@ class BillingDistribution {
   const BillingDistribution({required this.android, required this.direct});
 
   static BillingDistribution get current => BillingDistribution(
-        android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
-        direct: const bool.fromEnvironment(
-          'NOVA_DIRECT_BILLING',
-          defaultValue: true,
-        ),
-      );
+    android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+    direct: const bool.fromEnvironment(
+      'NOVA_DIRECT_BILLING',
+      defaultValue: true,
+    ),
+  );
 
   bool allows(String gateway, String method) =>
       android && direct && gateway == 'axiom' && method == 'qris';
@@ -99,6 +99,7 @@ class SubscriptionCatalog {
   final String gateway;
   final String headline;
   final List<String> methods;
+  final String? unavailableReason;
   final List<String> freeBenefits;
   final List<SubscriptionTier> tiers;
 
@@ -107,6 +108,7 @@ class SubscriptionCatalog {
     required this.gateway,
     required this.headline,
     this.methods = const [],
+    this.unavailableReason,
     this.freeBenefits = const [],
     required this.tiers,
   });
@@ -119,8 +121,12 @@ class SubscriptionCatalog {
     final policy = distribution ?? BillingDistribution.current;
     final gateway = m['gateway'] == 'axiom' ? 'axiom' : '';
     final currency = MonetizationRead.str(m['currency'], 'IDR');
-    final available = policy.allows(gateway, 'qris') &&
-        currency == 'IDR' && MonetizationRead.list(m['methods']).contains('qris');
+    final supported = policy.allows(gateway, 'qris') && currency == 'IDR';
+    final reason = supported ? _paymentIssue(m['unavailableReason']) : null;
+    final available =
+        supported &&
+        reason == null &&
+        MonetizationRead.list(m['methods']).contains('qris');
     final tiers = <SubscriptionTier>[];
     final list = MonetizationRead.list(m['tiers']);
     for (var i = 0; i < list.length; i++) {
@@ -133,12 +139,19 @@ class SubscriptionCatalog {
       gateway: gateway,
       headline: MonetizationRead.str(m['headline']),
       methods: available ? const ['qris'] : const [],
+      unavailableReason: reason,
       freeBenefits: MonetizationRead.strings(m['freeBenefits']),
       tiers: tiers,
     );
   }
 
   bool get isEmpty => tiers.isEmpty;
+
+  bool get canCheckout =>
+      gateway == 'axiom' &&
+      currency == 'IDR' &&
+      unavailableReason == null &&
+      methods.contains('qris');
 }
 
 enum PaymentStatus {
@@ -153,8 +166,10 @@ enum PaymentStatus {
   final String wire;
   const PaymentStatus(this.wire);
 
-  static PaymentStatus parse(String value) => PaymentStatus.values
-      .firstWhere((s) => s.wire == value, orElse: () => PaymentStatus.unknown);
+  static PaymentStatus parse(String value) => PaymentStatus.values.firstWhere(
+    (s) => s.wire == value,
+    orElse: () => PaymentStatus.unknown,
+  );
 
   bool get terminal => this != pending && this != unknown;
 }
@@ -178,6 +193,7 @@ class PaymentTransaction {
   final DateTime? activeFrom;
   final DateTime? activeUntil;
   final bool entitlementApplied;
+  final String? issue;
   final Map<String, dynamic> payload;
 
   const PaymentTransaction({
@@ -199,10 +215,23 @@ class PaymentTransaction {
     this.activeFrom,
     this.activeUntil,
     this.entitlementApplied = false,
+    this.issue,
     this.payload = const {},
   });
 
   bool get isDonation => kind == 'donation';
+  bool get isQris =>
+      kind == 'subscription' &&
+      gateway == 'axiom' &&
+      method == 'qris' &&
+      currency == 'IDR';
+  bool get needsAccessSync =>
+      isQris && status == PaymentStatus.paid && !entitlementApplied;
+  String? get qrString =>
+      isQris && status == PaymentStatus.pending && issue == null
+      ? payload['qrString'] as String?
+      : null;
+  String? get merchantName => payload['merchantName'] as String?;
 
   factory PaymentTransaction.fromMap(
     String id,
@@ -230,8 +259,17 @@ class PaymentTransaction {
       activeFrom: MonetizationRead.date(m['activeFrom']),
       activeUntil: MonetizationRead.date(m['activeUntil']),
       entitlementApplied: MonetizationRead.flag(m['entitlementApplied']),
+      issue: _paymentIssue(m['issue']),
       payload: m['kind'] == 'subscription'
-          ? _paymentPayload(m, distribution, gateway, method, status, expiresAt, serverTime)
+          ? _paymentPayload(
+              m,
+              distribution,
+              gateway,
+              method,
+              status,
+              expiresAt,
+              serverTime,
+            )
           : const {},
       createdAt: MonetizationRead.date(m['createdAt']),
       paidAt: MonetizationRead.date(m['paidAt']),
@@ -240,8 +278,47 @@ class PaymentTransaction {
   }
 }
 
-// The server verifies the QRIS amount and checksum before returning instructions.
+String? _paymentIssue(Object? value) => switch (value) {
+  'qris_inactive' ||
+  'gateway_unavailable' ||
+  'payment_unverified' => value as String,
+  _ => null,
+};
+
 final _qrFormat = RegExp(r'^000201[ -~]{1,2042}6304[0-9A-F]{4}$');
+final _tagHeader = RegExp(r'[0-9]{4}');
+
+// Only present an EMV dynamic code for the exact invoice. This is a display
+// check; a QR string can never establish that a transfer has been received.
+Map<String, String>? _qrFields(String value, int amount) {
+  if (amount <= 0 || !_qrFormat.hasMatch(value)) return null;
+  final tags = <String, String>{};
+  for (var i = 0; i < value.length;) {
+    if (_tagHeader.matchAsPrefix(value, i) == null) return null;
+    final tag = value.substring(i, i + 2);
+    final size = int.parse(value.substring(i + 2, i + 4));
+    i += 4;
+    if (size == 0 || i + size > value.length || tags.containsKey(tag))
+      return null;
+    tags[tag] = value.substring(i, i + size);
+    i += size;
+  }
+  final total = tags['54'];
+  if (tags['01'] != '12' ||
+      tags['53'] != '360' ||
+      tags['58'] != 'ID' ||
+      (total != '$amount' && total != '$amount.00') ||
+      tags['63'] != value.substring(value.length - 4))
+    return null;
+  var crc = 0xffff;
+  for (var i = 0; i < value.length - 4; i++) {
+    crc ^= value.codeUnitAt(i) << 8;
+    for (var bit = 0; bit < 8; bit++) {
+      crc = ((crc << 1) ^ ((crc & 0x8000) != 0 ? 0x1021 : 0)) & 0xffff;
+    }
+  }
+  return crc == int.parse(tags['63']!, radix: 16) ? tags : null;
+}
 
 Map<String, dynamic> _paymentPayload(
   Map<String, dynamic> m,
@@ -252,15 +329,29 @@ Map<String, dynamic> _paymentPayload(
   DateTime? expiresAt,
   DateTime? serverTime,
 ) {
-  if (status != PaymentStatus.pending || expiresAt == null ||
-      (serverTime != null && !expiresAt.isAfter(serverTime)) ||
+  if (status != PaymentStatus.pending ||
+      expiresAt == null ||
+      serverTime == null ||
+      !expiresAt.isAfter(serverTime) ||
+      m['issue'] != null ||
       !(distribution ?? BillingDistribution.current).allows(gateway, method) ||
       m['currency'] != 'IDR') {
     return const {};
   }
   final payload = m['payload'];
-  final qr = payload is Map ? payload['qrString'] : null;
-  return qr is String && _qrFormat.hasMatch(qr) ? {'qrString': qr} : const {};
+  final amount = m['amount'];
+  if (payload is! Map || amount is! int) return const {};
+  final qr = payload['qrString'];
+  if (qr is! String) return const {};
+  final tags = _qrFields(qr, amount);
+  if (tags == null) return const {};
+  final merchant = tags['59']?.trim();
+  final supplied = MonetizationRead.str(payload['merchantName']).trim();
+  if (supplied.isNotEmpty && supplied != merchant) return const {};
+  return {
+    'qrString': qr,
+    if (merchant != null && merchant.isNotEmpty) 'merchantName': merchant,
+  };
 }
 
 class Entitlement {
@@ -282,8 +373,10 @@ class Entitlement {
   bool get active {
     if (!_active) return false;
     final clock = _clock;
-    return lifetime || clock == null ||
-        (activeUntil != null && activeUntil!.isAfter(clock.time.add(clock.elapsed.elapsed)));
+    return lifetime ||
+        clock == null ||
+        (activeUntil != null &&
+            activeUntil!.isAfter(clock.time.add(clock.elapsed.elapsed)));
   }
 
   const Entitlement({
@@ -301,7 +394,8 @@ class Entitlement {
     this.nextActiveUntil,
     bool active = false,
     ({DateTime time, Stopwatch elapsed})? clock,
-  }) : _active = active, _clock = clock;
+  }) : _active = active,
+       _clock = clock;
 
   static const none = Entitlement(
     tierId: '',
@@ -312,7 +406,10 @@ class Entitlement {
     totalDonated: 0,
   );
 
-  factory Entitlement.fromMap(Map<String, dynamic>? m, {required DateTime serverTime}) => m == null
+  factory Entitlement.fromMap(
+    Map<String, dynamic>? m, {
+    required DateTime serverTime,
+  }) => m == null
       ? none
       : Entitlement(
           tierId: MonetizationRead.str(m['tierId']),
@@ -327,7 +424,9 @@ class Entitlement {
           watchQuotaLimit: MonetizationRead.nonNeg(m['watchQuotaLimit'], 6),
           nextTierName: MonetizationRead.str(m['nextTierName']),
           nextActiveUntil: MonetizationRead.date(m['nextActiveUntil']),
-          active: m['active'] == true && MonetizationRead.str(m['tierId']).isNotEmpty,
+          active:
+              m['active'] == true &&
+              MonetizationRead.str(m['tierId']).isNotEmpty,
           clock: (time: serverTime, elapsed: Stopwatch()..start()),
         );
 }
@@ -371,9 +470,17 @@ class CheckoutSession {
       serverTime: serverTime,
       amount: MonetizationRead.nonNeg(m['amount']),
       currency: MonetizationRead.str(m['currency']),
-      payload: serverTime != null && (m['kind'] ?? 'subscription') == 'subscription'
-          ? _paymentPayload(m, distribution, gateway, MonetizationRead.str(m['method'], 'qris'),
-              status, expiresAt, serverTime)
+      payload:
+          serverTime != null && (m['kind'] ?? 'subscription') == 'subscription'
+          ? _paymentPayload(
+              m,
+              distribution,
+              gateway,
+              MonetizationRead.str(m['method'], 'qris'),
+              status,
+              expiresAt,
+              serverTime,
+            )
           : const {},
       expiresAt: expiresAt,
       label: label,
