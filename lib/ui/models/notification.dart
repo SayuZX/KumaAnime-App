@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
@@ -8,6 +9,7 @@ import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/notifications/native_notifications.dart';
 import 'package:kumaanime/core/notifications/notification_actions.dart';
 import 'package:kumaanime/core/notifications/notification_delivery.dart';
+import 'package:kumaanime/core/notifications/notification_policy.dart';
 
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/anime/downloader/downloadManager.dart';
@@ -152,21 +154,27 @@ class NotificationService {
       'direct',
       'support',
     }.contains(payload['conversationKind']);
-    final hidden = payload['preview'] != 'true';
+    final hidden = payload['protected'] == 'true' || payload['preview'] != 'true';
+    if (hidden) {
+      title = 'NChat';
+      content = loc.ncNoticeNew;
+      avatar = '';
+    }
     final clean = actionPayload(payload);
     if (Platform.isIOS) {
       await appleNotifications.invokeMethod<void>('message', {
         ...clean,
         'body': content,
         'title': title,
-        'chatName': payload['chatName'] ?? '',
+        'chatName': hidden ? '' : payload['chatName'] ?? '',
+        if (!hidden && payload['senderId'] != null) 'senderId': payload['senderId']!,
         'senderAvatar': avatar,
         'sound': payload['sound'] ?? 'true',
         'preview': '${!hidden}',
       });
       return;
     }
-    await AwesomeNotifications().createNotification(
+    final posted = await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: messageNotificationId(conversationId),
         channelKey: await activityChannel(payload, secret: hidden),
@@ -205,6 +213,7 @@ class NotificationService {
               ),
             ],
     );
+    if (!posted) throw PlatformException(code: 'notification_not_posted');
   }
 
   Future<void> clearReadMessages(String room, String uid, int through) async {
@@ -228,18 +237,30 @@ class NotificationService {
   }
 
   Future<void> pushActivity(Map<String, String> data) async {
-    await AwesomeNotifications().createNotification(
+    final hidden = data['protected'] == 'true' || data['preview'] == 'false';
+    final kind = data['kind'];
+    final channel = await activityChannel(data, secret: hidden);
+    if (data['recipientUid'] != FirebaseAuth.instance.currentUser?.uid) return;
+    final loc = noticeStrings(data['locale']);
+    final posted = await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: _stableNotificationId(
-          '${data['recipientUid']}:${data['kind']}:${data['updateId']}',
+          '${data['recipientUid']}:$kind:${data['updateId']}',
         ),
-        channelKey: await activityChannel(data),
-        title: data['title'],
-        body: data['body'],
+        channelKey: channel,
+        title: !hidden ? data['title'] : kind == 'contentRelease' ? 'Nova' : 'NChat',
+        body: !hidden ? data['body'] : switch (kind) {
+          'contentRelease' => loc.nvReleaseAlerts,
+          'quest' => loc.ncNoticeQuest,
+          'request' => loc.ncNoticeRequest,
+          _ => data['body'],
+        },
+        badge: data['badgeEnabled'] == 'false' ? 0 : null,
         payload: actionPayload(data),
         category: NotificationCategory.Social,
       ),
     );
+    if (!posted) throw PlatformException(code: 'notification_not_posted');
   }
 
   removeNotification(int id) {
@@ -286,7 +307,9 @@ class NotificationService {
     required String fileName,
     required String path,
   }) async {
-    if (currentUserSettings?.notifyDownloadComplete == false) {
+    if (currentUserSettings?.notifyDownloadComplete == false ||
+        !allowActivity(const {'kind': 'contentDownload'}) ||
+        !await AwesomeNotifications().isNotificationAllowed()) {
       await AwesomeNotifications().cancel(id);
       return;
     }
@@ -330,7 +353,7 @@ class NotificationService {
       return;
     final loc = noticeStrings(payload['locale']);
     final id = _stableNotificationId('call:$callId');
-    final show = payload['preview'] == 'true';
+    final show = payload['preview'] == 'true' && payload['protected'] != 'true';
     final avatarUrl =
         show &&
             payload['callerAvatar'] != '' &&
@@ -338,20 +361,23 @@ class NotificationService {
         ? callerAvatar
         : null;
     final expires = int.tryParse(payload['expiresAt'] ?? '');
+    if (expires != null && expires <= DateTime.now().millisecondsSinceEpoch) return;
+    final channel = await activityChannel(
+      payload,
+      call: true,
+      silent: silent,
+      secret: !show,
+    );
+    if (FirebaseAuth.instance.currentUser?.uid != uid) return;
     final remaining = expires == null
         ? 45000
         : expires - DateTime.now().millisecondsSinceEpoch;
     if (remaining < 1000) return;
     final accent = AppTokens.accent;
-    await AwesomeNotifications().createNotification(
+    final posted = await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: id,
-        channelKey: await activityChannel(
-          payload,
-          call: true,
-          silent: silent,
-          secret: !show,
-        ),
+        channelKey: channel,
         timeoutAfter: Duration(milliseconds: remaining),
         title: video ? loc.ncCallIncomingVideo : loc.ncCallIncomingVoice,
         body: show && callerName.isNotEmpty ? callerName : 'NChat',
@@ -380,6 +406,7 @@ class NotificationService {
         ),
       ],
     );
+    if (!posted) throw PlatformException(code: 'notification_not_posted');
   }
 
   Future<void> cancelIncomingCall(String callId) async {
@@ -456,6 +483,8 @@ class NotificationController {
       return;
     final uid = data['recipientUid'] ?? data['calleeUid'];
     if (uid == null || FirebaseAuth.instance.currentUser?.uid != uid) return;
+    if ((button == 'CALL_DECLINE' || button == 'CALL_ACCEPT') &&
+        data['kind'] != 'call') return;
     if (button == 'CALL_DECLINE') {
       await CallService.declineFromNotification(data);
       return;
@@ -490,8 +519,8 @@ class NotificationController {
       return;
     }
     if (button.isNotEmpty && button != 'CALL_ACCEPT') return;
-    final accept =
-        button == 'CALL_ACCEPT' && !await DeviceProtection.isProtected(uid);
+    final accept = button == 'CALL_ACCEPT' && data['protected'] != 'true' &&
+        !await DeviceProtection.isProtected(uid);
     final clean = {...actionPayload(data), if (accept) 'action': 'accept'};
     final handler = _onOpenPayload;
     if (handler == null) {

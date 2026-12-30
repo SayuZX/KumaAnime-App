@@ -153,6 +153,26 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a new owner starts a fresh summary and enabling later cannot replay suppressed downloads', (tester) async {
+    await mount(tester);
+    currentUserSettings = SettingsModal(locale: 'en', hapticFeedback: false);
+    var member = 'old';
+    final notices = DownloadNotifications(member: () => member, background: () => false);
+    addTearDown(notices.cancel);
+    notices.complete(saved: false);
+    member = 'new';
+    await tester.runAsync(() => settings.update({'doNotDisturb': true}));
+    notices.complete(saved: false);
+    await tester.runAsync(() => settings.update({'doNotDisturb': false}));
+    notices.complete(saved: true);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ready offline'), findsOneWidget);
+    expect(find.textContaining('failed'), findsNothing);
+    AppNotification.dismiss();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('public topic only shows opted-in device news, never addressed data or permission-denied events', (tester) async {
     await mount(tester);
     final news = NewsNotificationService.instance;
@@ -160,17 +180,22 @@ void main() {
       from: '/topics/anime_news',
       notification: RemoteNotification(body: 'New article'),
     );
-    news.consumeForeground(message, allowed: true);
+    await news.consumeForeground(message, allowed: true);
     currentUserSettings = SettingsModal(notifyNews: true, hapticFeedback: false);
-    news.consumeForeground(message, allowed: false);
-    news.consumeForeground(const RemoteMessage(
+    await news.consumeForeground(message, allowed: false);
+    await news.consumeForeground(const RemoteMessage(
       from: '/topics/anime_news',
       data: {'recipientUid': 'someone', 'body': 'Private'},
     ), allowed: true);
     await tester.pumpAndSettle();
     expect(find.text('Private'), findsNothing);
     expect(find.text('New article'), findsNothing);
-    news.consumeForeground(message, allowed: true);
+    await tester.runAsync(() => settings.update({'doNotDisturb': true}));
+    await news.consumeForeground(message, allowed: true);
+    await tester.pumpAndSettle();
+    expect(find.text('New article'), findsNothing);
+    await tester.runAsync(() => settings.update({'doNotDisturb': false, 'mentionsOnly': true}));
+    await news.consumeForeground(message, allowed: true);
     await tester.pumpAndSettle();
     expect(find.text('New article'), findsOneWidget);
     AppNotification.dismiss();

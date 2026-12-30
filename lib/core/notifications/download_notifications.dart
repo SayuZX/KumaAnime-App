@@ -16,21 +16,26 @@ final class DownloadNotifications {
   final String? Function() member;
   final bool Function() background;
   Timer? _announce;
+  String? _owner;
   int _saved = 0, _failed = 0;
 
   void cancel() {
     _announce?.cancel();
     _announce = null;
+    _owner = null;
     _saved = _failed = 0;
   }
 
   void complete({required bool saved}) {
+    final uid = member();
+    if (_owner != uid) cancel();
+    if (!allowLocalAlert()) return;
+    _owner = uid;
     if (saved) {
       _saved++;
     } else {
       _failed++;
     }
-    final uid = member();
     _announce ??= Timer(const Duration(seconds: 2), () => _notify(uid));
   }
 
@@ -38,12 +43,23 @@ final class DownloadNotifications {
     final count = _saved, failures = _failed;
     cancel();
     if (uid != member() || !allowLocalAlert()) return;
+    final native = background();
+    if (native) {
+      if (uid == null || !(Platform.isIOS || Platform.isAndroid)) return;
+      try {
+        if (!await AwesomeNotifications().isNotificationAllowed() ||
+            member() != uid || !allowLocalAlert()) return;
+      } on Exception catch (error) {
+        Logs.app.log('[DOWNLOADS] Permission unavailable: ${error.runtimeType}');
+        return;
+      }
+    }
     final loc = noticeStrings();
     final message = [
       if (count > 0) loc.offlineSaved(count),
       if (failures > 0) loc.offlineFailed(failures),
     ].join(' · ');
-    if (!background()) {
+    if (!native || !background()) {
       if (failures > 0) {
         AppNotification.warning(message);
       } else {
@@ -51,13 +67,10 @@ final class DownloadNotifications {
       }
       return;
     }
-    if (uid == null || !(Platform.isIOS || Platform.isAndroid)) return;
     try {
-      final notifier = AwesomeNotifications();
-      if (!await notifier.isNotificationAllowed() || member() != uid || !allowLocalAlert()) return;
-      await notifier.createNotification(
+      await AwesomeNotifications().createNotification(
         content: NotificationContent(
-          id: int.parse(downloadKey(['offline', uid]).substring(0, 7), radix: 16),
+          id: int.parse(downloadKey(['offline', uid!]).substring(0, 7), radix: 16),
           channelKey: 'kumaanime_downloads',
           title: loc.offlineLibrary,
           body: message,

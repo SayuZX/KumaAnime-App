@@ -16,7 +16,6 @@ import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
@@ -71,7 +70,7 @@ Future<void> kumaBackgroundMessageHandler(RemoteMessage message) async {
       await NotificationService().init(requestPermission: false);
     await PushNotificationService.handleBackgroundMessage(message);
   } catch (err) {
-    Logs.messages.log('background push failed: $err');
+    Logs.messages.log('Background push failed: ${err.runtimeType}');
   }
 }
 
@@ -100,10 +99,13 @@ class PushNotificationService {
   bool _started = false;
   bool _notificationsAllowed = false;
   int _permissionRevision = 0;
+  Future<void> _registration = Future.value();
+  String? _activeUid;
 
   bool get isStarted => _started;
   String? get registeredDeviceId =>
-      available && _registeredUid == FirebaseAuth.instance.currentUser?.uid
+      available && _registeredUid != _suspendedUid &&
+          _registeredUid == FirebaseAuth.instance.currentUser?.uid
       ? _registeredDeviceId
       : null;
 
@@ -139,6 +141,14 @@ class PushNotificationService {
         Logs.messages.log('push token refresh failed: $err');
       },
     );
+    if (Platform.isAndroid) {
+      for (final key in _newsKeys) {
+        NChatSettings.instance.changes(key).addListener(_syncNews);
+      }
+      _syncNews();
+    }
+    // userChanges emits the restored account immediately, including null.
+    _activeUid = FirebaseAuth.instance.currentUser?.uid;
     _authSub = FirebaseAuth.instance.userChanges().listen(
       _onAuthChanged,
       onError: (Object err) {
@@ -146,7 +156,6 @@ class PushNotificationService {
       },
     );
     await NotificationController.setOpenHandler(_dispatchOpen);
-    unawaited(_syncUser(FirebaseAuth.instance.currentUser, ++_authGeneration));
 
     try {
       final initialMessage = await FirebaseMessaging.instance
@@ -163,6 +172,15 @@ class PushNotificationService {
   }
 
   Future<void> stop() async {
+    _started = false;
+    _authGeneration++;
+    _permissionRevision++;
+    _activeUid = null;
+    if (Platform.isAndroid) {
+      for (final key in _newsKeys) {
+        NChatSettings.instance.changes(key).removeListener(_syncNews);
+      }
+    }
     await _foregroundSub?.cancel();
     await _openedSub?.cancel();
     await _authSub?.cancel();
@@ -172,13 +190,24 @@ class PushNotificationService {
     _authSub = null;
     _tokenSub = null;
     _openHandler = null;
+    _resetOpen();
+    NotificationController.clearOpenHandler();
+  }
+
+  static const _newsKeys = ['notifications', 'doNotDisturb', 'quietHours', 'quietStart', 'quietEnd'];
+
+  void _syncNews() {
+    if (_started && Platform.isAndroid && currentUserSettings?.notifyNews == true) {
+      unawaited(NewsNotificationService.instance.syncPolicy(allowed: _notificationsAllowed));
+    }
+  }
+
+  void _resetOpen() {
     _pendingOpen = null;
     _lastOpenKey = null;
     _openRetry?.cancel();
     _openRetry = null;
     _openRetryCount = 0;
-    NotificationController.clearOpenHandler();
-    _started = false;
   }
 
   Future<void> flushPendingOpen() async {
@@ -192,47 +221,69 @@ class PushNotificationService {
     if (!_started || !available) return;
     await _readPermission();
     if (!_started || !available) return;
+    if (_registeredPermission != _notificationsAllowed) {
+      _syncNews();
+      if (FirebaseAuth.instance.currentUser == null) {
+        unawaited(NewsNotificationService.instance.syncSubscription(allowed: _notificationsAllowed));
+      }
+    }
     final last = _lastPermissionSync;
-    if (_registeredPermission == _notificationsAllowed &&
+    if (_registeredUid == FirebaseAuth.instance.currentUser?.uid &&
+        _registeredPermission == _notificationsAllowed &&
         last != null &&
         DateTime.now().difference(last) < const Duration(seconds: 30))
       return;
-    await _syncUser(FirebaseAuth.instance.currentUser, ++_authGeneration);
+    await _queueRegistration(FirebaseAuth.instance.currentUser);
   }
 
   void _onAuthChanged(User? user) {
-    final generation = ++_authGeneration;
-    unawaited(_syncUser(user, generation));
+    if (!_started) return;
+    final previous = _activeUid;
+    _activeUid = user?.uid;
+    if (previous != null && previous != _activeUid) {
+      _resetOpen();
+      if (_suspendedUid != previous) unawaited(_clearNotifications());
+    }
+    if (user?.uid != _suspendedUid) _suspendedUid = null;
+    unawaited(_queueRegistration(user));
   }
 
-  Future<void> _syncUser(User? user, int generation) async {
-    if (!available || generation != _authGeneration) return;
-    if (user == null || user.uid == _suspendedUid) {
-      await _removeRegisteredDevice();
-      if (user == null || user.uid != _suspendedUid) _suspendedUid = null;
-      return;
-    }
-    _suspendedUid = null;
+  // Serialize platform token deletion and remote writes. Generation checks
+  // alone cannot stop an older, slower request from winning on the server.
+  Future<void> _queueRegistration(User? user, {String? token}) {
+    final generation = ++_authGeneration;
+    return _registration = _registration.then((_) async {
+      if (!_started || !available || generation != _authGeneration ||
+          FirebaseAuth.instance.currentUser?.uid != user?.uid) return;
+      if (user == null || user.uid == _suspendedUid) {
+        await _removeRegisteredDevice();
+        return;
+      }
+      await _syncUser(user, generation, token);
+    });
+  }
+
+  Future<void> _syncUser(User user, int generation, String? refreshedToken) async {
     try {
       if (_registeredUid != null && _registeredUid != user.uid) {
         await _removeRegisteredDevice();
         if (generation != _authGeneration) return;
+        refreshedToken = null;
       }
-      final token = await FirebaseMessaging.instance.getToken();
+      final token = refreshedToken ?? await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty || generation != _authGeneration) {
         return;
       }
       await _upsertToken(user.uid, token, generation);
     } catch (err) {
-      Logs.messages.log('push token lookup failed: $err');
+      Logs.messages.log('Push token lookup failed: ${err.runtimeType}');
     }
   }
 
   Future<void> _onTokenRefresh(String token) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.uid == _suspendedUid) return;
-    final generation = _authGeneration;
-    await _upsertToken(user.uid, token, generation);
+    if (!_started || user == null || user.uid == _suspendedUid || token.isEmpty) return;
+    await _queueRegistration(user, token: token);
   }
 
   Future<void> _upsertToken(String uid, String token, int generation) async {
@@ -258,42 +309,51 @@ class PushNotificationService {
             PlatformDispatcher.instance.locale.toLanguageTag(),
         notificationsAllowed: allowed,
       );
-      if (FirebaseAuth.instance.currentUser?.uid != uid ||
-          _suspendedUid == uid) {
-        if (FirebaseAuth.instance.currentUser?.uid == uid) {
-          await SupportChatService.instance.unregisterDevice(deviceId);
-        }
-        return;
-      }
-      if (generation != _authGeneration) return;
       _registeredUid = uid;
       _registeredDeviceId = deviceId;
       _registeredPermission = allowed;
       _lastPermissionSync = DateTime.now();
+      if (FirebaseAuth.instance.currentUser?.uid != uid || _suspendedUid == uid) {
+        await _removeRegisteredDevice();
+        return;
+      }
+      if (generation != _authGeneration) return;
       unawaited(NChatSessionClient.instance.refresh());
-      unawaited(NewsNotificationService.instance.syncSubscription());
+      unawaited(NewsNotificationService.instance.syncSubscription(allowed: allowed));
       Logs.messages.log('push token registered');
     } catch (err) {
-      Logs.messages.log('push token registration failed: $err');
+      Logs.messages.log('Push token registration failed: ${err.runtimeType}');
     }
   }
 
   String _deviceId(String token) => 'fcm_${sha256.convert(utf8.encode(token))}';
 
+  Future<void> _clearNotifications() async {
+    try {
+      await Future.wait([
+        AwesomeNotifications().dismissAllNotifications(),
+        AwesomeNotifications().setGlobalBadgeCounter(0),
+      ]);
+    } on Exception catch (error) {
+      Logs.messages.log('Notification cleanup: ${error.runtimeType}');
+    }
+  }
+
   Future<void> unregisterCurrentUser({bool deleteToken = true}) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) _suspendedUid = user.uid;
-    _pendingOpen = null;
-    _lastOpenKey = null;
-    if (available) {
-      try {
-        await AwesomeNotifications().dismissAllNotifications();
-        await AwesomeNotifications().setGlobalBadgeCounter(0);
-      } on PlatformException catch (error) {
-        Logs.messages.log('Notification cleanup: ${error.code}');
-      }
-    }
+    _resetOpen();
     _authGeneration++;
+    if (!available) return;
+    final cleanup = _clearNotifications();
+    _registration = _registration.then((_) async {
+      if (FirebaseAuth.instance.currentUser?.uid != user?.uid) return;
+      await _unregister(user, deleteToken);
+    });
+    await Future.wait([cleanup, _registration]);
+  }
+
+  Future<void> _unregister(User? user, bool deleteToken) async {
     if (user != null &&
         (_registeredUid != user.uid || _registeredDeviceId == null)) {
       await _removeRegisteredDevice();
@@ -304,15 +364,15 @@ class PushNotificationService {
           _registeredDeviceId = _deviceId(token);
         }
       } catch (err) {
-        Logs.messages.log('push token lookup during logout failed: $err');
+        Logs.messages.log('Push token lookup during logout failed: ${err.runtimeType}');
       }
     }
     await _removeRegisteredDevice();
-    if (deleteToken) {
+    if (deleteToken && FirebaseAuth.instance.currentUser?.uid == user?.uid) {
       try {
         await FirebaseMessaging.instance.deleteToken();
       } catch (err) {
-        Logs.messages.log('push token deletion failed: $err');
+        Logs.messages.log('Push token deletion failed: ${err.runtimeType}');
       }
     }
   }
@@ -335,9 +395,9 @@ class PushNotificationService {
       try {
         await FirebaseMessaging.instance.deleteToken();
       } catch (tokenError) {
-        Logs.messages.log('push token invalidation failed: $tokenError');
+        Logs.messages.log('Push token invalidation failed: ${tokenError.runtimeType}');
       }
-      Logs.messages.log('push token unregister failed: $err');
+      Logs.messages.log('Push token unregister failed: ${err.runtimeType}');
     }
   }
 
@@ -378,9 +438,7 @@ class PushNotificationService {
         _applyPermission(settings);
       }
       if (_started) {
-        unawaited(
-          _syncUser(FirebaseAuth.instance.currentUser, ++_authGeneration),
-        );
+        unawaited(_queueRegistration(FirebaseAuth.instance.currentUser));
       }
       return _notificationsAllowed;
     } on Exception catch (error) {
@@ -412,10 +470,17 @@ class PushNotificationService {
   }
 
   Future<void> _onForegroundMessage(RemoteMessage message) async {
-    if (NewsNotificationService.instance.consumeForeground(
-      message,
-      allowed: _notificationsAllowed,
-    )) return;
+    if (message.from?.startsWith('/topics/') == true) {
+      try {
+        await NewsNotificationService.instance.consumeForeground(
+          message,
+          allowed: _notificationsAllowed,
+        );
+      } on Exception catch (error) {
+        Logs.messages.log('Foreground news failed: ${error.runtimeType}');
+      }
+      return;
+    }
     final data = _stringData(message.data);
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid == _suspendedUid || data['recipientUid'] != uid)
@@ -436,7 +501,7 @@ class PushNotificationService {
         return;
       }
       if (kind == 'message_read') {
-        await _present(data, uid);
+        await _present(data, uid, foreground: true);
         return;
       }
       if (!_notificationsAllowed || data['senderId'] == uid) return;
@@ -444,7 +509,7 @@ class PushNotificationService {
         if (!allowActivity(data) || await _mutedRequest(data, uid) ||
             FirebaseAuth.instance.currentUser?.uid != uid)
           return;
-        await _present(foregroundPolicy(data, uid), uid, foreground: true);
+        await _present(data, uid, foreground: true);
       } else if (kind == 'security' ||
           kind == 'spaceInvite' ||
           kind == 'spaceBoard' ||
@@ -471,15 +536,15 @@ class PushNotificationService {
     // Firebase also emits an "open" event for iOS text-input and decline
     // actions. Only the iOS response delegate knows the exact action + text.
     if (Platform.isIOS && message.data.containsKey('recipientUid')) return;
-    await _dispatchOpen(_stringData(message.data));
+    await _dispatchOpen(actionPayload(_stringData(message.data)));
   }
 
   Future<void> _dispatchOpen(Map<String, String> data) async {
     if (data.isEmpty) return;
     final recipientUid = data['recipientUid'] ?? '';
     final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    if (recipientUid.isNotEmpty &&
-        (recipientUid != currentUid || recipientUid == _suspendedUid)) return;
+    if (recipientUid.isEmpty || recipientUid != currentUid ||
+        recipientUid == _suspendedUid) return;
     final openKey = [
       currentUid,
       data['kind'] ?? '',
@@ -503,7 +568,8 @@ class PushNotificationService {
     try {
       final handler = _openHandler;
       if (handler == null || !await handler(data)) {
-        if (currentUid != FirebaseAuth.instance.currentUser?.uid) return;
+        if (currentUid != FirebaseAuth.instance.currentUser?.uid ||
+            currentUid == _suspendedUid) return;
         _pendingOpen = data;
         _scheduleOpenRetry();
         return;
@@ -535,32 +601,32 @@ class PushNotificationService {
   }
 
   static Future<void> handleBackgroundMessage(RemoteMessage message) async {
+    if (message.from?.startsWith('/topics/') == true) {
+      await NewsNotificationService.instance.consumeBackground(message);
+      return;
+    }
     final data = _stringData(message.data);
     final recipientUid = data['recipientUid'] ?? '';
     final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final kind = data['kind'];
-    if (currentUid.isEmpty ||
-        recipientUid != currentUid ||
-        data['senderId'] == currentUid)
+    if (currentUid.isEmpty || currentUid == instance._suspendedUid ||
+        recipientUid != currentUid || data['senderId'] == currentUid)
       return;
     // A visible APNs notification has already been rendered by iOS.
     if (message.notification != null &&
         kind != 'message_read' &&
         kind != 'call_cancel')
       return;
-    if ((kind == 'message' || kind == 'call' || kind == 'contentRelease') &&
-        await DeviceProtection.isProtected(currentUid)) {
-      if (kind == 'contentRelease') {
-        data['body'] = noticeStrings(data['locale']).nvReleaseAlerts;
-      }
-      data.addAll(const {
-        'preview': 'false',
-        'protected': 'true',
-        'callerName': '',
-        'callerAvatar': '',
-        'senderAvatar': '',
-      });
+    final clear = kind == 'message_read' || kind == 'call_cancel';
+    if (!clear && !await AwesomeNotifications().isNotificationAllowed()) return;
+    if (!clear && const {
+      'message', 'call', 'contentRelease', 'roomReminder', 'request', 'quest',
+    }.contains(kind) && await DeviceProtection.isProtected(currentUid)) {
+      data['preview'] = 'false';
+      data['protected'] = 'true';
     }
+    if (currentUid != FirebaseAuth.instance.currentUser?.uid ||
+        currentUid == instance._suspendedUid) return;
     if (kind == 'call' || kind == 'call_cancel') {
       await _handleBackgroundCall(data);
     } else if (kind == 'message' || kind == 'message_read') {
@@ -579,7 +645,8 @@ class PushNotificationService {
     }.contains(kind)) {
       final delivery = await NotificationDelivery.open();
       await delivery.activity(currentUid, data, () async {
-        if (currentUid == FirebaseAuth.instance.currentUser?.uid) {
+        if (currentUid == FirebaseAuth.instance.currentUser?.uid &&
+            currentUid != instance._suspendedUid) {
           await NotificationService().pushActivity(data);
         }
       });
@@ -603,29 +670,34 @@ class PushNotificationService {
     final delivery = await NotificationDelivery.open();
     final notifications = NotificationService();
     await delivery.receive(uid, room, event ?? '', sentAt, () async {
-      if (FirebaseAuth.instance.currentUser?.uid != uid ||
-          foreground && !allowActivity(data))
-        return;
+      bool active() => FirebaseAuth.instance.currentUser?.uid == uid &&
+          uid != instance._suspendedUid;
+      if (!active()) return;
       if (clear) {
         await notifications.cancelMessages(room, uid: uid, through: sentAt);
       } else {
-        final hidden = data['preview'] != 'true';
-        final loc = noticeStrings(data['locale']);
+        if (foreground && (!instance._notificationsAllowed || !allowActivity(data))) return;
+        final payload = foreground ? foregroundPolicy(data, uid) : data;
         await notifications.pushMessageNotification(
           conversationId: room,
-          title: hidden
-              ? 'NChat'
-              : data['senderName'] ?? data['title'] ?? 'NChat',
-          content: hidden ? loc.ncNoticeNew : data['body'] ?? loc.ncNoticeNew,
-          avatar: hidden ? '' : data['senderAvatar'] ?? '',
-          payload: data,
+          title: payload['senderName'] ?? payload['title'] ?? 'NChat',
+          content: payload['body'] ?? noticeStrings(payload['locale']).ncNoticeNew,
+          avatar: payload['senderAvatar'] ?? '',
+          payload: payload,
         );
       }
       final count = int.tryParse(data['badge'] ?? '');
-      if (count != null && count >= 0) {
-        await AwesomeNotifications().setGlobalBadgeCounter(
-          data['badgeEnabled'] == 'false' ? 0 : count,
-        );
+      if (count != null && count >= 0 && active()) {
+        final settings = NChatSettings.instance;
+        final enabled = data['badgeEnabled'] != 'false' &&
+            (settings.owner != uid || settings.flag('badge')) &&
+            (!foreground || instance._notificationsAllowed);
+        try {
+          await AwesomeNotifications().setGlobalBadgeCounter(enabled ? count : 0);
+        } on Exception catch (error) {
+          // A badge error must not duplicate an already posted alert on retry.
+          Logs.messages.log('Badge unavailable: ${error.runtimeType}');
+        }
       }
     }, clear: clear);
   }

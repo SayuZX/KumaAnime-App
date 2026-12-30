@@ -120,28 +120,23 @@ Future<String> activityChannel(
   return key;
 }
 
-Map<String, String> actionPayload(Map<String, String> data) => {
-  for (final key in const [
-    'kind',
-    'conversationId',
-    'conversationKind',
-    'recipientUid',
-    'senderId',
-    'messageId',
-    'updateId',
-    'createdAt',
-    'callId',
-    'calleeUid',
-    'callerUid',
-    'chatId',
-    'callType',
-    'expiresAt',
-    'protected',
-    'roomId',
-    'requestId',
-    'contentId',
-    'event',
-    'locale',
-  ])
-    if (data[key] != null) key: data[key]!,
-};
+Map<String, String> actionPayload(Map<String, String> data) {
+  final route = switch (data['kind']) {
+    'message' => const [
+      'conversationId', 'conversationKind', 'messageId', 'createdAt', 'event',
+    ],
+    'call' || 'call_cancel' => const ['callId', 'calleeUid', 'expiresAt'],
+    'roomReminder' => const ['roomId', 'conversationId', 'callType'],
+    'missedCall' || 'callReminder' => const ['conversationId', 'conversationKind', 'callType'],
+    'spaceBoard' || 'spaceInvite' => const ['conversationId', 'conversationKind'],
+    'request' => const ['requestId'],
+    'contentRelease' => const ['contentId'],
+    _ => const <String>[],
+  };
+  return {
+    for (final key in const ['kind', 'recipientUid', 'updateId', 'protected', 'locale'])
+      if (data[key] != null) key: data[key]!,
+    for (final key in route)
+      if (data[key] != null) key: data[key]!,
+  };
+}

@@ -43,7 +43,8 @@ bool allowActivity(Map<String, String> data) {
   if (data['kind'] == 'friend') return settings.flag('friendNotifications');
   if (data['kind'] == 'contentRelease')
     return settings.flag('contentReleaseNotifications');
-  if (data['kind'] == 'request' || data['kind'] == 'contentDownload') return true;
+  if (const {'request', 'contentDownload', 'news', 'quest'}.contains(data['kind']))
+    return true;
   if (const {
     'roomReminder',
     'callReminder',
@@ -102,7 +103,8 @@ bool previewAllowed(String uid, String room) {
 Map<String, String> foregroundPolicy(Map<String, String> data, String uid) {
   final room = data['conversationId'] ?? data['chatId'] ?? '';
   final settings = NChatSettings.instance;
-  final show = data['preview'] != 'false' &&
+  final show = (data['preview'] == 'true' ||
+          data['kind'] == 'call' && !data.containsKey('preview')) &&
       data['protected'] != 'true' && previewAllowed(uid, room);
   final nickname = show && data['conversationKind'] == 'direct'
       ? settings.text('nickname', room: room).trim()
