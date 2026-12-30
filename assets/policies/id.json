@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "revision": 1,
+  "revision": 2,
   "groups": {
     "community": "Nova & NChat",
     "data": "Data dan perangkatmu",
@@ -108,8 +108,9 @@
       "group": "data",
       "title": "Masa Simpan Data",
       "summary": "Pengiriman sementara, catatan yang bertahan, dan salinan yang kamu kelola terpisah.",
-      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan perbedaan salinan pengiriman, berkas asli, dan cadangan."}],
+      "history": [{"version": 2, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan cara melanjutkan pendaftaran email di perangkat asal."}, {"version": 1, "updated": "2026-12-30", "effective": null, "change": "Menjelaskan perbedaan salinan pengiriman, berkas asli, dan cadangan."}],
       "sections": [
+        {"id": "registration", "title": "Pendaftaran email yang belum selesai", "body": "Saat kamu membuat kata sandi, perangkat membuat kunci sementara dan menyimpannya di penyimpanan aman bersama alamat email, tujuan setelah mendaftar, dan waktu kirim ulang. Layanan pendaftaran menyimpan salinan kata sandi yang terenkripsi. Hanya sesi asal dengan bukti verifikasi email yang masih berlaku yang bisa mengambil salinan itu. Draf kedaluwarsa setelah satu jam. Layanan menghapusnya saat konfirmasi berhasil atau saat pembersihan setelah kedaluwarsa. Aplikasi tidak menyimpan kode atau kata sandi sebagai teks biasa dalam draf."},
         {"id": "temporary", "title": "Pengiriman media sementara", "body": "Lampiran pribadi yang ditampung untuk pengiriman bisa tidak tersedia setelah konfirmasi penerimaan yang diperlukan, pembatalan, atau kedaluwarsa. Layanan menentukan batas waktu pengiriman. Pembersihan berjalan terpisah sehingga waktu kedaluwarsa bukan jaminan penghapusan pada detik yang sama. Unduh berkas penting sebelum kedaluwarsa."},
         {"id": "local", "title": "Di perangkat dan Drive", "body": "Batas cache berlaku untuk berkas lokal sementara. Membersihkan cache berbeda dari menghapus berkas asli, salinan galeri, hasil ekspor, dan cadangan Drive. Penerima mungkin menyimpan salinan lain. Periksa setiap tujuan ketika menghapus berkas sensitif."},
         {"id": "shared", "title": "Catatan akun dan catatan bersama", "body": "Pesan dan catatan pengiriman terpisah dari penyimpanan lampiran. Percakapan bersama, catatan pembayaran, dan data orang lain bisa bertahan setelah akun dihapus. Tanyakan data tertentu kepada dukungan karena masa simpan bisa berbeda."}
