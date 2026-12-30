@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const providers = require('./content_engine/providers/cinema.cjs');
 const {normalize, aggregate} = require('./content_engine/core/catalog.cjs');
 const {RequestManager} = require('./content_engine/core/request.cjs');
-const {commonsfilm, tvmaze, wikidata} = Object.fromEntries(providers.map(row => [row.id, row]));
+const {commonsanime, commonsfilm, tvmaze, wikidata} = Object.fromEntries(providers.map(row => [row.id, row]));
 const context = {query: '', kind: 'movie', filters: {}, page: 1, sort: 'popular', locale: 'id'};
 const shows = 'https://api.tvmaze.com/shows';
 const upload = 'https://upload.wikimedia.org/wikipedia/commons';
@@ -22,6 +22,21 @@ const info = {
 const ebml = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('\0webm\0V_VP8')]);
 const page = (changes = {}) => ({pageid: 29678708, title: 'File:How Animated Cartoons Are Made (1919).webm', videoinfo: [{...info, ...changes}]});
 const resolve = {...context, id: '29678708', action: 'resolve', unitId: 'film'};
+
+test('the Japanese animation edition admits only the reviewed silent revision and its own unit', async () => {
+  const filename = 'Tar%C3%B4-san_no_kisha_%281929%29.webm';
+  const edition = {pageid: 38914840, title: 'File:Tarô-san no kisha (1929).webm', videoinfo: [{...info,
+    sha1: '709a02bf25f1f79ea9c7bf1e3473062d5fb3dcf4', url: `${upload}/8/83/${filename}`,
+    descriptionurl: `https://commons.wikimedia.org/wiki/File:${filename}`, timedtext: []}]};
+  const ctx = {...resolve, kind: 'anime', id: '38914840', json: async () => ({query: {pages: [edition]}}), text: async () => ebml.toString()};
+  const item = await commonsanime.detail(ctx);
+  const unit = await commonsanime.resolve({...ctx, unitId: item.units[0].id});
+  assert.equal(unit.provider, 'commonsanime');
+  assert.equal(unit.sources[0].url, edition.videoinfo[0].url);
+  await assert.rejects(commonsanime.resolve({...ctx, unitId: '2'}), {code: 'not-found'});
+  edition.videoinfo[0].metadata = [...info.metadata, {name: 'audio'}];
+  await assert.rejects(commonsanime.resolve(ctx), {code: 'permission-denied'});
+});
 
 test('Timings with CRLF and cue settings work, reversed milliseconds invalidate only that track', async () => {
   const valid = 'WEBVTT\r\n\r\n00:01.100 --> 00:01.400 align:start\r\nHalo';

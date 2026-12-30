@@ -49,6 +49,14 @@ async function probe() {
     assert.equal(item.playable, false);
     return [item.title, item.seasons.length, episodes.items.length, localized.title];
   });
+  await check('togetherAnime', async () => {
+    const entry = await read('detail', 'commonsanime:38914840');
+    assert.equal(entry.kind, 'anime');
+    assert.ok(entry.playable);
+    const grant = await read('resolve', entry.id, {unitId: entry.units[0].id});
+    assert.ok(grant.sources.some(s => s.license && s.format === 'webm' && s.url.startsWith('https://')));
+    return [entry.title, grant.durationSeconds, grant.sources.map(s => s.height)];
+  });
   await check('drama', async () => {
     const list = await read('search', undefined, {kind: 'series', filters: {collection: 'asian-drama', playable: true}});
     const entry = list.items.find(row => row.id === 'commonsdrama:68630790');

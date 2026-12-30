@@ -192,7 +192,7 @@ module.exports = function commonsVideo({id: providerId, kind, name, editions, he
       const request = {...ctx, id: healthId};
       const {item, files, subtitles} = await find(request);
       if (!await probeFile(request, files[0])) return false;
-      if (kind === 'series') return true;
+      if (!editions[healthId].captions || kind === 'series') return true;
       const id = subtitles.find(track => track.language === 'id');
       return !!id && await checkCaption(ctx, id, item.durationSeconds);
     },
