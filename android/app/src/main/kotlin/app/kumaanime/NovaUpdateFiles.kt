@@ -84,17 +84,31 @@ internal fun PackageInfo.signers(): Set<Signature> =
     if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners?.toSet().orEmpty()
     else signatures?.toSet().orEmpty()
 
+internal class UpdateStaging(filesDir: File) {
+    // Android can expose /data/data through /data/user/0. Resolve only the OS-owned
+    // prefix; links introduced anywhere inside nova-updates must still be rejected.
+    val root = File(filesDir.canonicalFile, "nova-updates")
+    val apkDir = File(root, "apk")
+    private val base = File(apkDir, "nova.apk")
+    private val platformPath = File(filesDir, "nova-updates/apk/nova.apk").path
+
+    fun checkedBase(path: Any?): File {
+        verifyUpdate(path == platformPath || path == base.path)
+        verifyUpdate(base.isFile && base.canonicalFile == base)
+        return base
+    }
+
+    fun apk(artifact: Artifact) = File(apkDir, "${artifact.sha256}.apk")
+}
+
 @Suppress("DEPRECATION")
 internal class NovaUpdateFiles(context: Context) {
     val packages = context.packageManager
     val packageName = context.packageName
-    val root = File(context.filesDir, "nova-updates")
-    val apkDir = File(root, "apk")
-    val base = File(apkDir, "nova.apk")
+    val staging by lazy { UpdateStaging(context.filesDir) }
     val signingFlags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
                        else PackageManager.GET_SIGNATURES
 
-    fun apk(artifact: Artifact) = File(apkDir, "${artifact.sha256}.apk")
     fun installed() = packages.getPackageInfo(packageName, signingFlags)
 
     fun playDistribution(): Boolean {

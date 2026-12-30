@@ -25,8 +25,19 @@ private val Context.installState get() = getSharedPreferences("nova_apk_install"
 
 private fun Context.storeResult(error: String?) {
     val edit = installState.edit().clear()
-    if (error != null) edit.putString(RESULT, if (error == "cancelled") error else "install")
+    if (error != null) edit.putString(RESULT, error)
     edit.apply()
+}
+
+internal fun installError(status: Int): String? = when (status) {
+    PackageInstaller.STATUS_SUCCESS -> null
+    PackageInstaller.STATUS_FAILURE_ABORTED -> "cancelled"
+    PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
+    PackageInstaller.STATUS_FAILURE_BLOCKED -> "installBlocked"
+    PackageInstaller.STATUS_FAILURE_CONFLICT -> "installConflict"
+    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "installIncompatible"
+    PackageInstaller.STATUS_FAILURE_INVALID -> "installInvalid"
+    else -> "install"
 }
 
 /** Explicit, non-exported receiver: Android may deliver the final status in a new process. */
@@ -44,12 +55,7 @@ class NovaInstallReceiver : BroadcastReceiver() {
             // Never start an installation UI from an unattended background receiver.
             abandon(context, session)
         }
-        val error = when (status) {
-            PackageInstaller.STATUS_SUCCESS -> null
-            PackageInstaller.STATUS_FAILURE_ABORTED -> "cancelled"
-            PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
-            else -> "install"
-        }
+        val error = installError(status)
         if (request != null) request.finish(error) else context.storeResult(error)
     }
 
@@ -96,11 +102,12 @@ internal class NovaPackageInstaller(
     fun start(allowSettings: Boolean) {
         updateWorker.execute {
             try {
-                verifyUpdate(!files.playDistribution() && args["path"] == files.base.path, "install")
+                verifyUpdate(!files.playDistribution(), "installBlocked")
                 stage((args["build"] as String).toLong(), allowSettings)
             } catch (failure: Exception) {
                 val code = when {
                     failure is UpdateError -> failure.code
+                    failure is SecurityException -> "installBlocked"
                     (failure.cause as? ErrnoException)?.errno == OsConstants.ENOSPC -> "storage"
                     else -> "install"
                 }
@@ -112,11 +119,10 @@ internal class NovaPackageInstaller(
     private fun requestPermission() {
         if (disposed) return
         try {
-            context.storeResult("cancelled")
             val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${files.packageName}"))
             activity.startActivityForResult(settings, REQUEST_INSTALL_PERMISSION)
         } catch (_: RuntimeException) {
-            finish("install")
+            finish("installPermission")
         }
     }
 
@@ -129,18 +135,18 @@ internal class NovaPackageInstaller(
             (row["name"] as String) to row.artifact()
         }
         verifyUpdate(version.isNotBlank() && parts.map { it.first } == files.installedParts(installed).keys.toList(), "incompatible")
-        val base = files.base
-        verifyUpdate(base.isFile && base.canonicalFile == base)
+        val staging = files.staging
+        val base = staging.checkedBase(args["path"])
         val size = parts.fold(0L) { bytes, (_, artifact) -> Math.addExact(bytes, artifact.size) }
-        verifyUpdate(StatFs(files.apkDir.path).availableBytes >= size, "storage")
+        verifyUpdate(StatFs(staging.apkDir.path).availableBytes >= size, "storage")
         val candidate = files.packages.getPackageArchiveInfo(base.path, files.signingFlags)
             ?: throw UpdateError("verification")
         verifyUpdate(candidate.packageName == files.packageName && candidate.code() == build)
         verifyUpdate(candidate.versionName == version)
         val signers = installed.signers()
-        verifyUpdate(signers.isNotEmpty() && candidate.signers() == signers)
+        verifyUpdate(signers.isNotEmpty() && candidate.signers() == signers, "installConflict")
         if (Build.VERSION.SDK_INT >= 26 && !files.packages.canRequestPackageInstalls()) {
-            verifyUpdate(allowSettings, "cancelled")
+            verifyUpdate(allowSettings, "installPermission")
             activity.runOnUiThread { requestPermission() }
             return
         }
@@ -156,7 +162,7 @@ internal class NovaPackageInstaller(
             installer.openSession(id).use { session ->
                 val buffer = ByteArray(128 * 1024)
                 parts.forEachIndexed { index, (name, expected) ->
-                    val file = if (index == 0) base else files.apk(expected)
+                    val file = if (index == 0) base else staging.apk(expected)
                     val entry = if (index == 0) "base.apk" else "split_$index.apk"
                     session.openWrite(entry, 0, expected.size).use { output ->
                         file.streamArtifact(buffer, expected, output = output) { verifyUpdate(!disposed, "cancelled") }
@@ -164,7 +170,8 @@ internal class NovaPackageInstaller(
                     }
                     if (index > 0) verifySplit(file, name, build)
                 }
-                verifyUpdate(!disposed && !files.playDistribution(), "install")
+                verifyUpdate(!disposed, "cancelled")
+                verifyUpdate(!files.playDistribution(), "installBlocked")
                 // The installer fills in EXTRA_STATUS and EXTRA_INTENT; immutable senders drop both.
                 val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 val callback = PendingIntent.getBroadcast(context, id, Intent(context, NovaInstallReceiver::class.java), flags)
@@ -211,7 +218,8 @@ internal class NovaPackageInstaller(
     fun finish(error: String?) {
         if (NovaInstallReceiver.pending !== this) return
         NovaInstallReceiver.pending = null
-        context.storeResult(error)
+        // The live method channel consumes this result; only a cold receiver must persist it.
+        context.storeResult(null)
         done(error)
     }
 
