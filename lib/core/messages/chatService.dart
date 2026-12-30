@@ -812,6 +812,7 @@ class ChatService {
   Future<List<ChatMessage>> cachedMessages(
     String convId, {
     bool hydrateSenders = false,
+    void Function()? onEmpty,
   }) async {
     final me = uid;
     if (me == null) return const [];
@@ -839,6 +840,7 @@ class ChatService {
       if (me != uid) return const [];
       final known = rows.map((r) => r.id).toSet();
       rows.addAll(restored.where((r) => known.add(r.id)));
+      if (raw != null && raw.isEmpty && rows.isEmpty) onEmpty?.call();
     } on HiveError {
       Logs.messages.log('Restored history unavailable');
     } on Exception catch (error) {

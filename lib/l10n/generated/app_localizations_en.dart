@@ -9828,8 +9828,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String msgEmptyChatGreeting(String name) {
-    return 'No messages yet.\nSay hi to $name! 👋';
+    return 'Say hi to $name by tapping the sticker below.';
   }
+
+  @override
+  String get msgEmptyChatHint => 'Tap the sticker below to say hi.';
+
+  @override
+  String msgSendGreeting(String name) {
+    return 'Send $name sticker';
+  }
+
+  @override
+  String get msgBunnyWave => 'Waving Bunny';
+
+  @override
+  String get msgBunnyJump => 'Jumping Bunny';
+
+  @override
+  String get msgBunnyWink => 'Winking Bunny';
+
+  @override
+  String get msgBunnyPeek => 'Peek-a-boo Bunny';
 
   @override
   String get msgGifDisabled => 'GIF search is not available in this build';

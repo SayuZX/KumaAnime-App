@@ -412,7 +412,7 @@ tasks.matching { it.name.startsWith("merge") && it.name.contains("Assets") }.con
             delete fileTree(
                 dir: assetsDir,
                 includes: ["**/keys.json", "**/*.kuma", "**/owner.jpg", "**/.kuma/**", "**/assets/config/**", "**/assets/img/**"],
-                excludes: ["**/assets/img/profile_decorations/**"]
+                excludes: ["**/assets/img/profile_decorations/**", "**/assets/img/greetings/*.webp"]
             )
         }
         def dbg = file("${buildDir}/intermediates/flutter/debug/flutter_assets")

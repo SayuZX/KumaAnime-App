@@ -370,6 +370,9 @@ void main() {
 
       await tap(find.text(loc.msgTabStickers));
       expect(find.text(loc.msgStickerPackEmpty), findsOneWidget);
+      await tap(find.bySemanticsLabel('Kirim stiker Kelinci melambai'));
+      expect(picked.single, (MessageType.sticker, 'nova:greeting/waving'));
+      picked.clear();
       await tap(find.text(loc.msgStickerPackImport));
       final input = find.byType(TextField);
       await tester.enterText(

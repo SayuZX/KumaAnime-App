@@ -175,6 +175,12 @@ flutter:
 
   assets:
     - assets/nova_world/
+    - assets/img/greetings/
+    - assets/stickers/bunny/compact/v1/
+    - assets/stickers/bunny/v1/Bunny-01-Dadah.png
+    - assets/stickers/bunny/v1/Bunny-02-Lompat.png
+    - assets/stickers/bunny/v1/Bunny-03-Kedip.png
+    - assets/stickers/bunny/v1/Bunny-04-Cilukba.png
     - assets/img/profile_decorations/kuma_wraith_frame_v1.webp
     - assets/decorations/manifest.json
     - assets/decorations/banners/

@@ -9742,8 +9742,28 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String msgEmptyChatGreeting(String name) {
-    return 'Belum ada pesan.\nSapa $name! 👋';
+    return 'Ketuk stiker di bawah untuk menyapa $name.';
   }
+
+  @override
+  String get msgEmptyChatHint => 'Ketuk stiker di bawah untuk menyapa.';
+
+  @override
+  String msgSendGreeting(String name) {
+    return 'Kirim stiker $name';
+  }
+
+  @override
+  String get msgBunnyWave => 'Kelinci melambai';
+
+  @override
+  String get msgBunnyJump => 'Kelinci melompat';
+
+  @override
+  String get msgBunnyWink => 'Kelinci mengedipkan mata';
+
+  @override
+  String get msgBunnyPeek => 'Kelinci cilukba';
 
   @override
   String get msgGifDisabled => 'Pencarian GIF tidak tersedia di build ini';

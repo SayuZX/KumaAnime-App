@@ -5,6 +5,7 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/chatTimeline.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/features/nchat/stickers/services/sticker_registry.dart';
 
 import '../settings/appearance/appearance_config.dart';
 import '../settings/configuration/schema.dart';
@@ -93,6 +94,8 @@ Data chatProjection(ChatMessage row) {
   for (final field in const ['mediaUrl', 'senderAvatar', 'thumbnailUrl']) {
     final value = data[field];
     if (value is String) {
+      if (field == 'mediaUrl' && row.type == MessageType.sticker &&
+          StickerRegistry.registered(value)) continue;
       final uri = Uri.tryParse(value);
       if (uri == null ||
           uri.userInfo.isNotEmpty ||

@@ -45,17 +45,17 @@ class NChatMessageAnimation extends StatelessWidget {
           return ClipRect(
             child: Align(heightFactor: alpha, child: fading),
           );
-        if (mine)
-          return Transform.scale(
-            scale: 1 - (1 - progress) * .08 * intensity,
-            alignment: AlignmentDirectional.bottomEnd.resolve(
-              Directionality.of(context),
-            ),
-            child: fading,
-          );
         return Transform.translate(
           offset: Offset(0, (1 - progress) * AppSpacing.sm * intensity),
-          child: fading,
+          child: mine
+              ? Transform.scale(
+                  scale: 1 - (1 - progress) * .08 * intensity,
+                  alignment: AlignmentDirectional.bottomEnd.resolve(
+                    Directionality.of(context),
+                  ),
+                  child: fading,
+                )
+              : fading,
         );
       },
     );

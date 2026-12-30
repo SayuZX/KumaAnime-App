@@ -431,6 +431,7 @@ void main() {
         NChatDelivery.sent: 'Sent',
         NChatDelivery.delivered: 'Delivered',
         NChatDelivery.read: 'Read',
+        NChatDelivery.failed: 'Failed to send message',
       }.entries) {
         await tester.pumpWidget(message(stage.key));
         expect(find.bySemanticsLabel(RegExp(stage.value)), findsOneWidget);
