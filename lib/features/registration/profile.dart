@@ -1,5 +1,4 @@
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
-import 'package:image_picker/image_picker.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
@@ -9,7 +8,7 @@ import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/content/tracking/tracking.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
-import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
+import 'package:kumaanime/features/profile/nova_default_avatar.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/auth/widgets/usernameField.dart';
 import 'package:kumaanime/ui/pages/settingPages/profileImage.dart';
@@ -169,7 +168,7 @@ class _RegistrationIdentityState extends State<RegistrationIdentity> {
                 padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: Row(
                   children: [
-                    FluentAvatar(avatar: '', name: name.text.trim(), size: 44),
+                    const NovaDefaultAvatar(size: AppSpacing.buttonLarge),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
@@ -221,21 +220,6 @@ class NChatAvatarPicker extends StatelessWidget {
   });
   final String name, avatar, decoration;
   final VoidCallback? onPick, onRemove;
-
-  static Future<ProfileImage?> pick(BuildContext context) async {
-    if (!await NChatPermissionSheet.choosePhotos(context) || !context.mounted)
-      return null;
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      requestFullMetadata: false,
-    );
-    if (file == null || !context.mounted) return null;
-    return Navigator.of(context).push<ProfileImage>(
-      MaterialPageRoute(
-        builder: (_) => ProfileCropPage(file: file, banner: false),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +285,7 @@ class ProfileRegistration {
   int get cooldownDays => SocialService.instance.usernameCooldownDaysLeft;
   String get decoration => DecorationController.instance.selectedId;
   Future<ProfileImage?> pick(BuildContext context) =>
-      NChatAvatarPicker.pick(context);
+      ProfileImage.pick(context, banner: false);
 
   Future<void> commit(
     UserProfile original,

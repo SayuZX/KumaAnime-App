@@ -16,6 +16,7 @@ import 'package:kumaanime/features/avatar_decoration/services/decoration_service
 import 'package:kumaanime/features/cosmetics/controllers/decoration_controller.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_avatar_decoration.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_art.dart';
+import 'package:kumaanime/features/cosmetics/animation/cosmetic_frame.dart';
 import 'package:kumaanime/features/cosmetics/services/cosmetic_cdn_service.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
 import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
@@ -350,13 +351,13 @@ void main() {
       await _waitForMotion(tester);
       final motion = find.descendant(
         of: find.byType(CosmeticArt),
-        matching: find.byType(RawImage),
+        matching: find.byType(CosmeticFrame),
       );
       // Both V3.1 clips open with a transparent frame. Wait for the native
       // decoder to deliver the next image before inspecting painted pixels.
-      final first = tester.widget<RawImage>(motion).image;
+      final first = tester.widget<CosmeticFrame>(motion).image;
       await tester.pump(const Duration(seconds: 1));
-      for (var i = 0; i < 30 && tester.widget<RawImage>(motion).image == first; i++) {
+      for (var i = 0; i < 30 && tester.widget<CosmeticFrame>(motion).image == first; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );

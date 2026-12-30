@@ -15,11 +15,13 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_art.dart';
+import 'package:kumaanime/features/cosmetics/animation/cosmetic_frame.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/cosmetics/services/cosmetic_cdn_service.dart';
 import 'package:kumaanime/features/cosmetics/models/cosmetic_item.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
+import 'package:kumaanime/features/profile/nova_default_avatar.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
@@ -27,6 +29,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import 'fixtures/profile_effect_catalog.dart';
+
+Finder get _decorationImage => find.byWidgetPredicate(
+  (w) => w is Image && w.image is AssetImage &&
+      (w.image as AssetImage).assetName.startsWith('assets/decorations/'),
+);
 
 class _Account extends DecorationService {
   final projections = StreamController<DecorationSnapshot>.broadcast();
@@ -310,7 +317,7 @@ void main() {
           ),
         );
         final face = tester.getRect(find.byType(ClipOval));
-        final overlay = tester.getRect(find.byType(Image));
+        final overlay = tester.getRect(_decorationImage);
         expect(face.width, closeTo(size * 5 / 6, .001));
         expect(
           overlay,
@@ -335,7 +342,7 @@ void main() {
         ),
       );
       expect(tester.getSize(find.byType(ClipOval)).width, 48);
-      expect(find.text('N'), findsOneWidget);
+      expect(find.byType(NovaDefaultAvatar), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -466,7 +473,8 @@ void main() {
 
       api.publish('cat');
       await settle();
-      expect(find.byType(Image), findsNWidgets(3));
+      expect(_decorationImage, findsNWidgets(3));
+      expect(find.byType(NovaDefaultAvatar), findsNWidgets(3));
       expect(api.watches, 2);
       api.publish('headset');
       await settle();
@@ -514,7 +522,8 @@ void main() {
         const DecorationPreferences(enabled: false),
       );
       await settle();
-      expect(find.byType(Image), findsNothing);
+      expect(_decorationImage, findsNothing);
+      expect(find.byType(NovaDefaultAvatar), findsNWidgets(3));
       await tester.pumpWidget(const SizedBox());
       expect(find.byType(CosmeticArt), findsNothing);
     },
@@ -653,7 +662,8 @@ void main() {
     expect(controller.selectedEffectId, 'none');
     expect(controller.selectedNameplateId, 'nameplate_cloud');
     expect(tester.getSize(find.byType(ClipOval)).width, 48);
-    expect(find.byType(Image), findsNothing);
+    expect(find.byType(NovaDefaultAvatar), findsOneWidget);
+    expect(tester.widget<Image>(find.byType(Image)).image, isA<AssetImage>());
     expect(find.byType(CosmeticArt), findsNothing);
     expect(tester.binding.transientCallbackCount, 0);
     await tester.pumpWidget(const SizedBox());
@@ -789,13 +799,16 @@ void main() {
           ),
           reduce: reduced,
         );
+        final motion = find.byType(
+          slot == DecorationSlot.effect ? CosmeticFrame : RawImage,
+        );
         Future<void> start() async {
           for (var i = 0; i < 12; i++) {
             await tester.pump();
             await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 12)),
             );
-            if (find.byType(RawImage).evaluate().isNotEmpty &&
+            if (motion.evaluate().isNotEmpty &&
                 tester.binding.transientCallbackCount > 0)
               break;
           }
@@ -812,7 +825,7 @@ void main() {
           );
         }
         if (slot == DecorationSlot.effect) {
-          final frame = tester.getRect(find.byType(RawImage));
+          final frame = tester.getRect(motion);
           final viewport = tester.getRect(find.byKey(key));
           expect(
             (frame.topCenter - viewport.topCenter).distance,
@@ -828,7 +841,7 @@ void main() {
         expect(tester.binding.transientCallbackCount, 0);
         await tester.pumpWidget(page(1));
         await tester.pumpAndSettle();
-        expect(find.byType(RawImage), findsNothing);
+        expect(motion, findsNothing);
         await tester.pumpWidget(page(2));
         await start();
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);

@@ -109,7 +109,7 @@ class _WraithAvatarDecorationState extends State<WraithAvatarDecoration>
         dimension: widget.size,
         child: Stack(
           fit: StackFit.expand,
-          clipBehavior: Clip.hardEdge,
+          clipBehavior: Clip.none,
           children: [
             RepaintBoundary(child: widget.child),
             IgnorePointer(
@@ -174,7 +174,7 @@ class _WraithAvatarDecorationState extends State<WraithAvatarDecoration>
     return SizedBox.square(
       dimension: widget.size,
       child: Stack(
-        clipBehavior: Clip.hardEdge,
+        clipBehavior: Clip.none,
         children: [
           Positioned.fill(child: RepaintBoundary(child: widget.child)),
           Positioned(
@@ -254,8 +254,6 @@ class _WraithAvatarDecorationState extends State<WraithAvatarDecoration>
                       fit: StackFit.expand,
                       clipBehavior: Clip.none,
                       children: [
-                        // Dark sockets cover the tiny space revealed by a nod.
-                        const CustomPaint(painter: _SkullSocketPainter()),
                         frame!,
                         Opacity(
                           opacity: 0.20 + pulse * 0.65,
@@ -346,23 +344,6 @@ class _ArtClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_ArtClipper oldClipper) => oldClipper.region != region;
-}
-
-class _SkullSocketPainter extends CustomPainter {
-  const _SkullSocketPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 1254, size.height / 1254);
-    final paint = Paint()..color = const Color(0xFF171820);
-    canvas.drawPath(_largeSkullPath, paint);
-    canvas.drawPath(_smallSkullPath, paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_SkullSocketPainter oldDelegate) => false;
 }
 
 void _glow(Canvas canvas, Offset center, double radius, double strength) {

@@ -196,6 +196,8 @@ class _NChatForwardPreviewPageState extends State<NChatForwardPreviewPage> {
                         FluentAvatar(
                           name: target.name,
                           avatar: target.avatar,
+                          userId: target.peerUid.isEmpty ? null : target.peerUid,
+                          inChat: true,
                           size: AppSpacing.xxxl,
                         ),
                         const SizedBox(width: AppSpacing.sm),

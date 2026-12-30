@@ -140,6 +140,8 @@ class _ForwardProgressState extends State<ForwardProgress> {
                           leading: FluentAvatar(
                             name: target.name,
                             avatar: target.avatar,
+                            userId: target.peerUid.isEmpty ? null : target.peerUid,
+                            inChat: true,
                             size: AppSpacing.buttonHeight,
                           ),
                           title: Text(

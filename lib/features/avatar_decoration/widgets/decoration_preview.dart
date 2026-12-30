@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:kumaanime/core/social/socialService.dart';
-import 'package:kumaanime/core/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../cosmetics/widgets/nova_avatar_decoration.dart';
@@ -26,12 +25,7 @@ class DecorationPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
     final id = Localizations.localeOf(context).languageCode == 'id';
-    final panel = BoxDecoration(
-      color: colors.layer,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-    );
     return Semantics(
       image: true,
       label: id
@@ -66,16 +60,12 @@ class DecorationPreview extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    width: side,
-                    height: side,
-                    decoration: panel,
-                    alignment: Alignment.center,
-                    child: sample(side * .68),
+                  SizedBox.square(
+                    dimension: side,
+                    child: Center(child: sample(side * .68)),
                   ),
-                  Container(
+                  SizedBox(
                     width: width * .20,
-                    decoration: panel,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [

@@ -10,10 +10,6 @@ out vec4 fragColor;
 void main() {
     vec2 uv = FlutterFragCoord().xy / extent;
     vec4 ink = texture(source, uv);
-    if (ink.a == 0.0) {
-        fragColor = ink;
-        return;
-    }
     if (avatar > 0.0) {
         // The inner 240/288 is the photo. Remove low-opacity colour veils
         // inside the lens, not the rim, sparks or opaque foreground shapes.
@@ -24,9 +20,17 @@ void main() {
     }
     vec4 left = texture(source, vec2(0.005, uv.y));
     vec4 right = texture(source, vec2(0.995, uv.y));
+    if (avatar == 0.0) {
+        // Corner ornaments often touch BOTH edges. The less opaque of two
+        // samples per side is the backdrop, not the ornament (e.g. ACE).
+        vec4 insetLeft = texture(source, vec2(0.108, uv.y));
+        vec4 insetRight = texture(source, vec2(0.892, uv.y));
+        if (insetLeft.a < left.a) left = insetLeft;
+        if (insetRight.a < right.a) right = insetRight;
+    }
     vec4 ground = (left + right) * 0.5;
-    float agreement = 1.0 - smoothstep(0.04, 0.22, distance(left, right));
-    float match = 1.0 - smoothstep(0.045, 0.22, distance(ink, ground));
+    float agreement = 1.0 - smoothstep(0.05, 0.25, distance(left, right));
+    float match = 1.0 - smoothstep(0.07, 0.22, distance(ink, ground));
     float backdrop = agreement * match * smoothstep(0.0, 0.025, ground.a);
     fragColor = ink * (1.0 - backdrop);
 }

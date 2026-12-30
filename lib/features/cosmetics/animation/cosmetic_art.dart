@@ -10,6 +10,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../models/cosmetic_item.dart';
 import '../services/cosmetic_cdn_service.dart';
+import 'cosmetic_frame.dart';
 
 /// Paints inside the bounds supplied by the avatar, plate or profile viewport.
 /// A new [playId] requests an entrance; visibility changes never replay one.
@@ -240,7 +241,9 @@ class _CosmeticArtState extends State<CosmeticArt>
   @override
   Widget build(BuildContext context) {
     final slot = widget.item.slot;
-    final fit = slot == DecorationSlot.nameplate ? BoxFit.cover : BoxFit.contain;
+    final fit = slot == DecorationSlot.nameplate
+        ? BoxFit.cover
+        : BoxFit.contain;
     final alignment = slot == DecorationSlot.nameplate
         ? Alignment.centerRight
         : Alignment.center;
@@ -248,6 +251,11 @@ class _CosmeticArtState extends State<CosmeticArt>
     if (widget.showStill || widget.thumbnail) {
       still = Image(
         image: _Thumbnail(widget.item.thumbnail),
+        frameBuilder: switch (slot) {
+          DecorationSlot.avatar => CosmeticFrame.avatarFrame,
+          DecorationSlot.effect => CosmeticFrame.effectFrame,
+          DecorationSlot.nameplate => null,
+        },
         fit: fit,
         alignment: alignment,
         excludeFromSemantics: true,
@@ -266,12 +274,17 @@ class _CosmeticArtState extends State<CosmeticArt>
     if (frame != null) {
       Widget motion = ValueListenableBuilder<ui.Image>(
         valueListenable: frame,
-        builder: (_, image, _) => RawImage(
-          image: image,
-          alignment: alignment,
-          fit: fit,
-          filterQuality: FilterQuality.low,
-        ),
+        builder: (_, image, _) => slot == DecorationSlot.nameplate
+            ? RawImage(
+                image: image,
+                alignment: alignment,
+                fit: fit,
+                filterQuality: FilterQuality.low,
+              )
+            : CosmeticFrame(
+                image: image,
+                avatar: slot == DecorationSlot.avatar,
+              ),
       );
       if (widget.parallax != null) {
         motion = ValueListenableBuilder<Offset>(
@@ -283,6 +296,7 @@ class _CosmeticArtState extends State<CosmeticArt>
       }
       art = Stack(
         fit: StackFit.expand,
+        clipBehavior: Clip.none,
         children: [
           if (still != null)
             FadeTransition(opacity: _stillOpacity, child: still),
