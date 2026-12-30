@@ -1,15 +1,17 @@
 'use strict';
 
-const {createPrivateKey, createPublicKey} = require('node:crypto');
+const {createPrivateKey, createPublicKey, randomUUID} = require('node:crypto');
 const {Resolver} = require('node:dns/promises');
 const {readFileSync} = require('node:fs');
 const {isIPv4} = require('node:net');
 const {join} = require('node:path');
 const {registrationEmail} = require('./registration-email.cjs');
+const {transactionalEmail} = require('./transactional-email.cjs');
 
 const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/i;
 const localPart = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$/i;
 const selector = 'nova1';
+const senderDomain = /^(?:[a-z0-9-]+\.)*axiomcreative\.xyz$/i;
 
 function mailbox(value) {
   if (typeof value !== 'string' || value.length > 254 || /[\s\x00-\x1f\x7f]/.test(value)) return false;
@@ -35,12 +37,15 @@ function senderRecords({host, address, privateKey}) {
 
 async function senderReady(dns, records) {
   const {host, address, spf, dkimHost, dkim} = records;
-  const [forward, reverse, policy, keys] = await Promise.all([
+  const [forward, reverse, policy, keys, reports] = await Promise.all([
     dns.resolve4(host), dns.reverse(address), dns.resolveTxt(host), dns.resolveTxt(dkimHost),
+    dns.resolveTxt(`_dmarc.${host}`),
   ]);
+  const dmarc = reports.map(parts => parts.join('')).filter(text => /^v=DMARC1\s*;/i.test(text));
   const policies = policy.map(parts => parts.join('')).filter(text => /^v=spf1\b/i.test(text));
   return forward.includes(address) && reverse.some(name => name.toLowerCase().replace(/\.$/, '') === host) &&
-    policies.length === 1 && policies[0] === spf && keys.some(parts => parts.join('') === dkim);
+    policies.length === 1 && policies[0] === spf && keys.some(parts => parts.join('') === dkim) &&
+    dmarc.length === 1 && /;\s*p=(?:none|quarantine|reject)\s*(?:;|$)/i.test(dmarc[0]);
 }
 
 async function destinations(dns, recipientDomain, ownAddress) {
@@ -65,6 +70,42 @@ async function destinations(dns, recipientDomain, ownAddress) {
   return hosts.flat();
 }
 
+function mailer(probe, deliver) {
+  let pending, validUntil = 0, available = false, inFlight = 0;
+  function verify() {
+    if (Date.now() < validUntil) return Promise.resolve(available);
+    return pending ??= probe().catch(() => false).then(ok => {
+      available = ok;
+      validUntil = Date.now() + (ok ? 900_000 : 60_000);
+      pending = null;
+      return ok;
+    });
+  }
+  async function sendMessage(email, message, id = randomUUID()) {
+    if (!mailbox(email) || inFlight >= 4) throw new Error('delivery_unavailable');
+    inFlight++;
+    try {
+      await deliver(email, message, id, AbortSignal.timeout(9000));
+    } finally {
+      inFlight--;
+    }
+  }
+  async function send(email, code, locale, id, token) {
+    await sendMessage(email, registrationEmail(code, locale, token), id);
+  }
+  return {verify, send, sendMessage};
+}
+
+function envelope(email, from, id) {
+  return {from: {name: 'Nova', address: from}, to: {address: email},
+    envelope: {from, to: [email]}, messageId: `<${id}@${from.split('@')[1]}>`};
+}
+
+const limits = {
+  connectionTimeout: 2600, greetingTimeout: 2300, socketTimeout: 4000,
+  disableFileAccess: true, disableUrlAccess: true, maxRecipients: 1, logger: false, debug: false,
+};
+
 function directMailer(config, {dns = new Resolver({timeout: 1200, tries: 1}), connect = require('nodemailer').createTransport} = {}) {
   const records = senderRecords(config);
   const {host, address, privateKey} = config;
@@ -74,8 +115,7 @@ function directMailer(config, {dns = new Resolver({timeout: 1200, tries: 1}), co
       host: ip, port: 25, name: host, secure: false, requireTLS: true,
       tls: {servername: mx, minVersion: 'TLSv1.2', rejectUnauthorized: true},
       dkim: {domainName: host, keySelector: selector, privateKey},
-      connectionTimeout: 2600, greetingTimeout: 2300, socketTimeout: 4000,
-      disableFileAccess: true, disableUrlAccess: true, maxRecipients: 1, logger: false, debug: false,
+      ...limits,
     });
   }
   async function probe() {
@@ -88,61 +128,105 @@ function directMailer(config, {dns = new Resolver({timeout: 1200, tries: 1}), co
     });
     return Promise.any(probes);
   }
-  let pending, validUntil = 0, available = false;
-  function verify() {
-    if (Date.now() < validUntil) return Promise.resolve(available);
-    return pending ??= probe().catch(() => false).then(ok => {
-      available = ok;
-      validUntil = Date.now() + (ok ? 900_000 : 60_000);
-      pending = null;
-      return ok;
+  return mailer(probe, async (email, content, id, signal) => {
+    const targets = await destinations(dns, email.split('@')[1], address);
+    const message = {...envelope(email, from, id), ...content, signal};
+    for (const target of targets.slice(0, 3)) {
+      if (signal.aborted) break;
+      try {
+        const result = await transport(target).sendMail(message);
+        if (result.accepted.length === 1 && !result.rejected.length) return;
+        break;
+      } catch (error) {
+        // Never replay a possibly accepted DATA transaction on a backup MX.
+        if (error.command !== 'CONN') break;
+      }
+    }
+    throw new Error('delivery_unavailable');
+  });
+}
+
+function relayMailer(env, provider) {
+  const from = env.NOVA_REGISTRATION_FROM;
+  if (!mailbox(from) || !senderDomain.test(from.split('@')[1])) throw new Error('invalid_sender');
+  if (provider === 'smtp') {
+    const host = env.NOVA_SMTP_HOST;
+    const port = Number(env.NOVA_SMTP_PORT ?? 465);
+    const user = env.NOVA_SMTP_USER;
+    const pass = env.NOVA_SMTP_PASSWORD;
+    if (!host || !domain.test(host) || ![465, 587].includes(port) || !user || !pass) throw new Error('invalid_smtp');
+    const transport = require('nodemailer').createTransport({
+      ...limits, host, port, secure: port === 465, requireTLS: true, auth: {user, pass},
+      tls: {servername: host, minVersion: 'TLSv1.2', rejectUnauthorized: true},
+    });
+    return mailer(async () => transport.verify(), async (email, content, id, signal) => {
+      const result = await transport.sendMail({...envelope(email, from, id), ...content, signal});
+      if (result.accepted.length !== 1 || result.rejected.length) throw new Error('delivery_unavailable');
     });
   }
-  let inFlight = 0;
-  async function send(email, code, locale, id) {
-    if (!mailbox(email) || inFlight >= 4) throw new Error('delivery_unavailable');
-    inFlight++;
-    const signal = AbortSignal.timeout(9000);
-    try {
-      const targets = await destinations(dns, email.split('@')[1], address);
-      const message = {
-        from: {name: 'Nova', address: from}, to: {address: email},
-        envelope: {from, to: [email]}, messageId: `<${id}@${host}>`, ...registrationEmail(code, locale), signal,
-      };
-      for (const target of targets.slice(0, 3)) {
-        if (signal.aborted) break;
-        try {
-          const result = await transport(target).sendMail(message);
-          if (result.accepted.length === 1 && !result.rejected.length) return;
-          break;
-        } catch (error) {
-          // Never replay a possibly accepted DATA transaction on a backup MX.
-          if (error.command !== 'CONN') break;
-        }
-      }
-      throw new Error('delivery_unavailable');
-    } finally {
-      inFlight--;
+  const key = env.NOVA_REGISTRATION_MAIL_KEY;
+  if (provider !== 'resend' || !key || /\s/.test(key)) throw new Error('invalid_mail_configuration');
+  async function probe() {
+    const signal = AbortSignal.timeout(4000);
+    const sender = from.split('@')[1].toLowerCase();
+    const url = new URL('https://api.resend.com/domains?limit=100');
+    for (;;) {
+      const response = await fetch(url, {redirect: 'error', headers: {Authorization: `Bearer ${key}`}, signal});
+      const payload = await response.json();
+      // Resend authenticates sending-only keys but forbids domain listing. It checks their sender permission on POST.
+      if (!response.ok) return response.status === 401 && payload.name === 'restricted_api_key';
+      const domain = payload.data.find(item => item.name === sender);
+      if (domain) return domain.status === 'verified' && domain.capabilities?.sending !== 'disabled' && !domain.click_tracking;
+      if (!payload.has_more || !payload.data.length) return false;
+      url.searchParams.set('after', payload.data.at(-1).id);
     }
   }
-  return {verify, send};
+  return mailer(probe, async (email, {subject, text, html}, id, signal) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST', redirect: 'error', signal,
+      headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': id},
+      body: JSON.stringify({from: `Nova <${from}>`, to: [email], subject, text, html}),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error('delivery_unavailable');
+  });
 }
 
 let installed;
 function registrationConfig() {
-  const env = process.env;
-  if (env.NOVA_REGISTRATION_DIRECT !== '1') return {secret: env.NOVA_REGISTRATION_SECRET, mailer: null};
   if (installed) return installed;
+  const env = process.env;
+  const provider = env.NOVA_MAIL_PROVIDER ?? (env.NOVA_REGISTRATION_DIRECT === '1' ? 'direct' :
+    env.NOVA_SMTP_HOST ? 'smtp' : env.NOVA_REGISTRATION_MAIL_KEY ? 'resend' : null);
+  const secret = env.NOVA_REGISTRATION_SECRET;
+  if (!provider) return {secret, mailer: null};
   try {
-    const config = JSON.parse(readFileSync(join(env.CREDENTIALS_DIRECTORY, 'registration.json'), 'utf8'));
-    if (typeof config.secret !== 'string' || Buffer.byteLength(config.secret) < 32) throw new Error('invalid_secret');
-    installed = {secret: config.secret, mailer: directMailer(config)};
+    if (provider === 'direct') {
+      const config = JSON.parse(readFileSync(join(env.CREDENTIALS_DIRECTORY, 'registration.json'), 'utf8'));
+      if (typeof config.secret !== 'string' || Buffer.byteLength(config.secret) < 32) throw new Error('invalid_secret');
+      if (!senderDomain.test(config.host)) throw new Error('invalid_sender');
+      installed = {secret: config.secret, mailer: directMailer(config)};
+    } else {
+      installed = {secret, mailer: relayMailer(env, provider)};
+    }
   } catch {
     // JSON error messages may quote credentials. Other gateway routes must stay usable.
     console.error('registration_configuration_unavailable');
-    installed = {secret: null, mailer: null};
+    installed = {secret, mailer: null};
   }
   return installed;
 }
 
-module.exports = {mailbox, directMailer, registrationConfig, senderRecords};
+async function notifyAccount(email, kind, locale = 'en') {
+  try {
+    const {mailer} = registrationConfig();
+    if (!mailbox(email) || !await mailer?.verify()) return false;
+    await mailer.sendMessage(email, transactionalEmail(kind, locale));
+    return true;
+  } catch {
+    console.error('nova_account_notification_unavailable');
+    return false;
+  }
+}
+
+module.exports = {mailbox, directMailer, registrationConfig, senderRecords, notifyAccount};

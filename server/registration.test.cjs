@@ -28,7 +28,8 @@ function setup(t, {deliver, other, auth} = {}) {
   let time = Date.now();
   const mail = [];
   const account = {uid: 'owner', email, emailVerified: false};
-  const options = {db, secret, now: () => time, deliver: deliver ?? (async (to, code) => mail.push({to, code})),
+  const options = {db, secret, config: {mailer: null}, now: () => time,
+    deliver: deliver ?? (async (to, code, locale, id, token) => mail.push({to, code, locale, token})),
     auth: auth ?? {
       getUserByEmail: async () => other ?? providerMissing(),
       getUser: async uid => ({...account, uid}),
@@ -49,6 +50,7 @@ test('server proof is private, single use and survives an anonymous link, restar
   const rows = (await db.collection('registration_challenges').get()).docs;
   for (const doc of rows) {
     assert.doesNotMatch(JSON.stringify(doc.data()), /@example|"code"|"email"/);
+    assert.ok(!JSON.stringify(doc.data()).includes(mail[0].token));
     await assert.rejects(readData(db, guest('owner'), {path: doc.ref.path}), {code: 'permission-denied'});
   }
   await assert.rejects(run('confirm', {}, member('owner', email)), {message: 'verification_required'});
@@ -56,6 +58,7 @@ test('server proof is private, single use and survives an anonymous link, restar
   await assert.rejects(run('verify', {code, owner: 'owner'}, guest('other')), {message: 'account_changed'});
   const both = await Promise.allSettled([run('verify', {code}), run('verify', {code})]);
   assert.equal(both.filter(r => r.status === 'fulfilled').length, 1);
+  await assert.rejects(clientLink(options, mail[0].token), {message: 'expired'});
   assert.equal((await run('proven')).verified, true);
   assert.equal((await run('proven', {email: 'different@example.test'})).verified, false);
   assert.equal((await run('proven', {}, guest('other'))).verified, false);
@@ -78,6 +81,45 @@ test('server proof is private, single use and survives an anonymous link, restar
   assert.deepEqual(await run('confirm', {}, member('owner', email)), {confirmed: true});
 });
 
+function clientLink(options, token) {
+  return createRegistration(options).verifyLink(token);
+}
+
+test('link and OTP share one challenge through resend, changed email, expiry and competing verification', async t => {
+  const auth = {getUserByEmail: async () => providerMissing(), getUser: async uid => ({uid})};
+  const {run, options, client, mail, advance} = setup(t, {auth});
+  await run('send');
+  advance(60_000);
+  const other = 'alternate@example.test';
+  await run('send', {email: other});
+  await assert.rejects(client.verifyLink(mail[0].token), {message: 'expired'});
+  await assert.rejects(run('verify', {code: mail[0].code}), {message: 'expired'});
+  advance(5 * 60_000);
+  await assert.rejects(client.verifyLink(mail[1].token), {message: 'expired'});
+  await run('send');
+  const {token, code} = mail[2];
+  const results = await Promise.allSettled([clientLink(options, token), run('verify', {code})]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  await assert.rejects(client.verifyLink(token), {message: 'expired'});
+  await assert.rejects(run('verify', {code}), {message: 'expired'});
+  assert.deepEqual(await run('proven'), {verified: true});
+  assert.deepEqual(await run('proven', {}, guest('elsewhere')), {verified: false});
+  assert.deepEqual(await run('proven', {email: other}), {verified: false});
+});
+
+test('verification link rejects a conflicting, reassigned, disabled or missing identity and consumes both credentials', async t => {
+  for (const user of [{uid: 'other', email}, {uid: 'owner', email: 'changed@example.test'},
+    {uid: 'owner', email, disabled: true}, null]) {
+    const auth = {getUserByEmail: async () => user?.email === email ? user : providerMissing(),
+      getUser: async () => user ?? providerMissing()};
+    const {run, client, mail} = setup(t, {auth});
+    await run('send');
+    await assert.rejects(client.verifyLink(mail[0].token), {message: user?.uid === 'other' ? 'email_already_in_use' : 'expired'});
+    await assert.rejects(run('verify', {code: mail[0].code}), {message: 'expired'});
+    assert.deepEqual(await run('proven'), {verified: false});
+  }
+});
+
 test('wrong attempts commit, resend honors per-address and per-UID quotas, and expired records are swept', async t => {
   const {advance, run, client, mail, db} = setup(t);
   await run('send');
@@ -89,6 +131,7 @@ test('wrong attempts commit, resend honors per-address and per-UID quotas, and e
     await assert.rejects(run('verify', {code: wrong}), {message: i === 4 ? 'expired' : 'invalid_code'});
   }
   await assert.rejects(run('verify', {code: mail[0].code}), {message: 'expired'});
+  await assert.rejects(client.verifyLink(mail[0].token), {message: 'expired'});
   advance(60_000);
   await run('send');
   advance(300_000);

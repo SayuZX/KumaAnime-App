@@ -12,11 +12,13 @@ const {createRequire} = require('node:module');
 const {SMTPServer} = require('smtp-server');
 const nodemailer = require('nodemailer');
 const {registrationEmail} = require('./registration-email.cjs');
+const {transactionalEmail} = require('./transactional-email.cjs');
 const {directMailer, senderRecords} = require('./registration-mail.cjs');
 const {createRegistration, mountRegistration} = require('./registration.cjs');
 const {openStore} = require('./nova-store.cjs');
 const express = createRequire(resolve(__dirname, '../functions/package.json'))('express');
 const email = 'reader+nova@example.test';
+const verificationToken = randomBytes(32).toString('base64url');
 const guest = {uid: 'guest-1', firebase: {sign_in_provider: 'anonymous'}};
 const input = {action: 'send', email, owner: guest.uid, locale: 'id'};
 const host = 'mail.nova.test';
@@ -47,12 +49,13 @@ function identity(t) {
 }
 
 function resolver(config) {
-  const {spf, dkim, dkimHost} = senderRecords(config);
+  const {spf, dkim, dkimHost, dmarc} = senderRecords(config);
   return {
     resolveMx: async () => [{exchange: mx, priority: 10}],
     resolve4: async name => name === host ? [address] : [publicTarget],
     reverse: async () => [host],
-    resolveTxt: async name => name === dkimHost ? [[dkim.slice(0, 220), dkim.slice(220)]] : [[spf]],
+    resolveTxt: async name => name === dkimHost ? [[dkim.slice(0, 220), dkim.slice(220)]] :
+      name === `_dmarc.${host}` ? [[dmarc]] : [[spf]],
   };
 }
 
@@ -100,10 +103,11 @@ async function listen(t, {disableTLS = false, reject = false} = {}) {
 
 test('plain and HTML parts preserve leading zeros, one-use expiry, help and the Nova identity', () => {
   for (const lang of ['id', 'en']) {
-    const {subject, text, html} = registrationEmail('012307', lang);
+    const {subject, text, html} = registrationEmail('012307', lang, verificationToken);
     assert.doesNotMatch(subject, /012307/);
     for (const part of [text, html]) {
       assert.equal(part.match(/012307/g).length, 1);
+      assert.ok(part.includes(`https://nova.axiomcreative.xyz/verify-email#token=${verificationToken}`));
       assert.match(part, lang === 'id' ? /5 menit.*sekali/ : /5 minutes.*once/);
       assert.ok(part.includes(lang === 'id' ? '/id/#faq' : '/#faq'));
     }
@@ -112,6 +116,29 @@ test('plain and HTML parts preserve leading zeros, one-use expiry, help and the 
     assert.doesNotMatch(html, /<script|<form|<iframe|\?code=/i);
   }
   assert.throws(() => registrationEmail('<b>x</b>', 'id'), /invalid_registration_message/);
+  assert.throws(() => registrationEmail('123456', 'en', '<script>'), /invalid_mail_token/);
+});
+
+test('localized Nova account messages include matching text actions, no tracking query or reset secrets in other notices', () => {
+  for (const locale of ['en', 'id']) {
+    for (const kind of ['welcome', 'passwordChanged', 'newDevice', 'googleConnected', 'googleDisconnected',
+      'emailChanged', 'securityAlert', 'googleRecovery', 'reset']) {
+      const {subject, text, html} = transactionalEmail(kind, locale, verificationToken);
+      assert.ok(subject.length > 0 && !subject.includes(verificationToken));
+      assert.ok(html.includes(`lang="${locale}"`) && html.includes('prefers-color-scheme:dark'));
+      assert.ok(text.includes(locale === 'id' ? 'Tim Nova' : 'The Nova team'));
+      const link = html.match(/<a href="(https:[^"]+)"/)[1];
+      assert.ok(text.includes(link));
+      assert.equal(new URL(link).search, '');
+      if (kind === 'reset') {
+        assert.equal(link, `https://nova.axiomcreative.xyz/reset-password#token=${verificationToken}`);
+        assert.match(text, locale === 'id' ? /15 menit/ : /15 minutes/);
+      } else {
+        assert.ok(!text.includes(verificationToken) && !html.includes(verificationToken));
+        if (kind === 'googleRecovery') assert.equal(link, 'https://accounts.google.com/signin/recovery');
+      }
+    }
+  }
 });
 
 test('direct MX accepts exactly one signed multipart OTP over TLS without account credentials, and verifies it once', async t => {
@@ -148,14 +175,14 @@ test('direct MX skips unsafe destinations, honors null MX and never contacts an 
   const contacts = [];
   const config = {dns, connect: options => { contacts.push(options.host); throw Error('unexpected connection'); }};
   const mailer = directMailer(credentials, config);
-  const check = () => assert.rejects(mailer.send(email, '000009', 'id', randomUUID()));
+  const check = () => assert.rejects(mailer.send(email, '000009', 'id', randomUUID(), verificationToken));
   dns.resolveMx = async () => [{priority: 0, exchange: '.'}];
   await check();
   dns.resolveMx = async () => [{priority: 0, exchange: mx}];
   dns.resolve4 = async () => ['127.0.0.1', '169.254.169.254', '10.0.0.1', '172.16.0.1', '192.168.1.1',
     '100.64.8.1', '224.0.0.1', '0.0.0.0', '::1', address];
   await check();
-  await assert.rejects(mailer.send('a@example.test\r\nBcc:x@example.test', '000009', 'id', randomUUID()));
+  await assert.rejects(mailer.send('a@example.test\r\nBcc:x@example.test', '000009', 'id', randomUUID(), verificationToken));
   assert.deepEqual(contacts, []);
 });
 
@@ -192,7 +219,9 @@ test('direct MX rejects mismatched TLS names and unverified sender DNS without a
   assert.equal(await service.isReady(), false);
   assert.equal(mail.length, 0);
   const credentials = identity(t);
+  const valid = resolver(credentials);
   for (const invalid of [{reverse: async () => ['other.nova.test']}, {resolve4: async () => []},
+    {resolveTxt: async name => name.startsWith('_dmarc.') ? [['v=DMARC1; p=invalid']] : valid.resolveTxt(name)},
     {resolveTxt: async () => [['v=spf1 -all']]}, {resolveTxt: async () => [['v=DKIM1; k=rsa; p=bad']]}]) {
     const contacts = [];
     const mailer = directMailer(credentials, {dns: {...resolver(credentials), ...invalid}, connect: () => contacts.push(mx)});
