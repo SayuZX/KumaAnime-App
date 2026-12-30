@@ -298,6 +298,10 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       uid TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS watch_evidence (
+      doc_id TEXT PRIMARY KEY REFERENCES watch_rewards(doc_id),
+      kind TEXT NOT NULL CHECK (kind IN ('anime', 'movie'))
+    );
   `);
 
   withImmediateTx(() => {
@@ -1030,6 +1034,12 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         const existing = db.prepare("SELECT doc_id FROM watch_rewards WHERE doc_id = ?").get(rewardId);
         if (existing) return { awarded: false, reason: "already_rewarded" };
         db.prepare("INSERT INTO watch_rewards(doc_id, uid, created_at) VALUES(?, ?, ?)").run(rewardId, caller.uid, now);
+        // The historical receipt has no trustworthy genre. Only classify new,
+        // paced completions, never short clips or instantaneous seek-to-end.
+        if ((s.content_kind === "anime" || s.content_kind === "movie" && s.episode_index === 0) && s.total_duration_ms >= 60000 &&
+            now - s.created_at >= Math.max(30000, played / 3)) {
+          db.prepare("INSERT INTO watch_evidence(doc_id, kind) VALUES(?, ?)").run(rewardId, s.content_kind);
+        }
         return { awarded: true, xpAwarded: XP_PER_EPISODE, orbsAwarded: ORBS_PER_EPISODE };
       });
     },

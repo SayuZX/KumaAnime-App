@@ -15,7 +15,7 @@ function projectRewards(source, directory) {
   db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=3000');
   const revision = db.prepare('PRAGMA data_version');
   const lastReward = db.prepare('SELECT max(rowid) AS last FROM watch_rewards');
-  const rows = db.prepare('SELECT rowid, doc_id, uid, created_at FROM watch_rewards ORDER BY rowid');
+  const evidence = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='watch_evidence'");
   const members = db.prepare('SELECT uid, data_json, updated_at FROM entitlements ORDER BY uid');
   // Two commits can share a millisecond; max(updated_at) also misses rollbacks.
   function grantRevision() {
@@ -44,9 +44,13 @@ function projectRewards(source, directory) {
     rmSync(tmp, {force: true});
     const copy = new DatabaseSync(tmp);
     try {
-      copy.exec('PRAGMA journal_mode=MEMORY; BEGIN; CREATE TABLE watch_rewards (doc_id TEXT PRIMARY KEY, uid TEXT NOT NULL, created_at INTEGER NOT NULL)');
-      const insert = copy.prepare('INSERT INTO watch_rewards(rowid,doc_id,uid,created_at) VALUES (?,?,?,?)');
-      for (const row of rows.iterate()) insert.run(row.rowid, row.doc_id, row.uid, row.created_at);
+      const rows = db.prepare(evidence.get() ?
+        `SELECT w.rowid, w.doc_id, w.uid, w.created_at, CASE WHEN e.kind IN ('anime','movie') THEN e.kind END AS kind
+         FROM watch_rewards w LEFT JOIN watch_evidence e ON e.doc_id = w.doc_id ORDER BY w.rowid` :
+        'SELECT rowid, doc_id, uid, created_at, NULL AS kind FROM watch_rewards ORDER BY rowid');
+      copy.exec('PRAGMA journal_mode=MEMORY; BEGIN; CREATE TABLE watch_rewards (doc_id TEXT PRIMARY KEY, uid TEXT NOT NULL, created_at INTEGER NOT NULL, kind TEXT)');
+      const insert = copy.prepare('INSERT INTO watch_rewards(rowid,doc_id,uid,created_at,kind) VALUES (?,?,?,?,?)');
+      for (const row of rows.iterate()) insert.run(row.rowid, row.doc_id, row.uid, row.created_at, row.kind);
       copy.exec('CREATE TABLE memberships(uid TEXT PRIMARY KEY, grant_json TEXT NOT NULL, updated_at INTEGER NOT NULL)');
       const grant = copy.prepare('INSERT INTO memberships VALUES(?,?,?)');
       const period = value => value && ({tierId: value.tierId, tierName: value.tierName,
