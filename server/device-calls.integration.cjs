@@ -166,6 +166,11 @@ async function call(video) {
       limit = setTimeout(() => reject(new Error('RTC handshake timed out; local candidate counts: ' + candidates.join('/'))), 35000);
     }),
   ]).finally(() => clearTimeout(limit));
+  for (const peer of details) {
+    assert.ok(peer.uploaded > 0 && peer.downloaded > 0);
+    if (video) assert.ok(peer.remoteWidth > 0);
+    assert.equal(peer.route, 'speaker');
+  }
   await write(0, {status: 'ended', endedAt: now, endedBy: a});
   assert.equal((await get(1)).status, 'ended');
   await Promise.all(
@@ -214,6 +219,11 @@ run()
     for (const [serial, bridge] of bridges) {
       if (bridge.listening) bridge.close();
       adb(serial, 'reverse', '--remove', 'tcp:38763');
+      const peer = peers.find(p => p.serial === serial);
+      if (peer && adb(serial,'shell','am','get-current-user').trim() === peer.owner &&
+          adb(serial,'shell','pm','list','users').includes(`UserInfo{${peer.owner}:nova-local-qa:`)) {
+        adb(serial, 'shell', 'am', 'force-stop', '--user', peer.owner, 'app.kumaanime');
+      }
     }
     stopLive();
     server.close();

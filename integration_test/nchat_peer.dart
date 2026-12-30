@@ -105,6 +105,7 @@ Future<void> main() async {
           };
           // A shared emulator LAN must not request Remote Config or external STUN.
           await call.init(video: video, iceServers: const []);
+          call.monitor(data['id'] as String);
           if (data['caller']) {
             final offer = await call.createOffer();
             send({'event': 'offer', 'data': offer.toMap()});
@@ -130,7 +131,16 @@ Future<void> main() async {
             RTCIceCandidate(c['candidate'], c['sdpMid'], c['sdpMLineIndex']),
           );
         case 'check':
-          if (engine?.connected != true) throw StateError('not_connected');
+          final call = engine!;
+          if (!call.connected) throw StateError('not_connected');
+          final deadline = DateTime.now().add(const Duration(seconds: 18));
+          while (call.stats.up == 0 || call.stats.down == 0 ||
+              data['video'] == true && call.remoteRenderer.videoWidth == 0) {
+            if (DateTime.now().isAfter(deadline)) throw StateError('no_remote_media');
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+          }
+          final upload = call.stats.up, download = call.stats.down;
+          final width = data['video'] == true ? call.remoteRenderer.videoWidth : 0;
           engine!.setMicMuted(true);
           engine!.setMicMuted(false);
           await engine!.selectOutput('speaker');
@@ -142,6 +152,9 @@ Future<void> main() async {
           }
           send({
             'event': 'checked',
+            'uploaded': upload,
+            'downloaded': download,
+            'remoteWidth': width,
             'route': engine!.route,
             'pip': await CallNative.supportsPip,
           });
