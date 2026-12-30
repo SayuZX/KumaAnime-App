@@ -146,6 +146,8 @@ class _ModuleCard extends StatelessWidget {
                 ),
               ),
             ),
+          if (module.fullApkOnly && status == UpdateStatus.available)
+            Text(l._noPatch, style: type.bodySub),
           if (module.error case final error?)
             Semantics(
               liveRegion: true,
@@ -157,14 +159,17 @@ class _ModuleCard extends StatelessWidget {
               '${l.updateMinimum}: ${module.minAppVersion}',
               style: type.bodySub,
             ),
-          if (active || status == UpdateStatus.paused)
+          if (core && status == UpdateStatus.installing)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: LinearProgressIndicator(
+                value: AppAnimations.disabled(context) ? 1 : null,
+                semanticsLabel: stage,
+              ),
+            )
+          else if (active || status == UpdateStatus.paused)
             _TransferProgress(module),
-          if (package)
-            _PackageSummary(
-              module.downloadSize,
-              module.fullSize,
-              module.patchCount,
-            ),
+          if (package) _PackageSummary(module.downloadSize),
           if (showNotes) ...[
             const SizedBox(height: AppSpacing.md),
             Text(l.updateHighlights, style: type.bodyStrong),
@@ -209,7 +214,7 @@ class _ModuleCard extends StatelessWidget {
                 ),
               AppButton.subtle(
                 expand: true,
-                label: l._downloadFull,
+                label: '${l._downloadFull} · ${l._bytes(module.fullSize)}',
                 onPressed: updates.checking ? null : updates.downloadFullApk,
               ),
             ],
@@ -253,12 +258,9 @@ class _ModuleCard extends StatelessWidget {
         ),
       ];
     }
+    final fullDownload = module.fullApkOnly && !updates.hasPreparedApk;
     final label = switch (status) {
-      UpdateStatus.failed
-          when id == 'core' &&
-              module.error == 'patch' &&
-              module.patchCount == 0 =>
-        l._downloadFull,
+      UpdateStatus.failed when fullDownload => l._downloadFull,
       UpdateStatus.failed => l.dlRetry,
       UpdateStatus.restartRequired => l.usInstall,
       UpdateStatus.available when id == 'core' => l._downloadLabel(module),
@@ -273,7 +275,11 @@ class _ModuleCard extends StatelessWidget {
             ? AppButtonVariant.primary
             : AppButtonVariant.secondary,
         expand: id == 'core',
-        onPressed: updates.checking ? null : () => updates.update(id),
+        onPressed: updates.checking
+            ? null
+            : fullDownload
+            ? updates.downloadFullApk
+            : () => updates.update(id),
       ),
       if (status == UpdateStatus.failed ||
           status == UpdateStatus.restartRequired)
@@ -366,14 +372,23 @@ class _UpdateAll extends StatelessWidget {
   final UpdateController updates;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: AppSpacing.cardInsetsCompact,
-    child: AppButton.primary(
-      label: AppLocalizations.of(context).updateAll,
-      expand: true,
-      onPressed: updates.checking ? null : updates.updateAll,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final batch = updates.modules.where(
+      (m) =>
+          m._pending &&
+          !m.fullApkOnly &&
+          (m.id != 'core' || updates.externalUpdate == null),
+    );
+    if (batch.skip(1).isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: AppSpacing.cardInsetsCompact,
+      child: AppButton.primary(
+        label: AppLocalizations.of(context).updateAll,
+        expand: true,
+        onPressed: updates.checking ? null : updates.updateAll,
+      ),
+    );
+  }
 }
 
 class _Checksums extends StatelessWidget {
@@ -403,7 +418,10 @@ class _Checksums extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(path, style: type.bodyStrong),
+                      Text(
+                        path.replaceFirst(RegExp(r'\.patch$'), ''),
+                        style: type.bodyStrong,
+                      ),
                       SelectableText(checksums[path]!, style: type.bodySub),
                     ],
                   ),
@@ -454,8 +472,7 @@ Future<void> _details(
                 (l.updateMaximum, maximum),
               if (module.releaseDate case final date?)
                 (l.updateDate, _date(context, date)),
-              if (module.patchCount == 0)
-                (l.updateSize, l._bytes(module.downloadSize)),
+              (l.updateSize, l._bytes(module.downloadSize)),
               (l.updateStorage, l._bytes(module.installedSize)),
             ])
               Padding(
@@ -468,12 +485,6 @@ Future<void> _details(
                     Text(value, style: type.bodyStrong),
                   ],
                 ),
-              ),
-            if (module.patchCount > 0)
-              _PackageSummary(
-                module.downloadSize,
-                module.fullSize,
-                module.patchCount,
               ),
             if (module.dependencies.isNotEmpty) ...[
               _Heading(l.updateDependencies),

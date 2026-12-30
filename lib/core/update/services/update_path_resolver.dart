@@ -144,6 +144,7 @@ abstract final class UpdatePathResolver {
     }
     var paths = {source: UpdatePath(module, source)};
     UpdatePath? best;
+    var constrained = false;
     for (var depth = 0; depth < _maxSteps && paths.isNotEmpty; depth++) {
       final next = <ApkRelease, UpdatePath>{};
       for (final step in catalog!.steps) {
@@ -160,8 +161,7 @@ abstract final class UpdatePathResolver {
         if (availableBytes != null &&
             scratch + (local == null ? path.downloadSize : 0) >
                 availableBytes) {
-          if (local != null && step.target == target)
-            throw const UpdateFailure('storage');
+          constrained = true;
           continue;
         }
         if (step.target == target) {
@@ -174,17 +174,20 @@ abstract final class UpdatePathResolver {
       }
       paths = next;
     }
-    if (local != null) {
-      if (best == null ||
-          !best.incremental ||
-          best.patches.length != local.length)
-        throw const UpdateFailure('incompatible');
-      return best;
+    if (best == null && constrained) {
+      if (local != null) throw const UpdateFailure('storage');
+      // Quote the patch even on a full disk. Enqueue checks space again,
+      // accounting for cached bytes, without substituting an APK.
+      return resolve(
+        module,
+        installed,
+        availableBytes: null,
+        split: split,
+        installedChannel: installedChannel,
+      );
     }
-    if (best == null ||
-        best.downloadSize * 10 >= full.fullSize * 9 ||
-        _cost(best) >= _cost(full))
-      return full;
-    return best;
+    if (local != null && (best == null || best.patches.length != local.length))
+      throw const UpdateFailure('incompatible');
+    return best ?? full;
   }
 }

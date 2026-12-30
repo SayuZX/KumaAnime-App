@@ -59,12 +59,9 @@ Future<void> showUpdatePrompts(
               ),
             ],
           ),
-          if (module.fullSize > 0)
-            _PackageSummary(
-              module.downloadSize,
-              module.fullSize,
-              module.patchCount,
-            ),
+          if (module.fullApkOnly && module.status == UpdateStatus.available)
+            Text(l._noPatch, style: type.bodySub),
+          if (module.fullSize > 0) _PackageSummary(module.downloadSize),
           if (module.notes.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
@@ -112,7 +109,11 @@ Future<void> showUpdatePrompts(
       await updates.openExternalUpdate();
       return;
     }
-    unawaited(updates.update(module.id));
+    if (module.fullApkOnly && module.status == UpdateStatus.available) {
+      unawaited(updates.downloadFullApk());
+    } else {
+      unawaited(updates.update(module.id));
+    }
   }
   await _push<void>(
     context,

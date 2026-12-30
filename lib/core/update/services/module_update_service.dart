@@ -109,7 +109,7 @@ class AppUpdateService {
         ? Uri.https('play.google.com', '/store/apps/details', {
             'id': platform['packageName'],
           })
-        : UpdateManifestService.origin.resolve('/#download'),
+        : UpdateManifestService.origin.resolve('/download'),
   );
 
   Future<void> _open(Uri uri) async {

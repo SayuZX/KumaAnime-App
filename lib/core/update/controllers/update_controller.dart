@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/app/version.dart';
@@ -40,6 +41,7 @@ class UpdateController extends ChangeNotifier {
   UpdateManifest? _manifest;
   ModuleRelease? _app;
   UpdatePath? _path;
+  UpdatePath? _pendingInstall;
   bool _installing = false, _importing = false;
   bool get canImportPatch =>
       _ready &&
@@ -126,6 +128,7 @@ class UpdateController extends ChangeNotifier {
       .where(
         (m) =>
             m.installedVersion != null &&
+            !m.fullApkOnly &&
             (m.status == UpdateStatus.available ||
                 m.status == UpdateStatus.failed),
       )
@@ -311,6 +314,10 @@ class UpdateController extends ChangeNotifier {
       _history!,
       _changed,
       _apps.delta,
+      (path) {
+        _pendingInstall = path;
+        unawaited(_installWhenVisible());
+      },
     );
     await _queue!.restore(_manifest, _path, preferences);
     if (_history!.unread?.id == 'core' &&
@@ -368,6 +375,21 @@ class UpdateController extends ChangeNotifier {
 
   Future<void> _resume() async {
     await _queue!.reconsider(preferences);
+    await _installWhenVisible();
+  }
+
+  Future<void> _installWhenVisible() async {
+    final path = _pendingInstall;
+    if (path == null || _disposed || _installing) return;
+    if (!identical(_queue!.prepared, path)) {
+      _pendingInstall = null;
+      return;
+    }
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _pendingInstall = null;
+    await _guard(() => _launch(path.module), id: 'core');
   }
 
   void _activated() {
@@ -460,12 +482,11 @@ class UpdateController extends ChangeNotifier {
     final manifest = _manifest;
     if (manifest == null) throw const UpdateFailure('manifest');
     if (id == 'core' && (_installing || _importing)) return;
+    if (id == 'core' && _queue!.jobs[id]?.active == true) return;
     if (id == 'core' && externalUpdate != null) return _apps.external();
     if (_queue!.jobs[id] case final job?) {
-      if (id == 'core' &&
-          job.error == 'patch' &&
-          job.path?.incremental == false) {
-        return downloadFullApk();
+      if (id == 'core' && job.path?.incremental != true) {
+        throw const UpdateFailure('patch');
       }
       if (job.local &&
           job.status == UpdateStatus.failed &&
@@ -481,21 +502,30 @@ class UpdateController extends ChangeNotifier {
     if (app == null || !_apps.newer(app))
       throw const UpdateFailure('incompatible');
     _notify = false;
-    await _service!.headers(manifest.channel);
     if (app.distribution != 'apk' || _queue!.prepared != null) {
       await _launch(app);
-    } else {
-      await _queue!.enqueue(manifest, [app], id, path: _path);
+      return;
     }
+    final path = _path;
+    if (path == null || !path.incremental) throw const UpdateFailure('patch');
+    await _service!.headers(manifest.channel);
+    if (_disposed || manifest != _manifest || _queue!.jobs.containsKey(id)) {
+      return;
+    }
+    await _queue!.enqueue(manifest, [app], id, path: path);
   });
 
   Future<void> _launch(ModuleRelease app) async {
     if (_installing || _disposed || _app?.fingerprint != app.fingerprint)
       return;
+    final prepared = _queue!.prepared;
+    _pendingInstall = null;
     _installing = app.distribution == 'apk';
     _changed();
     try {
-      await _apps.launch(app, _queue!.prepared);
+      await _service!.headers(preferences.channel);
+      if (_disposed || !identical(prepared, _queue!.prepared)) return;
+      await _apps.launch(app, prepared);
     } on Object catch (failure) {
       if (updateError(failure) == 'verification') await _queue!.discardApk();
       rethrow;
@@ -515,6 +545,10 @@ class UpdateController extends ChangeNotifier {
         (!full && !path.incremental)) {
       throw const UpdateFailure('incompatible');
     }
+    await _service!.headers(manifest.channel);
+    if (manifest != _manifest || _installing || _disposed) return;
+    _pendingInstall = null;
+    _notify = false;
     await _queue!.cancel('core');
     if (manifest != _manifest) throw const UpdateFailure('manifest');
     await _queue!.enqueue(
@@ -587,13 +621,16 @@ class UpdateController extends ChangeNotifier {
         if (await ready.future &&
             identical(_queue!.prepared, path) &&
             !_disposed) {
-          await _service!.headers(manifest.channel);
-          await _launch(path.module);
+          _pendingInstall = path;
+          await _installWhenVisible();
         }
       });
 
   Future<void> updateAll() async {
     for (final item in modules) {
+      if (item.fullApkOnly || (item.id == 'core' && externalUpdate != null)) {
+        continue;
+      }
       if (item.installedVersion != null &&
           (item.status == UpdateStatus.available ||
               item.status == UpdateStatus.failed ||
@@ -619,7 +656,13 @@ class UpdateController extends ChangeNotifier {
 
   Future<void> pause(String id) => _action(id, () => _queue!.pause(id));
   Future<void> resume(String id) => _action(id, () => _queue!.resume(id));
-  Future<void> cancel(String id) => _action(id, () => _queue!.cancel(id));
+  Future<void> cancel(String id) => _action(id, () async {
+    if (id == 'core') {
+      if (_installing) return;
+      _pendingInstall = null;
+    }
+    await _queue!.cancel(id);
+  });
   Future<void> rollback(String id) => _action(
     id,
     () => _queue!.serial(() async {

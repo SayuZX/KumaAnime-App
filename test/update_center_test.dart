@@ -58,13 +58,9 @@ class _Preview extends Fake implements LocalPatchInfo {
   @override
   String get architecture => 'arm64-v8a';
   @override
-  int get steps => 1;
-  @override
   String get notes => 'Local release notes.';
   @override
   int get size => _patch.downloadSize;
-  @override
-  int get fullSize => _patch.fullSize;
 }
 
 class _Updates extends Fake with ChangeNotifier implements UpdateController {
@@ -271,7 +267,7 @@ Future<void> _tap(WidgetTester tester, String label) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadNovaFonts);
-  testWidgets('patch size and savings match the selected release', (
+  testWidgets('the release card only quotes the actual download size', (
     tester,
   ) async {
     final updates = _Updates()
@@ -280,12 +276,16 @@ void main() {
     await _show(tester, updates);
     expect(find.text('Stable · arm64-v8a'), findsOneWidget);
     expect(find.text('Android build 261229012'), findsOneWidget);
-    expect(find.text('Save 78.5 MB · 95.7%'), findsOneWidget);
-    expect(find.text('82 MB'), findsOneWidget);
+    expect(find.textContaining('Save '), findsNothing);
+    expect(find.textContaining('.patch'), findsNothing);
+    expect(find.text('Download size'), findsOneWidget);
+    expect(find.text('3.5 MB'), findsOneWidget);
+    expect(find.text('Full APK'), findsNothing);
+    expect(find.text('Update all'), findsNothing);
     expect(find.text(_patch.notes), findsOneWidget);
     await captureNova(tester, 'update-patch');
-    await _tap(tester, 'Download patch · 3.5 MB');
-    await _tap(tester, 'Download full APK');
+    await _tap(tester, 'Update now');
+    await _tap(tester, 'Download full APK · 82 MB');
     expect(updates.actions, ['update:core', 'full']);
   });
 
@@ -330,8 +330,11 @@ void main() {
     expect(find.textContaining('Save '), findsNothing);
     expect(find.textContaining('Download patch'), findsNothing);
     expect(find.text('Install local patch'), findsNothing);
+    expect(find.textContaining('.patch'), findsNothing);
+    expect(find.textContaining('requires the full APK'), findsOneWidget);
+    expect(find.text('Update all'), findsNothing);
     await _tap(tester, 'Download full APK');
-    expect(updates.actions, ['update:core']);
+    expect(updates.actions, ['full']);
   });
 
   testWidgets(
@@ -344,13 +347,16 @@ void main() {
       await _tap(tester, 'Install local patch');
       expect(find.text('Nova · arm64-v8a'), findsOneWidget);
       expect(find.text('Local release notes.'), findsOneWidget);
+      expect(find.text('File size'), findsOneWidget);
+      expect(find.textContaining('.patch'), findsNothing);
+      expect(find.textContaining('Save '), findsNothing);
       expect(updates.actions, isEmpty);
       await captureNova(tester, 'update-local-patch');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(updates.actions, ['discard']);
       await _tap(tester, 'Install local patch');
-      await _tap(tester, 'Apply patch');
+      await _tap(tester, 'Apply');
       expect(updates.actions, ['discard', 'local:5.0.261230.01']);
     },
   );
@@ -384,7 +390,7 @@ void main() {
     expect(updates.actions, isEmpty);
     await captureNova(tester, 'update-full-fallback');
     await _tap(tester, 'Unduh APK lengkap');
-    expect(updates.actions, ['update:core']);
+    expect(updates.actions, ['full']);
     expect(tester.takeException(), isNull);
   });
 
@@ -414,9 +420,11 @@ void main() {
     );
     expect(find.textContaining('Verifikasi gagal.'), findsOneWidget);
     expect(find.text('Memverifikasi aplikasi'), findsNothing);
-    expect(find.text('Hemat 78,5 MB · 95,7%'), findsOneWidget);
+    expect(find.textContaining('Hemat'), findsNothing);
+    expect(find.textContaining('.patch'), findsNothing);
+    expect(find.text('3,5 MB'), findsOneWidget);
     await _tap(tester, 'Unduh ulang patch');
-    await _tap(tester, 'Unduh APK lengkap');
+    await _tap(tester, 'Unduh APK lengkap · 82 MB');
     expect(updates.actions, ['redownload', 'full']);
     expect(tester.takeException(), isNull);
   });
@@ -480,6 +488,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('one action starts the patch from the release prompt', (
+    tester,
+  ) async {
+    final updates = _Updates()..modules = [_patch];
+    await _show(tester, updates, prompt: true, locale: 'id');
+    expect(find.text('3,5 MB'), findsOneWidget);
+    expect(find.textContaining('Hemat'), findsNothing);
+    expect(find.textContaining('.patch'), findsNothing);
+    await _tap(tester, 'Perbarui sekarang');
+    expect(updates.actions, ['auto', 'update:core']);
+  });
+
+  testWidgets(
+    'install in progress hides the install button and transfer percentage',
+    (tester) async {
+      final updates = _Updates()
+        ..hasPreparedApk = true
+        ..modules = const [
+          ModuleState(
+            id: 'core',
+            installedVersion: '5.0.261229.01',
+            latestVersion: '5.0.261230.01',
+            patchCount: 1,
+            downloadSize: 3670016,
+            fullSize: 85983232,
+            status: UpdateStatus.installing,
+          ),
+        ];
+      await _show(tester, updates, locale: 'id', dark: true);
+      expect(find.text('Memasang pembaruan'), findsOneWidget);
+      expect(find.text('Pasang'), findsNothing);
+      expect(find.text('0%'), findsNothing);
+      await captureNova(tester, 'update-installing');
+    },
+  );
+
   testWidgets('a running patch reports real transfer speed and time left', (
     tester,
   ) async {
@@ -500,7 +544,10 @@ void main() {
         ),
       ];
     await _show(tester, updates, locale: 'id');
-    expect(find.text('Mengunduh patch'), findsOneWidget);
+    expect(find.text('Mengunduh'), findsOneWidget);
+    expect(find.text('3,5 MB'), findsOneWidget);
+    expect(find.textContaining('Hemat'), findsNothing);
+    expect(find.textContaining('.patch'), findsNothing);
     expect(find.text('50% · 128 KB/s · 00:14 lagi'), findsOneWidget);
     await captureNova(tester, 'update-patch-downloading');
     await _tap(tester, 'Jeda');
@@ -546,11 +593,29 @@ void main() {
     expect(find.textContaining('30 MB'), findsWidgets);
     await _tap(tester, 'Check for updates');
     await _tap(tester, 'Update now');
-    await _tap(tester, 'Update all');
+    expect(find.text('Update all'), findsNothing);
     await _tap(tester, 'Available updates · 1');
     expect(find.text('Nova application'), findsOneWidget);
     expect(find.text('World maps'), findsNothing);
-    expect(updates.actions, ['check', 'update:core', 'all']);
+    expect(updates.actions, ['check', 'update:core']);
+  });
+
+  testWidgets('update all remains available for a patch and installed packs', (
+    tester,
+  ) async {
+    final updates = _Updates()
+      ..modules = const [
+        _patch,
+        ModuleState(
+          id: 'world.maps',
+          installedVersion: '1.0.261228.01',
+          latestVersion: '1.0.261229.01',
+          status: UpdateStatus.available,
+        ),
+      ];
+    await _show(tester, updates, size: const Size(1024, 768));
+    await _tap(tester, 'Update all');
+    expect(updates.actions, ['all']);
   });
 
   testWidgets(

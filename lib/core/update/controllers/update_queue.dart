@@ -63,6 +63,8 @@ class Transfer {
   double rate = 0;
   int completed = 0, received = 0, bytes = 0;
   bool active = false, ready = false;
+  // Never infer permission to replace the app from a restored transfer.
+  bool installOnReady = false;
   bool get manual => status == UpdateStatus.paused && error == null;
   double get progress =>
       rebuildProgress ??
@@ -80,6 +82,7 @@ class Transfer {
     'group': group,
     'manual': manual,
     if (path != null) 'files': files.map((f) => f.sha256).toList(),
+    if (path?.incremental == false) 'fullDownload': true,
     if (local) 'local': true,
     'error': error,
     'failed': status == UpdateStatus.failed,
@@ -96,6 +99,7 @@ class UpdateQueue {
     this.history,
     this.notify,
     this.delta,
+    this.onPatchReady,
   );
   final DownloadManager downloads;
   final UpdateManifestService service;
@@ -103,6 +107,7 @@ class UpdateQueue {
   final UpdateHistoryRepository history;
   final VoidCallback notify;
   final NovaDeltaUpdateEngine delta;
+  final void Function(UpdatePath) onPatchReady;
   UpdateStore get store => service.store;
   final jobs = <String, Transfer>{};
   final _writers = <String, Transfer>{};
@@ -161,12 +166,11 @@ class UpdateQueue {
         if (prepared != null || app == null) continue;
         final hashes = (row['files'] as List?)?.cast<String>().toSet();
         if (hashes == null || hashes.contains(app.base)) {
-          if (local ||
-              (hashes != null &&
-                  (hashes.length != app.artifacts.length ||
-                      !app.artifacts.every(
-                        (part) => hashes.contains(part.sha256),
-                      ))))
+          if (row['fullDownload'] != true ||
+              local ||
+              hashes == null ||
+              hashes.length != app.artifacts.length ||
+              !app.artifacts.every((part) => hashes.contains(part.sha256)))
             continue;
           restored = app.full;
         } else {
@@ -274,6 +278,11 @@ class UpdateQueue {
       throw const UpdateFailure('incompatible');
     _manifest = manifest;
     if (group == 'core' &&
+        path != null &&
+        identical(jobs['core']?.path, path)) {
+      return;
+    }
+    if (group == 'core' &&
         (path == null || jobs.containsKey('core') || prepared != null)) {
       throw const UpdateFailure('incompatible');
     }
@@ -312,6 +321,7 @@ class UpdateQueue {
           peer.group = group;
         }
       }
+      job.installOnReady = path?.incremental == true && local == null;
       if (job.active || job.ready || job.manual) continue;
       job.status = blocked == null ? UpdateStatus.queued : UpdateStatus.paused;
       job.error = blocked;
@@ -480,12 +490,9 @@ class UpdateQueue {
           if (path != null &&
               path.incremental &&
               (code == 'incompatible' || code == 'patchUnavailable')) {
-            // Switching from a small patch to a full APK always requires consent.
-            // Persist the new quote, but never resume a larger transfer silently.
             await delta.storage.removePatches(path);
-            jobs[module.id] = Transfer(module, job.group, path: path.full)
-              ..status = UpdateStatus.failed
-              ..error = 'patch';
+            job.status = UpdateStatus.failed;
+            job.error = 'patch';
           } else if (code == 'cancelled') {
             for (final peer in jobs.values.where(
               (peer) => peer.group == job.group,
@@ -507,9 +514,11 @@ class UpdateQueue {
             );
           }
         } finally {
-          await _save();
-          if (path != null && job.ready)
+          if (path != null && job.ready) {
             await delta.storage.removePatches(path);
+          }
+          await _save();
+          if (job.ready && job.installOnReady && !_stopped) onPatchReady(path!);
           job.finish(job.ready);
           _pump();
         }
@@ -575,6 +584,7 @@ class UpdateQueue {
     for (final item in jobs.values.where(
       (j) => j.group == job.group && !j.ready && !j.active,
     )) {
+      item.installOnReady = item.path?.incremental == true;
       item.status = blocked == null ? UpdateStatus.queued : UpdateStatus.paused;
       item.error = blocked;
     }

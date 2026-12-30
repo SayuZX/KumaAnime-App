@@ -117,7 +117,8 @@ android {
         buildConfigField 'boolean', 'NOVA_PLAY', (distribution == 'play').toString()
         buildConfigField 'String', 'NOVA_API_BASE_URL', JsonOutput.toJson(apiBase)
         minSdkVersion 24
-        targetSdk = distribution == 'play' ? 36 : 34
+        // Android 17 requires target 35 or newer for unattended self-updates.
+        targetSdk = distribution == 'play' ? 36 : 35
         versionCode = benchmarkVersion ? benchmarkVersion.toInteger() : flutter.versionCode
         versionName = benchmarkName ?: flutter.versionName
 

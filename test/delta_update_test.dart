@@ -187,7 +187,7 @@ void main() {
     expect(select(await catalog(900)).steps, hasLength(1));
     expect(select(app, free: 20000).downloadSize, 4900);
     expect(select(app, device: _installed(middle)).downloadSize, 300);
-    expect(select(app, free: 19999).incremental, isFalse);
+    expect(select(app, free: 19999).incremental, isTrue);
     expect(
       select(
         app,
@@ -204,11 +204,13 @@ void main() {
       ),
       rejected,
     );
-    expect(
-      select(await _catalog(builds, await _edge(first, last, 9000)))
-          .incremental,
-      isFalse,
-    );
+    for (final size in [9000, 10001]) {
+      final path = select(
+        await _catalog(builds, await _edge(first, last, size)),
+      );
+      expect(path.files.single.url.path, endsWith('.patch'));
+      expect(path.downloadSize, size);
+    }
   });
 
   test('only the exact package, source checksum, signer, channel, ABI and build may patch', () async {

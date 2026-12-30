@@ -34,46 +34,22 @@ class _Versions extends StatelessWidget {
 }
 
 class _PackageSummary extends StatelessWidget {
-  const _PackageSummary(this.size, this.fullSize, this.steps);
-  final int size, fullSize, steps;
+  const _PackageSummary(this.size, {this.local = false});
+  final int size;
+  final bool local;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final colors = context.appColors;
-    final type = colors.typography;
+    final type = context.appColors.typography;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: AppSpacing.sm,
         children: [
-          for (final (label, bytes) in [
-            if (steps > 0) (l._patchType(steps), size),
-            if (fullSize > 0) (l._fullApk, fullSize),
-          ])
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: AppSpacing.sm,
-              children: [
-                Text(label, style: type.bodySub),
-                Text(l._bytes(bytes), style: type.bodyStrong),
-              ],
-            ),
-          if (steps > 0 && size > 0 && fullSize > size) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                AppIcon(AppIcons.download01, color: colors.success, size: 18),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    l._savings(fullSize, size),
-                    style: type.bodyStrong.copyWith(color: colors.success),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          Text(local ? l._fileSize : l.updateSize, style: type.bodySub),
+          Text(l._bytes(size), style: type.bodyStrong),
         ],
       ),
     );
@@ -120,7 +96,7 @@ class _ImportPatchState extends State<_ImportPatch> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Versions(info.sourceVersion, info.targetVersion, local: true),
-            _PackageSummary(info.size, info.fullSize, info.steps),
+            _PackageSummary(info.size, local: true),
             if (info.notes.isNotEmpty) ...[
               _Heading(l.updateHighlights),
               Text(info.notes, style: type.body),

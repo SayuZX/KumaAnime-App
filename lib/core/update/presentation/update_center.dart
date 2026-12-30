@@ -211,6 +211,7 @@ class _UpdateCenterPageState extends State<UpdateCenterPage> {
   List<Widget> _overview(AppLocalizations l) {
     final modules = updates.modules;
     final pending = modules.where((m) => m._pending).length;
+    final pendingBytes = updates.pendingBytes;
     final queued = modules.where((m) => m._inQueue).length;
     final installed = modules
         .where((m) => m.id != 'core' && m._installed)
@@ -235,7 +236,9 @@ class _UpdateCenterPageState extends State<UpdateCenterPage> {
           FluentNavTile(
             icon: AppIcons.layers01,
             title: '${l.updateAvailable} · $pending',
-            description: '${l.updateSize}: ${l._bytes(updates.pendingBytes)}',
+            description: pendingBytes > 0
+                ? '${l.updateSize}: ${l._bytes(pendingBytes)}'
+                : null,
             onTap: () => _open(_Section.available),
           ),
           _UpdateAll(updates),

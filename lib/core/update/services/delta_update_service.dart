@@ -24,8 +24,6 @@ class LocalPatchInfo {
   String get architecture => _path.module.architecture!;
   String get notes => _path.module.notes;
   int get size => _path.downloadSize;
-  int get fullSize => _path.fullSize;
-  int get steps => _path.steps.length;
 }
 
 final class InstalledPackageReader {

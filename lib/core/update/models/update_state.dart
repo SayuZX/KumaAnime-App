@@ -51,6 +51,7 @@ class ModuleState {
   final DateTime? releaseDate;
   final bool required, canRollback;
   final int installedSize, downloadSize, fullSize, patchCount;
+  bool get fullApkOnly => id == 'core' && fullSize > 0 && patchCount == 0;
   final String? apkArchitecture, androidVersionCode;
   final String? patchStage;
   final double progress, bytesPerSecond;

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -106,6 +107,7 @@ class _Device extends DownloadManager {
   final data = <String, List<int>>{};
   String? corrupt;
   String? launched;
+  int installs = 0;
   String? rejection;
   bool online = true, wifi = true, onPower = true;
   bool hasSplits = false;
@@ -161,6 +163,7 @@ class _Device extends DownloadManager {
     required String version,
     required List<Map<String, Object>> parts,
   }) async {
+    installs++;
     if (rejection case final reason?) throw PlatformException(code: reason);
     launched = '$expectedBuild:${await file.readAsString()}';
   }
@@ -225,6 +228,9 @@ void main() {
     _pin = base64Encode((await _identity.extractPublicKey()).bytes);
   });
   setUp(() async {
+    TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
     root = await Directory.systemTemp.createTemp('nova-update-');
     verifier = UpdateVerifier(origin: origin, publicKey: _pin);
     device = _Device()
@@ -613,7 +619,7 @@ void main() {
       () async {
         wire = await signed([core()]);
         await controller.check();
-        await controller.update('core');
+        await controller.downloadFullApk();
         await settle(
           controller,
           () => controller.core.status == UpdateStatus.restartRequired,
@@ -649,7 +655,9 @@ void main() {
     );
   }
 
-  test('a missing native decoder offers the signed full package after restart without auto-downloading it', () async {
+  Future<({String patch, String target, String result})> offerPatch({
+    bool decoderAvailable = true,
+  }) async {
     final signer = 'c' * 64;
     device.metadata.addAll({
       'version': app,
@@ -749,7 +757,15 @@ void main() {
       if (call.method == 'readInstalled')
         return {...identity, ...sourceSet, 'architecture': 'arm64-v8a'};
       expect(call.method, 'applyPatch');
-      throw PlatformException(code: 'incompatible');
+      if (!decoderAvailable) throw PlatformException(code: 'incompatible');
+      final args = call.arguments as Map;
+      expect(args['patchSha256'], patch['sha256']);
+      expect(args['sourceSha256'], source['sha256']);
+      expect(args['targetSha256'], target['sha256']);
+      await UpdateStorageManager(store)
+          .staged(args['targetSha256'])
+          .writeAsBytes(after);
+      return null;
     });
     addTearDown(
       () => messenger.setMockMethodCallHandler(
@@ -759,37 +775,214 @@ void main() {
     );
     await controller.check();
     expect(controller.core.patchCount, 1);
-    await controller.update('core');
-    await settle(
-      controller,
-      () => controller.core.status == UpdateStatus.failed,
+    return (
+      patch: patch['sha256'] as String,
+      target: target['sha256'] as String,
+      result: ascii.decode(after),
     );
-    expect(device.requests, [patch['sha256']]);
-    expect(controller.core.error, 'patch');
-    expect(controller.core.patchCount, 0);
-    expect(controller.core.downloadSize, after.length);
-    expect(await store.partial(patch['sha256'] as String).exists(), isFalse);
+  }
+
+  test('one update requests only .patch and immediately installs the verified reconstruction', () async {
+    final files = await offerPatch();
+    await controller.update('core');
+    await settle(controller, () => device.launched != null);
+    expect(device.requests, [files.patch]);
+    expect(device.launched, '261229022:${files.result}');
+    expect(await store.partial(files.patch).exists(), isFalse);
+    expect(controller.whatsNew, isNull);
+  });
+
+  test(
+    'the same patch tapped twice starts one download and one install',
+    () async {
+      final files = await offerPatch();
+      await Future.wait([controller.update('core'), controller.update('core')]);
+      await settle(controller, () => device.launched != null);
+      expect(device.requests, [files.patch]);
+      expect(device.installs, 1);
+      expect(controller.error, isNull);
+    },
+  );
+
+  test('insufficient space does not replace a patch with an APK', () async {
+    device.free = 1;
+    await offerPatch();
+    await controller.update('core');
+    expect(controller.core.error, 'storage');
+    expect(device.requests, isEmpty);
     expect(device.launched, isNull);
+  });
+
+  test('restoring a transfer cannot silently install a verified app', () async {
+    final files = await offerPatch();
+    device.wifi = false;
+    await controller.update('core');
     controller.dispose();
+    device.wifi = true;
     controller = open();
     await controller.initialize();
-    expect(controller.core.error, 'patch');
-    expect(device.requests, [patch['sha256']]);
-    await controller.update('core');
     await settle(controller, () => controller.hasPreparedApk);
-    expect(device.requests, [patch['sha256'], target['sha256']]);
-    expect(await store.apk.readAsBytes(), after);
-    expect(device.launched, isNull);
+    expect(device.requests, [files.patch]);
+    expect(device.installs, 0);
     await controller.update('core');
-    expect(device.launched, '261229022:${ascii.decode(after)}');
+    expect(device.installs, 1);
   });
+
+  test(
+    'a background patch commits only when the user returns to Nova',
+    () async {
+      final files = await offerPatch();
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await controller.update('core');
+      await settle(controller, () => controller.hasPreparedApk);
+      expect(device.installs, 0);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      device.conditions.add(null);
+      await settle(controller, () => device.launched != null);
+      expect(device.requests, [files.patch]);
+      expect(device.installs, 1);
+    },
+  );
+
+  test(
+    'explicit resume after waiting for Wi-Fi still installs the patch',
+    () async {
+      final files = await offerPatch();
+      device.wifi = false;
+      await controller.updateAll();
+      expect(controller.core.status, UpdateStatus.paused);
+      expect(device.requests, isEmpty);
+      device.wifi = true;
+      await controller.resume('core');
+      await settle(controller, () => device.launched != null);
+      expect(device.requests, [files.patch]);
+    },
+  );
+
+  test('cancelling a paused update never commits an installation', () async {
+    await offerPatch();
+    device.wifi = false;
+    await controller.update('core');
+    await controller.cancel('core');
+    device.wifi = true;
+    await controller.resume('core');
+    expect(controller.core.status, UpdateStatus.available);
+    expect(device.requests, isEmpty);
+    expect(device.launched, isNull);
+  });
+
+  test(
+    'permission denial leaves the reconstructed patch ready for one retry',
+    () async {
+      final files = await offerPatch();
+      device.rejection = 'installPermission';
+      await controller.update('core');
+      await settle(
+        controller,
+        () => controller.core.error == 'installPermission',
+      );
+      expect(device.launched, isNull);
+      expect(controller.hasPreparedApk, isTrue);
+      device.rejection = null;
+      await controller.update('core');
+      expect(device.requests, [files.patch]);
+      expect(device.launched, '261229022:${files.result}');
+    },
+  );
+
+  test('corrupt patches cannot hand off to the installer or trigger a full download', () async {
+    final files = await offerPatch();
+    device.corrupt = files.patch;
+    await controller.update('core');
+    await settle(controller, () => controller.core.error == 'verification');
+    expect(device.requests, [files.patch]);
+    expect(device.launched, isNull);
+    expect(controller.hasPreparedApk, isFalse);
+  });
+
+  test(
+    'missing decoder never turns retry or update all into a full download',
+    () async {
+      final files = await offerPatch(decoderAvailable: false);
+      await controller.update('core');
+      await settle(
+        controller,
+        () => controller.core.status == UpdateStatus.failed,
+      );
+      expect(device.requests, [files.patch]);
+      expect(controller.core.error, 'patch');
+      expect(controller.core.patchCount, 1);
+      expect(await store.partial(files.patch).exists(), isFalse);
+      expect(device.launched, isNull);
+      controller.dispose();
+      controller = open();
+      await controller.initialize();
+      expect(controller.core.error, 'patch');
+      await controller.updateAll();
+      await settle(
+        controller,
+        () => controller.core.status == UpdateStatus.failed,
+      );
+      expect(device.requests, [files.patch, files.patch]);
+      await controller.downloadFullApk();
+      await settle(controller, () => controller.hasPreparedApk);
+      expect(device.requests.last, files.target);
+      expect(await store.apk.readAsString(), files.result);
+      expect(device.launched, isNull);
+      await controller.update('core');
+      expect(device.launched, '261229022:${files.result}');
+    },
+  );
+
+  test(
+    'legacy full fallback cannot restart without an explicit choice',
+    () async {
+      wire = await signed([core()]);
+      await controller.check();
+      final digest = controller.core.checksums.values.single;
+      controller.dispose();
+      await store.save('queue', {
+        'channel': 'stable',
+        'jobs': {
+          'core': {
+            'group': 'core',
+            'version': next,
+            'files': [digest],
+          },
+        },
+      });
+      controller = open();
+      await controller.initialize();
+      expect(controller.core.status, UpdateStatus.available);
+      expect(device.requests, isEmpty);
+    },
+  );
+
+  test(
+    'without a patch only a separate full download can retrieve the APK',
+    () async {
+      wire = await signed([core()]);
+      await controller.check();
+      expect(controller.pendingBytes, 0);
+      await controller.updateAll();
+      await controller.update('core');
+      expect(device.requests, isEmpty);
+      expect(controller.core.error, 'patch');
+      await controller.downloadFullApk();
+      await settle(controller, () => controller.hasPreparedApk);
+      expect(device.requests, hasLength(1));
+      await controller.updateAll();
+      expect(device.launched, isNull);
+    },
+  );
 
   test(
     'corrupt staging is not advertised as ready after process restart',
     () async {
       wire = await signed([core()]);
       await controller.check();
-      await controller.update('core');
+      await controller.downloadFullApk();
       await settle(controller, () => controller.hasPreparedApk);
       controller.dispose();
       await store.apk.writeAsString('package bytex');
@@ -806,7 +999,7 @@ void main() {
   test('permission retry reuses the verified APK and never starts a second download', () async {
     wire = await signed([core()]);
     await controller.check();
-    await controller.update('core');
+    await controller.downloadFullApk();
     await settle(
       controller,
       () => controller.core.status == UpdateStatus.restartRequired,
@@ -873,7 +1066,7 @@ void main() {
     await controller.check(automatic: true);
     expect(controller.shouldNotify, isFalse);
     expect(checks, 1);
-    await controller.update('core');
+    await controller.downloadFullApk();
     await settle(
       controller,
       () => controller.core.status == UpdateStatus.restartRequired,
@@ -883,7 +1076,7 @@ void main() {
     await controller.update('core');
     expect(controller.error, 'verification');
     expect(device.launched, isNull);
-    await controller.update('core');
+    await controller.downloadFullApk();
     await settle(
       controller,
       () => controller.core.status == UpdateStatus.restartRequired,

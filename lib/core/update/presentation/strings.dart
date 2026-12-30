@@ -54,39 +54,26 @@ extension UpdateStrings on AppLocalizations {
       : (_id ? 'Perbarui di situs Nova' : 'Update on Nova website');
   String _apkBuild(String code) =>
       _id ? 'Build Android $code' : 'Android build $code';
-  String get _fullApk => _id ? 'APK lengkap' : 'Full APK';
+  String get _fileSize => _id ? 'Ukuran berkas' : 'File size';
   String get _downloadFull => _id ? 'Unduh APK lengkap' : 'Download full APK';
+  String get _noPatch => _id
+      ? 'Versi ini memerlukan unduhan APK lengkap.'
+      : 'This version requires the full APK download.';
   String get _redownload => _id ? 'Unduh ulang patch' : 'Redownload patch';
   String get _localPatch => _id ? 'Pasang patch lokal' : 'Install local patch';
   String get _targetVersion => _id ? 'Versi tujuan' : 'Target version';
   String get _localHint => _id
-      ? 'Pilih berkas .patch dari situs resmi Nova.'
-      : 'Choose a .patch file from the official Nova website.';
-  String get _apply => _id ? 'Terapkan patch' : 'Apply patch';
+      ? 'Pilih berkas dari situs resmi Nova.'
+      : 'Choose a file from the official Nova website.';
+  String get _apply => _id ? 'Terapkan' : 'Apply';
   String get _stageForImport =>
-      _id ? 'Memeriksa berkas .patch…' : 'Checking the .patch file…';
+      _id ? 'Memeriksa berkas…' : 'Checking the file…';
   String get _confirmPatch => _id
-      ? 'Nova akan membuat dan memverifikasi APK baru. Android akan meminta izin sebelum memasangnya.'
-      : 'Nova will rebuild and verify the APK. Android will ask before installing it.';
+      ? 'Nova akan memverifikasi dan memasang pembaruan.'
+      : 'Nova will verify and install the update.';
   String get _ready => _id ? 'Siap dipasang' : 'Ready to install';
-  String _patchType(int steps) => steps > 1
-      ? (_id ? '$steps patch bertahap' : '$steps incremental patches')
-      : (_id ? 'Patch inkremental' : 'Incremental patch');
-  String _downloadLabel(ModuleState m) {
-    if (m.patchCount > 0) {
-      final label = _id ? 'Unduh patch' : 'Download patch';
-      return '$label · ${_bytes(m.downloadSize)}';
-    }
-    return m.fullSize > 0 ? _downloadFull : updateNow;
-  }
-
-  String _savings(int full, int patch) {
-    final saved = full - patch;
-    final percent = saved * 100 / full;
-    final rounded = percent >= 99.95 ? '>99.9' : percent.toStringAsFixed(1);
-    final value = _id ? rounded.replaceFirst('.', ',') : rounded;
-    return '${_id ? 'Hemat' : 'Save'} ${_bytes(saved)} · $value%';
-  }
+  String _downloadLabel(ModuleState m) =>
+      m.fullApkOnly ? _downloadFull : updateNow;
 
   String _stage(ModuleState m) {
     if (m.id != 'core') return updateState(m.status);
@@ -101,11 +88,10 @@ extension UpdateStrings on AppLocalizations {
     };
     return switch (stage) {
       'preparing' => _id ? 'Menyiapkan pembaruan' : 'Preparing update',
-      'downloading' when m.patchCount > 0 =>
-        _id ? 'Mengunduh patch' : 'Downloading patch',
+      'downloading' when m.patchCount > 0 => _id ? 'Mengunduh' : 'Downloading',
       'downloading' => _id ? 'Mengunduh APK' : 'Downloading APK',
-      'verifyingPatch' => _id ? 'Memverifikasi patch' : 'Verifying patch',
-      'applying' => _id ? 'Menerapkan patch' : 'Applying patch',
+      'verifyingPatch' => _id ? 'Memverifikasi' : 'Verifying',
+      'applying' => _id ? 'Menerapkan' : 'Applying',
       'rebuilding' => _id ? 'Membuat ulang aplikasi' : 'Rebuilding application',
       'verifyingApk' =>
         _id ? 'Memverifikasi aplikasi' : 'Verifying application',
