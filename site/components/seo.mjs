@@ -17,7 +17,7 @@ export function seo(lang, page, info) {
   return `<title>${title}</title>
   <meta name="description" content="${escape(description)}">
   <meta name="theme-color" content="#07070a">
-  <meta name="robots" content="${page === '404.html' ? 'noindex' : 'index,follow,max-image-preview:large'}">
+  <meta name="robots" content="${page === '404.html' || info?.draft ? 'noindex' : 'index,follow,max-image-preview:large'}">
   <meta name="apple-mobile-web-app-title" content="Nova">
   <link rel="canonical" href="${url}">
   ${['en','id','x-default'].map(code => `<link rel="alternate" hreflang="${code}" href="${origin + home(code) + page}">`).join('\n  ')}

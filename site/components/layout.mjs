@@ -1,5 +1,4 @@
 export const repository = 'https://github.com/SayuZX/KumaAnime-App';
-export const contact = 'mailto:pixelraihan77@gmail.com';
 export const home = lang => lang === 'id' ? '/id/' : '/';
 export const locale = lang => (english, indonesian) => lang === 'id' ? indonesian : english;
 export const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -55,7 +54,7 @@ export function NovaFooter(lang, page) {
   const target = page ? path : '';
   const groups = [
     [t('App', 'Aplikasi'), [['#features', t('Features', 'Fitur')], ['#download', t('Download', 'Unduh')], ['#explore', t('Explore', 'Jelajahi')], ['#whats-new', t('What’s new', 'Yang baru')]]],
-    ['Nova', [[`${path}privacy/`, t('Privacy policy', 'Kebijakan privasi')], [`${path}terms/`, t('Terms of service', 'Ketentuan layanan')], ['/source.zip', t('Website source', 'Kode situs')], ['/licenses/NOTICE.txt', t('Credits & licenses', 'Kredit & lisensi')]]],
+    ['Nova', [[`${path}policies/`, t('Privacy, Safety & Policies', 'Privasi, Keamanan & Kebijakan')], [`${path}privacy/`, t('Privacy policy', 'Kebijakan privasi')], [`${path}terms/`, t('Terms of service', 'Ketentuan layanan')], ['/source.zip', t('Website source', 'Kode situs')], ['/licenses/NOTICE.txt', t('Credits & licenses', 'Kredit & lisensi')]]],
     [t('Help', 'Bantuan'), [['#faq', 'FAQ'], [`${path}support/`, t('Contact & support', 'Hubungi kami')], [repository + '/issues', t('Report a problem', 'Laporkan masalah')]]],
   ];
   return `<footer class="footer"><div class="wrap">
