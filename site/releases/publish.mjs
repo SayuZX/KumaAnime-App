@@ -1,6 +1,6 @@
 import {copyFile, mkdir, mkdtemp, readdir, rename, rm, stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {syncReleases, verifyDownload} from './sync.mjs';
+import {syncReleases, verifiedMirror, verifyDownload} from './sync.mjs';
 
 // The site user has no access to Nova's update tree. Mirror only verified public
 // installers. Digest paths let in-flight downloads survive an atomic feed switch.
@@ -16,8 +16,7 @@ const missing = error => { if (error.code !== 'ENOENT') throw error; };
 async function install({sha256, url, size}) {
   const filename = `${sha256}.apk`;
   const out = join(installers, filename);
-  const prior = await stat(out).catch(missing);
-  if (prior?.size === size) return;
+  if (await verifiedMirror(out, {sha256, size})) return;
   const file = join(temp, filename);
   await verifyDownload(fetch, {url, sha256, size}, file);
   await rename(file, out);

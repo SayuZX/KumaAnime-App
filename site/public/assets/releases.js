@@ -65,6 +65,8 @@ function updateFinder(apks, version) {
   const current = t('You already have the latest version.', 'Kamu sudah memakai versi terbaru.');
   const missing = t('No direct patch is available. Use the full APK or check Update Center.',
     'Patch langsung belum tersedia. Gunakan APK lengkap atau periksa Pusat Pembaruan.');
+  const bootstrap = t('Install the full APK over Nova once to enable future patches. Keep the installed app and its data.',
+    'Pasang APK lengkap sekali untuk mengaktifkan patch berikutnya. Jangan hapus Nova atau datanya.');
   const selectVersion = t('Choose your version', 'Pilih versimu');
   byId('incremental').hidden = false;
   byId('patch-jump').hidden = false;
@@ -106,7 +108,8 @@ function updateFinder(apks, version) {
         buttons.append(button);
         hashes.append(checksum(patch.sha256, '.patch'), checksum(source.sha256, t('Installed APK', 'APK terpasang')));
       } else {
-        const message = installed.value === version ? current : installed.value || !previous.some(item => item.patch) ? missing : '';
+        const message = installed.value === version ? current : source && !source.updaterVersion ? bootstrap :
+          installed.value || !previous.some(item => item.patch) ? missing : '';
         status.textContent = `${target}. ${message}`;
       }
       buttons.append(action);

@@ -31,14 +31,18 @@ export async function fixture(t) {
     files.set(url, bytes);
     return {size: bytes.length, sha256, url};
   }
-  function android({split = false, architecture = 'universal'} = {}) {
+  function android({split = false, architecture = 'universal', updaterVersion = 1} = {}) {
     const core = apk(architecture, 'a', updateOrigin);
     const delta = core.delta = {applicationId: 'app.kumaanime', signerSha256: '9'.repeat(64), releases: [], patches: []};
     const names = split ? ['base', 'config.en'] : ['base'];
     function release(version, versionCode) {
-      const parts = names.map(name => ({name, ...object(Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]),
-        Buffer.from(`${architecture}:${version}:${name}`), Buffer.alloc(6000)]))}));
-      delta.releases.push({version, versionCode, parts});
+      const parts = names.map(name => {
+        const bytes = Buffer.alloc(6000);
+        bytes.set([0x50, 0x4b, 3, 4]);
+        bytes.write(`${architecture}:${version}:${name}`, 4);
+        return {name, ...object(bytes)};
+      });
+      delta.releases.push({version, versionCode, updaterVersion, parts});
       return parts;
     }
     const old = release(floor, 1190);
@@ -47,7 +51,10 @@ export async function fixture(t) {
     else core.files = [{...latest[0], path: 'nova.apk'}];
     const sourceBase = old[0].sha256, targetBase = latest[0].sha256;
     for (const [index, part] of names.entries()) {
-      const file = object(Buffer.concat([Buffer.from(`HDIFFSF20&\0${architecture}:${part}`), Buffer.alloc(1200)]), '.patch');
+      // HDIFFSF20: replace the first 1200 bytes, copy the remaining 4800.
+      const file = object(Buffer.concat([Buffer.from('HDIFFSF20&\0'),
+        Buffer.from('ae70ae700108893a00060249308930a540a540', 'hex'),
+        files.get(latest[index].url).subarray(0, 1200)]), '.patch');
       const signature = sign(null, Buffer.from(file.sha256, 'hex'), privateKey).toString('base64');
       const extra = split ? `-${part}-${targetBase.slice(0, 8)}` : '';
       delta.patches.push({...file, signature, id: `${sourceBase}:${targetBase}:${part}`, part, sourceBase, targetBase,

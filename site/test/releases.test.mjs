@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
-import {verifyDownload} from '../releases/sync.mjs';
+import {verifiedMirror, verifyDownload} from '../releases/sync.mjs';
 import {apk, fixture, floor, generation, releaseDate, version} from './signed-release.mjs';
 import {legacyOrigin as origin, updateOrigin} from '../public/assets/update-files.js';
 
@@ -56,6 +56,37 @@ test('corruption after the range probe cannot publish a patch, and leaves both A
   assert.equal(feed.latest.apks[0].previous[0].patch, undefined);
 });
 
+test('a legacy source without a signed updater capability gets a full installer only', async t => {
+  const {android, publish, requests} = await fixture(t);
+  const core = android({updaterVersion: 0});
+  for (const missing of [false, true]) {
+    if (missing) delete core.delta.releases[0].updaterVersion;
+    const feed = await publish([core], {epoch: generation + Number(missing)});
+    assert.equal(feed.latest.apks[0].previous[0].patch, undefined);
+    assert.equal(feed.latest.apks[0].sha256, core.files[0].sha256);
+    assert.equal(requests.includes(core.delta.patches[0].url), false);
+  }
+});
+
+test('a cached patch is dropped when its range response no longer matches the signed source size', async t => {
+  const {android, publish, files} = await fixture(t);
+  const core = android();
+  const prior = await publish([core]);
+  const edge = core.delta.patches[0];
+  assert.equal(prior.latest.apks[0].previous[0].patch.sha256, edge.sha256);
+  files.get(edge.url)[14] ^= 1;
+  const feed = await publish([core]);
+  assert.equal(feed.latest.apks[0].previous[0].patch, undefined);
+  assert.equal(feed.latest.apks[0].sha256, core.files[0].sha256);
+});
+
+test('the public worker rejects incomplete signed split sets before posting links', async t => {
+  const {android, publish} = await fixture(t);
+  const core = android({split: true});
+  core.delta.patches.pop();
+  await assert.rejects(publish([core]), /incomplete/i);
+});
+
 test('future updater requirements fall back to the full APK without fetching the patch', async t => {
   const {android, publish, requests} = await fixture(t);
   const core = android();
@@ -74,9 +105,12 @@ test('the full installer is written intact and a wrong digest cannot be promoted
   const path = join(dir, 'nova.apk');
   await verifyDownload(request, full, path);
   assert.deepEqual(await readFile(path), bytes);
+  assert.equal(await verifiedMirror(path, full), true);
   bytes[bytes.length - 1] ^= 1;
   await assert.rejects(verifyDownload(request, full, path + '.candidate'), /signed manifest/);
   assert.notDeepEqual(await readFile(path), bytes);
+  await writeFile(path, bytes);
+  assert.equal(await verifiedMirror(path, full), false);
 });
 
 test('intermediate patch targets are not offered as direct updates or fetched for publication', async t => {
@@ -132,6 +166,7 @@ test('a forged or rolled-back manifest cannot replace a published feed; signed n
   const signer = generateKeyPairSync('ed25519').privateKey;
   await assert.rejects(publish([apk()], {signer, epoch: generation + 1}), /signature/);
   await assert.rejects(publish([apk()], {epoch: generation - 1}), /Stale/);
+  await assert.rejects(publish([apk()], {epoch: generation}), /conflicting/);
   assert.deepEqual(await saved(), old);
   const next = await publish([apk()], {epoch: generation + 1, releases: [github(`v${floor}`, 'Mirror notes')]});
   assert.deepEqual(next.history, [{version: floor, releaseDate, notes: 'Earlier signed changes', legacy: false, url: `${repo}/tag/v${floor}`}]);
