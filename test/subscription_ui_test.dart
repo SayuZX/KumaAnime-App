@@ -303,7 +303,7 @@ Future<void> _show(
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(
       () => precacheImage(
-        const AssetImage('assets/launcher_icons/webp/mint.webp'),
+        const AssetImage('assets/launcher_icons/webp/default.webp'),
         tester.element(find.byType(SizedBox).first),
       ),
     );

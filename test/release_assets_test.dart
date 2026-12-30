@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/kumaFontVault.dart';
-import 'package:kumaanime/core/app/launcherIconService.dart';
+import 'package:kumaanime/features/app_icons/models/app_icon_model.dart';
 import 'package:kumaanime/core/app/kumaHiddenAssets.dart';
 
 void main() {
@@ -42,7 +42,10 @@ void main() {
       ),
       isEmpty,
     );
-    for (final icon in LauncherIconService.icons) {
+    final icons = await AppIconModel.load();
+    expect(icons.singleWhere((icon) => !icon.requiresPremium).id, 'default');
+    expect(paths.where((path) => path.startsWith('assets/launcher_icons/') && path.endsWith('.png')), isEmpty);
+    for (final icon in icons) {
       expect(paths, contains(icon.asset));
       final data = await rootBundle.load(icon.asset);
       expect(data.getUint32(8), 0x57454250);

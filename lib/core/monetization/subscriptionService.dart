@@ -152,6 +152,9 @@ class SubscriptionService {
   SubscriptionService._();
 
   static final SubscriptionService instance = SubscriptionService._();
+  static final _membership = StreamController<String>.broadcast();
+  static Stream<String> get membershipChanges => _membership.stream;
+  (String, bool, DateTime?, bool)? _lastAccess;
   final _requests = CheckoutRequests(FlutterSecureStorage());
   final _states = <String, Future<SubscriptionState>>{};
   final _orders =
@@ -199,6 +202,12 @@ class SubscriptionService {
     );
     await _settle(uid, state.transactions);
     requireBillingUid(uid);
+    final grant = state.entitlement;
+    final access = (uid, grant.active, grant.activeUntil, grant.lifetime);
+    if (access != _lastAccess) {
+      _lastAccess = access;
+      _membership.add(uid);
+    }
     return state;
   }
 
@@ -207,6 +216,7 @@ class SubscriptionService {
     // returning page must not join it instead of reading its new membership.
     _states.remove(uid);
     _changed.add(uid);
+    _membership.add(uid);
   }
 
   Stream<SubscriptionState> watchState() {

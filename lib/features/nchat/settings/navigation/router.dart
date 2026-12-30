@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:hive/hive.dart' show HiveError;
@@ -10,6 +9,7 @@ import 'package:kumaanime/core/monetization/remoteFlags.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/app_icons/app_icons.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/backup/backup.dart';
 import 'package:kumaanime/features/nchat/notifications/notification_center.dart';
@@ -28,7 +28,6 @@ import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart'
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
-import 'package:kumaanime/ui/android/pages/settings/androidAppearancePage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidGeneralPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidLogsPage.dart';
 import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
@@ -55,7 +54,6 @@ HubCatalog hubCatalog(AppLocalizations l, PackageInfo? package) {
     member: social.memberUid != null,
     subscription: SubscriptionAccess.instance.state.value.visible,
     mobile: DeviceProtection.instance.supported,
-    android: Platform.isAndroid,
     emailVerified: user?.emailVerified ?? true,
     googleAccount: user?.providerData.any((info) => info.providerId == 'google.com') == true,
     passwordAccount: user != null && user.email != null &&
@@ -133,7 +131,7 @@ Future<void> openHubEntry(
     'folders' => const AndroidChatFoldersPage(),
     'archive' => const AndroidArchivedChatsPage(),
     'clan' => const AndroidClanPage(),
-    'icon' => const AndroidAppearancePage(),
+    'icon' => const AppIconSettingsPage(),
     'advanced' => const AndroidGeneralPage(),
     'support' => const AndroidSupportPage(),
     'about' => NChatAboutPage(package: package),

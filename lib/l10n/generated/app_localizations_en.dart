@@ -9212,22 +9212,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsGroupPreferences => 'Preferences & Media';
 
   @override
-  String get appIconTitle => 'App icon';
+  String get appIconTitle => 'App Icon';
 
   @override
-  String get appIconDescription =>
-      'Choose the Nova icon on your Android home screen.';
+  String get appIconDescription => 'Choose how Nova looks on your home screen.';
 
   @override
-  String get appIconDefault => 'Original';
+  String get appIconDefault => 'Default';
+
+  @override
+  String get appIconPreview => 'Home screen preview';
+
+  @override
+  String get appIconApply => 'Apply Icon';
+
+  @override
+  String get appIconRestore => 'Restore Default';
 
   @override
   String get appIconSubscriberOnly =>
-      'Chibi launcher icons are included with an active subscription.';
+      'Preview any icon. You need Nova Premium to use a locked icon.';
 
   @override
   String get appIconSubscriberActive =>
-      'Subscription active. All app icons are available.';
+      'Nova Premium is active. All icons are available.';
 
   @override
   String get appIconApplied => 'Currently in use';
@@ -9236,7 +9244,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appIconApplying => 'Changing icon…';
 
   @override
-  String get appIconChanged => 'App icon updated';
+  String get appIconChanged => 'App Icon Updated';
+
+  @override
+  String get appIconChangedBody => 'Your new Nova icon has been applied.';
+
+  @override
+  String get appIconExpired => 'Premium expired';
+
+  @override
+  String get appIconRestored => 'Your app icon has been restored to default.';
+
+  @override
+  String get appIconUnsupported =>
+      'This device doesn’t support changing the app icon.';
 
   @override
   String get appIconVerifyFailed =>
@@ -9258,10 +9279,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appIconChecking => 'Checking subscription…';
 
   @override
-  String get appIconSubscribe => 'View subscription';
+  String get appIconSubscribe => 'View Nova Premium';
 
   @override
-  String get appIconLocked => 'Subscriber icon';
+  String get appIconLocked => 'Locked, requires Nova Premium';
 
   @override
   String get settingsGroupSystem => 'System & Info';
@@ -12170,9 +12191,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ncGroupGeneral => 'General';
-
-  @override
-  String get ncAppIcon => 'App icon';
 
   @override
   String get ncAdvanced => 'Advanced';

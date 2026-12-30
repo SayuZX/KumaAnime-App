@@ -9127,18 +9127,27 @@ class AppLocalizationsId extends AppLocalizations {
   String get appIconTitle => 'Ikon Aplikasi';
 
   @override
-  String get appIconDescription => 'Pilih ikon Nova di layar utama Android.';
+  String get appIconDescription => 'Pilih tampilan ikon Nova di layar utama.';
 
   @override
   String get appIconDefault => 'Bawaan';
 
   @override
+  String get appIconPreview => 'Pratinjau layar utama';
+
+  @override
+  String get appIconApply => 'Terapkan Ikon';
+
+  @override
+  String get appIconRestore => 'Pulihkan Ikon Bawaan';
+
+  @override
   String get appIconSubscriberOnly =>
-      'Ikon launcher chibi tersedia untuk pengguna dengan langganan aktif.';
+      'Semua ikon bisa dipratinjau. Ikon terkunci hanya bisa digunakan dengan Nova Premium.';
 
   @override
   String get appIconSubscriberActive =>
-      'Langganan aktif. Semua ikon aplikasi bisa digunakan.';
+      'Nova Premium aktif. Semua ikon bisa digunakan.';
 
   @override
   String get appIconApplied => 'Sedang digunakan';
@@ -9147,7 +9156,21 @@ class AppLocalizationsId extends AppLocalizations {
   String get appIconApplying => 'Mengganti ikon…';
 
   @override
-  String get appIconChanged => 'Ikon aplikasi diperbarui';
+  String get appIconChanged => 'Ikon Aplikasi Diperbarui';
+
+  @override
+  String get appIconChangedBody => 'Ikon Nova yang baru sudah diterapkan.';
+
+  @override
+  String get appIconExpired => 'Masa aktif Premium berakhir';
+
+  @override
+  String get appIconRestored =>
+      'Ikon aplikasi telah dikembalikan ke ikon bawaan.';
+
+  @override
+  String get appIconUnsupported =>
+      'Perangkat ini tidak mendukung penggantian ikon aplikasi.';
 
   @override
   String get appIconVerifyFailed =>
@@ -9169,10 +9192,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get appIconChecking => 'Memeriksa langganan…';
 
   @override
-  String get appIconSubscribe => 'Lihat langganan';
+  String get appIconSubscribe => 'Lihat Nova Premium';
 
   @override
-  String get appIconLocked => 'Ikon pelanggan';
+  String get appIconLocked => 'Terkunci, memerlukan Nova Premium';
 
   @override
   String get settingsGroupSystem => 'Sistem & Info';
@@ -12088,9 +12111,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get ncGroupGeneral => 'Umum';
-
-  @override
-  String get ncAppIcon => 'Ikon aplikasi';
 
   @override
   String get ncAdvanced => 'Lanjutan';

@@ -121,7 +121,6 @@ Widget _member({
           member: true,
           subscription: false,
           mobile: true,
-          android: true,
           emailVerified: emailVerified,
           developer: false,
           language: l.localeName,

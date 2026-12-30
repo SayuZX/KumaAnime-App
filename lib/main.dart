@@ -16,6 +16,7 @@ import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/features/app_icons/controllers/app_icon_controller.dart';
 import 'package:kumaanime/features/registration/checkpoint.dart';
 import 'package:kumaanime/features/registration/email_verification.dart';
 import 'package:kumaanime/features/registration/recovery.dart';
@@ -423,6 +424,7 @@ Future<void> _initBackgroundServices(
 
     final firebaseReady = await FirebaseBootstrap.ensureInitialized();
     if (FirebaseBootstrap.supportsMobile && firebaseReady) {
+      AppIconController.instance.start();
       if (authProvider != null) {
         await authProvider.initialize();
         Logs.app.log(

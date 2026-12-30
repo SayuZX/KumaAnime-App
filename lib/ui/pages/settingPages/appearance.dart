@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/app_icons/app_icons.dart';
 import 'package:kumaanime/features/settings/widgets/settings_rows.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/settings/settingsDetail.dart';
@@ -10,14 +11,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class AppearanceSetting extends StatelessWidget {
-  const AppearanceSetting({
-    super.key,
-    this.embedded = false,
-    this.launcherIcons,
-  });
+  const AppearanceSetting({super.key, this.embedded = false});
 
   final bool embedded;
-  final Widget? launcherIcons;
 
   @override
   Widget build(BuildContext context) {
@@ -28,15 +24,24 @@ class AppearanceSetting extends StatelessWidget {
       children: [
         const ThemePreferences(),
         const SizedBox(height: AppSpacing.sm),
-        const SettingsRows(children: [DynamicThemeTile()]),
+        SettingsRows(
+          children: [
+            const DynamicThemeTile(),
+            if (LauncherIconService.supported)
+              SettingsRow(
+                icon: AppIcons.image01,
+                title: l.appIconTitle,
+                detail: l.appIconDescription,
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const AppIconSettingsPage()),
+                ),
+              ),
+          ],
+        ),
         FluentOverline(l.uiThemes),
         const AppearanceThemePresets(),
         FluentOverline(l.apAccentColor),
         const AppearanceAccentGrid(),
-        if (launcherIcons != null) ...[
-          FluentOverline(l.appIconTitle),
-          launcherIcons!,
-        ],
         FluentOverline(l.apFont),
         const AppearanceFonts(),
         const SizedBox(height: AppSpacing.lg),

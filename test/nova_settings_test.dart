@@ -33,7 +33,8 @@ import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidLogsPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidPlaybackPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidSettingsPage.dart';
-import 'package:kumaanime/ui/android/pages/settings/appIconSection.dart';
+import 'package:kumaanime/features/app_icons/app_icons.dart';
+import 'package:kumaanime/features/app_icons/widgets/app_icon_card.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
 import 'package:kumaanime/ui/models/widgets/subtitles/subtitleText.dart';
 import 'package:kumaanime/ui/pages/settingPages/content.dart';
@@ -44,6 +45,15 @@ import 'package:kumaanime/ui/pages/settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
+
+class _IconAccount extends IconEntitlementService {
+  @override
+  String get uid => 'subscriber';
+  @override
+  Stream<String?> get accounts => const Stream.empty();
+  @override
+  Stream<String> get changes => const Stream.empty();
+}
 
 class _Sessions extends Fake implements AuthRepository {
   final _events = StreamController<AppUser?>.broadcast(sync: true);
@@ -440,51 +450,49 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel, (call) async => throw MissingPluginException(),
     );
-    await _show(tester, page: const Scaffold(body: AppIconSection()));
-    final l = AppLocalizations.of(tester.element(find.byType(AppIconSection)));
+    final controller = AppIconController(service: AppIconService(entitlements: _IconAccount()));
+    addTearDown(controller.dispose);
+    await _show(tester, page: AppIconSettingsPage(controller: controller));
+    final l = AppLocalizations.of(tester.element(find.byType(AppIconSettingsPage)));
     expect(find.text(l.appIconNativeRequired), findsOneWidget);
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => 'unknown');
-    await _tap(tester, find.text(l.appIconNativeRequired));
-    expect(find.text(l.appIconLoadFailed), findsOneWidget);
-    tester.binding.defaultBinaryMessenger.setMockMessageHandler(
-      'dev.flutter.pigeon.firebase_core_platform_interface.FirebaseCoreHostApi.initializeCore',
-      (message) async => null,
-    );
-    var applied = 'mint';
+    var applied = 'unknown';
     var attempts = 0;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getSelection') return applied;
+      if (call.method == 'getAccess') return {'active': true};
       expect(call.method, 'applyIcon');
-      expect(call.arguments, {'id': 'default'});
+      expect(call.arguments, {'id': 'default', 'uid': 'subscriber'});
       attempts++;
-      if (attempts == 2) return 'default'; // The OEM acknowledged but did not retain the change.
+      if (attempts == 2) return 'default'; // OEM acknowledged but did not retain it.
       if (attempts == 3) applied = 'default';
       return applied;
     });
-    await _tap(tester, find.text(l.appIconLoadFailed));
-    bool selected(String label) => tester.widget<AppRadioIndicator>(
-      find.descendant(of: find.widgetWithText(FluentTile, label), matching: find.byType(AppRadioIndicator)),
-    ).selected;
-    expect(selected('Mint'), isTrue);
+    await _tap(tester, find.text(l.retry));
+    expect(find.text(l.appIconLoadFailed), findsOneWidget);
+    applied = 'nova_premium_jade';
+    await _tap(tester, find.text(l.retry));
+    String selected() => tester.widgetList<AppIconCard>(find.byType(AppIconCard))
+        .singleWhere((card) => card.applied).icon.id;
+    expect(selected(), applied);
     for (var attempt = 0; attempt < 2; attempt++) {
-      await _tap(tester, find.text(l.appIconDefault));
+      await _tap(tester, find.byKey(const ValueKey('restore-icon')));
       expect(find.text(l.appIconApplyFailed), findsOneWidget);
-      expect(find.text(l.appIconChanged), findsNothing);
-      expect(selected('Mint'), isTrue);
+      expect(find.textContaining(l.appIconChanged), findsNothing);
+      expect(selected(), 'nova_premium_jade');
       await _dismiss(tester);
     }
-    await _tap(tester, find.text(l.appIconDefault));
-    expect(find.text(l.appIconChanged), findsOneWidget);
-    expect(selected(l.appIconDefault), isTrue);
-    expect(selected('Mint'), isFalse);
+    await _tap(tester, find.byKey(const ValueKey('restore-icon')));
+    expect(find.textContaining(l.appIconChanged), findsOneWidget);
+    expect(selected(), 'default');
     await _dismiss(tester);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    applied = 'mint';
+    applied = 'nova_premium_jade';
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(selected('Mint'), isTrue);
-    expect(selected(l.appIconDefault), isFalse);
+    expect(selected(), applied);
     expect(attempts, 3);
+    await tester.pumpWidget(const SizedBox());
+    controller.didChangeAppLifecycleState(AppLifecycleState.paused);
   });
 
   testWidgets('support connection fails locally and allows another attempt without entering a room', (tester) async {

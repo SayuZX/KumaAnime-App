@@ -14,7 +14,6 @@ void main() {
     member: member,
     subscription: false,
     mobile: mobile,
-    android: mobile,
     emailVerified: true,
     passwordAccount: password,
     developer: false,

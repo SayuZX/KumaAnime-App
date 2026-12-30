@@ -16697,31 +16697,49 @@ abstract class AppLocalizations {
   /// No description provided for @appIconTitle.
   ///
   /// In en, this message translates to:
-  /// **'App icon'**
+  /// **'App Icon'**
   String get appIconTitle;
 
   /// No description provided for @appIconDescription.
   ///
   /// In en, this message translates to:
-  /// **'Choose the Nova icon on your Android home screen.'**
+  /// **'Choose how Nova looks on your home screen.'**
   String get appIconDescription;
 
   /// No description provided for @appIconDefault.
   ///
   /// In en, this message translates to:
-  /// **'Original'**
+  /// **'Default'**
   String get appIconDefault;
+
+  /// No description provided for @appIconPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Home screen preview'**
+  String get appIconPreview;
+
+  /// No description provided for @appIconApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply Icon'**
+  String get appIconApply;
+
+  /// No description provided for @appIconRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore Default'**
+  String get appIconRestore;
 
   /// No description provided for @appIconSubscriberOnly.
   ///
   /// In en, this message translates to:
-  /// **'Chibi launcher icons are included with an active subscription.'**
+  /// **'Preview any icon. You need Nova Premium to use a locked icon.'**
   String get appIconSubscriberOnly;
 
   /// No description provided for @appIconSubscriberActive.
   ///
   /// In en, this message translates to:
-  /// **'Subscription active. All app icons are available.'**
+  /// **'Nova Premium is active. All icons are available.'**
   String get appIconSubscriberActive;
 
   /// No description provided for @appIconApplied.
@@ -16739,8 +16757,32 @@ abstract class AppLocalizations {
   /// No description provided for @appIconChanged.
   ///
   /// In en, this message translates to:
-  /// **'App icon updated'**
+  /// **'App Icon Updated'**
   String get appIconChanged;
+
+  /// No description provided for @appIconChangedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new Nova icon has been applied.'**
+  String get appIconChangedBody;
+
+  /// No description provided for @appIconExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Premium expired'**
+  String get appIconExpired;
+
+  /// No description provided for @appIconRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Your app icon has been restored to default.'**
+  String get appIconRestored;
+
+  /// No description provided for @appIconUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device doesn’t support changing the app icon.'**
+  String get appIconUnsupported;
 
   /// No description provided for @appIconVerifyFailed.
   ///
@@ -16775,13 +16817,13 @@ abstract class AppLocalizations {
   /// No description provided for @appIconSubscribe.
   ///
   /// In en, this message translates to:
-  /// **'View subscription'**
+  /// **'View Nova Premium'**
   String get appIconSubscribe;
 
   /// No description provided for @appIconLocked.
   ///
   /// In en, this message translates to:
-  /// **'Subscriber icon'**
+  /// **'Locked, requires Nova Premium'**
   String get appIconLocked;
 
   /// No description provided for @settingsGroupSystem.
@@ -22171,12 +22213,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'General'**
   String get ncGroupGeneral;
-
-  /// No description provided for @ncAppIcon.
-  ///
-  /// In en, this message translates to:
-  /// **'App icon'**
-  String get ncAppIcon;
 
   /// No description provided for @ncAdvanced.
   ///

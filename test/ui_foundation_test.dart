@@ -11,7 +11,6 @@ import 'package:kumaanime/core/data/theme.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/android/pages/settings/androidAppearancePage.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
 import 'package:kumaanime/ui/pages/settingPages/appearance.dart';
 import 'package:material_ui/material_ui.dart';
@@ -228,7 +227,7 @@ void main() {
       tester.view.physicalSize = const Size(375, 812);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(_host(app, const AndroidAppearancePage()));
+      await tester.pumpWidget(_host(app, const AppearanceSetting()));
       await tester.pumpAndSettle();
       AppColors displayed() =>
           tester.element(find.byType(AppThemePicker)).appColors;

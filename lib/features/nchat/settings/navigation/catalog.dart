@@ -95,7 +95,6 @@ HubCatalog buildHubCatalog(
   required bool member,
   required bool subscription,
   required bool mobile,
-  required bool android,
   required bool emailVerified,
   bool authenticatorEnrollment = false,
   bool passwordAccount = true,
@@ -278,7 +277,7 @@ HubCatalog buildHubCatalog(
     emoji.isEmpty ? l.ncEmojiFontSystem : emoji,
     [l.ncEmojiFontImport],
   );
-  if (android) add('icon', AppIcons.image01, l.ncAppIcon, l.appIconDescription);
+  if (mobile) add('icon', AppIcons.image01, l.appIconTitle, l.appIconDescription);
   add('advanced', AppIcons.settings02, l.ncAdvanced, l.settingsGeneral);
   add('policies', AppIcons.shield01, PolicyText(l.localeName == 'id').center,
       l.aiSectionPolicies, [l.aiPrivacy, l.ncTermsOfService, l.ncCommunityGuidelines, l.aiDmca]);
