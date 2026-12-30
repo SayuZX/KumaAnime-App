@@ -73,6 +73,22 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
       !enabled ? 0 : _collection.unit(id, unitId)?['position'] as int? ?? 0;
   int total(String id, String unitId) =>
       !enabled ? 0 : _collection.unit(id, unitId)?['total'] as int? ?? 0;
+  double? readingFraction(String id, String unitId) {
+    if (!enabled) return null;
+    final value = _collection.unit(id, unitId)?['fraction'];
+    return value is int ? value / 1000000 : null;
+  }
+
+  ContentData? bookmarks(String id, String unitId) =>
+      _collection.unit(id, unitId)?['marks'] as ContentData?;
+
+  Future<void> bookmark(ContentItem item, String unitId, int page, bool marked) =>
+      _change('bookmark', {
+        'unitId': unitId,
+        'page': page,
+        'marked': marked,
+      }, item);
+
   bool completed(String id, String unitId) =>
       enabled && _collection.unit(id, unitId)?['complete'] == true;
   String lastUnit(String id) => enabled ? _collection.lastUnit(id) : '';
@@ -222,7 +238,7 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
         final result = await ContentRepository.instance.command('track.sync', {
           'account': owner,
           'after': current.after,
-          'changes': batch,
+          'changes': current.payload(batch),
         });
         if (current != _collection || !member) return;
         final cursor = current.after;
@@ -236,7 +252,7 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
         _presence();
         more = result['more'] == true;
         if (more) notifyListeners();
-      } while (member && (more || _again || current.pending));
+      } while (member && (more || _again || current.canSend));
     } on Exception catch (error) {
       if (current != _collection) return;
       _offline = true;
@@ -276,7 +292,19 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
     _presence();
     notifyListeners();
     if (!await _persist(writes) || !member || _running) return;
-    if (_foreground && (key == 'progress' || key == 'viewed')) {
+    if (key == 'bookmark') {
+      if (!_offline) unawaited(sync());
+      return;
+    }
+    final chapterBoundary =
+        key == 'progress' &&
+        item?.readable == true &&
+        value is ContentData &&
+        (value['complete'] == true ||
+            value['position'] == 1 && (value['fraction'] ?? 0) == 0);
+    if (_foreground &&
+        (key == 'progress' || key == 'viewed') &&
+        (!chapterBoundary || _offline)) {
       if (_retry?.isActive != true) _schedule(const Duration(seconds: 5));
     } else {
       await sync();
@@ -293,6 +321,7 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
     required int position,
     required int total,
     bool? complete,
+    double? fraction,
   }) async {
     if (!enabled ||
         hidden(item.id) ||
@@ -305,13 +334,17 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
         length > 0 &&
         (complete ??
             (item.readable ? offset == length : offset >= length * .95));
+    final strip = item.readable && fraction != null
+        ? (fraction.clamp(0.0, 1.0) * 1000000).round()
+        : null;
     final previous = _collection.unit(item.id, unit.id);
     if (previous != null &&
         lastUnit(item.id) == unit.id &&
         done == previous['complete'] &&
         length == previous['total']) {
       final delta = (offset - (previous['position'] as int)).abs();
-      if (delta == 0 || !item.readable && delta < 1000 && offset != length)
+      if (delta == 0 && (strip == null || strip == previous['fraction']) ||
+          !item.readable && delta < 1000 && offset != length)
         return;
     }
     await _change('progress', {
@@ -319,6 +352,7 @@ class ContentTracking extends ChangeNotifier with WidgetsBindingObserver {
       'position': offset,
       'total': length,
       'complete': done,
+      if (strip != null) 'fraction': strip,
     }, item);
   }
 

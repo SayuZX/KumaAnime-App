@@ -599,3 +599,33 @@ test('scheduled chapter alerts respect the configured provider interval and actu
   await jobs.followed(signal);
   assert.equal((await inbox.get()).size, 1);
 });
+
+for (const kind of ['series', 'manhwa']) {
+  test(`${kind} followers get distinct releases on one date, not retries, future units or backfills`, async () => {
+    const id = `publisher:${kind}`;
+    const uid = `${kind}reader`;
+    const root = db.doc(`nova_follows/${digest(id)}`);
+    await root.set({contentId: id});
+    await db.doc(`users/${uid}`).set({role: 'member'});
+    await root.collection('members').doc(uid).set({enabled: true, contentId: id});
+    const at = Date.UTC(2026, 9, 14, 12);
+    const release = '2026-10-14';
+    const send = (number, date = release, now = at) => projectRelease(db, root, {
+      id, kind, title: 'Double release',
+      ...(kind === 'series' ? {
+        seasons: [{number: 1, episodeCount: 20}], episodeCount: 20,
+        scheduledEpisode: {number, season: 1, release: date},
+      } : {latestChapter: number, latestChapterDate: date}),
+    }, now);
+    assert.equal(await send(1), 0);
+    assert.equal(await send(2, '2026-10-15'), 0);
+    assert.equal(await send(2), 1);
+    assert.equal(await send(1), 0);
+    assert.equal(await send(2), 0);
+    assert.equal(await send(3, '2026-10-15', at + 86400000), 1);
+    const inbox = await db.collection(`users/${uid}/notifications`).get();
+    assert.equal(inbox.size, 2);
+    assert.ok(inbox.docs.every(doc => doc.get('kind') === 'contentRelease' && doc.get('payload.contentId') === id));
+    await root.delete();
+  });
+}
