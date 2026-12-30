@@ -128,7 +128,7 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
         return send({id, error: {code: 'resource-exhausted', message: 'too_many_watches'}});
       }
       let current = null, pending = false, running = false;
-      const projected = !spec.count && /^(?:users(?:\/[^/]+(?:\/friends(?:\/[^/]+)?)?)?|avatar_decorations\/[^/]+|chats\/[^/]+\/messages(?:\/[^/]+)?)$/.test(spec.path);
+      const projected = !spec.count && /^(?:users(?:\/[^/]+(?:\/friends(?:\/[^/]+)?)?)?|avatar_decorations\/[^/]+|nchat_locations\/[^/]+|chats(?:\/[^/]+(?:\/messages(?:\/[^/]+)?)?)?)$/.test(spec.path);
       const watch = {keys: new Set(), refresh: async () => {
         if (running) { pending = true; return; }
         running = true;

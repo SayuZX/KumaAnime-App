@@ -4,6 +4,7 @@ const {createRequire} = require('node:module');
 const {resolve} = require('node:path');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {FieldValue, Timestamp} = sdk('firebase-admin/firestore');
+const {standingBlocks} = sdk('./lib/src/nchat/standing.js');
 
 function fail(code, reason) {
   throw Object.assign(new Error(reason), {code});
@@ -63,7 +64,7 @@ function https(value, max) {
 const chatRoles = new Set(['member', 'beta tester', 'beta_tester', 'betatester', 'contributor', 'moderator',
   'administrator', 'admin', 'developer', 'owner', 'founder']);
 function canChat(profile) {
-  return profile?.anonymous !== true && profile?.provider !== 'anonymous' && profile?.standing !== 'suspended' &&
+  return profile?.anonymous !== true && profile?.provider !== 'anonymous' && !standingBlocks(profile, 'nchat') &&
     chatRoles.has(roleOf(profile));
 }
 const roleOf = profile => typeof profile?.role === 'string' ? profile.role.trim().toLowerCase() : '';
@@ -93,6 +94,7 @@ async function session(db, tx, claims) {
   if (!registered && (await profile())?.anonymous === false) fail('unauthenticated', 'session_changed');
   const chat = async () => registered && canChat(await profile());
   const staff = async () => registered && ['founder', 'moderator'].includes(roleOf(await profile()));
+  const requireFeature = async feature => allow(!standingBlocks(await profile(), feature));
   const rates = new Map();
   function charge(bucket, max, period = 60000) {
     const count = (rates.get(bucket)?.count ?? 0) + 1;
@@ -111,7 +113,7 @@ async function session(db, tx, claims) {
     }
     tx.set(ref, patch, {merge: true});
   }
-  return {db, tx, uid, claims, provider, registered, profile, chat, staff, get, data, charge, applyRates};
+  return {db, tx, uid, claims, provider, registered, profile, chat, staff, get, data, charge, applyRates, requireFeature};
 }
 
 module.exports = {FieldValue, Timestamp, fail, allow, valid, map, list, integer, text, member, bool, empty,

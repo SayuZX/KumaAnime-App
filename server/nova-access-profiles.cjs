@@ -298,6 +298,7 @@ async function profileWrite(ctx, write) {
 async function writeStickerPack(ctx, {op, data, keys, before, merge}) {
   allow(ctx.registered && op !== 'update' && !merge);
   if (op === 'delete') return;
+  await ctx.requireFeature('media');
   valid(exact(data, ['name', 'title', 'stickers', 'source', 'updatedAt']) &&
     data.source === 'telegram' && data.name === keys[3] && validPack(data));
   data.updatedAt = serverTime(data.updatedAt);

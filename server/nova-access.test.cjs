@@ -306,6 +306,25 @@ function sendSupport(actor, key, staff = false, media) {
     waitingForStaff: !staff, unread: {alice: staff ? 1 : 0}}), set(`${path}/messages/${key}`, message)];
 }
 
+test('support rooms cannot bypass message, media or suspended access restrictions', async t => {
+  const {db, seed, commit, read} = setup(t);
+  const path = 'chats/support_alice';
+  await seed('users/alice', member('alice', {standing: 'limited'}));
+  await commit(alice, [set(path, supportRoom())]);
+  await commit(alice, sendSupport(alice, 'allowed'));
+  const upload = {ownerUid: 'alice', conversationId: 'support_alice', clientUploadId: 'f', kind: 'image', fileName: 'a.jpg',
+    mediaUrl: `https://firebasestorage.googleapis.com/v0/b/${process.env.GCLOUD_PROJECT ?? 'example'}.appspot.com/o/chat_media%2Fsupport_alice%2Fimg%2Falice_f_a.jpg`,
+    fileSize: 123, mimeType: 'image/jpeg', used: false, createdAt: time};
+  await denied(commit(alice, [set(`${path}/uploads/u_alice_f`, upload)]));
+  await db.doc('users/alice').update({standing: 'at_risk'});
+  await denied(commit(alice, sendSupport(alice, 'blocked')));
+  assert.equal((await read(`${path}/messages`)).docs.length, 1);
+  await db.doc('users/alice').update({standing: 'suspended'});
+  await denied(read(`${path}/messages`));
+  await denied(read(path));
+  await denied(commit(alice, [update(path, {'unread.alice': 0, 'lastRead.alice': time})]));
+});
+
 test('support commits derive the sender, bind each preview and attachment, and queue only committed messages', async t => {
   const {db, seed, commit, read, get} = setup(t);
   const env = process.env.NOVA_NCHAT_OUTBOX;

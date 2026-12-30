@@ -71,6 +71,33 @@ async function drain(done = snapshot => snapshot.empty) {
   } finally { clearTimeout(timer); unsubscribe(); stop(); }
 }
 
+test('standing alerts reach suspended members without sending severity, details, or duplicate sibling pushes', async () => {
+  const {nchatStanding} = require('./nchat-standing.cjs');
+  const uid = 'standing-recipient';
+  await owner(uid);
+  await owner('standing-admin', 'administrator');
+  await device(uid, 'tablet').set(registration('standing-tablet', {platform: 'ios', locale: 'id-ID'}));
+  const auth = {uid: 'standing-admin', token: {uid: 'standing-admin', firebase: {sign_in_provider: 'password'}}};
+  const data = {owner: auth.uid, action: 'issue', targetUid: uid, requestId: 'a'.repeat(32),
+    level: 'suspended', durationMinutes: 0, reason: 'Private reason'};
+  await nchatStanding.run({auth, data});
+  await nchatStanding.run({auth, data});
+  respond = item => item.token === 'standing-tablet' ? 'UNAVAILABLE' : null;
+  const deferred = await drain(snap => snap.size === 1 && snap.docs[0].get('attempts') === 1 &&
+    snap.docs[0].get('dueAt').toMillis() < Date.now() + 10000);
+  assert.deepEqual(pushes.map(p => p.token).sort(), ['standing-recipient-phone', 'standing-tablet']);
+  for (const push of pushes) {
+    assert.equal(push.data.kind, 'standing');
+    assert.equal(push.data.recipientUid, uid);
+    assert.doesNotMatch(JSON.stringify(push), /suspended|Private reason|standing-admin/);
+    assert.equal((await db.doc(`users/${uid}/notifications/${push.data.updateId}`).get()).get('payload.status'), 'suspended');
+  }
+  respond = null;
+  await deferred.docs[0].ref.update({dueAt: Timestamp.fromMillis(0)});
+  await drain();
+  assert.deepEqual(pushes.slice(2).map(p => p.token), ['standing-tablet']);
+});
+
 test('two actual sign-ins through the active gateway alert the older installation only; opt-out survives new activity',
   {skip: !localAuth}, async t => {
     const {gateway} = require('./nchat.cjs');

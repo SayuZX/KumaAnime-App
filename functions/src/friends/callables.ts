@@ -6,6 +6,7 @@ import {asMap, asString} from "../core/values";
 import {peerUid, recordSend, transition, validUid} from "./policy";
 import {accessPolicy, mayAccess, mutualContacts} from "../nchat/privacy";
 import {enqueueNotification} from "../nchat/outbox";
+import {standingBlocks} from "../nchat/standing";
 
 const guarded = {region: REGION, enforceAppCheck: true, maxInstances: 12};
 const users = db.collection(Collections.users);
@@ -30,7 +31,7 @@ function identity(doc: DocumentSnapshot) {
 
 function member(doc: DocumentSnapshot) {
   return doc.exists && doc.id !== "orbs-verified-bot" &&
-    doc.get("anonymous") !== true && doc.get("provider") !== "anonymous";
+    doc.get("anonymous") !== true && doc.get("provider") !== "anonymous" && !standingBlocks(doc.data(), "nchat");
 }
 
 export const friendshipChange = onCall(guarded, async (request) => {
@@ -132,7 +133,7 @@ async function suggestions(uid: string) {
   return [...scores].sort((a, b) => b[1].score - a[1].score).slice(0, 8);
 }
 
-const publicFields = ["displayName", "nickname", "username", "avatar", "avatarUrl", "photoURL", "anonymous", "provider"];
+const publicFields = ["displayName", "nickname", "username", "avatar", "avatarUrl", "photoURL", "anonymous", "provider", "standing"];
 
 export const friendshipDiscover = onCall(guarded, async (request) => {
   const {uid, data} = session(request);

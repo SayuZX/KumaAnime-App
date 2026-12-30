@@ -57,7 +57,8 @@ function assertAllowed(state, token) {
 async function checkNChatSession(claims, socket) {
   const {uid} = claims;
   if (claims.firebase.sign_in_provider === 'anonymous') return;
-  const state = (await security(uid).get()).data();
+  const [securityDoc, expiry] = await db.getAll(security(uid), db.doc(`nchat_standing_due/${uid}`));
+  const state = securityDoc.data();
   assertAllowed(state, claims);
   if (claims.firebase.sign_in_provider === 'google.com') {
     const subjects = claims.firebase.identities?.['google.com'];
@@ -66,6 +67,7 @@ async function checkNChatSession(claims, socket) {
       fail('unauthenticated', 'invalid_session');
     }
   }
+  if (expiry.get('dueAt') <= Date.now()) await require('./nchat-standing.cjs').nchatStanding.refresh(uid);
   if (!socket || socket.destroyed) return;
   let clients = connections.get(uid);
   if (!clients) connections.set(uid, clients = new Map());
@@ -222,6 +224,9 @@ async function finishAccountDeletion(ref) {
   await db.runTransaction(async tx => {
     const handles = await tx.get(db.collection('usernames').where('uid', '==', uid));
     const tokens = await tx.get(db.collection('nchat_push_owners').where('uid', '==', uid));
+    const history = await tx.get(db.collection('nchat_violations').where('uid', '==', uid).select());
+    for (const doc of history.docs) tx.delete(doc.ref);
+    tx.delete(db.doc(`nchat_standing_due/${uid}`));
     for (const doc of handles.docs) tx.delete(doc.ref);
     for (const doc of tokens.docs) tx.delete(doc.ref);
     tx.delete(db.doc(`account_recovery/account_${uid}`));

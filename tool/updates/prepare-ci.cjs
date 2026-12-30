@@ -56,6 +56,9 @@ async function main() {
     }
     check(!/^\s*-\s*assets\/(profile_effects|nameplates)\//m.test(pubspec), 'Do not package protected profile effects and nameplates; see NOTICE');
     check((await lstat('betterplayer/pubspec.yaml')).isFile(), 'The approved Nova Better Player fork is required');
+    if (sha && !(await readFile('functions/src/nchat/policy.ts', 'utf8')).includes('export async function requireParticipation(')) {
+      execFileSync('git', ['apply', '--unidiff-zero', 'tool/updates/standing-moderation.patch'], {stdio:'inherit'});
+    }
     const player = 'betterplayer/android/src/main/kotlin/com/jhomlala/better_player/BetterPlayer.kt';
     if (!(await readFile(player, 'utf8')).includes('abstract class PlayerAudioPipeline(')) {
       execFileSync('git', ['apply', '--unidiff-zero', '--directory=betterplayer', 'native/spatial/betterplayer.patch'], {stdio:'inherit'});

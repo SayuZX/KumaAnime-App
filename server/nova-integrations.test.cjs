@@ -9,12 +9,16 @@ const {tmpdir} = require('node:os');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const express = sdk('express');
 const {mountIntegrations} = require('./nova-integrations.cjs');
+const {openStore} = require('./nova-store.cjs');
 
 async function start(t, request) {
   const api = express();
   const config = {DRIVE_UPLOAD_URL: 'https://script.google.com/macros/s/example/exec', DRIVE_UPLOAD_TOKEN:'private-script', TELEGRAM_BOT_TOKEN:'private-sticker'};
   const authenticate = async req => req.headers.authorization === 'Bearer session' ? {uid:'account'} : null;
-  mountIntegrations(api, {express, authenticate, allow: () => true, config, request});
+  const db = openStore(':memory:');
+  await db.doc('users/account').set({role: 'member'});
+  t.after(() => db.terminate());
+  mountIntegrations(api, {express, authenticate, allow: () => true, config, request, db});
   const server = api.listen(0, '127.0.0.1');
   await once(server,'listening');
   t.after(()=>server.close());
@@ -22,7 +26,7 @@ async function start(t, request) {
   const post = (path, body, member = true) => fetch(base+path, {method:'POST',
     headers:{...(body instanceof FormData ? {} : {'Content-Type':'application/json'}), ...(member ? {Authorization:'Bearer session'} : {})},
     body:body instanceof FormData ? body : JSON.stringify(body)});
-  return {base,post};
+  return {base,post,db};
 }
 
 test('member-only operation forwards the verified session and never echoes upstream secrets', async t => {
@@ -37,6 +41,15 @@ test('member-only operation forwards the verified session and never echoes upstr
   assert.deepEqual(calls,[{action:'referral.state',data:{},token:'private-script',idToken:'session'}]);
   assert.equal(body.data.balance,51);
   assert.equal((await post('legacy',{action:'event.config',data:{}},false)).status,502);
+});
+
+test('restricted sticker uploads are rejected before external processing', async t => {
+  const {db, post} = await start(t, () => assert.fail('unexpected upstream request'));
+  await db.doc('users/account').update({standing: 'limited'});
+  assert.equal((await post('stickers/create', {})).status, 403);
+  assert.equal((await post('stickers/add', {})).status, 403);
+  await db.doc('users/account').update({standing: 'suspended'});
+  assert.equal((await post('stickers/link', {file_id: 'file'})).status, 403);
 });
 
 test('only sticker media paths yield short-lived links; other endpoints are unreachable',async t=>{

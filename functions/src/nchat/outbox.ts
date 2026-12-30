@@ -7,6 +7,7 @@ import {dispatchCall, dispatchChatMessage, dispatchRead, dispatchReaction} from 
 import {projectAchievements} from "../notifications/center";
 import {dispatchQuest} from "../quests/dispatch";
 import {dispatchRelease} from "../notifications/contentRelease";
+import {dispatchStanding} from "../notifications/standing";
 import {dispatchRequestUpdate} from "../requests/notifications";
 import {dispatchFriend, dispatchSpaceBoard, dispatchSpaceInvitation} from "./notifications";
 
@@ -39,7 +40,9 @@ async function deliver(job: QueryDocumentSnapshot) {
     case "calls": return dispatchCall(source, created);
     case "chats": return dispatchRead(source, ownerUid, created);
     case "devices": return projectAchievements(source, created);
-    case "notifications": return ownerUid === "contentRelease" ? dispatchRelease(source, created) : dispatchQuest(source, created);
+    case "notifications":
+      if (ownerUid === "standing") return dispatchStanding(source, created);
+      return ownerUid === "contentRelease" ? dispatchRelease(source, created) : dispatchQuest(source, created);
     case "friends": return dispatchFriend(source, created);
     case "request_updates": {
       const update = await source.get();

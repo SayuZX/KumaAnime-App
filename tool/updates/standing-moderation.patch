@@ -1,0 +1,143 @@
+--- a/functions/src/core/audit.ts
++++ b/functions/src/core/audit.ts
+@@ -6,3 +6,3 @@
+ export interface AuditEntry {
+-  category: "referral" | "redemption" | "ledger" | "payment" | "entitlement";
++  category: "referral" | "redemption" | "ledger" | "payment" | "entitlement" | "standing";
+   action: string;
+--- a/functions/src/nchat/policy.ts
++++ b/functions/src/nchat/policy.ts
+@@ -5,2 +5,3 @@
+ import {asMap, asString, asStringList} from "../core/values";
++import {standingBlocks} from "./standing";
+ 
+@@ -38,3 +39,3 @@
+ export function canChat(profile: DocumentData | undefined) {
+-  return profile?.anonymous !== true && profile?.provider !== "anonymous" && profile?.standing !== "suspended" &&
++  return profile?.anonymous !== true && profile?.provider !== "anonymous" && !standingBlocks(profile, "nchat") &&
+     eligible.includes(asString(profile?.role).trim().toLowerCase().replaceAll(" ", "_"));
+@@ -48,2 +49,7 @@
+ 
++export async function requireParticipation(tx: Transaction, uid: string, feature: "spaces" | "messages" | "media" | "nchat") {
++  const profile = (await tx.get(db.collection("users").doc(uid))).data();
++  assertAllowed(canChat(profile) && !standingBlocks(profile, feature));
++}
++
+ export async function requireSpaceCaller(request: CallableRequest<unknown>) {
+--- a/functions/src/nchat/board.ts
++++ b/functions/src/nchat/board.ts
+@@ -10,3 +10,3 @@
+ import {invalid, validUrl} from "../requests/policy";
+-import {addActivity, guardRate, member, permits, requireSpaceCaller, roomKinds, validId} from "./policy";
++import {addActivity, guardRate, member, permits, requireParticipation, requireSpaceCaller, roomKinds, validId} from "./policy";
+ import {bodyText, changeDirectory, Directory, eventKinds, moderated, normalized, postKinds, publication, reactions} from "./board_content";
+@@ -85,2 +85,3 @@
+   const result = await db.runTransaction<Result>(async (tx) => {
++    await requireParticipation(tx, uid, action === "sync" || (action === "publish" && data.media) ? "media" : "spaces");
+     const room = (await tx.get(roomRef)).data();
+--- a/functions/src/nchat/callables.ts
++++ b/functions/src/nchat/callables.ts
+@@ -11,3 +11,4 @@
+ import {asMap, asString, asStringList, DAY_MS, Json} from "../core/values";
+-import {addActivity, assertAllowed, canChat, grants, guardRate, member, memberLimit, permits, rank, requireSpaceCaller, roomKinds, subscriberCountAfter, text, validId} from "./policy";
++import {addActivity, assertAllowed, canChat, grants, guardRate, member, memberLimit, permits, rank, requireParticipation, requireSpaceCaller, roomKinds, subscriberCountAfter, text, validId} from "./policy";
++import {standingBlocks} from "./standing";
+ 
+@@ -93,2 +94,3 @@
+   await db.runTransaction(async (tx) => {
++    await requireParticipation(tx, uid, fields.avatar || fields.banner ? "media" : "spaces");
+     const slug = fields.publicSlug ? await tx.get(slugs.doc(fields.publicSlug)) : null;
+@@ -119,2 +121,3 @@
+   return db.runTransaction(async (tx) => {
++    await requireParticipation(tx, uid, item.poster ? "media" : "spaces");
+     const existing = (await tx.get(ref)).data();
+@@ -188,3 +191,4 @@
+     users.doc(peer).collection("blocks").doc(uid), rooms.doc(id).collection("bans").doc(peer));
+-  if (!canChat(profile.data()) || (handle && asString(profile.get("username")).toLowerCase() !== handle) ||
++  if (!canChat(profile.data()) || standingBlocks(profile.data(), "spaces") ||
++      (handle && asString(profile.get("username")).toLowerCase() !== handle) ||
+       left.exists || right.exists || ban.exists ||
+@@ -262,3 +266,3 @@
+   if (data.accept) {
+-    assertAllowed(canChat(profile.data()) && !ban.exists && !member(room, target));
++    assertAllowed(canChat(profile.data()) && !standingBlocks(profile.data(), "spaces") && !ban.exists && !member(room, target));
+     addMember(tx, id, room, target);
+@@ -464,2 +468,3 @@
+     if (action === "report" || action === "reportClan") return report(tx, uid, id, data);
++    await requireParticipation(tx, uid, action === "leave" ? "nchat" : data.avatar || data.banner ? "media" : "spaces");
+     const room = (await tx.get(rooms.doc(id))).data();
+--- a/functions/src/nchat/messages.ts
++++ b/functions/src/nchat/messages.ts
+@@ -15,2 +15,3 @@
+-import {addActivity, assertAllowed, canChat, checkMessageText, guardRate, member, permits, requireSpaceCaller, roomKinds, text, validId} from "./policy";
++import {addActivity, assertAllowed, canChat, checkMessageText, guardRate, member, permits, requireParticipation, requireSpaceCaller, roomKinds, text, validId} from "./policy";
++import {standingBlocks} from "./standing";
+ 
+@@ -261,2 +262,5 @@
+ async function authorizeText(tx: Transaction, uid: string, room: DocumentData, value: string) {
++  if (/n\.chat\/private\/|kumaanime:\/\/(?:join|chat|clan)[^\s]*(?:token|invite)=/i.test(value)) {
++    await requireParticipation(tx, uid, "spaces");
++  }
+   if ((room.kind ?? "direct") === "direct") {
+@@ -301,3 +305,3 @@
+   const user = profile.data();
+-  assertAllowed(user && canChat(user));
++  assertAllowed(user && canChat(user) && !standingBlocks(user, "messages"));
+   const posting = await checkPosting(tx, ref.id, room, uid);
+@@ -308,2 +312,7 @@
+   const payload = forward?.payload ?? message(asMap(data.message));
++  // Authorize the reconstructed attachment, never the client-supplied type.
++  if (payload.type !== "text" || payload.mediaUrl || payload.share || ["location", "voice", "video"].includes(payload.subtype)) {
++    assertAllowed(!standingBlocks(user, "media"));
++  }
++  if (payload.subtype === "event") assertAllowed(!standingBlocks(user, "calls"));
+   if (payload.share) await resolveShare(tx, payload.share, uid);
+@@ -431,2 +440,3 @@
+     if (data.action === "send") return send(tx, uid, ref, room, data);
++    await requireParticipation(tx, uid, data.action === "delete" ? "nchat" : "messages");
+     if (data.action === "reaction") {
+--- a/functions/src/nchat/notifications.ts
++++ b/functions/src/nchat/notifications.ts
+@@ -9,2 +9,3 @@
+ import {member, permits} from "./policy";
++import {standingBlocks} from "./standing";
+ 
+@@ -26,3 +27,3 @@
+   const policy = await recipientPolicy(uid, id, actor);
+-  if (policy.blocked) return;
++  if (policy.blocked || standingBlocks(policy.user, kind === "spaceInvite" ? "spaces" : "nchat")) return;
+   const activity = kind === "spaceBoard" ? (event ? "event" : "announcement") : kind;
+--- a/functions/src/nchat/guild.ts
++++ b/functions/src/nchat/guild.ts
+@@ -7,2 +7,3 @@
+ import {addActivity, assertAllowed, canChat, guardRate, requireSpaceCaller, validId} from "./policy";
++import {standingBlocks} from "./standing";
+ 
+@@ -103,3 +104,3 @@
+     const profile = await tx.get(db.collection("users").doc(uid));
+-    assertAllowed(canChat(profile.data()) && profile.get("clanId") === id);
++    assertAllowed(canChat(profile.data()) && !standingBlocks(profile.data(), "spaces") && profile.get("clanId") === id);
+     const guild = await guildFor(tx, uid, id);
+--- a/functions/src/requests/access.ts
++++ b/functions/src/requests/access.ts
+@@ -6,2 +6,3 @@
+ import {consume, documentId, Limit, validUrl} from "./policy";
++import {standingBlocks} from "../nchat/standing";
+ 
+@@ -20,3 +21,3 @@
+     ["moderator", "mod", "dev"].includes(r));
+-  if (user.anonymous === true || user.provider === "anonymous" || user.standing === "suspended" ||
++  if (user.anonymous === true || user.provider === "anonymous" || standingBlocks(user, "nchat") ||
+       (!moderator && !["member", "beta_tester", "betatester", "contributor"].includes(role))) {
+@@ -27,3 +28,4 @@
+   const avatar = asString(user.photoURL) || asString(user.avatarUrl) || asString(user.avatar);
+-  return {moderator, nickname: nickname.slice(0, 100), avatar: validUrl(avatar) ? avatar : ""};
++  return {moderator, nickname: nickname.slice(0, 100), avatar: validUrl(avatar) ? avatar : "",
++    canComment: !standingBlocks(user, "messages")};
+ }
+--- a/functions/src/requests/comments.ts
++++ b/functions/src/requests/comments.ts
+@@ -46,2 +46,3 @@
+     const profile = await member(tx, uid);
++    if (!profile.canComment && action !== "delete") throw new HttpsError("permission-denied", "not_allowed");
+     const current = await existing(tx, ref);

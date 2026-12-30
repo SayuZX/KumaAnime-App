@@ -1,5 +1,6 @@
 'use strict';
 
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 const {isDeepStrictEqual: same} = require('node:util');
 const {FieldValue, Timestamp, allow, valid, integer, list, text, bool, empty, member, uidKey, segment, exact,
   serverTime, timestamp, transform, roleOf, canChat, https} = require('./nova-access-common.cjs');
@@ -77,6 +78,7 @@ async function state(ctx, write) {
         break;
       case `recording.${uid}`: case `typing.${uid}`:
         allow(!member(before.mutedMembers, uid));
+        if (!transform(value, 'delete')) await ctx.requireFeature(key === `recording.${uid}` ? 'media' : 'messages');
         data[key] = transform(value, 'delete') || !await chatPreference(ctx, write.keys[1], 'typing')
           ? FieldValue.delete() : serverTime(value);
         break;
@@ -207,13 +209,16 @@ async function supportPreview(ctx, write) {
 }
 async function chatWrite(ctx, write) {
   const {keys: [, id, sub], path, before, op, data} = write;
+  await ctx.requireFeature('nchat');
   if (!sub && !before) {
+    await ctx.requireFeature('messages');
     allow(op === 'set' && !ctx.messages.has(path));
     return data.kind === 'support' ? createSupport(ctx, write) : direct(ctx, write);
   }
   const room = sub ? await ctx.data(`chats/${id}`) : before;
   if (room?.kind === 'support') {
     allow(await supportAccess(ctx, room));
+    if (sub) await ctx.requireFeature(sub === 'uploads' || data?.type !== 'text' ? 'media' : 'messages');
     if (sub === 'uploads') return supportUpload(ctx, write);
     if (sub === 'messages') return supportMessage(ctx, write);
     allow(!sub && op === 'update');
@@ -244,6 +249,7 @@ async function chatWrite(ctx, write) {
 }
 
 async function folder(ctx, write) {
+  await ctx.requireFeature('spaces');
   const {data, op, keys: [, id], before} = write;
   allow(await ctx.chat() && !before && op === 'set' && /^[a-z0-9]{10}$/.test(id) &&
     exact(data, ['ownerId', 'folderName', 'folderEmoji', 'folderColor', 'chats', 'createdAt']) && data.ownerId === ctx.uid);
@@ -267,6 +273,7 @@ function description(data, type) {
 async function callWrite(ctx, write) {
   const {uid} = ctx;
   const {op, before, data, path, keys: [, id, sub]} = write;
+  await ctx.requireFeature('calls');
   if (sub) {
     const call = await ctx.data(`calls/${id}`);
     allow(['callerCandidates', 'calleeCandidates'].includes(sub) && callAccess(call, uid));
@@ -310,6 +317,7 @@ async function callWrite(ctx, write) {
       data.callerId === uid && data.calleeId !== 'orbs-verified-bot' && same(data.participants, [uid, data.calleeId]) &&
       data.status === 'ringing' && segment(data.chatId));
     await checkPeer(ctx, data.calleeId);
+    allow(!standingBlocks(await ctx.data(`users/${data.calleeId}`), 'calls'));
     const room = await ctx.data(`chats/${data.chatId}`);
     allow(participant(room, uid) && (room.kind ?? 'direct') === 'direct' && room.participants.length === 2 && participant(room, data.calleeId));
     valid(['voice', 'video'].includes(data.type) && description(data.offer, 'offer'));

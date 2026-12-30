@@ -371,6 +371,9 @@ async function runProfile(db, claims, input) {
     ctx.friends = !self && (await ctx.data(`users/${target}/friends/${uid}`))?.status === 'accepted';
     if (action === 'board' || action === 'wishlist') return feed(ctx, wishes);
     if (action === 'comments') return interact(ctx, false);
+    if (['savePost', 'comment', 'react'].includes(action)) {
+      await ctx.requireFeature(action === 'savePost' && (input.media || input.shared) ? 'media' : 'messages');
+    }
     ctx.charge('socialProfile', 45);
     const result = action === 'saveWish' || action === 'savePost' ? await save(ctx, wishes) : await interact(ctx, wishes);
     await ctx.applyRates();

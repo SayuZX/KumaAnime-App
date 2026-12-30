@@ -1,5 +1,6 @@
 'use strict';
 const {validPack, validStickerId, validPackName} = require('./sticker-pack.cjs');
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 const {randomBytes} = require('node:crypto');
 const {readFileSync} = require('node:fs');
@@ -24,7 +25,7 @@ function credentials() {
   return data;
 }
 
-function mountIntegrations(api, {express, authenticate, allow, config = credentials(), request = fetch}) {
+function mountIntegrations(api, {express, authenticate, allow, db, config = credentials(), request = fetch}) {
   if (!config) return;
   const {DRIVE_UPLOAD_URL: endpoint, DRIVE_UPLOAD_TOKEN: secret, TELEGRAM_BOT_TOKEN: bot} = config;
   const links = new Map();
@@ -36,7 +37,7 @@ function mountIntegrations(api, {express, authenticate, allow, config = credenti
     });
     return response.json();
   };
-  async function identity(req, res) {
+  async function identity(req, res, feature) {
     const user = await authenticate(req);
     if (!user?.uid || user.firebase?.sign_in_provider === 'anonymous') {
       reply(res, 401, 'unauthenticated');
@@ -44,6 +45,10 @@ function mountIntegrations(api, {express, authenticate, allow, config = credenti
     }
     if (!allow(user.uid, 'command')) {
       reply(res, 429, 'resource-exhausted');
+      return null;
+    }
+    if (feature && standingBlocks((await db.doc(`users/${user.uid}`).get()).data(), feature)) {
+      reply(res, 403, 'permission-denied');
       return null;
     }
     return user;
@@ -84,7 +89,7 @@ function mountIntegrations(api, {express, authenticate, allow, config = credenti
   }));
 
   api.post(`${base}/set`, json, safe(async (req, res) => {
-    if (!await identity(req, res)) return;
+    if (!await identity(req, res, 'nchat')) return;
     const name = req.body?.name;
     if (!validPackName(name)) return reply(res, 400, 'invalid-argument');
     const data = await telegram('getStickerSet', new URLSearchParams({name}));
@@ -101,7 +106,7 @@ function mountIntegrations(api, {express, authenticate, allow, config = credenti
     res.json({ok: true, result});
   }));
   api.post(`${base}/link`, json, safe(async (req, res) => {
-    if (!await identity(req, res)) return;
+    if (!await identity(req, res, 'nchat')) return;
     const id = req.body?.file_id;
     if (!validStickerId(id)) return reply(res, 400, 'invalid-argument');
     const data = await telegram('getFile', new URLSearchParams({file_id: id}));
@@ -129,7 +134,7 @@ function mountIntegrations(api, {express, authenticate, allow, config = credenti
   }));
 
   const member = async (req, res, next) => {
-    try { if (await identity(req, res)) next(); } catch (error) { next(error); }
+    try { if (await identity(req, res, 'media')) next(); } catch (error) { next(error); }
   };
   const upload = express.raw({type: 'multipart/form-data', limit: maxFile + 16384, inflate: false});
   for (const [action, method] of [['create','createNewStickerSet'], ['add','addStickerToSet']]) {

@@ -8,6 +8,7 @@ const {allow, valid, fail, pick} = require('../nova-access-common.cjs');
 const {unavailable} = require('../nova-access-reads.cjs');
 const {busy} = require('./policy.cjs');
 const {leftSince, revoked} = require('./revocation.cjs');
+const {standingBlocks} = require('../../functions/lib/src/nchat/standing.js');
 
 const digest = input => createHash('sha256').update(input).digest('hex');
 const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -43,6 +44,9 @@ function access(db, store) {
     allow(uid === req.get('X-Nova-Owner'));
     const profile = (await db.doc(`users/${validId(uid)}`).get()).data();
     if (!canChat(profile)) fail('permission-denied', 'member_required');
+    if (['recipients', 'begin', 'publish', 'fallback', 'complete'].includes(action) || (action === 'binary' && req.method === 'PUT')) {
+      allow(!standingBlocks(profile, 'media'));
+    }
     if (['backupHint','policy','monitor'].includes(action)) return {uid};
     const device = req.get('X-Nova-Device');
     const proof = req.get('X-Nova-Proof');
@@ -81,6 +85,8 @@ function access(db, store) {
       allow(room.participants.length === 2 && peer && await mayAccess(tx, db, peer, sender, 'messagePrivacy'));
     }
     if (posting) {
+      const profile = await account(tx, sender);
+      allow(canChat(profile) && !standingBlocks(profile, 'media'));
       await checkPosting(tx, id, room, sender);
       if (kind === 'channel') allow(permits(room, sender, 'announce'));
     }
@@ -137,7 +143,10 @@ function access(db, store) {
     }
     if ((room.kind ?? 'direct') !== 'direct' && uid !== item.sender) allow(!await leftSince(db, tx, item, uid));
     if (!item.published) {
-      if (uid !== item.sender) allow(canChat(await account(tx, item.sender)));
+      if (!posting) {
+        const profile = await account(tx, item.sender);
+        allow(canChat(profile) && !standingBlocks(profile, 'media'));
+      }
       return;
     }
     const row = (await tx.get(messageRef(item))).data();

@@ -15,6 +15,7 @@ const {mayAccess} = functions('./lib/src/nchat/privacy.js');
 const {windowAt} = functions('./lib/src/quests/progress.js');
 const {applyLedger, readWallet} = functions('./lib/src/orbs/ledger.js');
 const {ClanPolicy} = require('../tools/clan_api.gs');
+const {standingBlocks} = functions('./lib/src/nchat/standing.js');
 
 const clans = db.collection('clans');
 const chats = db.collection('chats');
@@ -307,7 +308,7 @@ async function addMember(ctx) {
   }
   const user = await tx.get(users.doc(target));
   if (!user.exists) fail('not-found', 'user_not_found');
-  if (!canChat(user.data())) fail('failed-precondition', 'target_not_signed_in');
+  if (!canChat(user.data()) || standingBlocks(user.data(), 'spaces')) fail('failed-precondition', 'target_not_signed_in');
   if (user.get('clanId')) {
     // The applicant joined another clan. Commit removal of their stale request before reporting it.
     if (request) tx.delete(request.ref);
@@ -520,6 +521,9 @@ const nchatClan = onCall({region: REGION, enforceAppCheck: true}, async request 
     const result = await db.runTransaction(async tx => {
       const user = await tx.get(users.doc(uid));
       if (!canChat(user.data())) fail('permission-denied', 'login_required');
+      if (handler !== leave && handler !== cancelRequest && standingBlocks(user.data(), data.iconUrl || data.bannerUrl ? 'media' : 'spaces')) {
+        fail('permission-denied', 'not_allowed');
+      }
       const ctx = {tx, uid, user, data};
       if (handler !== create && handler !== joinWithInvite && handler !== leave) ctx.clan = await loadClan(tx, data.clanId);
       return handler(ctx);

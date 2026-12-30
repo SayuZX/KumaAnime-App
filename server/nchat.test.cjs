@@ -55,6 +55,7 @@ test('member and data endpoints require login and enforce payload boundaries', a
   assert.equal(health.database, 'sqlite');
   for (const name of ['data', 'nchatMessage', 'nchatSpace', 'nchatGuild', 'nchatClan', 'nchatBoard', 'worldSync',
     'worldPresence', 'friendshipChange', 'contentRequestChange', 'avatarDecorationApply', 'verifiedClaim',
+    'nchatStanding',
     'nchatSecurity', 'nchatSearch', 'nchatCallRoom', 'socialProfile', 'novaLeaderboard', 'novaContent']) {
     const reply = await post(name, {owner: 'unverified'});
     assert.equal(reply.status, 401, name);
@@ -66,6 +67,59 @@ test('member and data endpoints require login and enforce payload boundaries', a
   assert.equal((await post('worldSync', {snapshot: 'a'.repeat(262144)})).status, 401);
   assert.equal((await post('subscriptionCheckout', {})).status, 404);
 });
+
+test('billing watch authorization honors the Firebase subject, denies proxies, and refreshes standing without a device header',
+  {skip: !isolated, timeout: 10000}, async t => {
+    const {post, address} = await listen(t, 'active');
+    const [admin, account, guest] = await Promise.all([register(t), register(t), register(t, true)]);
+    const watch = async (user, headers = {}, body) => {
+      const response = await fetch(`http://${address}/internal/watch`, {method: 'POST', body,
+        headers: {...(user && {Authorization: `Bearer ${user.idToken}`}), ...headers}});
+      return {status: response.status, ...await response.json()};
+    };
+    const allowed = uid => ({status: 200, uid, allowed: true});
+    const restricted = {status: 403, error: {code: 'permission-denied', message: 'standing_restricted'}};
+    const action = (actor, command, fields = {}) => post('nchatStanding', {owner: actor.uid, action: command, ...fields}, actor);
+    assert.equal((await watch()).status, 401);
+    assert.equal((await watch(account, {'x-forwarded-for': '127.0.0.1'})).status, 403);
+    assert.equal((await watch(account, {}, JSON.stringify({uid: admin.uid}))).status, 400);
+    assert.equal((await post('internal/watch', {}, account)).status, 404);
+    const member = {...account, session: 'w'.repeat(43) + '='};
+    const registerSession = await post('nchatSecurity', {owner: member.uid, action: 'register',
+      platform: 'android', model: 'Phone', os: 'Android', version: '1'}, member);
+    assert.equal(registerSession.status, 200);
+    assert.deepEqual(await watch(account), allowed(member.uid));
+    const sanction = {targetUid: member.uid, level: 'limited', durationMinutes: 1, reason: 'Internal test', requestId: 'a'.repeat(32)};
+    assert.equal((await action(admin, 'issue', sanction)).status, 403);
+    await db.doc(`users/${admin.uid}`).update({role: 'administrator'});
+    const issued = await action(admin, 'issue', sanction);
+    assert.equal(issued.status, 200);
+    assert.deepEqual(await watch(account), restricted);
+    assert.equal((await action(member, 'get')).result.standing, 'limited');
+    assert.equal((await action(member, 'appeal', {...issued.result, text: 'Review'})).status, 200);
+    assert.equal((await action(admin, 'review', {...issued.result, decision: 'approved', reason: 'Restored'})).status, 200);
+    assert.deepEqual(await watch(account), allowed(member.uid));
+    const {createStanding} = require('./nchat-standing.cjs');
+    const past = createStanding(() => Date.now() - 120000);
+    await past.run({auth: {uid: admin.uid, token: await auth.verifyIdToken(admin.idToken)},
+      data: {owner: admin.uid, action: 'issue', ...sanction, requestId: 'b'.repeat(32)}});
+    assert.equal((await db.doc(`users/${member.uid}`).get()).get('standing'), 'limited');
+    assert.deepEqual(await watch(account), allowed(member.uid));
+    assert.equal((await db.doc(`users/${member.uid}`).get()).get('standing'), 'all_good');
+    const profile = db.doc(`users/${member.uid}`);
+    await profile.update({standing: 'invalid'});
+    assert.deepEqual(await watch(account), restricted);
+    await profile.update({standing: 'active', deletedAt: Date.now()});
+    assert.deepEqual(await watch(account), restricted);
+    await profile.delete();
+    assert.deepEqual(await watch(account), restricted);
+    const anonymous = db.doc(`users/${guest.uid}`);
+    assert.deepEqual(await watch(guest), allowed(guest.uid));
+    await anonymous.delete();
+    assert.deepEqual(await watch(guest), allowed(guest.uid));
+    await anonymous.create({role: 'member', anonymous: false});
+    assert.deepEqual(await watch(guest), restricted);
+  });
 
 test('authenticated socialProfile HTTP requests use the member envelope for both reads and writes',
   {skip: !isolated, timeout: 10000}, async t => {

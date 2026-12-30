@@ -11,7 +11,7 @@ const {createServer, connect} = require('node:net');
 const dir = mkdtempSync(join(tmpdir(), 'nchat-security-'));
 process.env.NOVA_DATABASE = join(dir, 'test.sqlite');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
-const {db} = sdk('./lib/src/core/firebase.js');
+const {db, auth} = sdk('./lib/src/core/firebase.js');
 const {nchatSecurity, checkNChatSession, devicePolicy, bindSession, revokeAccountSessions} = require('./nchat-security.cjs');
 const {readData} = require('./nova-access.cjs');
 const now = Math.floor(Date.now() / 1000);
@@ -23,6 +23,19 @@ const verify = async token => run(token, 'resume', await run(token, 'begin'));
 test.after(async () => {
   await db.terminate();
   rmSync(dir, {recursive: true, force: true});
+});
+
+test('confirmed account deletion clears pending appeals and scheduled standing changes', async t => {
+  const uid = 'removed';
+  const history = db.doc('nchat_violations/removed');
+  const due = db.doc(`nchat_standing_due/${uid}`);
+  await history.create({uid, kind: 'pending', reason: 'private'});
+  await due.create({dueAt: Date.now()});
+  await db.doc(`nchat_security/${uid}`).create({deleting: true});
+  t.mock.method(auth, 'deleteUser', async owner => assert.equal(owner, uid));
+  await require('./nchat-security.cjs').recoverAccountDeletions();
+  assert.equal((await history.get()).exists, false);
+  assert.equal((await due.get()).exists, false);
 });
 
 test('revoking disconnects the live socket and a refreshed token stays revoked', async t => {
