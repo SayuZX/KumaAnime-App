@@ -1,5 +1,4 @@
 import 'package:kumaanime/core/ui/theme/app_colors.dart';
-import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_layer.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PresenceIndicator extends StatelessWidget {
@@ -22,34 +21,30 @@ class PresenceIndicator extends StatelessWidget {
       right: size * .06,
       bottom: size * .07,
       child: IgnorePointer(
-        child: NovaProfileEffectLayer.protect(
-          context,
-          Semantics(
-            label: isOnline
-                ? (id ? 'Daring' : 'Online')
-                : (id ? 'Luring' : 'Offline'),
-            child: Container(
-              width: diameter,
-              height: diameter,
-              padding: EdgeInsets.all(diameter * .30),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isOnline ? palette.success : palette.textSub,
-                boxShadow: [
-                  BoxShadow(color: palette.layer, spreadRadius: outline),
-                ],
-              ),
-              child: isOnline
-                  ? null
-                  : DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: palette.layer,
-                      ),
-                    ),
+        child: Semantics(
+          label: isOnline
+              ? (id ? 'Daring' : 'Online')
+              : (id ? 'Luring' : 'Offline'),
+          child: Container(
+            width: diameter,
+            height: diameter,
+            padding: EdgeInsets.all(diameter * .30),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isOnline ? palette.success : palette.textSub,
+              boxShadow: [
+                BoxShadow(color: palette.layer, spreadRadius: outline),
+              ],
             ),
+            child: isOnline
+                ? null
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: palette.layer,
+                    ),
+                  ),
           ),
-          outset: outline,
         ),
       ),
     );

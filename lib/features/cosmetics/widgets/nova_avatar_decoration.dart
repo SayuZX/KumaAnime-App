@@ -10,14 +10,11 @@ import 'package:kumaanime/ui/models/widgets/profile/wraithAvatarDecoration.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
-import '../animation/cosmetic_art.dart';
-import '../animation/cosmetic_frame.dart';
-import '../providers/cosmetic_provider.dart';
+import '../../profile_customization/renderers/avatar_decoration_renderer.dart';
 import '../controllers/decoration_controller.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../avatar_decoration/services/decoration_cache.dart';
 import '../../avatar_decoration/widgets/presence_indicator.dart';
-import 'nova_profile_effect_layer.dart';
 
 /// [size] is the complete canvas. The photo occupies the central 240 / 288.
 class NovaAvatarDecoration extends StatefulWidget {
@@ -155,6 +152,9 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
           decorated &&
           widget.animated &&
           !_flags.flag('dataSaver') &&
+          !_flags.flag('simplifiedChat') &&
+          !_flags.flag('disableAnimations') &&
+          _flags.number('motionPercent') > 0 &&
           !_flags.flag('disableAvatarAnimation') &&
           !widget.inChat &&
           !widget.thumbnail &&
@@ -205,25 +205,21 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
                 Positioned.fill(
                   child: IgnorePointer(
                     child: RepaintBoundary(
-                      child: item != null && !animate
-                          ? _still(item, widget.thumbnail)
-                          : CosmeticProvider(
-                              id: widget.decorationId,
-                              builder: (context, asset) {
-                                if (asset == null ||
-                                    asset.slot != DecorationSlot.avatar) {
-                                  return item == null
-                                      ? const SizedBox.shrink()
-                                      : _still(item, false);
-                                }
-                                return CosmeticArt(
-                                  item: asset,
-                                  animate: animate,
-                                  playId: _interaction,
-                                  thumbnail: widget.thumbnail,
-                                );
-                              },
-                            ),
+                      child: AvatarDecorationRenderer(
+                        id: widget.decorationId!,
+                        local: item,
+                        animate: animate,
+                        playId: _interaction,
+                        thumbnail: widget.thumbnail,
+                        loadingIndicator: widget.preview && animate
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator.adaptive(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : null,
+                      ),
                     ),
                   ),
                 ),
@@ -254,15 +250,6 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
     },
   );
 }
-
-Widget _still(DecorationModel item, bool thumbnail) => Image.asset(
-  thumbnail ? item.thumbnailAsset : item.staticAsset,
-  frameBuilder: CosmeticFrame.avatarFrame,
-  fit: BoxFit.contain,
-  excludeFromSemantics: true,
-  errorBuilder: (_, _, _) =>
-      thumbnail ? _still(item, false) : const SizedBox.shrink(),
-);
 
 class AvatarPhoto extends StatefulWidget {
   const AvatarPhoto({
@@ -323,33 +310,31 @@ class _AvatarPhotoState extends State<AvatarPhoto> {
         ),
       );
     }
-    return NovaProfileEffectLayer.protect(
-      context,
-      RepaintBoundary(
-        child: ClipOval(
-          child: Container(
-            width: size,
-            height: size,
-            foregroundDecoration: widget.ring == null
-                ? null
-                : BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: widget.ring!, width: 2),
+
+    return RepaintBoundary(
+      child: ClipOval(
+        child: Container(
+          width: size,
+          height: size,
+          foregroundDecoration: widget.ring == null
+              ? null
+              : BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: widget.ring!, width: 2),
+                ),
+          child: _image == null
+              ? fallback()
+              : Image(
+                  image: ResizeImage.resizeIfNeeded(
+                    (size * MediaQuery.devicePixelRatioOf(context))
+                        .ceil()
+                        .clamp(1, 1024),
+                    null,
+                    _image!,
                   ),
-            child: _image == null
-                ? fallback()
-                : Image(
-                    image: ResizeImage.resizeIfNeeded(
-                      (size * MediaQuery.devicePixelRatioOf(context))
-                          .ceil()
-                          .clamp(1, 1024),
-                      null,
-                      _image!,
-                    ),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => fallback(),
-                  ),
-          ),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => fallback(),
+                ),
         ),
       ),
     );

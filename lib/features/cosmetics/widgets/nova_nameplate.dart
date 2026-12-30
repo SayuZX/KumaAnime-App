@@ -6,7 +6,8 @@ import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
-import '../animation/cosmetic_art.dart';
+import '../../profile_customization/renderers/nameplate_renderer.dart';
+import '../../profile_customization/widgets/nameplate_container.dart';
 import '../controllers/decoration_controller.dart';
 import '../providers/cosmetic_provider.dart';
 
@@ -15,9 +16,11 @@ class NovaNameplate extends StatefulWidget {
     super.key,
     required this.uid,
     required this.child,
-    this.inChat = true,
+    this.inChat = false,
     this.animate = false,
+    this.chatEntryId,
   }) : previewId = null,
+       loadingIndicator = null,
        playId = null;
 
   const NovaNameplate.preview({
@@ -26,10 +29,13 @@ class NovaNameplate extends StatefulWidget {
     required this.child,
     this.animate = true,
     this.playId,
+    this.loadingIndicator,
   }) : uid = null,
+       chatEntryId = null,
        inChat = false;
 
-  final String? uid, previewId;
+  final String? uid, previewId, chatEntryId;
+  final Widget? loadingIndicator;
   final Object? playId;
   final Widget child;
   final bool inChat, animate;
@@ -43,6 +49,24 @@ class _NovaNameplateState extends State<NovaNameplate> {
   ValueListenable<String?>? _selection;
   String? _openingPlate;
   bool _suppressed = false;
+  int _replay = 0;
+
+  bool _claimEntrance() {
+    final id = widget.chatEntryId;
+    if (id == null || _replay != 0) return true;
+    final bucket = PageStorage.maybeOf(context);
+    if (bucket == null) return true;
+    const key = ValueKey('nova.chat.nameplate.entrances');
+    var seen =
+        bucket.readState(context, identifier: key) as Set<(String?, String)>?;
+    if (seen == null) {
+      seen = <(String?, String)>{};
+      bucket.writeState(context, seen, identifier: key);
+    }
+    if (!seen.add((widget.uid, id))) return false;
+    if (seen.length > 1024) seen.remove(seen.first);
+    return true;
+  }
 
   void _bind() {
     final uid = widget.uid;
@@ -74,6 +98,10 @@ class _NovaNameplateState extends State<NovaNameplate> {
   @override
   void didUpdateWidget(NovaNameplate oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid ||
+        oldWidget.chatEntryId != widget.chatEntryId) {
+      _replay = 0;
+    }
     if (oldWidget.uid != widget.uid) {
       _unbind(oldWidget.uid);
       _openingPlate = null;
@@ -98,7 +126,8 @@ class _NovaNameplateState extends State<NovaNameplate> {
     final visible =
         !flags.flag('disableDecorations') &&
         (widget.previewId != null ||
-            (prefs.enabled && (!widget.inChat || prefs.showInChat)));
+            (prefs.enabled &&
+                (!widget.inChat || flags.flag('showNameplatesInChat'))));
     final profile = !widget.inChat && widget.uid != null;
     if (profile && id != null && id.startsWith('nameplate_')) {
       _openingPlate ??= id;
@@ -106,8 +135,10 @@ class _NovaNameplateState extends State<NovaNameplate> {
     final motion =
         widget.animate &&
         !flags.flag('dataSaver') &&
+        !flags.flag('simplifiedChat') &&
+        !flags.flag('disableAnimations') &&
+        flags.number('motionPercent') > 0 &&
         !flags.flag('disableProfileEffects') &&
-        !widget.inChat &&
         TickerMode.valuesOf(context).enabled &&
         !prefs.batterySaver &&
         !prefs.reduceMotion &&
@@ -118,46 +149,31 @@ class _NovaNameplateState extends State<NovaNameplate> {
       _suppressed = true;
     }
     final play = motion && !_suppressed;
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        if (visible && id != null && id.startsWith('nameplate_'))
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CosmeticProvider(
-                  id: id,
-                  builder: (context, item) {
-                    if (item == null || item.slot != DecorationSlot.nameplate)
-                      return const SizedBox.shrink();
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (rect) => const LinearGradient(
-                          colors: [
-                            Color(0x08ffffff),
-                            Color(0x19ffffff),
-                            Color(0x52ffffff),
-                            Color(0x20ffffff),
-                          ],
-                          stops: [0, .52, .84, 1],
-                        ).createShader(rect),
-                        child: CosmeticArt(
-                          item: item,
-                          animate: play,
-                          thumbnail: !play,
-                          playId: widget.playId ?? widget.uid,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+    final decorated = visible && id != null && id.startsWith('nameplate_');
+    return NameplateContainer(
+      onReplay: decorated && play && widget.inChat
+          ? () => setState(() => _replay++)
+          : null,
+      art: !decorated
+          ? null
+          : CosmeticProvider(
+              id: id,
+              builder: (context, item) {
+                if (item == null || item.slot != DecorationSlot.nameplate) {
+                  return const SizedBox.shrink();
+                }
+                return NameplateRenderer(
+                  item: item,
+                  animate: play,
+                  playId: widget.inChat
+                      ? (widget.uid, widget.chatEntryId, _replay)
+                      : widget.playId ?? widget.uid,
+                  claimEntrance: widget.inChat ? _claimEntrance : null,
+                  loadingIndicator: widget.loadingIndicator,
+                );
+              },
             ),
-          ),
-        KeyedSubtree(key: const ValueKey('identity'), child: widget.child),
-      ],
+      child: widget.child,
     );
   }
 }

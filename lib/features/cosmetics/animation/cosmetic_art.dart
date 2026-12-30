@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/profile_effect.dart';
+import 'package:kumaanime/features/profile_customization/animations/entrance.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -23,14 +24,21 @@ class CosmeticArt extends StatefulWidget {
     this.playId,
     this.duration = ProfileEffectSettings.maxDuration,
     this.thumbnail = false,
+    this.maskNameplate = false,
     this.parallax,
+    this.loadingIndicator,
+    this.onFinished,
+    this.claimEntrance,
   });
 
   final CosmeticItem item;
-  final bool animate, showStill, thumbnail;
+  final bool animate, showStill, thumbnail, maskNameplate;
   final Object? playId;
   final Duration duration;
   final ValueGetter<Offset>? parallax;
+  final Widget? loadingIndicator;
+  final VoidCallback? onFinished;
+  final bool Function()? claimEntrance;
 
   @override
   State<CosmeticArt> createState() => _CosmeticArtState();
@@ -58,6 +66,8 @@ class _CosmeticArtState extends State<CosmeticArt>
   Object? _request;
   int _index = 0;
   Duration _next = Duration.zero;
+  Duration _duration = Duration.zero;
+  VoidCallback? _ticket;
   ValueNotifier<Offset>? _tilt;
 
   @override
@@ -99,10 +109,18 @@ class _CosmeticArtState extends State<CosmeticArt>
       return;
     }
     _played = true;
+    if (widget.claimEntrance?.call() == false) return;
     WidgetsBinding.instance.addObserver(this);
-    final request = Object();
-    _request = request;
-    unawaited(_load(request));
+    final request = _request = Object();
+    if (widget.item.slot == DecorationSlot.nameplate) {
+      _ticket = () => unawaited(_load(request));
+      if (!NameplateBudget.request(_ticket!, _finish)) {
+        _ticket = null;
+        _stop();
+      }
+    } else {
+      unawaited(_load(request));
+    }
   }
 
   void _visibilityChanged(VisibilityInfo info) {
@@ -115,16 +133,20 @@ class _CosmeticArtState extends State<CosmeticArt>
     scheduleMicrotask(() {
       if (!mounted || info.key != _visibilityKey) return;
       if (_inView) {
-        _sync();
+        if (widget.loadingIndicator == null) {
+          _sync();
+        } else {
+          setState(_sync);
+        }
       } else if (_played) {
-        setState(_stop);
+        _finish();
       }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) setState(_stop);
+    if (state != AppLifecycleState.resumed) _finish();
   }
 
   Future<void> _load(Object request) async {
@@ -134,6 +156,11 @@ class _CosmeticArtState extends State<CosmeticArt>
         widget.item.motion,
       );
       if (request != _request) return;
+      _duration = entranceDuration(
+        data,
+        widget.duration,
+        effect: widget.item.slot == DecorationSlot.effect,
+      );
       codec = await ui.instantiateImageCodec(data);
     } on Exception catch (error) {
       _failed(request, error);
@@ -175,23 +202,26 @@ class _CosmeticArtState extends State<CosmeticArt>
       vsync: this,
       animationBehavior: AnimationBehavior.preserve,
     )..addListener(_tick);
-    clock.duration = widget.duration > ProfileEffectSettings.maxDuration
-        ? ProfileEffectSettings.maxDuration
-        : widget.duration;
+    clock.duration = _duration;
     clock.forward(from: 0);
   }
 
   void _failed(Object request, Object error) {
     if (request != _request) return;
     debugPrint('Cosmetic motion: ${error.runtimeType}');
+    _finish();
+  }
+
+  void _finish() {
     setState(_stop);
+    widget.onFinished?.call();
   }
 
   void _tick() {
     final clock = _clock!;
     // Flutter's interpolation can reach 1 before its status becomes completed.
     if (clock.value >= 1) {
-      setState(_stop);
+      _finish();
       return;
     }
     final codec = _codec;
@@ -217,6 +247,10 @@ class _CosmeticArtState extends State<CosmeticArt>
     }
     if (_request == null) return;
     _request = null;
+    if (_ticket case final ticket?) {
+      NameplateBudget.release(ticket);
+      _ticket = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     _clock?.stop();
     _codec?.dispose();
@@ -241,9 +275,7 @@ class _CosmeticArtState extends State<CosmeticArt>
   @override
   Widget build(BuildContext context) {
     final slot = widget.item.slot;
-    final fit = slot == DecorationSlot.nameplate
-        ? BoxFit.cover
-        : BoxFit.contain;
+    const fit = BoxFit.contain;
     final alignment = slot == DecorationSlot.nameplate
         ? Alignment.centerRight
         : Alignment.center;
@@ -254,27 +286,22 @@ class _CosmeticArtState extends State<CosmeticArt>
         frameBuilder: switch (slot) {
           DecorationSlot.avatar => CosmeticFrame.avatarFrame,
           DecorationSlot.effect => CosmeticFrame.effectFrame,
-          DecorationSlot.nameplate => null,
+          DecorationSlot.nameplate =>
+            widget.maskNameplate ? CosmeticFrame.nameplateFrame : null,
         },
         fit: fit,
         alignment: alignment,
         excludeFromSemantics: true,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
       );
-      if (!widget.thumbnail && slot == DecorationSlot.effect) {
-        still = ShaderMask(
-          shaderCallback: _rim,
-          blendMode: BlendMode.dstIn,
-          child: still,
-        );
-      }
     }
     Widget art = still ?? const SizedBox.shrink();
     final frame = _frame;
     if (frame != null) {
       Widget motion = ValueListenableBuilder<ui.Image>(
         valueListenable: frame,
-        builder: (_, image, _) => slot == DecorationSlot.nameplate
+        builder: (_, image, _) =>
+            slot == DecorationSlot.nameplate && !widget.maskNameplate
             ? RawImage(
                 image: image,
                 alignment: alignment,
@@ -284,6 +311,7 @@ class _CosmeticArtState extends State<CosmeticArt>
             : CosmeticFrame(
                 image: image,
                 avatar: slot == DecorationSlot.avatar,
+                nameplate: widget.maskNameplate,
               ),
       );
       if (widget.parallax != null) {
@@ -304,11 +332,20 @@ class _CosmeticArtState extends State<CosmeticArt>
         ],
       );
     }
-    if (slot == DecorationSlot.effect && !widget.thumbnail) {
-      // Keep the rim mask and motion on the same V3.1 portrait canvas.
+    if (slot == DecorationSlot.effect && frame != null) {
+      final image = frame.value;
       art = Align(
         alignment: Alignment.topCenter,
-        child: AspectRatio(aspectRatio: 270 / 528, child: art),
+        child: AspectRatio(aspectRatio: image.width / image.height, child: art),
+      );
+    }
+    if (frame == null && _request != null && widget.loadingIndicator != null) {
+      art = Stack(
+        fit: StackFit.expand,
+        children: [
+          art,
+          Center(child: widget.loadingIndicator),
+        ],
       );
     }
     final key = _visibilityKey;
@@ -320,15 +357,6 @@ class _CosmeticArtState extends State<CosmeticArt>
     );
   }
 }
-
-ui.Shader _rim(Rect rect) => ui.Gradient.radial(
-  const Offset(.5, .5),
-  .64,
-  const [Color(0x00000000), Color(0x00000000), Color(0xADFFFFFF)],
-  const [0, .66, 1],
-  TileMode.clamp,
-  Matrix4.diagonal3Values(rect.width, rect.height, 1).storage,
-);
 
 /// Share one decoded still per content hash, including across chat rows.
 class _Thumbnail extends ImageProvider<_Thumbnail> {
