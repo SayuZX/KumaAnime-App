@@ -17,6 +17,7 @@ internal object NativePatchEngine {
         System.loadLibrary("nova_patch")
     }
 
+    external fun version(): Int
     external fun apply(source: String, patch: String, output: String, targetSize: Long): Boolean
 
     // JNI calls back synchronously on the serial update worker.
@@ -41,9 +42,10 @@ internal class PatchTask(private val context: Context, private val files: NovaUp
         val target = args.artifact("target")
         val installed = files.installedParts()
         verifyUpdate(part in installed, "incompatible")
-        val old = if (args["sourceInstalled"] as Boolean) installed.getValue(part) else files.apk(source)
-        val delta = File(files.root, "partial/${patch.sha256}.part")
-        val directory = files.apkDir
+        val staging = files.staging
+        val old = if (args["sourceInstalled"] as Boolean) installed.getValue(part) else staging.apk(source)
+        val delta = File(staging.root, "partial/${patch.sha256}.part")
+        val directory = staging.apkDir
         verifyUpdate(directory.canonicalFile == directory)
         verifyUpdate(directory.isDirectory || directory.mkdirs(), "storage")
         val buffer = ByteArray(128 * 1024)
@@ -77,7 +79,7 @@ internal class PatchTask(private val context: Context, private val files: NovaUp
             }
             temp.streamArtifact(buffer, target, checkActive = ::checkActive)
             checkActive()
-            verifyUpdate(temp.renameTo(files.apk(target)), "storage")
+            verifyUpdate(temp.renameTo(staging.apk(target)), "storage")
             report(1.0)
         } finally {
             temp.delete()

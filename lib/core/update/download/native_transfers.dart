@@ -207,6 +207,8 @@ final class _NativeTransfers {
       }
       if (status == bd.TaskStatus.canceled)
         throw const UpdateFailure('cancelled');
+      if (status == bd.TaskStatus.notFound && job.url.path.endsWith('.patch'))
+        throw const UpdateFailure('patchUnavailable');
       if (status != bd.TaskStatus.complete)
         throw const UpdateFailure('download');
       await _downloader.database.deleteRecordWithId(id);

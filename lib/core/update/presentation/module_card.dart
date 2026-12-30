@@ -40,7 +40,10 @@ class _ModuleCard extends StatelessWidget {
       _ => AppIcons.layers01,
     };
     final description = summary
-        ? l.updateChannelName(updates.preferences.channel)
+        ? [
+            l.updateChannelName(updates.preferences.channel),
+            if (module.apkArchitecture case final architecture?) architecture,
+          ].join(' · ')
         : [
             current ?? l.updateNotInstalled,
             if (latest != null && current != latest)
@@ -96,6 +99,11 @@ class _ModuleCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(description, style: type.bodySub),
+                    if (summary && module.androidVersionCode != null)
+                      Text(
+                        l._apkBuild(module.androidVersionCode!),
+                        style: type.caption,
+                      ),
                   ],
                 ),
               ),
@@ -178,9 +186,22 @@ class _ModuleCard extends StatelessWidget {
                 runSpacing: AppSpacing.xs,
                 children: actions,
               ),
-            if (package && module.patchCount > 0 && !active) ...[
-              if (status == UpdateStatus.failed ||
-                  status == UpdateStatus.paused)
+            if (core &&
+                status == UpdateStatus.failed &&
+                updates.canUseWebsiteInstaller)
+              AppButton.secondary(
+                expand: true,
+                label: l._externalUpdate('website'),
+                onPressed: updates.checking ? null : updates.openExternalUpdate,
+              ),
+            if (package &&
+                module.patchCount > 0 &&
+                !active &&
+                (!updates.hasPreparedApk ||
+                    module.error == 'installInvalid')) ...[
+              if (!updates.hasPreparedApk &&
+                  (status == UpdateStatus.failed ||
+                      status == UpdateStatus.paused))
                 AppButton.secondary(
                   expand: true,
                   label: l._redownload,
@@ -233,6 +254,11 @@ class _ModuleCard extends StatelessWidget {
       ];
     }
     final label = switch (status) {
+      UpdateStatus.failed
+          when id == 'core' &&
+              module.error == 'patch' &&
+              module.patchCount == 0 =>
+        l._downloadFull,
       UpdateStatus.failed => l.dlRetry,
       UpdateStatus.restartRequired => l.usInstall,
       UpdateStatus.available when id == 'core' => l._downloadLabel(module),

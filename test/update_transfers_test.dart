@@ -237,6 +237,39 @@ subjectAltName=IP:127.0.0.1
     },
   );
 
+  test('a retired patch requests an explicit full APK fallback, never a silent larger transfer', () async {
+    server.listen((request) {
+      request.response.statusCode = HttpStatus.gone;
+      unawaited(request.response.close());
+    });
+    await expectLater(
+      downloads.download(
+        id: id,
+        url: Uri.parse('https://127.0.0.1:${server.port}/release.patch'),
+        target: target,
+        size: data.length,
+        headers: const {},
+        onProgress: (_, _) {},
+      ),
+      fails('patchUnavailable'),
+    );
+    expect(await target.exists(), isFalse);
+  });
+
+  test(
+    'encoded byte ranges cannot be appended to an unencoded partial APK',
+    () async {
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(prefix);
+      server.listen((request) {
+        request.response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+        resume(request);
+      });
+      await expectLater(start(), fails('verification'));
+      expect(await target.exists(), isFalse);
+    },
+  );
+
   test('rejects an overlapping range even with the right byte count', () async {
     await target.parent.create(recursive: true);
     await target.writeAsBytes(prefix);

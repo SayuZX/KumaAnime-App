@@ -27,6 +27,8 @@ class ModuleState {
     this.downloadSize = 0,
     this.fullSize = 0,
     this.patchCount = 0,
+    this.apkArchitecture,
+    this.androidVersionCode,
     this.patchStage,
     this.progress = 0,
     this.bytesPerSecond = 0,
@@ -49,6 +51,7 @@ class ModuleState {
   final DateTime? releaseDate;
   final bool required, canRollback;
   final int installedSize, downloadSize, fullSize, patchCount;
+  final String? apkArchitecture, androidVersionCode;
   final String? patchStage;
   final double progress, bytesPerSecond;
   final Duration? remaining;

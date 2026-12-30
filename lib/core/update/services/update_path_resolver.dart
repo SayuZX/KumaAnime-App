@@ -36,6 +36,7 @@ abstract final class PatchCompatibilityService {
       return null;
     final source = catalog.releases[installed.parts['base']?.$2];
     if (source == null ||
+        source.updaterVersion == 0 ||
         source.versionCode != installed.versionCode ||
         source.version != installed.version ||
         !source.sameConfiguration(installed.parts.keys))
@@ -100,26 +101,33 @@ abstract final class UpdatePathResolver {
     required int? availableBytes,
     required bool split,
     String installedChannel = VersionManager.channel,
+    Iterable<String>? installedParts,
+    int? installedCode,
     Set<String>? local,
   }) {
     final catalog = module.delta;
+    final names = installed?.parts.keys ?? installedParts;
+    final code = installed?.versionCode ?? installedCode;
     final target = split
         ? catalog?.releases.values
               .where(
                 (r) =>
                     r.split &&
                     r.version == module.version &&
-                    installed != null &&
-                    r.sameConfiguration(installed.parts.keys) &&
-                    r.versionCode > installed.versionCode,
+                    names != null &&
+                    r.sameConfiguration(names),
               )
               .firstOrNull
         : catalog?.releases[module.files.single.sha256];
-    if (split &&
-        (target == null ||
-            installed?.architecture != catalog!.architecture ||
-            installed?.signerSha256 != catalog.signerSha256 ||
-            installed?.applicationId != catalog.applicationId)) {
+    if ((code != null &&
+            (target?.versionCode ?? int.parse(module.buildNumber!)) <= code) ||
+        (split &&
+            (target == null ||
+                code == null ||
+                (installed != null &&
+                    (installed.architecture != catalog!.architecture ||
+                        installed.signerSha256 != catalog.signerSha256 ||
+                        installed.applicationId != catalog.applicationId))))) {
       throw const UpdateFailure('incompatible');
     }
     final full = UpdatePath(module, target);

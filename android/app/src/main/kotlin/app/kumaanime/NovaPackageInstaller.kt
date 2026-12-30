@@ -20,13 +20,42 @@ import java.io.File
 
 private const val SESSION = "session"
 private const val BUILD = "build"
+private const val VERSION = "version"
+private const val SIGNER = "signer"
 private const val RESULT = "result"
 private val Context.installState get() = getSharedPreferences("nova_apk_install", Context.MODE_PRIVATE)
 
 private fun Context.storeResult(error: String?) {
     val edit = installState.edit().clear()
-    if (error != null) edit.putString(RESULT, if (error == "cancelled") error else "install")
+    if (error != null) edit.putString(RESULT, error)
     edit.apply()
+}
+
+internal data class InstalledRelease(val build: Long, val version: String?, val signer: String?) {
+    fun matches(expected: InstalledRelease): Boolean {
+        if (build <= 0 || build != expected.build || version.isNullOrBlank() || signer.isNullOrBlank()) return false
+        // Existing v1 PackageInstaller sessions only persisted the expected versionCode.
+        return (expected.version == null && expected.signer == null) || this == expected
+    }
+}
+
+private fun Context.verifyInstalled(files: NovaUpdateFiles): Boolean {
+    val state = installState
+    val expected = InstalledRelease(state.getLong(BUILD, -1), state.getString(VERSION, null), state.getString(SIGNER, null))
+    val installed = files.installed()
+    return installed.packageName == files.packageName &&
+        InstalledRelease(installed.code(), installed.versionName, installed.signerDigest()).matches(expected)
+}
+
+internal fun installError(status: Int): String? = when (status) {
+    PackageInstaller.STATUS_SUCCESS -> null
+    PackageInstaller.STATUS_FAILURE_ABORTED -> "cancelled"
+    PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
+    PackageInstaller.STATUS_FAILURE_BLOCKED -> "installBlocked"
+    PackageInstaller.STATUS_FAILURE_CONFLICT -> "installConflict"
+    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "installIncompatible"
+    PackageInstaller.STATUS_FAILURE_INVALID -> "installInvalid"
+    else -> "install"
 }
 
 /** Explicit, non-exported receiver: Android may deliver the final status in a new process. */
@@ -44,12 +73,9 @@ class NovaInstallReceiver : BroadcastReceiver() {
             // Never start an installation UI from an unattended background receiver.
             abandon(context, session)
         }
-        val error = when (status) {
-            PackageInstaller.STATUS_SUCCESS -> null
-            PackageInstaller.STATUS_FAILURE_ABORTED -> "cancelled"
-            PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
-            else -> "install"
-        }
+        val error = if (status == PackageInstaller.STATUS_SUCCESS && !context.verifyInstalled(NovaUpdateFiles(context))) {
+            "installInvalid"
+        } else installError(status)
         if (request != null) request.finish(error) else context.storeResult(error)
     }
 
@@ -71,7 +97,7 @@ class NovaInstallReceiver : BroadcastReceiver() {
             val state = context.installState
             val session = state.getInt(SESSION, -1)
             val error = if (session >= 0) {
-                if (files.installed().code() >= state.getLong(BUILD, Long.MAX_VALUE)) null else {
+                if (context.verifyInstalled(files)) null else {
                     abandon(context, session)
                     "install"
                 }
@@ -96,11 +122,12 @@ internal class NovaPackageInstaller(
     fun start(allowSettings: Boolean) {
         updateWorker.execute {
             try {
-                verifyUpdate(!files.playDistribution() && args["path"] == files.base.path, "install")
+                verifyUpdate(!files.playDistribution(), "installBlocked")
                 stage((args["build"] as String).toLong(), allowSettings)
             } catch (failure: Exception) {
                 val code = when {
                     failure is UpdateError -> failure.code
+                    failure is SecurityException -> "installBlocked"
                     (failure.cause as? ErrnoException)?.errno == OsConstants.ENOSPC -> "storage"
                     else -> "install"
                 }
@@ -112,11 +139,10 @@ internal class NovaPackageInstaller(
     private fun requestPermission() {
         if (disposed) return
         try {
-            context.storeResult("cancelled")
             val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${files.packageName}"))
             activity.startActivityForResult(settings, REQUEST_INSTALL_PERMISSION)
         } catch (_: RuntimeException) {
-            finish("install")
+            finish("installPermission")
         }
     }
 
@@ -129,18 +155,21 @@ internal class NovaPackageInstaller(
             (row["name"] as String) to row.artifact()
         }
         verifyUpdate(version.isNotBlank() && parts.map { it.first } == files.installedParts(installed).keys.toList(), "incompatible")
-        val base = files.base
-        verifyUpdate(base.isFile && base.canonicalFile == base)
+        val staging = files.staging
+        val base = staging.checkedBase(args["path"])
         val size = parts.fold(0L) { bytes, (_, artifact) -> Math.addExact(bytes, artifact.size) }
-        verifyUpdate(StatFs(files.apkDir.path).availableBytes >= size, "storage")
-        val candidate = files.packages.getPackageArchiveInfo(base.path, files.signingFlags)
+        verifyUpdate(StatFs(staging.apkDir.path).availableBytes >= size, "storage")
+        val cluster = parts.size > 1 && Build.VERSION.SDK_INT >= 30
+        val archive = if (cluster) staging.apkDir else base
+        val candidate = files.packages.getPackageArchiveInfo(archive.path, files.signingFlags)
             ?: throw UpdateError("verification")
         verifyUpdate(candidate.packageName == files.packageName && candidate.code() == build)
         verifyUpdate(candidate.versionName == version)
-        val signers = installed.signers()
-        verifyUpdate(signers.isNotEmpty() && candidate.signers() == signers)
+        if (cluster) verifyUpdate(candidate.splitNames.orEmpty().sorted() == parts.drop(1).map { it.first })
+        val signer = installed.signerDigest() ?: throw UpdateError("installConflict")
+        verifyUpdate(candidate.signerDigest() == signer, "installConflict")
         if (Build.VERSION.SDK_INT >= 26 && !files.packages.canRequestPackageInstalls()) {
-            verifyUpdate(allowSettings, "cancelled")
+            verifyUpdate(allowSettings, "installPermission")
             activity.runOnUiThread { requestPermission() }
             return
         }
@@ -152,19 +181,21 @@ internal class NovaPackageInstaller(
         verifyUpdate(!disposed, "cancelled")
         val id = installer.createSession(params)
         try {
-            verifyUpdate(state.edit().clear().putInt(SESSION, id).putLong(BUILD, build).commit(), "storage")
+            verifyUpdate(state.edit().clear().putInt(SESSION, id).putLong(BUILD, build)
+                .putString(VERSION, version).putString(SIGNER, signer).commit(), "storage")
             installer.openSession(id).use { session ->
                 val buffer = ByteArray(128 * 1024)
                 parts.forEachIndexed { index, (name, expected) ->
-                    val file = if (index == 0) base else files.apk(expected)
+                    val file = if (index == 0) base else staging.apk(expected)
                     val entry = if (index == 0) "base.apk" else "split_$index.apk"
                     session.openWrite(entry, 0, expected.size).use { output ->
                         file.streamArtifact(buffer, expected, output = output) { verifyUpdate(!disposed, "cancelled") }
                         session.fsync(output)
                     }
-                    if (index > 0) verifySplit(file, name, build)
+                    if (index > 0 && !cluster) verifySplit(file, name, build)
                 }
-                verifyUpdate(!disposed && !files.playDistribution(), "install")
+                verifyUpdate(!disposed, "cancelled")
+                verifyUpdate(!files.playDistribution(), "installBlocked")
                 // The installer fills in EXTRA_STATUS and EXTRA_INTENT; immutable senders drop both.
                 val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 val callback = PendingIntent.getBroadcast(context, id, Intent(context, NovaInstallReceiver::class.java), flags)
@@ -176,8 +207,8 @@ internal class NovaPackageInstaller(
         }
     }
 
-    // getPackageArchiveInfo rejects a standalone split as "Expected base APK". Read
-    // its manifest, then let PackageInstaller verify the entire signed APK set atomically.
+    // Android 7–10 only parses monolithic archives. Read the split metadata and
+    // let PackageInstaller enforce all split certificates atomically on those releases.
     private fun verifySplit(file: File, name: String, build: Long) {
         val app = ApplicationInfo().apply {
             packageName = files.packageName
@@ -211,7 +242,8 @@ internal class NovaPackageInstaller(
     fun finish(error: String?) {
         if (NovaInstallReceiver.pending !== this) return
         NovaInstallReceiver.pending = null
-        context.storeResult(error)
+        // The live method channel consumes this result; only a cold receiver must persist it.
+        context.storeResult(null)
         done(error)
     }
 

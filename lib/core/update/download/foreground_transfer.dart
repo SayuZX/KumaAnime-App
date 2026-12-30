@@ -68,13 +68,18 @@ Future<void> _receive(_Job job, HttpClient client) async {
   } else if (status == HttpStatus.unauthorized ||
       status == HttpStatus.forbidden) {
     throw const UpdateFailure('unauthorized');
+  } else if ((status == HttpStatus.notFound || status == HttpStatus.gone) &&
+      job.url.path.endsWith('.patch')) {
+    throw const UpdateFailure('patchUnavailable');
   } else if (status == 408 || status == 429 || status >= 500) {
     throw HttpException('Temporary download error ($status)');
   } else {
     throw StateError('Download refused ($status)');
   }
-  if (response.contentLength >= 0 &&
-      response.contentLength != job.size - offset) {
+  final encoding = response.headers.value(HttpHeaders.contentEncodingHeader);
+  if ((encoding != null && encoding.toLowerCase() != 'identity') ||
+      (response.contentLength >= 0 &&
+          response.contentLength != job.size - offset)) {
     throw const UpdateFailure('verification');
   }
 

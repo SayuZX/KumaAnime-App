@@ -95,6 +95,7 @@ android {
 
     sourceSets {
         main.java.srcDirs += 'src/main/kotlin'
+        test.java.srcDir '../../test/android'
         // The only files in src/main/assets are inert third-party APKs.
         // Flutter and the optional Godot export register separate generated sources.
         main.assets.setSrcDirs([])
@@ -225,6 +226,7 @@ dependencies {
     implementation platform('com.google.firebase:firebase-bom:34.15.0')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'androidx.media3:media3-exoplayer:1.9.2'
+    testImplementation 'junit:junit:4.13.2'
 }
 
 // Flutter's standard app-debug.apk is a working path. Keep each engine's

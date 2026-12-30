@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/update/update.dart';
 
@@ -39,7 +40,12 @@ Map<String, dynamic> _set(int seq, {int size = 10000, bool split = false}) => {
   ],
 };
 
-Future<List<Map<String, dynamic>>> _edge(Map from, Map to, int size) async {
+Future<List<Map<String, dynamic>>> _edge(
+  Map from,
+  Map to,
+  int size, {
+  String? body,
+}) async {
   final files = <Map<String, dynamic>>[];
   for (var i = 0; i < from['parts'].length; i++) {
     final before = from['parts'][i], after = to['parts'][i];
@@ -47,11 +53,11 @@ Future<List<Map<String, dynamic>>> _edge(Map from, Map to, int size) async {
         target = to['parts'][0]['sha256'];
     final id = '$source:$target:${before['name']}';
     final signature = await _ed.sign(
-      sha256.convert(utf8.encode(id)).bytes,
+      sha256.convert(utf8.encode(body ?? id)).bytes,
       keyPair: _key,
     );
     files.add({
-      ..._file(id, size, patch: true),
+      ..._file(body ?? id, size, patch: true),
       'id': id,
       'sourceBase': source,
       'targetBase': target,
@@ -295,16 +301,28 @@ void main() {
   });
 
   test('detached patch signatures and complete bytes are required even inside an authentic envelope', () async {
-    final edge = (await _edge(first, last, 1)).single;
-    final bytes = utf8.encode(edge['id']);
-    edge['size'] = bytes.length;
+    const body = 'HDIFFSF20&\x00signed bytes';
+    final bytes = utf8.encode(body);
+    final edge = (await _edge(first, last, bytes.length, body: body)).single;
     final dir = await Directory.systemTemp.createTemp('nova-local-delta-');
     addTearDown(() => dir.delete(recursive: true));
     final file = await File('${dir.path}/update.patch').writeAsBytes(bytes);
     final verifier = PatchVerifier(_verifier);
     final patch = select(await _catalog(builds, [edge])).patches.values.single;
     await verifier.verify(file, patch);
-    await file.writeAsBytes([0, ...bytes.skip(1)]);
+    const renamed = 'PK\x03\x04not a delta';
+    final invalidFormat = select(
+      await _catalog(
+        builds,
+        await _edge(first, last, renamed.length, body: renamed),
+      ),
+    );
+    await file.writeAsString(renamed);
+    await expectLater(
+      verifier.verify(file, invalidFormat.patches.values.single),
+      rejected,
+    );
+    await file.writeAsBytes([...bytes.take(bytes.length - 1), 0]);
     await expectLater(verifier.verify(file, patch), rejected);
     await file.writeAsBytes(bytes);
     final forged = select(
@@ -337,6 +355,126 @@ void main() {
         rejected,
       );
     }
+  });
+
+  test('the full package remains selectable when JNI or source bytes are unavailable', () async {
+    final app = await _catalog(builds, await _edge(first, last, 300));
+    final dir = await Directory.systemTemp.createTemp('nova-capability-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = UpdateStore(dir, _verifier);
+    final platform = {
+      'platform': 'android',
+      'distribution': 'apk',
+      'packageName': _app,
+      'buildNumber': '${first['versionCode']}',
+      'version': '${first['version']}',
+      'architecture': _arch,
+      'apkArchitecture': _arch,
+      'signerSha256': _signer,
+      'updaterVersion': '0',
+    };
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var reads = 0;
+    messenger.setMockMethodCallHandler(DownloadManager.platformChannel, (
+      call,
+    ) async {
+      expect(call.method, 'readInstalled');
+      if (++reads == 1) throw PlatformException(code: 'verification');
+      return {
+        'applicationId': _app,
+        'signerSha256': _signer,
+        'architecture': _arch,
+        ...first,
+      };
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        DownloadManager.platformChannel,
+        null,
+      ),
+    );
+    final engine = NovaDeltaUpdateEngine(store, DownloadManager(), platform);
+    expect((await engine.select(app))!.downloadSize, last['parts'][0]['size']);
+    expect(reads, 0);
+    platform['updaterVersion'] = '1';
+    expect((await engine.select(app))!.incremental, isFalse);
+    expect((await engine.select(app))!.downloadSize, 300);
+    expect(reads, 2);
+    platform['signerSha256'] = 'b' * 64;
+    expect(await engine.select(app), isNull);
+    platform['signerSha256'] = _signer;
+    platform['buildNumber'] = '${last['versionCode']}';
+    expect(await engine.select(app), isNull);
+    platform['buildNumber'] = '${first['versionCode']}';
+    platform['version'] = '${last['version']}';
+    expect(await engine.select(app), isNull);
+  });
+
+  test('a split installation without a decoder requires the entire matching signed set', () async {
+    final from = _set(1, split: true), to = _set(3, split: true);
+    final app = await _catalog([
+      ...builds,
+      from,
+      to,
+    ], await _edge(from, to, 300));
+    final platform = {
+      'platform': 'android',
+      'distribution': 'apk',
+      'packageName': _app,
+      'version': '${from['version']}',
+      'buildNumber': '${from['versionCode']}',
+      'architecture': _arch,
+      'signerSha256': _signer,
+      'updaterVersion': '0',
+      'hasSplits': 'true',
+      'splitNames': 'config.arm64_v8a:config.en:config.xxhdpi:world',
+    };
+    final engine = NovaDeltaUpdateEngine(
+      UpdateStore(Directory.systemTemp, _verifier),
+      DownloadManager(),
+      platform,
+    );
+    final path = await engine.select(app);
+    expect(path!.incremental, isFalse);
+    expect(path.artifacts.map((f) => f.path), [
+      'base',
+      'config.arm64_v8a',
+      'config.en',
+      'config.xxhdpi',
+      'world',
+    ]);
+    platform['splitNames'] = 'config.arm64_v8a:config.id:config.xxhdpi:world';
+    expect(await engine.select(app), isNull);
+  });
+
+  test('declared legacy capability and non-advancing release codes never authorize patches', () async {
+    final legacy = {...first, 'updaterVersion': 0};
+    final edge = await _edge(first, last, 400);
+    final app = await _catalog([legacy, last], edge);
+    expect(select(app).incremental, isFalse);
+    expect(() => select(app, local: {edge.single['sha256']}), rejected);
+    expect(() => select(app, device: _installed(last)), rejected);
+    await expectLater(
+      _catalog([
+        {...first, 'versionCode': last['versionCode']},
+        last,
+      ], []),
+      rejected,
+    );
+    await expectLater(
+      _catalog([
+        {...first, 'updaterVersion': -1},
+        last,
+      ], []),
+      rejected,
+    );
+    final split = _set(1, split: true);
+    split['parts'][1] = {
+      ...split['parts'][0] as Map<String, dynamic>,
+      'name': 'config.arm64_v8a',
+    };
+    await expectLater(_catalog([split, last], []), rejected);
   });
 
   test('abandoned reconstruction and cache cleanup affect only updater APK staging', () async {

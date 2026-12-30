@@ -190,6 +190,7 @@ class ModuleRelease {
       final code = int.parse(buildNumber!);
       _require(
         (distribution == 'play' || distribution == 'apk') &&
+            code.toString() == buildNumber &&
             code > 0 &&
             code <= 2100000000,
       );
@@ -298,13 +299,28 @@ class UpdateManifest {
     );
     final packs = <String, ModuleRelease>{};
     final apps = <String, ModuleRelease>{};
-    final lengths = <String, int>{};
+    final identities = <String, (int, bool)>{};
+    void register(UpdateFile file, {bool patch = false}) {
+      final identity = (file.size, patch);
+      _require(identities.putIfAbsent(file.sha256, () => identity) == identity);
+    }
+
     for (final row in modules) {
       final entry = ModuleRelease._(row as Map, channel, origin);
       for (final file in entry.files) {
-        _require(
-          lengths.putIfAbsent(file.sha256, () => file.size) == file.size,
-        );
+        register(file);
+      }
+      if (entry.delta case final catalog?) {
+        for (final release in catalog.releases.values) {
+          for (final file in release.parts.values) {
+            register(file);
+          }
+        }
+        for (final step in catalog.steps) {
+          for (final patch in step.patches) {
+            register(patch.file, patch: true);
+          }
+        }
       }
       final key = entry.id == 'core'
           ? '${entry.platform}:${entry.distribution}:${entry.architecture}'
