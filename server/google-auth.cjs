@@ -124,6 +124,7 @@ function mountGoogle(api, options) {
           avatar: google.photo, photoURL: google.photo, avatarUrl: google.photo, status: 'Unverified',
           badge: '', badges: ['MEMBER'], permissions: [], createdAt: previous?.createdAt ?? time, updatedAt: time,
           lastActive: time, nchatSetup: 'profile', nchatPrefs: {showOnline: false, showLastSeen: false, sendReadReceipts: false},
+          ...(previous?.nchatSetupName && {nchatSetupName: FieldValue.delete()}),
           ...(previous?.nchatSetupHandle && {nchatSetupHandle: FieldValue.delete()})}, {merge: true});
       }
       if (!connected) {

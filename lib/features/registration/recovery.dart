@@ -66,7 +66,7 @@ class _NovaPasswordRecoveryViewState extends State<NovaPasswordRecoveryView> {
         auth.isBusy ||
         auth.isRestoring ||
         _coolingDown ||
-        !RegistrationController.validEmail(email)) {
+        !NovaRegistrationController.validEmail(email)) {
       return;
     }
     FocusScope.of(context).unfocus();
@@ -134,7 +134,7 @@ class _NovaPasswordRecoveryViewState extends State<NovaPasswordRecoveryView> {
           (auth) => auth.isBusy || auth.isRestoring,
         ) ||
         _sending;
-    final valid = RegistrationController.validEmail(_address);
+    final valid = NovaRegistrationController.validEmail(_address);
     final submit = busy || !valid ? null : _send;
     final back = _sent ? _changeAddress : widget.onLogin;
     return PopScope(

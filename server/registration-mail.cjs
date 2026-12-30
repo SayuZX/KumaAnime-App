@@ -20,6 +20,13 @@ function mailbox(value) {
     !name.startsWith('.') && !name.endsWith('.') && !name.includes('..');
 }
 
+// Gmail aliases share one delivery limit, never an identity, challenge or recovery proof.
+function deliveryBucket(email) {
+  const [local, host] = email.split('@');
+  if (host !== 'gmail.com' && host !== 'googlemail.com') return email;
+  return `${local.split('+', 1)[0].replaceAll('.', '')}@gmail.com`;
+}
+
 function publicAddress(address) {
   return isIPv4(address) && require('ipaddr.js').parse(address).range() === 'unicast';
 }
@@ -233,4 +240,4 @@ async function notifyAccount(email, kind, locale = 'en') {
   }
 }
 
-module.exports = {mailbox, directMailer, registrationConfig, senderRecords, notifyAccount};
+module.exports = {mailbox, deliveryBucket, directMailer, registrationConfig, senderRecords, notifyAccount};

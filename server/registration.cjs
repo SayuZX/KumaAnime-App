@@ -3,7 +3,7 @@
 const {createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual} = require('node:crypto');
 const {isIP} = require('node:net');
 const {exact, identity, fail, valid} = require('./nova-access-common.cjs');
-const {mailbox: validMailbox, registrationConfig, notifyAccount} = require('./registration-mail.cjs');
+const {mailbox: validMailbox, deliveryBucket, registrationConfig, notifyAccount} = require('./registration-mail.cjs');
 const {validityMinutes} = require('./registration-email.cjs');
 
 const minute = 60_000;
@@ -72,21 +72,52 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
   const rows = db.collection(collection);
   const digest = (...parts) => sign(secret, ...parts);
   const owner = uid => rows.doc(`proof_${digest('account', uid)}`);
+  const draft = uid => rows.doc(`draft_${digest('account', uid)}`);
+  const active = (row, mailbox, session) => row?.mailbox === mailbox && row.session === session && row.expiresAt > now();
 
-  async function send(uid, email, address, locale, ref, mailbox) {
+  async function resume(uid, email, ref, mailbox, session) {
+    const [document, challenge] = await db.runTransaction(tx => tx.getAll(draft(uid), ref), {readOnly: true});
+    const pending = document.data();
+    if (!active(pending, mailbox, session)) return {state: 'missing'};
+    const row = challenge.data();
+    if (!active(row, mailbox, session)) return {state: 'expired'};
+    if (row.state === 'checking') {
+      await checkOwner({id: row.id, ref, uid, email, mailbox}, false);
+      return resume(uid, email, ref, mailbox, session);
+    }
+    if (row.state === 'verified') return {state: 'verified', envelope: pending.envelope};
+    return {state: 'awaiting', retryAfter: Math.max(0, Math.ceil((row.sentAt + minute - now()) / 1000))};
+  }
+
+  async function send(uid, email, address, locale, ref, mailbox, session, envelope) {
     if (!await isReady(email)) fail('unavailable', 'delivery_unavailable');
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const id = randomUUID();
     const key = randomBytes(32);
     const token = key.toString('base64url');
     const sealed = sealChallenge(key, id, uid, email);
-    const scopes = [[digest('user', uid), 8, minute], [mailbox, 5, minute], [digest('network', address), 30], [digest('sender'), 300]];
-    await db.runTransaction(async tx => {
+    const bucket = deliveryBucket(email);
+    const recipient = bucket === email ? mailbox : digest('mailbox', bucket);
+    const scopes = [[digest('user', uid), 8, minute], [recipient, 5, minute], [digest('network', address), 30], [digest('sender'), 300]];
+    const existing = await db.runTransaction(async tx => {
       const time = now();
+      if (session) {
+        const [previous, proof] = await tx.getAll(draft(uid), ref);
+        const pending = previous.data();
+        const row = proof.data();
+        if (active(pending, mailbox, session)) {
+          if (active(row, mailbox, session) && (row.state || envelope || row.sentAt + minute > time)) {
+            return {retryAfter: Math.max(1, Math.ceil((row.sentAt + minute - time) / 1000))};
+          }
+        } else if (!envelope) fail('failed-precondition', 'registration_expired');
+      }
       await charge(tx, rows, scopes, time);
+      if (envelope) tx.set(draft(uid), {mailbox, session, envelope, expiresAt: time + 60 * minute});
       tx.set(ref, {id, mailbox, locale, sealed, privateTokenHash: digest('verify', token),
-        hash: digest(uid, mailbox, id, code), attempts: 0, expiresAt: time + lifetime});
+        ...(session && {session, sentAt: time}), hash: digest(uid, mailbox, id, code), attempts: 0, expiresAt: time + lifetime});
+      return null;
     });
+    if (existing) return existing;
     try {
       await deliver(email, code, locale, id, token);
     } catch {
@@ -101,7 +132,8 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
   function consume(tx, ref, row, uid, email) {
     const {id, mailbox, locale = 'en'} = row;
     // Both the OTP and the link disappear before the remote identity check.
-    tx.set(ref, {id, mailbox, locale, state: 'checking', expiresAt: now() + proofLifetime});
+    tx.set(ref, {id, mailbox, locale, state: 'checking', ...(row.session && {session: row.session, sentAt: row.sentAt}),
+      expiresAt: now() + proofLifetime});
     return {id, ref, uid, email, mailbox};
   }
 
@@ -119,11 +151,11 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     return checkOwner(proof, true);
   }
 
-  async function verify(uid, email, code, ref, mailbox) {
+  async function verify(uid, email, code, ref, mailbox, session) {
     if (typeof code !== 'string' || !/^\d{6}$/.test(code)) fail('invalid-argument', 'invalid_code');
     const result = await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data();
-      if (!row?.hash || row.mailbox !== mailbox || row.expiresAt <= now()) return 'expired';
+      if (!row?.hash || row.mailbox !== mailbox || row.session !== session || row.expiresAt <= now()) return 'expired';
       if (!timingSafeEqual(Buffer.from(row.hash, 'hex'), Buffer.from(digest(uid, mailbox, row.id, code), 'hex'))) {
         if (row.attempts + 1 >= maxAttempts) {
           tx.delete(ref);
@@ -154,9 +186,13 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     const changed = link && (!user || user.disabled || (user.email && user.email.toLowerCase() !== email));
     await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data();
-      if (row?.id !== id || row.state !== 'checking' || row.expiresAt <= now()) fail('failed-precondition', 'expired');
-      if (conflict || changed) tx.delete(ref);
-      else tx.update(ref, {state: 'verified'});
+      if (row?.id !== id || row.expiresAt <= now()) fail('failed-precondition', 'expired');
+      if (row.state === 'verified' && !conflict && !changed) return;
+      if (row.state !== 'checking') fail('failed-precondition', 'expired');
+      if (conflict || changed) {
+        tx.delete(ref);
+        if (row.session) tx.delete(draft(uid));
+      } else tx.update(ref, {state: 'verified'});
     });
     if (conflict) fail('already-exists', 'email_already_in_use');
     if (changed) fail('invalid-argument', 'expired');
@@ -170,7 +206,8 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     const proof = await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data();
       if (user.emailVerified) {
-        if (row?.state === 'verified' && row.mailbox === mailbox) tx.delete(ref);
+        if (row?.mailbox === mailbox && ['verified', 'confirming'].includes(row.state)) tx.delete(ref);
+        tx.delete(draft(uid));
         return null;
       }
       if (row?.state !== 'verified' || row.mailbox !== mailbox || row.expiresAt <= now()) {
@@ -190,8 +227,10 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     } finally {
       await db.runTransaction(async tx => {
         if ((await tx.get(ref)).get('id') !== proof.id) return;
-        if (saved) tx.delete(ref);
-        else tx.update(ref, {state: 'verified'});
+        if (saved) {
+          tx.delete(ref);
+          tx.delete(draft(uid));
+        } else tx.update(ref, {state: 'verified'});
       });
     }
     if (config.mailer && user.providerData?.some(provider => provider.providerId === 'password')) {
@@ -203,8 +242,13 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
   async function run(claims, input, address) {
     const uid = identity(claims);
     const action = input?.action;
-    valid(['send', 'verify', 'proven', 'confirm'].includes(action) &&
-      exact(input, ['owner', 'email', 'action', ...(action === 'verify' ? ['code'] : action === 'send' ? ['locale'] : [])]));
+    const session = input?.session;
+    const scoped = ['begin', 'resume', 'resend'].includes(action) || (action === 'verify' && session !== undefined);
+    valid(['send', 'verify', 'proven', 'confirm', 'begin', 'resume', 'resend'].includes(action) &&
+      exact(input, ['owner', 'email', 'action', ...(scoped ? ['session'] : []), ...(action === 'begin' ? ['envelope'] : []),
+        ...(action === 'verify' ? ['code'] : ['begin', 'resend', 'send'].includes(action) ? ['locale'] : [])]));
+    if (scoped) valid(tokenValid(session) && claims.firebase.sign_in_provider === 'anonymous');
+    if (action === 'begin') valid(typeof input.envelope === 'string' && /^[\w-]{64,4096}={0,2}$/.test(input.envelope));
     if (input.owner !== uid) fail('unauthenticated', 'account_changed');
     const email = normalize(input.email);
     const guest = claims.firebase.sign_in_provider === 'anonymous';
@@ -215,10 +259,11 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     const ref = owner(uid);
     const mailbox = digest('mailbox', email);
     switch (action) {
-      case 'send':
+      case 'resume': return resume(uid, email, ref, mailbox, session);
+      case 'begin': case 'resend': case 'send':
         valid(['en', 'id'].includes(input.locale));
-        return send(uid, email, address, input.locale, ref, mailbox);
-      case 'verify': return verify(uid, email, input.code, ref, mailbox);
+        return send(uid, email, address, input.locale, ref, mailbox, session, input.envelope);
+      case 'verify': return verify(uid, email, input.code, ref, mailbox, session);
       case 'confirm': return confirm(uid, email, ref, mailbox);
       case 'proven': {
         const row = (await ref.get()).data();

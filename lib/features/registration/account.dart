@@ -29,6 +29,8 @@ class RegistrationAccount extends StatefulWidget {
     required this.onExisting,
     required this.onComplete,
     this.initialEmail = '',
+    this.fromChat = false,
+    this.onGoogleProfile,
     this.linkedUid,
     this.heroTag,
     this.checkpoints = const RegistrationCheckpoints(),
@@ -37,6 +39,8 @@ class RegistrationAccount extends StatefulWidget {
   });
   final AuthProvider auth;
   final String initialEmail;
+  final bool fromChat;
+  final VoidCallback? onGoogleProfile;
   final String? linkedUid;
   final Object? heroTag;
   final VoidCallback onBack, onComplete;
@@ -57,7 +61,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
   final _name = TextEditingController();
   final _referral = TextEditingController();
   late final _form = Listenable.merge([_password, _confirm, _referral]);
-  late final RegistrationController _flow;
+  late final NovaRegistrationController _flow;
   bool _showReferral = false;
   bool _claiming = false;
   bool _resuming = true;
@@ -65,9 +69,10 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
   @override
   void initState() {
     super.initState();
-    _flow = RegistrationController(
+    _flow = NovaRegistrationController(
       auth: widget.auth,
       linkedUid: widget.linkedUid,
+      fromChat: widget.fromChat,
       checkpoints: widget.checkpoints,
       verification: widget.verification,
       onExisting: widget.onExisting,
@@ -98,7 +103,9 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
     final code = _referral.text.trim();
     if (code.isNotEmpty && widget.auth.user?.uid == _flow.uid) {
       try {
-        final result = await ReferralService.instance.claim(code);
+        final result = await ReferralService.instance
+            .claim(code)
+            .timeout(const Duration(seconds: 15));
         if (!mounted || widget.auth.user?.uid != _flow.uid) return;
         if (result.accepted) {
           AppNotification.success(loc.orbsClaimAccepted);
@@ -109,7 +116,10 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
         if (mounted) AppNotification.warning(MonoStatus.error(loc, error));
       }
     }
-    if (mounted && widget.auth.user?.uid == _flow.uid) widget.onComplete();
+    if (mounted && widget.auth.user?.uid == _flow.uid) {
+      AppNotification.success(loc.nrReady(widget.auth.user!.resolvedName));
+      widget.onComplete();
+    }
   }
 
   @override
@@ -133,6 +143,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
     'invalid-email' => loc.loginErrorInvalidEmail,
     'invalid-code' => loc.nrInvalidCode,
     'expired' => loc.nrExpired,
+    'registration-expired' => loc.nrVerifyExpired,
     'verification-required' => _flow.linked ? loc.nrVerifyLater : loc.nrExpired,
     'weak-password' => loc.loginErrorWeakPassword,
     'invalid-username' => loc.loginErrorUsernameInvalid,
@@ -149,17 +160,28 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
   void _back() {
     if (_flow.busy || _claiming || widget.auth.isBusy) return;
     FocusScope.of(context).unfocus();
-    if (_flow.linked || _flow.step == AccountStep.email) {
+    if (_flow.step == AccountStep.password) {
+      _changeAddress();
+    } else {
       widget.onBack();
-      return;
     }
-    if (_flow.step != AccountStep.identity) {
-      _password.clear();
-      _confirm.clear();
-      _name.clear();
-      _username.clear();
-    }
-    _flow.back();
+  }
+
+  void _changeAddress() {
+    if (_flow.busy || _flow.linked) return;
+    _password.clear();
+    _confirm.clear();
+    _name.clear();
+    _username.clear();
+    unawaited(_flow.changeAddress());
+  }
+
+  Future<void> _submitCredentials() async {
+    FocusScope.of(context).unfocus();
+    await _flow.submitCredentials(_password.text);
+    if (!mounted || _flow.step == AccountStep.password) return;
+    _password.clear();
+    _confirm.clear();
   }
 
   Future<void> _verify(String code) async {
@@ -170,17 +192,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
 
   Future<void> _register() async {
     FocusScope.of(context).unfocus();
-    await _flow.register(
-      password: _password.text,
-      name: _name.text,
-      username: _username.text,
-    );
-    if (!mounted) return;
-    if (_flow.linked || _flow.step == AccountStep.code) {
-      TextInput.finishAutofillContext(shouldSave: _flow.linked);
-      _password.clear();
-      _confirm.clear();
-    }
+    await _flow.register(name: _name.text, username: _username.text);
   }
 
   @override
@@ -191,8 +203,11 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
       final step = _flow.step;
       final stage = switch (step) {
         AccountStep.email => 2,
-        AccountStep.password || AccountStep.identity => 4,
-        _ => 3,
+        AccountStep.password => 3,
+        AccountStep.code => 4,
+        AccountStep.identity => 5,
+        AccountStep.linked => 6,
+        AccountStep.ready => 7,
       };
       return PopScope(
         canPop: false,
@@ -224,8 +239,8 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
                         error: _error(loc),
                         resendAt: _flow.resendAt,
                         onVerify: _verify,
-                        onResend: () => _flow.send(_flow.email),
-                        onChangeAddress: _flow.linked ? null : _back,
+                        onResend: _flow.resend,
+                        onChangeAddress: _flow.linked ? null : _changeAddress,
                       ),
                     ),
                   ],
@@ -234,6 +249,22 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
                 AccountStep.identity => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Row(
+                      children: [
+                        AppIcon(
+                          AppIcons.checkmarkCircle02,
+                          color: context.appColors.success,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            loc.nrVerified,
+                            style: context.appColors.typography.bodyStrong,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
                     NChatRegistrationHeader(
                       title: loc.nrIdentity,
                       description: loc.nrIdentityHint,
@@ -287,9 +318,9 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
     valueListenable: _address,
     builder: (_, value, _) {
       final email = value.text.trim();
-      final valid = RegistrationController.validEmail(email);
+      final valid = NovaRegistrationController.validEmail(email);
       final busy = _flow.busy || widget.auth.isBusy || _claiming;
-      final submit = valid && !busy ? () => _flow.send(email) : null;
+      final submit = valid && !busy ? () => _flow.enterEmail(email) : null;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -314,20 +345,17 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
           ),
           NChatRegistrationError(_error(loc)),
           const SizedBox(height: AppSpacing.xxxl),
-          if (_flow.error == 'too-many-requests' &&
-              _flow.resendAt > 0 &&
-              _flow.email == email.toLowerCase())
-            ResendCountdown(deadline: _flow.resendAt, onPressed: submit)
-          else
-            NChatRegistrationButton(
-              label: loc.nrSendCode,
-              loading: _flow.busy,
-              onPressed: submit,
-            ),
+          NChatRegistrationButton(
+            label: loc.cbContinue,
+            loading: _flow.busy,
+            onPressed: submit,
+          ),
           NovaGoogleSignInButton(
             auth: widget.auth,
             disabled: busy,
-            onSignedIn: (_) => widget.onComplete(),
+            onSignedIn: (setup) => (setup
+                ? widget.onGoogleProfile ?? widget.onComplete
+                : widget.onComplete)(),
             onExisting: widget.onExisting,
           ),
           TextButton(
@@ -350,28 +378,10 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
           ReferralService.normalizeCode(_referral.text) != null;
       final submit = !valid || !matches || !validReferral || _flow.busy
           ? null
-          : _flow.setPassword;
+          : _submitCredentials;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppEntrance(
-            child: Row(
-              children: [
-                AppIcon(
-                  AppIcons.checkmarkCircle02,
-                  color: context.appColors.success,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    loc.nrVerified,
-                    style: context.appColors.typography.bodyStrong,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
           NChatRegistrationHeader(
             title: loc.nrPassword,
             description: loc.nrPasswordHint,
@@ -379,6 +389,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
           const SizedBox(height: AppSpacing.xxxl),
           AppTextField(
             controller: _password,
+            enabled: !_flow.busy,
             label: loc.loginPasswordLabel,
             hint: loc.passwordRuleMinLength(PasswordPolicy.minLength),
             obscure: true,
@@ -390,6 +401,7 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
           const SizedBox(height: AppSpacing.lg),
           AppTextField(
             controller: _confirm,
+            enabled: !_flow.busy,
             obscure: true,
             label: loc.loginConfirmPasswordLabel,
             hint: loc.loginConfirmPasswordHint,
@@ -419,7 +431,18 @@ class _RegistrationAccountState extends State<RegistrationAccount> {
           ],
           NChatRegistrationError(_error(loc)),
           const SizedBox(height: AppSpacing.lg),
-          NChatRegistrationButton(label: loc.cbContinue, onPressed: submit),
+          if (_flow.error == 'too-many-requests' && _flow.resendAt > 0)
+            ResendCountdown(
+              deadline: _flow.resendAt,
+              onPressed: submit,
+              label: loc.nrSendCode,
+            )
+          else
+            NChatRegistrationButton(
+              label: loc.nrSendCode,
+              loading: _flow.busy,
+              onPressed: submit,
+            ),
         ],
       );
     },
