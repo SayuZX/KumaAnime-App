@@ -3,7 +3,7 @@
 const {randomBytes, randomUUID} = require('node:crypto');
 const {exact, fail, identity, uidKey, valid} = require('./nova-access-common.cjs');
 const {authPost, createRegistration, normalize, charge, sign, tokenValid} = require('./registration.cjs');
-const {notifyAccount, registrationConfig} = require('./registration-mail.cjs');
+const {deliveryBucket, notifyAccount, registrationConfig} = require('./registration-mail.cjs');
 const {resetMinutes, transactionalEmail} = require('./transactional-email.cjs');
 
 const minute = 60_000;
@@ -88,7 +88,7 @@ function mountRecovery(api, options) {
     const email = normalize(body.email);
     if (!await registration.isReady(email)) fail('unavailable', 'delivery_unavailable');
     const requestedAt = Date.now();
-    await db.runTransaction(tx => charge(tx, rows, [[digest('email', email), 5, minute],
+    await db.runTransaction(tx => charge(tx, rows, [[digest('email', deliveryBucket(email)), 5, minute],
       [digest('network', ip), 30], [digest('sender'), 300]], requestedAt));
     // Neither Firebase lookup time, SMTP latency nor an individual recipient rejection can disclose an account.
     void deliverRecovery(email, body.locale, requestedAt).catch(() => console.error('nova_recovery_delivery_failed'));

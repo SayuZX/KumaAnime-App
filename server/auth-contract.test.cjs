@@ -213,6 +213,9 @@ test('generic recovery, parallel single-use reset, expiry, audit, and remote rev
   assert.equal(inbox.get(account.email)?.subject, 'New sign-in to Nova');
   const forgot = (email, status) => request(null, 'auth/password/forgot', {email, locale: 'en'}, status);
   const unknown = await forgot(`${randomUUID()}@example.test`);
+  const alias = randomUUID().replaceAll('-', '');
+  assert.deepEqual(await forgot(`${alias}+one@gmail.com`), unknown);
+  await forgot(`${alias.slice(0, 4)}.${alias.slice(4)}@gmail.com`, 429);
   for (const row of users) {
     assert.deepEqual(await forgot(row.email), unknown);
     await sent.get(row.email).promise;

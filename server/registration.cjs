@@ -3,7 +3,7 @@
 const {createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual} = require('node:crypto');
 const {isIP} = require('node:net');
 const {exact, identity, fail, valid} = require('./nova-access-common.cjs');
-const {mailbox: validMailbox, registrationConfig, notifyAccount} = require('./registration-mail.cjs');
+const {mailbox: validMailbox, deliveryBucket, registrationConfig, notifyAccount} = require('./registration-mail.cjs');
 const {validityMinutes} = require('./registration-email.cjs');
 
 const minute = 60_000;
@@ -80,7 +80,9 @@ function createRegistration({db, auth, now = Date.now, config = registrationConf
     const key = randomBytes(32);
     const token = key.toString('base64url');
     const sealed = sealChallenge(key, id, uid, email);
-    const scopes = [[digest('user', uid), 8, minute], [mailbox, 5, minute], [digest('network', address), 30], [digest('sender'), 300]];
+    const bucket = deliveryBucket(email);
+    const recipient = bucket === email ? mailbox : digest('mailbox', bucket);
+    const scopes = [[digest('user', uid), 8, minute], [recipient, 5, minute], [digest('network', address), 30], [digest('sender'), 300]];
     await db.runTransaction(async tx => {
       const time = now();
       await charge(tx, rows, scopes, time);

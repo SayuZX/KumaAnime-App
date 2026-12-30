@@ -151,6 +151,25 @@ test('wrong attempts commit, resend honors per-address and per-UID quotas, and e
   assert.equal((await db.collection('registration_challenges').get()).size, 0);
 });
 
+test('Gmail aliases share resend limits across guests but never share the delivery address or code', async t => {
+  const {run, mail, advance} = setup(t);
+  const target = 'nova.reader+one@gmail.com';
+  await run('send', {email: target});
+  assert.equal(mail[0].to, target);
+  for (const address of ['novareader@gmail.com', 'nova.reader+two@googlemail.com']) {
+    await assert.rejects(run('send', {email: address}, guest('another')), {code: 'resource-exhausted', retryAfter: 60});
+    await assert.rejects(run('verify', {email: address, code: mail[0].code}), {message: 'expired'});
+  }
+  assert.equal(mail.length, 1);
+  assert.deepEqual(await run('verify', {email: target, code: mail[0].code}), {verified: true});
+  advance(60_000);
+  await run('send', {email: 'novareader@gmail.com'}, guest('another'));
+  assert.equal(mail[1].to, 'novareader@gmail.com');
+  await run('send', {email: 'nova.reader@company.test'}, guest('one'));
+  await run('send', {email: 'novareader@company.test'}, guest('two'));
+  assert.deepEqual(mail.slice(2).map(row => row.to), ['nova.reader@company.test', 'novareader@company.test']);
+});
+
 test('existing-account routing requires control of the mailbox and does not set a new member proof', async t => {
   const {run, mail} = setup(t, {other: {uid: 'registered'}});
   assert.deepEqual(await run('send'), {retryAfter: 60});
