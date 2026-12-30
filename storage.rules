@@ -2,11 +2,71 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function underSize(mb) {
+      return request.resource != null && request.resource.size < mb * 1024 * 1024;
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
     match /avatars/{file} {
-      allow read: if true;
-      allow write: if request.auth != null
-        && request.resource.size < 2 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+      function ownedProfileImage() {
+        return signedIn()
+          && request.auth.uid.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && file.matches('^' + request.auth.uid + '_(avatar|banner)_[0-9]+[.](jpg|png)$');
+      }
+
+      allow get: if true;
+      allow create: if ownedProfileImage() && underSize(2)
+        && request.resource.contentType in ['image/jpeg', 'image/png'];
+      allow delete: if ownedProfileImage();
+    }
+
+    match /chat_media/{convId}/img/{file} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && underSize(5)
+        && isImage();
+      allow update, delete: if false;
+    }
+
+    match /chat_media/{convId}/vid/{file} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && underSize(50)
+        && request.resource.contentType.matches('video/.*');
+      allow update, delete: if false;
+    }
+
+    match /chat_media/{convId}/aud/{file} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && underSize(10)
+        && request.resource.contentType.matches('audio/.*');
+      allow update, delete: if false;
+    }
+    match /chat_media/{convId}/doc/{file} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && underSize(20);
+      allow update, delete: if false;
+    }
+
+
+
+    match /chat_media/{convId}/{file} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

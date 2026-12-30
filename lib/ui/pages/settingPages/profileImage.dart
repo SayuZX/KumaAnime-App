@@ -21,7 +21,7 @@ class ProfileImage {
   late final _jpeg = bytes.first == 0xff;
   late final _type = _jpeg ? 'image/jpeg' : 'image/png';
   late final preview = 'data:$_type;base64,${base64Encode(bytes)}';
-  String? _uploaded;
+  ({String owner, Reference ref})? _stored;
   UploadTask? _task;
 
   Future<void> cancelUpload() async {
@@ -34,11 +34,25 @@ class ProfileImage {
   }
 
   Future<String> upload(String uid, ValueChanged<double> progress) async {
-    if (_uploaded case final url?) return url;
-    final kind = banner ? 'banner' : 'avatar';
+    final ref = await uploadObject(uid, progress);
+    final url = await ref.getDownloadURL();
+    if (url.length > 2048 || !url.startsWith('https://')) {
+      throw const FormatException('invalid_image_url');
+    }
+    return url;
+  }
+
+  /// Resolving the download URL can fail after Storage has accepted the bytes.
+  /// Retrying that step must neither upload a second copy nor cross accounts.
+  Future<Reference> uploadObject(String uid, ValueChanged<double> progress) async {
+    final prefix = 'avatars/${uid}_${banner ? 'banner' : 'avatar'}_';
+    if (_stored case final stored?) {
+      if (stored.owner != uid) throw const FormatException('account_changed');
+      return stored.ref;
+    }
     final stamp = DateTime.now().microsecondsSinceEpoch;
     final ref = FirebaseStorage.instance.ref(
-      'avatars/${uid}_${kind}_$stamp.${_jpeg ? 'jpg' : 'png'}',
+      '$prefix$stamp.${_jpeg ? 'jpg' : 'png'}',
     );
     final task = _task = ref.putData(
       bytes,
@@ -56,14 +70,31 @@ class ProfileImage {
     );
     try {
       await task;
-      final url = await ref.getDownloadURL();
-      if (url.length > 2048 || !url.startsWith('https://')) {
-        throw const FormatException('invalid_image_url');
-      }
-      return _uploaded = url;
+      _stored = (owner: uid, ref: ref);
+      return ref;
     } finally {
       _task = null;
       await subscription.cancel();
+    }
+  }
+
+  /// Only delete objects created by this editor, after the profile write was
+  /// acknowledged. Legacy provider pictures and shared URLs are not ours.
+  static Future<void> removeOwned(String uid, String url, {required bool banner}) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' ||
+        uri.host != 'firebasestorage.googleapis.com') return;
+    if (uri.pathSegments case ['v0', 'b', final bucket, 'o', final path]) {
+      final prefix = 'avatars/${uid}_${banner ? 'banner' : 'avatar'}_';
+      if (!path.startsWith(prefix) ||
+          !RegExp(r'^[0-9]+[.](jpg|png)$').hasMatch(path.substring(prefix.length))) return;
+      final storage = FirebaseStorage.instance;
+      if (storage.bucket != bucket) return;
+      try {
+        await storage.ref(path).delete();
+      } on FirebaseException catch (error) {
+        if (error.code != 'object-not-found') rethrow;
+      }
     }
   }
 }

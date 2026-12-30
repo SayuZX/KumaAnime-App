@@ -474,8 +474,19 @@ class _EditProfilePageState extends State<EditProfilePage> {
         }
         return;
       }
-      AppNotification.success(loc.epSaved);
-      Navigator.pop(context, true);
+      final removed = [
+        if (profile.avatar.isEmpty && _original.avatar.isNotEmpty && _original.avatar != profile.banner)
+          ProfileImage.removeOwned(_uid!, _original.avatar, banner: false),
+        if (profile.banner.isEmpty && _original.banner.isNotEmpty && _original.banner != profile.avatar)
+          ProfileImage.removeOwned(_uid!, _original.banner, banner: true),
+      ];
+      try {
+        if (removed.isNotEmpty) await Future.wait(removed);
+        if (_current) AppNotification.success(loc.epSaved);
+      } on Exception {
+        if (_current) AppNotification.warning(loc.nsMediaChangeFailed);
+      }
+      if (_current) Navigator.pop(context, true);
     } on Exception catch (error) {
       if (_current && !_uploadCancelled) {
         AppNotification.error(novaErrorText(loc, error, fallback: failure));
