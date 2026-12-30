@@ -34,6 +34,44 @@ test.after(async () => {
   rmSync(directory, {recursive: true});
 });
 
+test('bundled greetings reach the peer once, survive forwarding and never accept arbitrary asset paths', async () => {
+  const roomId = 'bunny_peer';
+  const room = `chats/${roomId}`;
+  const participants = ['bunny', 'peer'];
+  for (const uid of participants) {
+    await db.doc(`users/${uid}`).create({uid, username: uid, role: 'member', anonymous: false});
+  }
+  await db.doc(room).create({kind: 'direct', participants});
+  const refs = [
+    ...['waving', 'hello', 'happy', 'peek', 'heart'].map(id => `nova:greeting/${id}`),
+    ...['wave', 'jump', 'wink', 'peek'].map(id => `nchat.bunny.${id}.v1`),
+  ];
+  const greet = (key, mediaUrl, extra) => send('bunny', roomId, key, {
+    message: {type: 'sticker', text: '', mediaUrl, ...extra},
+  });
+  for (const [i, ref] of refs.entries()) {
+    const key = `greeting-${i}`;
+    const sent = await greet(key, ref);
+    assert.equal((await greet(key, ref)).id, sent.id);
+    const received = (await read('peer', `${room}/messages/${sent.id}`)).docs[0].data;
+    assert.deepEqual([received.type, received.mediaUrl, received.clientMessageId], ['sticker', ref, key]);
+  }
+  const last = await db.doc(room).get();
+  assert.equal(last.get('unread.peer'), refs.length);
+  assert.equal(last.get('lastMessageType'), 'sticker');
+  const copy = await send('peer', roomId, 'forward-greeting', {
+    forward: {conversationId: roomId, messageId: last.get('lastMessageId')},
+  });
+  assert.equal((await read('bunny', `${room}/messages/${copy.id}`)).docs[0].data.mediaUrl, refs.at(-1));
+  for (const [ref, extra] of [
+    ['nova:greeting/unknown'], ['nova:greeting/../waving'], ['nova:greeting/hello?x'], [' nova:greeting/heart'],
+    [refs[0], {type: 'video'}], [refs[0], {subtype: 'event'}], [refs[0], {text: 'hidden'}],
+    ['nchat.bunny.wave.v2'], ['nchat.bunny.wave.v1?extra'], ['nchat.bunny.jump.v1 '],
+    [refs.at(-1), {type: 'text'}], [refs.at(-1), {fileSize: 1}], [refs.at(-1), {text: 'caption'}],
+  ]) await assert.rejects(greet('reject-greeting', ref, extra), {code: 'invalid-argument'});
+  assert.equal((await read('peer', `${room}/messages`)).docs.length, refs.length + 1);
+});
+
 test('lost ACK and one denied destination leave one forwarded copy and one unread per recipient', async () => {
   const rooms = ['origin', 'first', 'second', 'third'];
   for (const id of rooms) {

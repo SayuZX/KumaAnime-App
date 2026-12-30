@@ -5,6 +5,7 @@ const {FieldValue, Timestamp, allow, valid, integer, list, text, bool, empty, me
   serverTime, timestamp, transform, roleOf, canChat, https} = require('./nova-access-common.cjs');
 const {participant, supportAccess, callAccess} = require('./nova-access-reads.cjs');
 const {mayAccess: mayMessage} = require('./nchat-privacy.cjs');
+const {isNovaGreeting} = require('../functions/lib/src/nchat/greetings.js');
 
 async function checkPeer(ctx, peer) {
   const {uid} = ctx;
@@ -158,7 +159,8 @@ async function supportMessage(ctx, write) {
     data.senderId === ctx.uid && messageId === data.clientMessageId && uidKey(messageId) &&
     data.replyPreview === '' && data.replySenderId === '' && data.replySenderName === '' && exact(data.reactions, []) &&
     data.edited === false && data.deleted === false && empty(data.hiddenFor) && data.suppressNotification === false);
-  valid(text(data.text, 4096) && (data.type === 'text' ? data.text.trim() : uploads.has(data.type)));
+  valid(text(data.text, 4096) && (data.type === 'text' ? data.text.trim() :
+    data.type === 'sticker' ? !data.text && isNovaGreeting(data.mediaUrl) : uploads.has(data.type)));
   if (voice) valid(integer(data.duration, 1, 3600) && list(data.waveform, 1024) &&
     data.waveform.every(sample => integer(sample, 0, 255)));
   if (data.replyToId !== '') {
@@ -192,8 +194,9 @@ async function supportPreview(ctx, write) {
   }
   const row = message.data;
   const media = ctx.uploads.get(message.path);
-  allow(row.type === 'text' ? !media : media?.kind === row.type);
-  allow(row.mediaUrl === (media?.mediaUrl ?? '') && row.fileName === (media?.fileName ?? '') && row.fileSize === (media?.fileSize ?? 0));
+  const greeting = row.type === 'sticker';
+  allow(row.type === 'text' || greeting ? !media : media?.kind === row.type);
+  allow((greeting || row.mediaUrl === (media?.mediaUrl ?? '')) && row.fileName === (media?.fileName ?? '') && row.fileSize === (media?.fileSize ?? 0));
   const requester = before.requesterId;
   const staff = await ctx.staff();
   const unread = {...before.unread};

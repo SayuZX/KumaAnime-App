@@ -31,6 +31,7 @@ cp "$base/server/nchat.cjs" "$stage/server/"
 patch -s -p1 -F 0 -d "$stage" < "$root/tool/updates/auth-gateway.patch"
 node --check "$stage/server/nchat.cjs"
 cp "$root/server/"{package.json,package-lock.json,nchat.nginx} "$stage/server/"
+cp "$root/server/sticker-assets.cjs" "$stage/server/"
 cp "$root/server/"{google-auth,recovery,registration,registration-email,transactional-email}.cjs "$root/server/"*-mail.cjs "$stage/server/"
 cp "$root/server/"{nchat-security,nchat-notifications,nchat-settings,nchat-privacy,nova-access,nova-access-profiles,nova-access-reads,nova-access-chat,nova-live,social-profile,sticker-pack,call-rooms}.cjs "$stage/server/"
 cp "$root/server/media/"{access,registry,revocation,publication}.cjs "$stage/server/media/"
@@ -40,10 +41,24 @@ for dir in content_engine content_engine/{core,providers,providers/cinema,schedu
     [[ $file == *.test.cjs ]] || cp "$file" "$stage/server/$dir/"
   done
 done
-for module in nchat/{privacy,outbox,notifications} notifications/{center,policy,messageNotifications,contentRelease,push} requests/notifications quests/dispatch; do
+for module in nchat/{privacy,outbox,notifications,greetings,messages} notifications/{center,policy,messageNotifications,contentRelease,push} requests/notifications quests/dispatch; do
   dest="functions/lib/src/$module.js"
   mkdir -p "$stage/${dest%/*}"
   cp "$root/$dest" "$stage/$dest"
 done
+node - "$root" "$stage" <<'NODE'
+const {copyFileSync, mkdirSync} = require('node:fs');
+const {join} = require('node:path');
+const [root, stage] = process.argv.slice(2);
+const {registeredStickers} = require(join(stage, 'functions/lib/src/nchat/greetings.js'));
+for (const {packId, version, fileName} of registeredStickers) {
+  const directory = join('assets/stickers', packId, `v${version}`);
+  mkdirSync(join(stage, directory), {recursive: true});
+  for (const ext of ['webp', 'png']) {
+    const file = join(directory, `${fileName}.${ext}`);
+    copyFileSync(join(root, file), join(stage, file));
+  }
+}
+NODE
 mkdir "$out"
-mv "$stage/server" "$stage/functions" "$out/"
+mv "$stage/server" "$stage/functions" "$stage/assets" "$out/"

@@ -351,6 +351,31 @@ test('support commits derive the sender, bind each preview and attachment, and q
   await denied(commit(alice, [...sendSupport(alice, 'msg4', false, upload), update(attachment, {...use.data, usedByMessageId: 'msg4'})]));
 });
 
+test('support greetings accept only built-in stickers with matching previews and no upload metadata', async t => {
+  const {seed, commit, get} = setup(t);
+  const room = 'chats/support_alice';
+  await seed('users/alice', member('alice'));
+  await seed('users/bob', member('bob', {role: 'moderator'}));
+  await commit(alice, [set(room, supportRoom())]);
+  const greeting = (override, id = 'greeting') => {
+    const writes = sendSupport(alice, id, false, {kind: 'sticker', mediaUrl: 'nova:greeting/heart'});
+    writes[0].data.lastMessage = 'sticker';
+    Object.assign(writes[1].data, {text: ''}, override);
+    return writes;
+  };
+  for (const mediaUrl of ['nova:greeting/broken', 'tg:photo', 'https://example.test/sticker.webp']) {
+    await assert.rejects(commit(alice, greeting({mediaUrl})), {code: 'invalid-argument'});
+  }
+  await denied(commit(alice, greeting({fileName: 'secret.webp', fileSize: 73})));
+  await commit(alice, greeting());
+  const received = (await get(`${room}/messages/greeting`, bob)).data;
+  assert.deepEqual([received.type, received.mediaUrl, received.text], ['sticker', 'nova:greeting/heart', '']);
+  assert.equal((await get(room, bob)).data.lastMessageType, 'sticker');
+  await commit(alice, greeting({mediaUrl: 'nchat.bunny.jump.v1'}, 'bunny'));
+  const animated = (await get(`${room}/messages/bunny`, bob)).data;
+  assert.deepEqual([animated.type, animated.mediaUrl, animated.fileSize], ['sticker', 'nchat.bunny.jump.v1', 0]);
+});
+
 test('support preserves voice metadata only on a matching audio upload', async t => {
   const {seed, commit, get} = setup(t);
   const path = 'chats/support_alice';

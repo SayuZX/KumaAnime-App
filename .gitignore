@@ -112,3 +112,20 @@ functions/.secret*
 !/game_engine/src/audio/spatial.ts
 !/game_engine/test/spatial.test.ts
 !/docs/nova-spatial-audio.md
+
+# NChat artwork and registry in partial source checkouts.
+!/assets/
+/assets/*
+!/assets/img/
+/assets/img/*
+!/assets/img/greetings/
+!/assets/stickers/
+/assets/stickers/*
+!/assets/stickers/bunny/
+!/functions/
+/functions/*
+!/functions/src/
+/functions/src/*
+!/functions/src/nchat/
+/functions/src/nchat/*
+!/functions/src/nchat/greetings.ts
