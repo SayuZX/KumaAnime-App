@@ -15,6 +15,7 @@ const {windowAt} = sdk('./lib/src/quests/progress.js');
 const {nchatGuild} = sdk('./lib/src/nchat/guild.js');
 const {questGetState, questClaim} = sdk('./lib/src/quests/callables.js');
 const {nchatClan} = require('./clan-api.cjs');
+const {readData} = require('./nova-access.cjs');
 const {novaLeaderboard} = require('./leaderboard.cjs');
 const {syncWatchRewards} = require('./watch-rewards.cjs');
 const initial = Date.UTC(2028, 1, 29, 12);
@@ -43,6 +44,9 @@ test('direct clan recruitment observes invite privacy and blocks before joining 
   const {clanId, chatId} = await signup('lead', 'Lunar Tide', 'LUN');
   await user('guest');
   const preference = db.doc('users/guest/nchatSettings/account');
+  const publicMember = async (viewer, uid) => (await readData(db, {
+    uid: viewer, firebase: {sign_in_provider: 'password'},
+  }, {path: `users/${uid}`})).docs[0].data;
   const recruit = () => clan('lead', 'addMember', {clanId, uid: 'guest'});
   await preference.set({values: {clanInvitePrivacy: 'nobody'}});
   await assert.rejects(recruit(), /invite_restricted/);
@@ -52,11 +56,18 @@ test('direct clan recruitment observes invite privacy and blocks before joining 
   assert.equal(await get(`clans/${clanId}/members/guest`), undefined);
   assert.deepEqual((await get(`chats/${chatId}`)).participants, ['lead']);
   await db.doc('users/guest/blocks/lead').delete();
+  assert.equal((await publicMember('lead', 'guest')).clanTag, undefined);
   await recruit();
   assert.deepEqual((await get(`chats/${chatId}`)).participants, ['lead', 'guest']);
+  const joined = await publicMember('lead', 'guest');
+  assert.deepEqual([joined.clanId, joined.clanTag, joined.clanRole], [clanId, 'LUN', 'member']);
   await clan('lead', 'setRole', {clanId, uid: 'guest', role: 'officer'});
+  assert.equal((await publicMember('lead', 'guest')).clanRole, 'officer');
   await clan('lead', 'transfer', {clanId, uid: 'guest'});
+  assert.equal((await publicMember('lead', 'guest')).clanRole, 'leader');
   await clan('lead', 'leave', {clanId});
+  const departed = await publicMember('guest', 'lead');
+  assert.deepEqual([departed.clanId, departed.clanTag, departed.clanRole], ['', '', '']);
   const room = await get(`chats/${chatId}`);
   assert.equal(room.ownerId, 'guest');
   assert.deepEqual(room.participants, ['guest']);

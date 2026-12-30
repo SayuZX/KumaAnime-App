@@ -4,7 +4,7 @@ import {Collections, db, REGION} from "../core/firebase";
 import {requireSignedIn} from "../core/guards";
 import {asMap, asString} from "../core/values";
 import {peerUid, recordSend, transition, validUid} from "./policy";
-import {accessPolicy, mayAccess} from "../nchat/privacy";
+import {accessPolicy, mayAccess, mutualContacts} from "../nchat/privacy";
 import {enqueueNotification} from "../nchat/outbox";
 
 const guarded = {region: REGION, enforceAppCheck: true, maxInstances: 12};
@@ -91,21 +91,19 @@ export const friendshipChange = onCall(guarded, async (request) => {
 // Only return mutual edges, never the peer's private list. Page the caller's
 // side so cursors reveal nothing about non-mutual users on the other side.
 async function mutual(uid: string, peer: string, after: string) {
-  const [a, b] = await db.getAll(block(uid, peer), block(peer, uid));
-  if (a.exists || b.exists || !await db.runTransaction(tx=>mayAccess(tx,db,peer,uid,"friendsPrivacy"))) return {items: [], next: null};
-  let query = friends(uid).where("status", "==", "accepted").orderBy(FieldPath.documentId());
-  if (after) query = query.startAfter(after);
-  const docs = (await query.limit(pageSize + 1).get()).docs;
-  const page = docs.slice(0, pageSize);
-  const links = page.length ? await db.getAll(...page.map((d) => friends(peer).doc(d.id))) : [];
-  const shared = page.filter((d, index) => d.id !== uid && d.id !== peer && links[index].get("status") === "accepted");
-  const profiles = shared.length ? await db.getAll(...shared.map(d => users.doc(d.id)), {fieldMask: publicFields}) : [];
-  const visible = await db.runTransaction(tx => Promise.all(profiles.map(doc => mayAccess(tx, db, doc.id, uid, "avatarPrivacy"))));
-  return {
-    items: profiles.flatMap((doc, i) => member(doc) ?
-      [{...identity(doc), ...(!visible[i] && {avatar: ""}), status: "accepted"}] : []),
-    next: docs.length > pageSize ? {uid: page[page.length - 1].id} : null,
-  };
+  return db.runTransaction(async tx => {
+    if (!await mayAccess(tx, db, peer, uid, "friendsPrivacy")) return {items: [], next: null};
+    let query = friends(uid).where("status", "==", "accepted").orderBy(FieldPath.documentId()).select();
+    if (after) query = query.startAfter(after);
+    const docs = (await tx.get(query.limit(pageSize + 1))).docs;
+    const page = docs.slice(0, pageSize);
+    const profiles = await mutualContacts(tx, db, peer, uid, page, publicFields);
+    const visible = await Promise.all(profiles.map(doc => mayAccess(tx, db, doc.id, uid, "avatarPrivacy")));
+    return {
+      items: profiles.map((doc, i) => ({...identity(doc), ...(!visible[i] && {avatar: ""}), status: "accepted"})),
+      next: docs.length > pageSize ? {uid: page[page.length - 1].id} : null,
+    };
+  }, {readOnly: true});
 }
 
 async function suggestions(uid: string) {

@@ -9,6 +9,8 @@ const {openStore} = require('./nova-store.cjs');
 const dir = mkdtempSync(join(tmpdir(), 'nova-friends-'));
 const path = join(dir, 'friends.sqlite');
 process.env.NOVA_DATABASE = path;
+const {runProfile} = require('./social-profile.cjs');
+const {commitData} = require('./nova-access.cjs');
 const {db} = require('../functions/lib/src/core/firebase.js');
 const {friendshipChange, friendshipDiscover} = require('../functions/lib/src/friends/callables.js');
 
@@ -21,7 +23,7 @@ const request = (uid, fields) => ({auth: {uid, token: {firebase: {sign_in_provid
 const change = (uid, peer, action) => friendshipChange.run(request(uid, {peer, action}));
 const discover = async (uid, mode, fields = {}) => (await friendshipDiscover.run(request(uid, {mode, ...fields}))).items;
 const seed = (...ids) => Promise.all(ids.map(uid => db.doc(`users/${uid}`).set({
-  uid, displayName: uid, username: uid.toLowerCase(), anonymous: false, avatar: `https://example.org/${uid}`,
+  uid, displayName: uid, username: uid.toLowerCase(), role: 'member', anonymous: false, avatar: `https://example.org/${uid}`,
 })));
 
 test('crossed invitations settle once, survive a fresh SQLite reader and disappear on block', async () => {
@@ -79,4 +81,45 @@ test('suggestions respect both friend lists, invitation opt-out and changed mutu
   await set('Fira', {friendPrivacy: 'nobody'});
   assert.equal(await suggest(), undefined);
   await assert.rejects(change('Dara', 'Fira', 'send'), /friend_unavailable/);
+});
+
+test('profile and discovery drop stale reverse edges, revoked access and concurrently removed contacts', async () => {
+  const [viewer, peer, contact, replacement] = ['Wren', 'Nora', 'Jade', 'Kai'];
+  await seed(viewer, peer, contact, replacement);
+  const connect = async (sender, receiver) => {
+    await change(sender, receiver, 'send');
+    await change(receiver, sender, 'accept');
+  };
+  const claims = uid => ({uid, firebase: {sign_in_provider: 'password'}});
+  const profile = async store => (await runProfile(store, claims(viewer), {
+    owner: viewer, uid: peer, action: 'mutual',
+  })).items;
+  const discovery = async () => (await discover(viewer, 'mutual', {peer})).map(item => item.uid);
+  const privacy = (revision, friendsPrivacy) => commitData(db, claims(peer), {writes: [{op: 'set',
+    path: `users/${peer}/nchatSettings/account`, data: {version: 1, revision, values: {friendsPrivacy}}}]});
+  await connect(contact, viewer);
+  await connect(peer, contact);
+  await connect(viewer, replacement);
+  assert.deepEqual(await profile(db), [contact]);
+  assert.deepEqual(await discovery(), [contact]);
+  const reverse = db.doc(`users/${contact}/friends/${viewer}`);
+  const original = (await reverse.get()).data();
+  await reverse.delete();
+  assert.deepEqual(await profile(db), []);
+  assert.deepEqual(await discovery(), []);
+  await reverse.set(original);
+  await Promise.all([change(peer, contact, 'remove'), privacy(1, 'nobody'), connect(replacement, peer)]);
+  await assert.rejects(profile(db), {code: 'permission-denied'});
+  assert.deepEqual(await discovery(), []);
+  await privacy(2, 'everyone');
+  const reopened = openStore(path);
+  try {
+    assert.deepEqual(await profile(reopened), [replacement]);
+    assert.deepEqual(await discovery(), [replacement]);
+    await change(replacement, viewer, 'block');
+    assert.deepEqual(await profile(reopened), []);
+    assert.deepEqual(await discovery(), []);
+  } finally {
+    await reopened.terminate();
+  }
 });

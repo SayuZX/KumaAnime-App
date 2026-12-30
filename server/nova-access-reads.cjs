@@ -113,11 +113,12 @@ async function chatGrant(ctx, keys, kind) {
         }
         if (row.senderAvatar && row.senderId && row.senderId !== uid) {
           const decisions = ctx.avatarPolicy ??= new Map();
-          if (!decisions.has(row.senderId)) decisions.set(row.senderId, await mayAccess(ctx.tx, ctx.db, row.senderId, uid, 'avatarPrivacy'));
+          if (!decisions.has(row.senderId)) decisions.set(row.senderId,
+            await mayAccess(ctx.tx, ctx.db, row.senderId, uid, 'avatarPrivacy', ctx.dependencies));
           if (!decisions.get(row.senderId)) delete row.senderAvatar;
         }
         if (row.share?.kind === 'profile' && row.share.poster &&
-            !await mayAccess(ctx.tx, ctx.db, row.share.refId, uid, 'avatarPrivacy')) {
+            !await mayAccess(ctx.tx, ctx.db, row.share.refId, uid, 'avatarPrivacy', ctx.dependencies)) {
           row.share = {...row.share, poster:''};
         }
         if (row.replyToId && segment(row.replyToId) && row.replyToId !== key) {
@@ -231,7 +232,7 @@ async function grant(ctx, keys, query = {}) {
     case 'avatar_decorations':
       return {get: true, project: async data => {
         const result = pick(data, decorationFields);
-        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy')) {
+        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy', ctx.dependencies)) {
           delete result.id;
           delete result.validUntil;
         }

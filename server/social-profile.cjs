@@ -6,7 +6,7 @@ const {isDeepStrictEqual} = require('node:util');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {allow, bool, canChat, exact, fail, FieldValue, https, identity, integer, map, only, pick, Timestamp,
   session, text, uidKey, valid} = require('./nova-access-common.cjs');
-const {accessPolicy} = require('../functions/lib/src/nchat/privacy.js');
+const {accessPolicy, mutualContacts} = require('../functions/lib/src/nchat/privacy.js');
 const {mayAccess, profileAccess} = require('./nchat-privacy.cjs');
 const {editTrackedWish, trackedWishId, validateStatus} = require('./content_engine/tracking.cjs');
 const {kinds, parseInput, safeUrl} = require('./content_engine/core/catalog.cjs');
@@ -117,15 +117,10 @@ async function mutual(ctx) {
     valid(uidKey(input.after));
     mine = mine.startAfter(input.after);
   }
-  const {docs} = await tx.get(mine.limit(pageSize + 1));
-  const items = [];
-  for (const friend of docs.slice(0, pageSize)) {
-    const id = friend.id;
-    if (!uidKey(id) || id === target) continue;
-    if ((await ctx.data(`users/${target}/friends/${id}`))?.status === 'accepted' &&
-        !(await ctx.data(`users/${id}/blocks/${uid}`)) && !(await ctx.data(`users/${uid}/blocks/${id}`))) items.push(id);
-  }
-  return {items, next: docs.length > pageSize ? docs[pageSize - 1].id : null};
+  const {docs} = await tx.get(mine.select().limit(pageSize + 1));
+  const page = docs.slice(0, pageSize).filter(doc => uidKey(doc.id));
+  const shared = await mutualContacts(tx, db, target, uid, page);
+  return {items: shared.map(doc => doc.id), next: docs.length > pageSize ? docs[pageSize - 1].id : null};
 }
 
 async function feed(ctx, wishes) {

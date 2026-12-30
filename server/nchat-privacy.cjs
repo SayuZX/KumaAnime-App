@@ -19,7 +19,7 @@ const visibility = {
 
 async function visibleProfile(ctx, profile, owner) {
   if (owner === ctx.uid) return profile;
-  const permits = await accessPolicy(ctx.tx, ctx.db, owner, ctx.uid);
+  const permits = await accessPolicy(ctx.tx, ctx.db, owner, ctx.uid, ctx.dependencies);
   const view = publicProfile(profile, permits);
   if (canChat(profile) && !profile.deletedAt && await ctx.chat()) view.profileAccess = profileAccess(permits);
   if (profile.createdAt && permits('achievementPrivacy')) view.achievementsVisible = true;

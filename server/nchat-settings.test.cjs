@@ -52,7 +52,9 @@ test('visibility is recalculated on friend, mutual, selected, deny and block cha
   const view=async()=> (await get('users/anna','bruno')).data;
   await set(write('anna',1,{bioPrivacy:'friends',bannerPrivacy:'mutual',avatarPrivacy:'selected'}));
   const hidden=await view();assert.equal(hidden.bio,undefined);assert.equal(hidden.avatar,undefined);assert.equal(hidden.bannerUrl,undefined);
-  for(const [a,b] of [['anna','bruno'],['anna','cora'],['bruno','cora']]) await db.doc(`users/${a}/friends/${b}`).set({status:'accepted'});
+  for(const [a,b] of [['anna','bruno'],['anna','cora'],['bruno','cora'],['cora','anna'],['cora','bruno']]) {
+    await db.doc(`users/${a}/friends/${b}`).set({status:'accepted'});
+  }
   assert.equal((await view()).bio,'Bio');assert.equal((await view()).bannerUrl,'banner');
   await set(write('anna',2,{selected:['bruno']}));assert.equal((await view()).avatar,'picture');
   await set(write('anna',3,{neverAllow:['bruno']}));assert.equal((await view()).avatar,undefined);

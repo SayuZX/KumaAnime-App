@@ -8,9 +8,10 @@ const {readData} = require('./nova-access.cjs');
 
 // A parent membership change invalidates child listeners even if no message or
 // board entry changed. Re-authorize before delivering the next snapshot.
-function dependencies(uid, path, docs) {
+function dependencies(uid, path, docs, keys = new Set()) {
   const parts = path.split('/');
-  const keys = new Set([path, `users/${uid}`]);
+  keys.add(path);
+  keys.add(`users/${uid}`);
   for (let n = 2; n < parts.length; n += 2) keys.add(parts.slice(0, n).join('/'));
   function policy(owner) {
     if (!owner || owner === uid) return;
@@ -134,12 +135,13 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
         try {
           do {
             pending = false;
-            const result = await readData(db, claims, spec);
+            const keys = projected ? new Set() : undefined;
+            const result = await readData(db, claims, spec, keys);
             if (watches.get(id) !== watch) return;
             if (pending) continue;
             // Policy changes can alter a projection without changing its source
             // version. Keep CAS versions intact and replace obsolete dependencies.
-            if (projected) observe(watch, dependencies(claims.uid, spec.path, result.docs));
+            if (projected) observe(watch, dependencies(claims.uid, spec.path, result.docs, keys));
             const state = projected ? JSON.stringify(result) :
               JSON.stringify([result.count, result.docs?.map(doc => [doc.path, doc.version])]);
             if (current !== state) {

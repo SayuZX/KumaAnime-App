@@ -33,7 +33,7 @@ async function setup(t) {
   const owner = (action, data) => command('a', action, data);
   const reader = (action, data) => command('b', action, data);
   for (const uid of ['a', 'b', 'c']) await seed(`users/${uid}`, {uid, role: 'member', anonymous: false});
-  return {seed, db, owner, reader, command, reopen};
+  return {seed, get db() { return db; }, owner, reader, command, reopen};
 }
 
 test('owner edits reach another member, group cards and contacts, then privacy removes every alias', async t => {
@@ -110,6 +110,71 @@ test('private notes preserve hidden fields and reject concurrent device edits an
   assert.equal((await readData(db, claims('b'), {path: 'users/a'})).docs[0].data.note, undefined);
   await save('a', {note: ''});
   assert.equal((await read('a')).data.note, '');
+});
+
+test('hidden links, notes and theme survive restart without leaking private or stale drafts', async t => {
+  const store = await setup(t);
+  const account = 'users/a', path = `${account}/private/profile`;
+  const read = async (uid, path) => (await readData(store.db, claims(uid), {path})).docs[0];
+  const update = (data, uid = 'a') => commitData(store.db, claims(uid), {writes: [{op: 'update', path: account, data}]});
+  const link = 'https://example.org/riverside';
+  const effect = {color: 0xfff44336, effectType: 'gradient', font: 'serif'};
+  await update({themeId: 4, usernameEffect: effect, socialLinks: [link], showSocialLinks: true});
+  assert.deepEqual((await read('b', account)).data.socialLinks, [link]);
+  await denied(update({themeId: 1}, 'b'));
+  await denied(update({note: 'Private'}));
+  await invalid(update({connections: [{type: 'forum', label: 'Riverside', url: link, verified: true}]}));
+  const hide = {op: 'update', path: account, data: {showSocialLinks: false, socialLinks: []}};
+  await commitData(store.db, claims('a'), {writes: [hide, {op: 'set', path, data: {socialLinks: [link]}}]});
+  const draft = await read('a', path);
+  assert.equal(draft.data.note, undefined);
+  const edit = note => commitData(store.db, claims('a'), {reads: [{path, version: draft.version}],
+    writes: [{op: 'set', path, data: {note}}]});
+  const notes = ['Friday evening', 'Saturday morning'];
+  const results = await Promise.allSettled(notes.map(edit));
+  assert.deepEqual(results.filter(r => r.status === 'rejected').map(r => r.reason.code), ['aborted']);
+  const note = notes[results.findIndex(r => r.status === 'fulfilled')];
+  await store.reopen();
+  const visible = (await read('b', account)).data;
+  assert.equal(visible.themeId, 4);
+  assert.deepEqual(visible.usernameEffect, effect);
+  assert.equal(visible.note, undefined);
+  assert.equal(visible.socialLinks, undefined);
+  await denied(read('b', path));
+  assert.deepEqual((await read('a', path)).data, {socialLinks: [link], note});
+  await commitData(store.db, claims('a'), {writes: [
+    {op: 'update', path: account, data: {showSocialLinks: true, socialLinks: [link]}},
+    {op: 'set', path, data: {socialLinks: []}},
+    {op: 'set', path: `${account}/nchatSettings/account`, data: {
+      version: 1, revision: 1, values: {connectionsPrivacy: 'selected', selected: ['c']},
+    }},
+  ]});
+  assert.equal((await read('b', account)).data.socialLinks, undefined);
+  assert.deepEqual((await read('c', account)).data.socialLinks, [link]);
+  assert.deepEqual((await read('a', path)).data, {socialLinks: [], note});
+});
+
+test('reading and watching activity expire independently and respect settings without exposing titles', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.UTC(2026, 11, 30)});
+  const {db, owner} = await setup(t);
+  const view = async () => (await readData(db, claims('b'), {path: 'users/a'})).docs[0].data.liveActivity;
+  const set = (revision, values) => commitData(db, claims('a'), {writes: [
+    {op: 'set', path: 'users/a/nchatSettings/account', data: {version: 1, revision, values}},
+  ]});
+  await db.doc('users/a').update({shareActivity: true});
+  await owner('activity', {kind: 'reading', title: 'Garden'});
+  t.mock.timers.tick(20000);
+  await owner('activity', {kind: 'watching', title: 'River'});
+  assert.deepEqual(Object.keys(await view()).sort(), ['reading', 'watching']);
+  await set(1, {watchingPrivacy: 'nobody'});
+  assert.equal(await view(), undefined);
+  await set(2, {watchingPrivacy: 'everyone', presence: 'offline'});
+  assert.equal(await view(), undefined);
+  await set(3, {presence: 'online'});
+  t.mock.timers.tick(80000);
+  assert.deepEqual(await view(), {watching: {title: 'River', until: Date.now() + 20000}});
+  t.mock.timers.tick(20000);
+  assert.equal(await view(), undefined);
 });
 
 test('Board and favorite movies survive closed SQLite connections, edits and removals', async t => {
@@ -456,9 +521,23 @@ test('live activity requires explicit owner opt-in and cannot inject other profi
 });
 
 test('mutual friends never return a one-sided contact or unprojected profile metadata', async t => {
-  const {seed, reader} = await setup(t);
-  for (const path of ['a/friends/c', 'b/friends/c', 'b/friends/d']) await seed(`users/${path}`, {status: 'accepted'});
+  const {db, seed, reader} = await setup(t);
+  for (const path of ['a/friends/c', 'b/friends/c', 'b/friends/d', 'c/friends/a']) {
+    await seed(`users/${path}`, {status: 'accepted'});
+  }
+  await seed('users/a/nchatSettings/account', {values: {boardPrivacy: 'mutual'}});
+  assert.deepEqual((await reader('mutual')).items, []);
+  await denied(reader('board'));
+  await seed('users/c/friends/b', {status: 'accepted'});
   assert.deepEqual((await reader('mutual')).items, ['c']);
+  assert.deepEqual((await reader('board')).items, []);
+  await seed('users/c/blocks/a', {});
+  assert.deepEqual((await reader('mutual')).items, []);
+  await denied(reader('board'));
+  await db.doc('users/c/blocks/a').delete();
+  await db.doc('users/c').delete();
+  assert.deepEqual((await reader('mutual')).items, []);
+  await denied(reader('board'));
   await seed('users/a/nchatSettings/account', {values: {friendsPrivacy: 'nobody'}});
   await denied(reader('mutual'));
 });

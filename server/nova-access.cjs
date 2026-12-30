@@ -7,9 +7,13 @@ const {read, readVersion, shape} = require('./nova-access-reads.cjs');
 const {chatWrite, callWrite, folder, sender} = require('./nova-access-chat.cjs');
 const {settingsWrite, projectSettings} = require('./nchat-settings.cjs');
 
-async function readData(db, claims, spec) {
+async function readData(db, claims, spec, dependencies) {
   identity(claims);
-  return db.runTransaction(async tx => read(await session(db, tx, claims), spec), {readOnly: true});
+  return db.runTransaction(async tx => {
+    const ctx = await session(db, tx, claims);
+    ctx.dependencies = dependencies;
+    return read(ctx, spec);
+  }, {readOnly: true});
 }
 async function lookupEmail(db, claims, handle) {
   identity(claims);
