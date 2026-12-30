@@ -3,6 +3,7 @@
 const {allow, valid, bool, exact, only, text, list, integer, FieldValue} = require('../nova-access-common.cjs');
 const {digest} = require('./core/request.cjs');
 const {parseInput, kinds, safeUrl} = require('./core/catalog.cjs');
+const {readingProgress} = require('../progression-activity.cjs');
 
 const pageSize = 48;
 const preferences = new Set(['enabled', 'personalized', 'share', 'reset', 'genres']);
@@ -163,6 +164,7 @@ async function tracking(ctx, data) {
   const prefs = await log.load('prefs', {type: 'prefs', times: {}});
   const now = Date.now();
   const wishes = new Map();
+  let chapters;
   function markWish(id, field) {
     if (!wishes.has(id)) wishes.set(id, {});
     wishes.get(id)[field] = true;
@@ -188,6 +190,7 @@ async function tracking(ctx, data) {
       if (at <= (unit.at ?? 0)) continue;
       const delta = Number(value.complete) - Number(unit.complete === true);
       Object.assign(unit, value, {at});
+      if (readable.has(item.kind)) (chapters ??= new Map()).set(ukey, {item, value});
       log.dirty.add(ukey);
       set(row, 'last', at, value.unitId);
       if (delta) {
@@ -204,6 +207,7 @@ async function tracking(ctx, data) {
     if (!row.item || at >= row.metaAt) Object.assign(row, {item, metaAt: at});
     log.dirty.add(itemKey);
   }
+  if (chapters) await readingProgress(ctx, chapters, now);
   if (wishes.size && await ctx.chat()) {
     let changed = false;
     for (const [id, fields] of wishes) {

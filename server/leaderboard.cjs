@@ -14,6 +14,7 @@ const {calculateLevel} = sdk('./lib/src/watch/watchLogic.js');
 const {guildLevel} = sdk('./lib/src/nchat/guild.js');
 const {windowAt, periods} = sdk('./lib/src/quests/progress.js');
 const {allow, canChat, integer, map, only, text, uidKey, valid} = require('./nova-access-common.cjs');
+const {rankAt} = require('./progression-catalog.cjs');
 
 const weights = {
   user: {level: 100, xp: 1, achievements: 20, quests: 10, contribution: 3, world: 15, episodes: 0, seniority: 0},
@@ -253,12 +254,13 @@ async function leaderboard(tx, uid, input) {
     }
     const name = string(data.displayName || data.nickname || data.username || data.name || data.title) || id;
     const handle = string(data.username || data.tag || data.publicSlug);
-    items.push({id, name, handle, mine, showAvatar, value, prior: previousValue, data});
+    const tierXp = user && period !== 'seasonal' ? number(data.xp) : values.xp ?? values.contribution;
+    items.push({id, name, handle, mine, showAvatar, rank: rankAt(tierXp), value, prior: previousValue, data});
   }
   const old = new Map(rank(items, 'prior').map((row, index) => [row.id, index + 1]));
   const sorted = rank(items, 'value');
   const term = query.trim().replace(/^@/, '').toLowerCase();
-  const page = [];
+  const page = [], shownAvatars = [];
   // Offsets alone cannot detect a removed or reordered row on an earlier page.
   // Hash only the viewer's public result, never hidden profile fields or counters.
   const revision = sorted.length > pageSize || offset ? createHash('sha256') : null;
@@ -268,17 +270,26 @@ async function leaderboard(tx, uid, input) {
     const {id, name, handle, mine, value, data} = row;
     const position = index + 1;
     const movement = old.has(id) ? old.get(id) - position : null;
-    if (mine && !personal) personal = {id, position, name, movement, value};
-    if (term && !`${name} ${handle}`.toLowerCase().includes(term)) continue;
+    const matched = !term || `${name} ${handle}`.toLowerCase().includes(term);
+    const visible = matched && ++matches > offset && page.length < pageSize;
+    if (!visible && !(mine && !personal) && !(matched && revision)) continue;
     const avatar = row.showAvatar ? photo(data.photoURL || data.avatarUrl || data.iconUrl || data.avatar) : '';
-    const visible = ++matches > offset && page.length < pageSize;
-    if (!visible && !revision) continue;
-    const entry = {id, name, handle, mine, position, movement, value, avatar};
+    const entry = {id, name, handle, mine, position, movement, value, avatar, rank: row.rank};
     if (kind === 'user') Object.assign(entry, {verified: data.verified === true || string(data.status).toLowerCase() === 'verified',
-      frame: row.showAvatar ? string(data.avatarFrameId ?? data.frame) : '',
+      avatarVisible: row.showAvatar, frame: row.showAvatar ? string(data.avatarFrameId ?? data.frame) : '', decoration: '',
       role: string(data.role), level: calculateLevel(number(data.xp)), clanTag: data.clanId ? string(data.clanTag) : '', badge: string(data.badge)});
-    if (revision) revision.update(JSON.stringify(entry));
+    if (mine && !personal) personal = entry;
+    if (kind === 'user' && row.showAvatar && (visible || entry === personal)) shownAvatars.push(entry);
+    if (matched && revision) revision.update(JSON.stringify(entry));
     if (visible) page.push(entry);
+  }
+  if (shownAvatars.length) {
+    const art = await tx.getAll(...shownAvatars.map(row => db.doc(`avatar_decorations/${row.id}`)), {fieldMask: ['id', 'validUntil']});
+    for (const [i, doc] of art.entries()) {
+      const id = string(doc.get('id'), 64);
+      const expiry = doc.get('validUntil');
+      if (id && id !== 'none' && (expiry == null || asMillis(expiry) > now)) shownAvatars[i].decoration = id;
+    }
   }
   return {now, resetAt: end, region: scope === 'regional' ? region : '', personal, rows: page,
     revision: revision?.digest('hex') ?? '', weights: factors,
