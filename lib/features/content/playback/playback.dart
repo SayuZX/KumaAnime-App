@@ -255,21 +255,14 @@ class _Preparing extends StatelessWidget {
   }
 }
 
-class _Failure extends StatelessWidget {
-  const _Failure(this.s, {super.key});
-  final CatalogSession s;
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final colors = context.appColors;
-    final message = switch (s.failure) {
+String playbackFailureMessage(AppLocalizations l, String? failure, {bool offline = false}) => switch (failure) {
       'unauthenticated' => l.nvpInterrupted,
       'quota' => l.watchQuotaExhausted,
       'standing_restricted' => l.standingRestricted,
       'standing_unavailable' => l.ncStandingFailed,
       'early' => l.nvpEarly,
       'access' => l.watchQuotaUnavailableBody,
-      'expired' when s.offlineOnly => l.nvpNoCopy,
+      'expired' when offline => l.nvpNoCopy,
       'expired' => l.nvpExpired,
       'offline' => l.nvpNoCopy,
       'region' || 'geo-restricted' => l.nvpRegion,
@@ -280,6 +273,15 @@ class _Failure extends StatelessWidget {
       'deadline-exceeded' => l.nvpTimeout,
       _ => l.nvpUnavailable,
     };
+
+class _Failure extends StatelessWidget {
+  const _Failure(this.s, {super.key});
+  final CatalogSession s;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = context.appColors;
+    final message = playbackFailureMessage(l, s.failure, offline: s.offlineOnly);
     return SizedBox.expand(
       child: ColoredBox(
         color: colors.background,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -631,9 +632,12 @@ class _DetailsState extends State<NovaContentDetailPage> {
         ),
         if (!item.readable)
           AppButton.text(
-            label: l.cbParty,
+            label: '${l.ntWatchTitle} · ${l.ahPremium}',
             icon: AppIcons.userGroup,
-            onPressed: () => shareContent(context, item, party: next),
+            onPressed: () => CallRooms.open(
+              context,
+              watchSeed: (contentId: item.id, unitId: next.id),
+            ),
           ),
       ],
     );

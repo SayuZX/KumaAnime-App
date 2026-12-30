@@ -1,4 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nova_together/presentation/watch_together/watch_launch.dart';
 import 'package:kumaanime/ui/models/providers/playerDataProvider.dart';
 import 'package:kumaanime/ui/models/providers/playerProvider.dart';
 import 'package:kumaanime/ui/pages/settingPages/playback.dart';
@@ -51,6 +52,12 @@ class TopControls extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
               ),
+              if (!provider.isOffline && !dataProvider.state.controlsLocked)
+                WatchLaunch(title: dataProvider.showTitle, pause: () async {
+                  provider.cancelAutoNext();
+                  provider.setFullscreen(false);
+                  await provider.controller.pause();
+                }),
               if (kDebugMode && !dataProvider.state.controlsLocked && MediaQuery.sizeOf(context).width >= 420 && provider.fullscreen)
                 IconButton(
                   onPressed: () {

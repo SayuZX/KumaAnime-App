@@ -13,12 +13,8 @@ class NovaContentPartyPage extends StatefulWidget {
   const NovaContentPartyPage({
     super.key,
     required this.refId,
-    this.hostItem,
-    this.hostUnit,
   });
   final String refId;
-  final ContentItem? hostItem;
-  final ContentUnit? hostUnit;
   @override
   State<NovaContentPartyPage> createState() => _PartyState();
 }
@@ -102,17 +98,13 @@ class _PartyState extends State<NovaContentPartyPage> {
       _host = state['host'] == true;
       final id = state['contentId'] as String;
       final unitId = state['unitId'] as String;
-      final item =
-          widget.hostItem ??
-          await _repo.detail(id, abortTrigger: _cancel.future);
+      final item = await _repo.detail(id, abortTrigger: _cancel.future);
       if (!mounted) return;
       if (item.readable || item.id != id)
         throw const ContentFailure('invalid_content');
-      final unit =
-          widget.hostUnit ??
-          await _repo.resolve(id, unitId, abortTrigger: _cancel.future);
+      final unit = await _repo.resolve(id, unitId, abortTrigger: _cancel.future);
       if (!mounted) return;
-      if (unit.id != unitId || (!_host && unit.sources.isEmpty))
+      if (unit.id != unitId || unit.sources.isEmpty)
         throw const ContentFailure('unavailable');
       if (!_host && await _read() == null) return;
       if (!mounted) return;

@@ -1,4 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nova_together/presentation/watch_together/watch_launch.dart';
 import 'package:kumaanime/features/player/controls/player_chrome_frame.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/database/anilist/login.dart';
@@ -248,6 +249,12 @@ class _DesktopControlsState extends State<DesktopControls> {
                         ],
                       ),
                     ),
+                    if (!provider.isOffline && layout.width >= 240)
+                      WatchLaunch(title: dataProvider.showTitle, pause: () async {
+                        provider.cancelAutoNext();
+                        if (fullScreen) context.read<AppProvider>().setFullScreen(false);
+                        await provider.controller.pause();
+                      }),
                     if (layout.width >= 210) _control(
                       _isBookmarked
                           ? AppIcons.bookmarkCheck01

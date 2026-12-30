@@ -18,6 +18,7 @@ import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/services/subtitleLabels.dart';
 import 'package:kumaanime/ui/android/kit/androidAudioFxPanel.dart';
+import 'package:kumaanime/features/nova_together/presentation/watch_together/watch_launch.dart';
 import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/features/player/services/watch_playback_policy.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidPlaybackPage.dart';
@@ -235,6 +236,12 @@ class _AndroidPlayerControlsState extends State<AndroidPlayerControls> {
                 ],
               ),
             ),
+          if (!next && !pp.isOffline && layout.width >= 212)
+            WatchLaunch(title: dp.showTitle, pause: () async {
+              pp.cancelAutoNext();
+              pp.setFullscreen(false);
+              await pp.controller.pause();
+            }),
           if (kDebugMode && layout.width >= 440 && !next)
             AppIconButton(
               icon: AppIcons.informationCircle,
