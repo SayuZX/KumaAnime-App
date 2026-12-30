@@ -39,6 +39,7 @@ import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/attachments/attachment_menu.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/composer/composer.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/empty_conversation.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart'
     show NChatMediaThumbnail;
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
@@ -153,6 +154,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
   ({String path, MessageType type, String id, String text})? _pendingAttachment;
   String? _pendingUpload;
   VoiceNoteTake? _pendingVoice;
+  NovaGreeting? _pendingGreeting;
   String _pendingText = '';
   String _pendingId = '';
   String _lastReadMessageId = '';
@@ -311,6 +313,13 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
       _stateError = null;
     });
     final latest = state.messages.firstOrNull?.id ?? '';
+    if (_pendingGreeting != null && state.messages.any(
+      (m) => m.id == _pendingId && m.senderId == _sessionUid,
+    )) {
+      _pendingGreeting = null;
+      _pendingId = '';
+      _sendError = null;
+    }
     if (_pendingAttachment case final pending?
         when state.messages.any(
           (m) =>
@@ -397,7 +406,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
     }
   }
 
-  Future<void> _send([String? submitted]) async {
+  Future<void> _send([String? submitted, NovaGreeting? selected]) async {
     final attachment = _pendingAttachment;
     if (attachment != null) {
       await _sendSupportFile(
@@ -407,10 +416,13 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
       );
       return;
     }
+    if (selected != null && (!_unlocked || !_foreground || _messages.isNotEmpty)) return;
     final typed = submitted?.trim() ?? '';
-    final text = typed.isNotEmpty ? typed : _pendingText;
-    if (_sending || _sessionChanged || text.isEmpty) return;
-    if (_pendingId.isEmpty || text != _pendingText) {
+    final greeting = selected ?? (typed.isEmpty ? _pendingGreeting : null);
+    final text = greeting != null ? '' : typed.isNotEmpty ? typed : _pendingText;
+    if (_sending || _sessionChanged || (text.isEmpty && greeting == null)) return;
+    if (_pendingId.isEmpty || text != _pendingText || greeting != _pendingGreeting) {
+      _pendingGreeting = greeting;
       _pendingText = text;
       _pendingId =
           'support-${DateTime.now().microsecondsSinceEpoch}-'
@@ -425,14 +437,18 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
         widget.conversationId,
         clientMessageId: _pendingId,
         text: _pendingText,
+        type: greeting == null ? MessageType.text : MessageType.sticker,
+        greeting: greeting,
       );
       if (!mounted || _sessionChanged) return;
-      _pendingId = '';
-      _pendingText = '';
+      if (greeting == null) {
+        _pendingId = '';
+        _pendingText = '';
+      }
       _listen();
       if (_scroll.hasClients) _scroll.jumpTo(0);
     } catch (error) {
-      if (mounted) setState(() => _sendError = error);
+      if (mounted && _pendingId.isNotEmpty) setState(() => _sendError = error);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -682,17 +698,21 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
               onBack: () => Navigator.of(context).maybePop(),
             ),
             Expanded(
-              child: !_loaded
-                  ? const ChatMessagesSkeleton()
-                  : messages.isEmpty
-                  ? (_stateError != null
+              child: NChatConversationTransition(
+                child: !_loaded
+                    ? const ChatMessagesSkeleton()
+                    : messages.isEmpty
+                    ? (_stateError != null
                         ? const SizedBox.shrink()
-                        : AndroidStateView.empty(
-                            compact: true,
-                            scrollable: true,
-                            body: loc.msgEmptyChatGreeting(title),
+                        : NChatEmptyConversation(
+                            haptics: NChatSettings.instance.flag('haptics', room: widget.conversationId),
+                            onSend: _sessionChanged || _pendingAttachment != null ||
+                                    _pendingText.isNotEmpty ||
+                                    (_pendingGreeting != null && !_sending && _sendError == null)
+                                ? null
+                                : (greeting) => _send(null, greeting),
                           ))
-                  : NChatVoiceQueue(
+                    : NChatVoiceQueue(
                       conversationId: widget.conversationId,
                       messages: messages,
                       child: ListView.builder(
@@ -772,6 +792,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
                         },
                       ),
                     ),
+              ),
             ),
             if (attachment != null && _sending)
               LinearProgressIndicator(semanticsLabel: loc.msgUploading),
@@ -1752,6 +1773,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     if (_current && !saved)
       AppNotification.error(AppLocalizations.of(context).roomStorageFailed);
     return saved;
+  }
+
+  Future<void> _sendGreeting(NovaGreeting greeting) async {
+    if (!_active || !_canPost || _composer.sending || _composer.editing ||
+        _outbox.length != 0 || _allMessages().isNotEmpty) return;
+    await _stageMedia(MessageType.sticker, url: greeting.reference, includeReply: false);
   }
 
   Future<void> _handleAttachment(MessageType type, String url) async {
@@ -3808,8 +3835,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                 unread: _unread,
                 child: ListenableBuilder(
                   listenable: _timelineChanges,
-                  builder: (context, _) =>
-                      _buildMessageArea(context, loc, _allMessages()),
+                  builder: (context, _) => NChatConversationTransition(
+                    child: _buildMessageArea(context, loc, _allMessages()),
+                  ),
                 ),
               ),
               footer: NChatComposer(
@@ -4266,8 +4294,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   ) {
     final staged = _outbox.snapshot;
     final grouped = NChatLook.of(context).groupMessages;
-    final pending = staged.length;
-    if (all.isEmpty && pending == 0) {
+    final savingGreeting = staged.length == 1 && staged.first.saving &&
+        staged.first.message.type == MessageType.sticker &&
+        NovaGreeting.fromReference(staged.first.message.mediaUrl) != null;
+    if (all.isEmpty && (staged.isEmpty || savingGreeting)) {
       if (!_messagesLoaded) return const ChatMessagesSkeleton();
       if (_failed) {
         return AndroidStateView.error(
@@ -4283,13 +4313,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           scrollable: true,
         );
       }
-      return Center(
-        child: SingleChildScrollView(
-          child: AndroidStateView.empty(
-            compact: true,
-            body: loc.msgEmptyChatGreeting(_peerName),
-          ),
-        ),
+      return NChatEmptyConversation(
+        onSend: _canPost ? _sendGreeting : null,
+        haptics: _flag('haptics'),
       );
     }
 

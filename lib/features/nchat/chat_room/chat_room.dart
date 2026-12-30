@@ -12,6 +12,7 @@ export 'services/room_delivery.dart';
 export 'widgets/attachments/attachment_menu.dart';
 export 'widgets/bubbles/rich_preview.dart';
 export 'widgets/composer/composer.dart';
+export 'widgets/greetings/empty_conversation.dart';
 export 'widgets/indicators/typing.dart';
 export 'widgets/media/media_bubble.dart';
 export 'widgets/media/media_review.dart';

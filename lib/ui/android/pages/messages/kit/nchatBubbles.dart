@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/bubbles.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/bubbles/rich_preview.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/nova_greeting_sticker.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart'
     show NChatFileKind;
@@ -673,16 +674,21 @@ class NChatBubble extends StatelessWidget {
     final animate =
         !NChatTokens.reduceMotion && !MediaQuery.disableAnimationsOf(context);
     final extent = (screenWidth * 0.42).clamp(112.0, 168.0).toDouble();
+    final greeting = NovaGreeting.fromReference(message.mediaUrl);
     final catalogFormat = StickerCatalogService.formatOfUrl(message.mediaUrl);
     final isTelegram =
         message.mediaUrl.startsWith(TelegramStickerService.urlPrefix) ||
         catalogFormat != null;
     final private = mediaIdOf(message.mediaUrl) != null;
-    final provider = isTelegram || private ? null : fluentImageProvider(message.mediaUrl);
+    final provider = greeting != null || isTelegram || private
+        ? null
+        : fluentImageProvider(message.mediaUrl);
     final glyph = message.text.isNotEmpty
         ? message.text
         : loc.msgPreviewSticker;
-    final Widget art = private && conversationId.isNotEmpty
+    final Widget art = greeting != null
+        ? NovaGreetingSticker(greeting: greeting, size: extent)
+        : private && conversationId.isNotEmpty
         ? NChatMediaBubble(room: conversationId, message: message, size: Size.square(extent), hero: false)
         : isTelegram
         ? NChatRemoteSticker(
