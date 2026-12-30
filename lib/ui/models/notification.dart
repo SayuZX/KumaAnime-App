@@ -17,7 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:open_file/open_file.dart';
 
 class NotificationService {
-  Future<void> init({bool requestPermission = true}) async {
+  Future<void> init({bool requestPermission = false}) async {
     final accent = AppTokens.accent;
     final loc = noticeStrings();
     await AwesomeNotifications().initialize(

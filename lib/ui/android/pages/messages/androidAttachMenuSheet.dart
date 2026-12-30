@@ -104,44 +104,24 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !_waitingForSettings) return;
     _waitingForSettings = false;
-    unawaited(_refreshAfterSettings());
+    setState(() => _booting = true);
+    unawaited(_boot());
   }
 
-  Future<void> _boot() async {
-    if (_media.granted && _media.assets.isNotEmpty) {
-      _booting = false;
-      await _media.refresh();
-      if (mounted) setState(() {});
-      return;
-    }
-    final granted = await _media.ensurePermission();
-    if (granted) await _media.loadMore();
-    if (!mounted) return;
-    setState(() => _booting = false);
+  Future<void> _boot({bool request = false}) async {
+    final granted = await _media.galleryAccess(request: request);
+    if (granted && mounted) await _media.refresh();
+    if (mounted) setState(() => _booting = false);
   }
 
   Future<void> _requestAccess() async {
     setState(() => _booting = true);
-    final granted = await _media.ensurePermission(force: true);
-    if (granted) {
-      await _media.refresh();
-    }
-    if (!mounted) return;
-    setState(() => _booting = false);
+    await _boot(request: true);
   }
 
   Future<void> _openSettings() async {
     _waitingForSettings = true;
     await _media.openSettings();
-  }
-
-  Future<void> _refreshAfterSettings() async {
-    if (!mounted) return;
-    setState(() => _booting = true);
-    final granted = await _media.ensurePermission(force: true);
-    if (granted) await _media.refresh();
-    if (!mounted) return;
-    setState(() => _booting = false);
   }
 
   Future<void> _retryMedia() async {
@@ -395,7 +375,7 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
         _notice(
           loc.ncAttachGalleryPermission,
           AppIcons.image01,
-          actionLabel: loc.ncAttachGalleryAllow,
+          actionLabel: _media.denied ? loc.stateOpenSettings : loc.ncAttachGalleryAllow,
           onAction: _media.denied ? _openSettings : _requestAccess,
         ),
       );

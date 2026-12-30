@@ -249,6 +249,7 @@ class _PostEditorState extends State<_PostEditor> {
           ? await picker.pickVideo(source: ImageSource.gallery)
           : await picker.pickImage(
               source: ImageSource.gallery,
+              requestFullMetadata: false,
               maxWidth: 2048,
               maxHeight: 2048,
             );

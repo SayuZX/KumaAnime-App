@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/audio/microphone_levels.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -73,7 +74,15 @@ class VoiceNoteRecorder {
     final revision = focus.callRevision;
     try {
       if (focus.inCall) return VoiceRecordStart.busy;
-      if (!await _recorder.hasPermission()) return VoiceRecordStart.denied;
+      if (Platform.isAndroid || Platform.isIOS) {
+        final allowed = await NChatPermissionSheet.microphone(
+          () => focus.callRevision == revision,
+          voiceNote: true,
+        );
+        if (!allowed) return VoiceRecordStart.denied;
+      } else if (!await _recorder.hasPermission()) {
+        return VoiceRecordStart.denied;
+      }
       if (_cancelled) return VoiceRecordStart.cancelled;
       if (!await _recorder.isEncoderSupported(AudioEncoder.aacLc)) {
         return VoiceRecordStart.unavailable;

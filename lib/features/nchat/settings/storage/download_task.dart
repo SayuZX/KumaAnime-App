@@ -281,18 +281,12 @@ class NChatDownload extends ChangeNotifier {
         message.senderId == uid)
       return;
     try {
-      final grant = await PhotoManager.getPermissionState(
-        requestOption: const PermissionRequestOption(),
+      final allowed = await DeviceMediaService.instance.canSave();
+      if (!allowed || !_valid || !MediaPreferences.saveToGallery(uid)) return;
+      await DeviceMediaService.instance.save(
+        local,
+        video: message.type == MessageType.video,
       );
-      if (!grant.hasAccess || !_valid || !MediaPreferences.saveToGallery(uid))
-        return;
-      final title = local.uri.pathSegments.last;
-      if (message.type == MessageType.video) {
-        await PhotoManager.editor.saveVideo(local, title: title);
-      } else {
-        await PhotoManager.editor.saveImageWithPath(local.path, title: title);
-      }
-      DeviceMediaService.instance.invalidate();
     } on PlatformException {
       return;
     } on FileSystemException {

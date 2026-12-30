@@ -7,6 +7,7 @@ import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
 import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 import 'package:kumaanime/features/nchat/media/camera.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/nchatService.dart';
@@ -454,7 +455,11 @@ class _InboxPaneState extends State<_InboxPane> {
     setState(() => _busy = true);
     XFile? shot;
     try {
-      shot = await ImagePicker().pickImage(source: ImageSource.camera);
+      if (!await NChatPermissionSheet.camera(context) || !_current) return;
+      shot = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        requestFullMetadata: false,
+      );
       if (shot == null || !_current) return;
       final convId = await AppBottomSheet.show<String>(
         context,

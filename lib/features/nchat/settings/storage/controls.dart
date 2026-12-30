@@ -1,6 +1,5 @@
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:intl/intl.dart' show NumberFormat;
-import 'package:kumaanime/core/messages/deviceMediaService.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -217,27 +216,7 @@ class UploadPreferences extends StatelessWidget {
     }
 
     Future<void> saveGallery(bool enabled) async {
-      if (enabled) {
-        final media = DeviceMediaService.instance;
-        final granted = await media.ensurePermission(force: true);
-        if (!context.mounted || owner != settings.owner) return;
-        if (!granted) {
-          final open = await AppDialog.confirm(
-            context,
-            title: loc.statePermissionTitle,
-            body: '${loc.ncGallerySave} · ${loc.statePermissionBody}',
-            confirmLabel: loc.stateOpenSettings,
-          );
-          if (open && context.mounted && owner == settings.owner) {
-            try {
-              await media.openSettings();
-            } on PlatformException {
-              AppNotification.error(loc.ncActionFailed);
-            }
-          }
-          return;
-        }
-      }
+      if (enabled && !await NChatPermissionSheet.savePhotos(context, automatic: true)) return;
       await save({'saveToGallery': enabled});
     }
 

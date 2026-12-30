@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:record/record.dart' as audio;
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/audio/microphone_levels.dart';
@@ -59,13 +59,8 @@ class _CapturePreviewState extends State<CapturePreview>
     final ticket = ++revision;
     var failed = false;
     try {
-      final permissions = await [
-        Permission.camera,
-        Permission.microphone,
-      ].request();
-      if (!mounted || ticket != revision) return;
-      if (permissions.values.any((p) => !p.isGranted))
-        throw StateError('capture_denied');
+      final allowed = await NChatPermissionSheet.preview(context);
+      if (!mounted || ticket != revision || !allowed) return;
       final acquired = await AudioSessionManager.instance.acquire(
         AudioUse.recording,
         onInterrupt: () => stop(interrupted: true),

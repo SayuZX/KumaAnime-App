@@ -12,6 +12,7 @@ import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -100,11 +101,11 @@ final class RoomCall extends ChangeNotifier {
         unawaited(lease.leave());
     });
     try {
-      if (!(await Permission.microphone.request()).isGranted) {
+      if (!await NChatPermissionSheet.microphone(() => !_ending)) {
         throw const NovaMemberException('permission-denied', 'mic_permission');
       }
       if (_ending) return;
-      if (camera && !(await Permission.camera.request()).isGranted) {
+      if (camera && !await NChatPermissionSheet.video(() => !_ending)) {
         throw const NovaMemberException(
           'permission-denied',
           'camera_permission',
@@ -348,7 +349,7 @@ final class RoomCall extends ChangeNotifier {
   Future<bool> toggleCamera() => _changeVideo((engine) async {
     if (sharing) return;
     if (_cameraOff) {
-      if (!(await Permission.camera.request()).isGranted ||
+      if (!await NChatPermissionSheet.video(() => !_ending) ||
           _publisher != engine ||
           _ending) {
         throw StateError('camera_permission');

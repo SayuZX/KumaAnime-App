@@ -33,6 +33,8 @@ class _Gallery extends Fake implements DeviceMediaService {
   @override
   bool get exhausted => true;
   @override
+  Future<bool> galleryAccess({bool request = false}) async => granted;
+  @override
   Future<List<AssetEntity>> refresh() async => assets;
   @override
   Uint8List? cachedThumb(String id) => thumbnail;

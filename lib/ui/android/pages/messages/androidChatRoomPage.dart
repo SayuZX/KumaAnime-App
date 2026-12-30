@@ -34,6 +34,7 @@ import 'package:kumaanime/features/nchat/chat_room/controllers/reactions.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/camera.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/attachments/attachment_menu.dart';
@@ -569,8 +570,10 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
   Future<void> _supportCamera() async {
     final loc = AppLocalizations.of(context);
     try {
+      if (!await NChatPermissionSheet.camera(context) || !mounted || _sessionChanged) return;
       final picked = await ImagePicker().pickImage(
         source: ImageSource.camera,
+        requestFullMetadata: false,
         imageQuality: 90,
       );
       if (picked == null || !mounted) return;
@@ -1889,6 +1892,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final loc = AppLocalizations.of(context);
     XFile? picked;
     try {
+      if (!await NChatPermissionSheet.camera(context) || !_canPost) return;
       picked = await ImagePicker().pickImage(
         source: ImageSource.camera,
         requestFullMetadata: false,
@@ -1990,7 +1994,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   Future<void> _pickFromSystemGallery() async {
     final loc = AppLocalizations.of(context);
     try {
-      final picked = await ImagePicker().pickMultipleMedia();
+      if (!await NChatPermissionSheet.choosePhotos(context) || !_canPost) return;
+      final picked = await ImagePicker().pickMultipleMedia(requestFullMetadata: false);
       if (picked.isEmpty || !mounted) return;
       await _reviewMedia([
         for (final file in picked)
@@ -2806,6 +2811,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           icon: AppIcons.download01,
           label: loc.roomSaveGallery,
           onTap: () async {
+            if (!await NChatPermissionSheet.savePhotos(context) || !_current) return;
             final success = await saveNChatMedia(
               widget.conversationId,
               message,

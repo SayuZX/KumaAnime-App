@@ -20,7 +20,6 @@ import 'package:kumaanime/features/nchat/media/coordinator.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/preferences.dart';
-import 'package:photo_manager/photo_manager.dart';
 
 import '../controllers/settings.dart';
 import 'cache.dart';

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/notifications/pushNotificationService.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 
@@ -97,8 +99,32 @@ class NChatNotificationSettings extends StatelessWidget {
                 label: l.nsDeviceNotifications,
                 icon: AppIcons.settings01,
                 onTap: () async {
-                  if (!await openAppSettings())
-                    AppNotification.error(l.ncActionFailed);
+                  final push = PushNotificationService.instance;
+                  try {
+                    final status = await Permission.notification.status;
+                    if (!context.mounted) return;
+                    if (status.isDenied && push.available) {
+                      if (!await NChatPermissionSheet.notifications(context) ||
+                          !context.mounted)
+                        return;
+                      if (!await push.enableNotifications() &&
+                          context.mounted) {
+                        AppNotification.info(
+                          l.setupPermissionDenied,
+                          actionLabel: l.stateOpenSettings,
+                          onAction: openAppSettings,
+                        );
+                      }
+                      return;
+                    }
+                    if (!await openAppSettings()) {
+                      AppNotification.warning(l.setupPermissionDenied);
+                    }
+                  } on Exception catch (error) {
+                    if (context.mounted) {
+                      AppNotification.error(novaErrorText(l, error, fallback: l.setupPermissionDenied));
+                    }
+                  }
                 },
               ),
           ],

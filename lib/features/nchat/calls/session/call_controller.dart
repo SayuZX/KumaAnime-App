@@ -14,6 +14,7 @@ import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_signaling.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/ui/models/notification.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -115,10 +116,10 @@ final class CallController extends ChangeNotifier {
 
   Future<bool> _permissions({bool camera = true}) async {
     _deniedCamera = false;
-    if (!(await Permission.microphone.request()).isGranted || !_valid)
+    if (!await NChatPermissionSheet.microphone(() => _valid) || !_valid)
       return false;
     if (video && camera) {
-      _deniedCamera = !(await Permission.camera.request()).isGranted;
+      _deniedCamera = !await NChatPermissionSheet.video(() => _valid);
       if (_deniedCamera || !_valid) return false;
     }
     if (NChatSettings.instance.text('audioOutput') == 'bluetooth' &&
@@ -446,7 +447,7 @@ final class CallController extends ChangeNotifier {
   Future<bool> toggleCamera() => _changeVideo(() async {
     if (sharing) return;
     if (cameraOff) {
-      _deniedCamera = !(await Permission.camera.request()).isGranted;
+      _deniedCamera = !await NChatPermissionSheet.video(() => _valid);
       if (_deniedCamera || !_valid) throw StateError('camera_permission');
       if (!await CallNative.foreground(title: lease.title, video: true) ||
           !_valid) {

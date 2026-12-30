@@ -7,6 +7,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_controls.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
@@ -31,11 +32,15 @@ class _CallSessionHostState extends State<CallSessionHost> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    NChatPermissionSheet.navigator = widget.navigatorKey;
     CallNative.bind(AppLocalizations.of(context), _restore);
   }
 
   @override
   void dispose() {
+    if (NChatPermissionSheet.navigator == widget.navigatorKey) {
+      NChatPermissionSheet.navigator = null;
+    }
     CallNative.unbind();
     super.dispose();
   }

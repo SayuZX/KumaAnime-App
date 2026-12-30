@@ -286,7 +286,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
     // package-info channel. Only the reveal needs every dependency ready.
     await Future.wait([AppVersion.init(), _loadPreferences(attempt)]);
     if (!mounted || attempt != _attempt) return;
-    if (Platform.isAndroid) {
+    if (FirebaseBootstrap.supportsMobile) {
       final firebaseReady = await FirebaseBootstrap.ensureInitialized();
       if (!mounted || attempt != _attempt) return;
       if (firebaseReady) {
@@ -413,7 +413,7 @@ Future<void> _initBackgroundServices(
     unawaited(AudioFxService.instance.init());
 
     final firebaseReady = await FirebaseBootstrap.ensureInitialized();
-    if (Platform.isAndroid && firebaseReady) {
+    if (FirebaseBootstrap.supportsMobile && firebaseReady) {
       if (authProvider != null) {
         await authProvider.initialize();
         Logs.app.log(
@@ -435,9 +435,8 @@ Future<void> _initBackgroundServices(
     ContentTracking.instance.start();
     ContentDownloads.instance.start();
     AndroidShell.shellKey.currentState?.refreshNChatNav();
-    // The OS may present a permission sheet as soon as notifications start.
     await revealed;
-    await NotificationService().init();
+    await NotificationService().init(requestPermission: false);
 
     _notifications.start();
 

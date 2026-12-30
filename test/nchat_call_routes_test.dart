@@ -205,7 +205,7 @@ void main() {
         camera: false,
       );
       expect(room.reserve((_) => RoomPage(room)), isTrue);
-      final permission = Completer<Object?>();
+      final permission = Completer<int>();
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('flutter.baseflow.com/permissions/methods'),
         (_) => permission.future,
@@ -218,7 +218,7 @@ void main() {
         findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox.shrink());
-      permission.complete({7: 0});
+      permission.complete(0);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(room.lease.phase, CallPhase.ended);

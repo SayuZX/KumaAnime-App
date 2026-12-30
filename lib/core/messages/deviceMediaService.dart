@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -36,31 +39,73 @@ class DeviceMediaService {
 
   bool get limited => _permission == PermissionState.limited;
 
+  bool _requested = false;
   bool get denied =>
-      _permission == PermissionState.denied ||
-      _permission == PermissionState.restricted;
+      _permission == PermissionState.restricted ||
+      (_permission == PermissionState.denied &&
+          (_requested || !Platform.isAndroid));
 
-  bool get asked => _permission != null;
-
-  Future<bool> ensurePermission({bool force = false}) async {
-    if (granted && !force) return true;
-    final hadAccess = granted;
+  Future<bool> galleryAccess({bool request = false}) async {
+    final previous = _permission;
     try {
-      _permission = await PhotoManager.requestPermissionExtend();
-    } catch (err) {
-      Logs.messages.log('device media permission failed: $err');
+      if (request) _requested = true;
+      _permission = request
+          ? await PhotoManager.requestPermissionExtend()
+          : await PhotoManager.getPermissionState(
+              requestOption: const PermissionRequestOption(),
+            );
+    } on Exception catch (error) {
+      Logs.messages.log('Gallery access: ${error.runtimeType}');
       _permission = PermissionState.denied;
     }
-    if (granted) {
-      _lastError = null;
-      if (!hadAccess) invalidate();
-    } else {
-      _assets.clear();
-      _album = null;
-      _page = 0;
-      _exhausted = true;
+    if (previous != _permission || limited) {
+      invalidate();
+      _thumbs.clear();
+      _thumbOrder.clear();
     }
     return granted;
+  }
+
+  int? _androidSdk;
+
+  /// Writing a new MediaStore item on Android 10+ does not need read access.
+  /// On Apple devices this grants add-only access, not gallery browsing.
+  Future<bool> canSave({bool request = false}) async {
+    try {
+      if (Platform.isAndroid) {
+        final sdk = _androidSdk ??=
+            (await DeviceInfoPlugin().androidInfo).version.sdkInt;
+        if (sdk >= 29) return true;
+      }
+      const options = PermissionRequestOption(
+        iosAccessLevel: IosAccessLevel.addOnly,
+      );
+      final status = request
+          ? await PhotoManager.requestPermissionExtend(requestOption: options)
+          : await PhotoManager.getPermissionState(requestOption: options);
+      return status.hasAccess;
+    } on Exception catch (error) {
+      Logs.messages.log('Gallery save access: ${error.runtimeType}');
+      return false;
+    }
+  }
+
+  Future<void> save(File file, {required bool video}) async {
+    if (Platform.isIOS) {
+      const channel = MethodChannel('kumaanime.app/nchat_device');
+      await channel.invokeMethod<void>('saveMedia', {
+        'path': file.path,
+        'video': video,
+      });
+    } else {
+      final title = file.uri.pathSegments.last;
+      if (video) {
+        await PhotoManager.editor.saveVideo(file, title: title);
+      } else {
+        await PhotoManager.editor.saveImageWithPath(file.path, title: title);
+      }
+    }
+    invalidate();
   }
 
   void invalidate() {

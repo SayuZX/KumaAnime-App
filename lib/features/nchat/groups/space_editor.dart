@@ -181,6 +181,7 @@ class _SpaceEditorState extends State<SpaceEditor> {
     try {
       final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
+        requestFullMetadata: false,
         imageQuality: 88,
         maxWidth: banner ? 1600 : 720,
       );

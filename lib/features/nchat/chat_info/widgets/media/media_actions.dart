@@ -16,14 +16,13 @@ import 'package:kumaanime/features/nchat/forward/forward_models.dart'
     show canForwardMessage;
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart' show mediaExtension;
-import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
+import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_file/open_file.dart';
-import 'package:photo_manager/photo_manager.dart';
 import 'package:share_plus/share_plus.dart';
 
 bool get canSaveNChatMedia =>
@@ -39,20 +38,17 @@ Future<bool> saveNChatMedia(String roomId, ChatMessage message) async {
       safeMediaUri(message.mediaUrl) == null)
     return false;
   try {
-    if (!await DeviceMediaService.instance.ensurePermission()) return false;
+    if (!await DeviceMediaService.instance.canSave()) return false;
     if (uid != downloadOwner(roomId)) return false;
     final file = await NChatDownloads.instance.task(roomId, message).start();
     if (file == null ||
         uid != downloadOwner(roomId) ||
         message.isHiddenFor(uid))
       return false;
-    final title = file.uri.pathSegments.last;
-    if (message.type == MessageType.video) {
-      await PhotoManager.editor.saveVideo(file, title: title);
-    } else {
-      await PhotoManager.editor.saveImageWithPath(file.path, title: title);
-    }
-    DeviceMediaService.instance.invalidate();
+    await DeviceMediaService.instance.save(
+      file,
+      video: message.type == MessageType.video,
+    );
     return true;
   } on Exception {
     return false;
@@ -67,30 +63,10 @@ Future<bool> saveMediaBatch(
   final l = AppLocalizations.of(context);
   final uid = downloadOwner(roomId);
   if (!canSaveNChatMedia || uid == null || messages.isEmpty) return false;
-  final media = DeviceMediaService.instance;
-  final allowed = await media.ensurePermission(force: true);
-  if (!context.mounted || uid != downloadOwner(roomId)) return false;
-  if (!allowed) {
-    final settings = await AppDialog.confirm(
-      context,
-      title: l.statePermissionTitle,
-      body: context.spaceText(
-        'Allow photo access to save these items to your gallery.',
-        'Izinkan akses foto untuk menyimpan media ini ke galeri.',
-      ),
-      confirmLabel: l.stateOpenSettings,
-    );
-    if (settings && context.mounted && uid == downloadOwner(roomId)) {
-      try {
-        await media.openSettings();
-      } on PlatformException {
-        AppNotification.error(l.ncActionFailed);
-      } on MissingPluginException {
-        AppNotification.error(l.ncActionFailed);
-      }
-    }
+  if (!await NChatPermissionSheet.savePhotos(context) ||
+      !context.mounted ||
+      uid != downloadOwner(roomId))
     return false;
-  }
   var saved = 0;
   final close = AppNotification.loading(l.ncGallerySave);
   try {

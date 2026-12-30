@@ -100,7 +100,7 @@ class _VisibilityContactsState extends State<VisibilityContacts> {
                   Padding(
                     padding: AppSpacing.cardInsets,
                     child: Text(
-                      l.nsSelectHint,
+                      '${l.nsSelectHint} ${l.setupContacts}',
                       style: AppTypography.bodySub,
                     ),
                   ),

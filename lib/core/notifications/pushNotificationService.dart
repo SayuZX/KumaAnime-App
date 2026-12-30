@@ -65,10 +65,12 @@ class PushNotificationService {
   final _opening = <String>{};
   DateTime? _lastOpenAt;
   DateTime? _lastPermissionSync;
+  bool? _registeredPermission;
   int _authGeneration = 0;
   int _openRetryCount = 0;
   bool _started = false;
-  bool _notificationsAllowed = true;
+  bool _notificationsAllowed = false;
+  int _permissionRevision = 0;
 
   bool get isStarted => _started;
   String? get registeredDeviceId =>
@@ -95,7 +97,7 @@ class PushNotificationService {
           );
     }
     _foregroundSub = FirebaseMessaging.onMessage.listen(_onForegroundMessage);
-    await _requestPermission();
+    await _readPermission();
     _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(
       _onRemoteOpen,
       onError: (Object err) {
@@ -159,12 +161,13 @@ class PushNotificationService {
 
   Future<void> refreshRegistration() async {
     if (!_started || !available) return;
+    await _readPermission();
+    if (!_started || !available) return;
     final last = _lastPermissionSync;
-    if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 30)) {
+    if (_registeredPermission == _notificationsAllowed &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 30))
       return;
-    }
-    await _requestPermission();
     await _syncUser(FirebaseAuth.instance.currentUser, ++_authGeneration);
   }
 
@@ -217,6 +220,7 @@ class PushNotificationService {
       }
       if (generation != _authGeneration) return;
       if (FirebaseAuth.instance.currentUser?.uid != uid) return;
+      final allowed = _notificationsAllowed;
       await SupportChatService.instance.registerDevice(
         deviceId: deviceId,
         token: token,
@@ -224,7 +228,7 @@ class PushNotificationService {
         locale:
             currentUserSettings?.locale ??
             PlatformDispatcher.instance.locale.toLanguageTag(),
-        notificationsAllowed: _notificationsAllowed,
+        notificationsAllowed: allowed,
       );
       if (FirebaseAuth.instance.currentUser?.uid != uid ||
           _suspendedUid == uid) {
@@ -236,6 +240,8 @@ class PushNotificationService {
       if (generation != _authGeneration) return;
       _registeredUid = uid;
       _registeredDeviceId = deviceId;
+      _registeredPermission = allowed;
+      _lastPermissionSync = DateTime.now();
       unawaited(NChatSessionClient.instance.refresh());
       unawaited(NewsNotificationService.instance.syncSubscription());
       Logs.messages.log('push token registered');
@@ -301,6 +307,7 @@ class PushNotificationService {
     final deviceId = _registeredDeviceId;
     _registeredUid = null;
     _registeredDeviceId = null;
+    _registeredPermission = null;
     if (uid == null || deviceId == null) return;
     try {
       if (FirebaseAuth.instance.currentUser?.uid == uid) {
@@ -319,22 +326,51 @@ class PushNotificationService {
     }
   }
 
-  Future<void> _requestPermission() async {
+  Future<bool> _readPermission() async {
+    if (!available) return false;
+    final revision = ++_permissionRevision;
     try {
-      var settings = await FirebaseMessaging.instance.getNotificationSettings();
-      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
-        settings = await FirebaseMessaging.instance.requestPermission(
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
+      if (revision == _permissionRevision) _applyPermission(settings);
+    } on Exception catch (error) {
+      if (revision == _permissionRevision) _notificationsAllowed = false;
+      Logs.messages.log('Push status unavailable: ${error.runtimeType}');
+    }
+    return _notificationsAllowed;
+  }
+
+  void _applyPermission(NotificationSettings settings) {
+    _notificationsAllowed =
+        settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  Future<bool> notificationsAllowed() => _readPermission();
+
+  /// Only invoke after the user explicitly chooses to allow alerts. Android
+  /// reports denied for both an unanswered prompt and an actual denial.
+  Future<bool> enableNotifications() async {
+    if (!available) return false;
+    try {
+      if (!await _readPermission()) {
+        final settings = await FirebaseMessaging.instance.requestPermission(
           alert: true,
           badge: true,
           sound: true,
         );
+        _permissionRevision++;
+        _applyPermission(settings);
       }
-      _notificationsAllowed =
-          settings.authorizationStatus == AuthorizationStatus.authorized ||
-          settings.authorizationStatus == AuthorizationStatus.provisional;
-      _lastPermissionSync = DateTime.now();
-    } catch (err) {
-      Logs.messages.log('push permission request failed: $err');
+      if (_started) {
+        unawaited(
+          _syncUser(FirebaseAuth.instance.currentUser, ++_authGeneration),
+        );
+      }
+      return _notificationsAllowed;
+    } on Exception catch (error) {
+      Logs.messages.log('Push opt-in failed: ${error.runtimeType}');
+      return false;
     }
   }
 
