@@ -19,7 +19,6 @@ import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/core/design_system/decorations/decoration_settings.dart';
 import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
 import 'package:kumaanime/core/music/catalog.dart';
-import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -53,7 +52,6 @@ class _OfflineMusic extends MusicRepository {
   @override
   Future<List<MusicTrack>> loadShelfTracks(
     String query, {
-    MusicSourceType? source,
     bool refresh = false,
   }) async => const [];
 }
@@ -62,13 +60,13 @@ class _Session extends MusicController {
   _Session(Box box) : super(storage: box, repository: _OfflineMusic());
 
   @override
-  final current = MusicTrack.fromStorage({
-    'id': 'studio',
-    'title': 'Soundtrack for a very long journey home',
-    'artist': 'Nova Studio',
-    'path': '/studio',
-    'seconds': 180,
-  });
+  final current = MusicTrack.youtube(
+    videoId: 'studio12345',
+    title: 'Soundtrack for a very long journey home',
+    artist: 'Nova Studio',
+    art: _art,
+    seconds: 180,
+  );
 }
 
 Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
@@ -194,18 +192,30 @@ void main() {
         null,
         const CachedNetworkImageProvider(_art),
       ).obtainKey(ImageConfiguration.empty);
+      final artKeys = <Object>[
+        cacheKey,
+        if (session)
+          await const ResizeImage(
+            CachedNetworkImageProvider(_art),
+            width: 16,
+            height: 16,
+          ).obtainKey(ImageConfiguration.empty),
+      ];
       await tester.runAsync(() async {
         final bytes = File('lib/assets/images/profile_banner.jpg')
             .readAsBytesSync();
         final image = await decodeImageFromList(bytes);
-        imageCache.putIfAbsent(
-          cacheKey,
-          () => OneFrameImageStreamCompleter(
-            Future.value(ImageInfo(image: image)),
-          ),
-        );
+        for (final key in artKeys) {
+          imageCache.putIfAbsent(
+            key,
+            () => OneFrameImageStreamCompleter(
+              Future.value(ImageInfo(image: image.clone())),
+            ),
+          );
+        }
+        image.dispose();
       });
-      addTearDown(() => imageCache.evict(cacheKey));
+      addTearDown(() => artKeys.forEach(imageCache.evict));
       const title = 'A Letter from the Other Side of the Sky: Chapter One';
       for (final (id, label) in [(1, title), (2, 'New horizons')]) {
         feed.trendingList.add(

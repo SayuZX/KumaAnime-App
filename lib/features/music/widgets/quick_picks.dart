@@ -13,7 +13,7 @@ class _QuickPicks extends StatelessWidget {
     final count = math.min(12, tracks.length) - start;
     final scaler = MediaQuery.textScalerOf(context);
     final lineHeight = math.max(
-      tracks.first.isYouTube ? 82.0 : 72.0,
+      82.0,
       16.0 + scaler.scale(16) * 1.4 + scaler.scale(13) * 1.4,
     );
     return LayoutBuilder(
@@ -141,15 +141,12 @@ class _QuickPickRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                if (track.isYouTube)
-                  FluentPoster(
-                    url: track.art,
-                    width: 120,
-                    height: 70,
-                    radius: 10,
-                  )
-                else
-                  TrackCover(track, size: 56, radius: AppRadius.sm),
+                FluentPoster(
+                  url: track.art,
+                  width: 120,
+                  height: 70,
+                  radius: AppRadius.sm,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -168,7 +165,7 @@ class _QuickPickRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        track.isAudius && track.seconds > 0
+                        track.seconds > 0
                             ? '${track.artist} · ${musicTime(track.seconds)}'
                             : track.artist,
                         maxLines: 1,

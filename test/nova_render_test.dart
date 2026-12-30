@@ -189,7 +189,7 @@ void main() {
     await tester.pump();
     await shot('music');
     expect(find.text('Soundtrack 1'), findsOneWidget);
-    expect(find.textContaining('Audius'), findsNothing);
+    expect(find.textContaining('YouTube'), findsWidgets);
     dark = false;
     scale = 2;
     tester.view.physicalSize = const Size(812, 375);

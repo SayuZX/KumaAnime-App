@@ -12,7 +12,8 @@ class _ListeningShelf extends StatelessWidget {
           track != null &&
           !m.playing &&
           !m.loading &&
-          (track.isYouTube || !m.failed) &&
+          track.isYouTube &&
+          !m.failed &&
           m.duration > 0;
       return resumable ? (track, m.duration) : (null, 0);
     });
@@ -49,19 +50,12 @@ class _ListeningShelf extends StatelessWidget {
                           padding: const EdgeInsets.all(10),
                           child: Row(
                             children: [
-                              if (current.isYouTube)
-                                FluentPoster(
-                                  url: current.art,
-                                  width: 120,
-                                  height: 70,
-                                  radius: AppRadius.sm,
-                                )
-                              else
-                                TrackCover(
-                                  current,
-                                  size: 64,
-                                  radius: AppRadius.sm,
-                                ),
+                              FluentPoster(
+                                url: current.art,
+                                width: 120,
+                                height: 70,
+                                radius: AppRadius.sm,
+                              ),
                               const SizedBox(width: AppSpacing.md),
                               Expanded(
                                 child: Column(
@@ -121,14 +115,13 @@ class _RecentlyPlayed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (current, _, _) = context.select(
-      (MusicController m) =>
-          (m.current, m.history.firstOrNull, m.history.length),
+    final (current, _) = context.select(
+      (MusicController m) => (m.current, m.tasteRevision),
     );
     final recent = context
         .read<MusicController>()
         .history
-        .where((t) => current?.provider != t.provider || current?.id != t.id)
+        .where((t) => t.isYouTube && current?.id != t.id)
         .take(10)
         .toList(growable: false);
     if (recent.isEmpty) return const SizedBox.shrink();

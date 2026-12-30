@@ -19,6 +19,19 @@ void _openPlaylist(BuildContext context, String name) {
   );
 }
 
+List<MapEntry<String, List<MusicTrack>>> _orderedPlaylists(
+  MusicController music,
+) {
+  final favorites = <MapEntry<String, List<MusicTrack>>>[];
+  final others = <MapEntry<String, List<MusicTrack>>>[];
+  for (final entry in music.playlists.entries) {
+    (music.playlistDetails.isFavorite(entry.key) ? favorites : others).add(
+      entry,
+    );
+  }
+  return favorites..addAll(others);
+}
+
 class _LibraryShelf extends StatelessWidget {
   const _LibraryShelf({required this.onSelect});
   final ValueChanged<MusicSection> onSelect;
@@ -183,8 +196,16 @@ class _LibraryShelf extends StatelessWidget {
               ],
             ),
           ),
-        for (final entry in music.playlists.entries.take(3))
-          _PlaylistRow(name: entry.key, tracks: entry.value),
+        if (music.playlists.isNotEmpty)
+          ListenableBuilder(
+            listenable: music.playlistDetails,
+            builder: (context, _) => Column(
+              children: [
+                for (final entry in _orderedPlaylists(music).take(3))
+                  _PlaylistRow(name: entry.key, tracks: entry.value),
+              ],
+            ),
+          ),
         if (music.playlists.length > 3)
           TextButton(
             onPressed: () => onSelect(MusicSection.playlists),
@@ -205,6 +226,14 @@ class _PlaylistRow extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
     final count = loc.musicSongCount(tracks.length);
+    final details = context.read<MusicController>().playlistDetails;
+    final cover = details.cover(name);
+    final fallback = PlaylistCollageCover(
+      name: name,
+      tracks: tracks,
+      size: 52,
+      radius: AppRadius.sm,
+    );
     return AppPressable(
       onTap: () => _openPlaylist(context, name),
       transparentSurface: true,
@@ -213,12 +242,20 @@ class _PlaylistRow extends StatelessWidget {
       child: Row(
         children: [
           ExcludeSemantics(
-            child: PlaylistCollageCover(
-              name: name,
-              tracks: tracks,
-              size: 52,
-              radius: AppRadius.sm,
-            ),
+            child: cover == null
+                ? fallback
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    child: Image.file(
+                      File(cover),
+                      width: 52,
+                      height: 52,
+                      cacheWidth: (52 * MediaQuery.devicePixelRatioOf(context))
+                          .ceil(),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => fallback,
+                    ),
+                  ),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
@@ -241,6 +278,14 @@ class _PlaylistRow extends StatelessWidget {
               ],
             ),
           ),
+          if (details.isFavorite(name))
+            NovaIcon(
+              NovaIcons.favorite,
+              variant: NovaIconVariant.filled,
+              size: 18,
+              color: colors.accent,
+              semanticLabel: loc.musicFavorite,
+            ),
           NovaIcon(NovaIcons.chevronRight, size: 18, color: colors.textSub),
         ],
       ),
@@ -276,7 +321,7 @@ class _LocalMatches extends StatelessWidget {
               .where((e) => matches(e.key))
               .toList(growable: false);
     final seen = <(String, String)>{};
-    final songs = <String, List<MusicTrack>>{};
+    final songs = <MusicTrack>[];
     if (filter != MusicSearchFilter.playlists) {
       final library = music.favorites
           .followedBy(music.history)
@@ -285,8 +330,7 @@ class _LocalMatches extends StatelessWidget {
         if (!seen.add((track.provider, track.id)) ||
             !matches('${track.title} ${track.artist}'))
           continue;
-        final label = track.isYouTube ? 'YouTube' : 'Audius';
-        (songs[label] ??= []).add(track);
+        songs.add(track);
       }
     }
     if (playlists.isEmpty && songs.isEmpty) {
@@ -306,18 +350,7 @@ class _LocalMatches extends StatelessWidget {
               return _PlaylistRow(name: entry.key, tracks: entry.value);
             },
           ),
-        for (final source in songs.entries) ...[
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              child: Text(
-                source.key,
-                style: context.appColors.typography.caption,
-              ),
-            ),
-          ),
-          _Tracks(source.value, wide: wide),
-        ],
+        if (songs.isNotEmpty) _Tracks(songs, wide: wide),
       ],
     );
   }
@@ -333,6 +366,7 @@ class _FavoriteArtists extends StatelessWidget {
     if (favorites.isEmpty) return const SizedBox.shrink();
     final seen = <(String, String)>{};
     final artists = favorites
+        .where((track) => track.isYouTube && !track.madeForKids)
         .where(
           (track) => seen.add((
             track.provider,
@@ -341,6 +375,7 @@ class _FavoriteArtists extends StatelessWidget {
         )
         .take(12)
         .toList(growable: false);
+    if (artists.isEmpty) return const SizedBox.shrink();
     final loc = AppLocalizations.of(context);
     final caption = context.appColors.typography.bodyStrong;
     const size = 88.0;
@@ -362,9 +397,6 @@ class _FavoriteArtists extends StatelessWidget {
                 artistId: artist.artistId ?? '',
                 artistName: artist.artist,
                 thumbnail: artist.art,
-                source: artist.isYouTube
-                    ? MusicSourceType.youtube
-                    : MusicSourceType.audius,
               ),
             ),
           ),

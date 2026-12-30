@@ -47,6 +47,7 @@ import 'package:provider/provider.dart';
 import 'package:kumaanime/core/data/resumeSession.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/musicController.dart';
+import 'package:kumaanime/core/music/services/recommendation_engine.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidNotificationsPage.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
 import 'package:kumaanime/ui/pages/music/musicErrors.dart';

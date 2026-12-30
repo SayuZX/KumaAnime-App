@@ -18,7 +18,11 @@ class _Listening extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     final tracks = context.select((MusicController music) {
       final current = music.current;
-      return [...music.history.where((t) => !_isTrack(current, t)).take(10)];
+      return [
+        ...music.history
+            .where((t) => t.isYouTube && !_isTrack(current, t))
+            .take(10),
+      ];
     });
     if (tracks.isEmpty) return const SizedBox.shrink();
     final available = width - 2 * gutter;
@@ -151,6 +155,9 @@ class _MusicDiscoveryState extends State<_MusicDiscovery>
     super.build(context);
     final loc = AppLocalizations.of(context);
     final music = context.read<MusicController>();
+    context.select(
+      (MusicController m) => (m.tasteRevision, m.playlistsRevision),
+    );
     final gutter = widget.gutter;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,8 +171,8 @@ class _MusicDiscoveryState extends State<_MusicDiscovery>
         FutureBuilder<List<MusicTrack>>(
           future: _tracks,
           builder: (context, snapshot) {
-            final tracks = snapshot.data;
-            if (tracks == null || tracks.isEmpty) {
+            final candidates = snapshot.data;
+            if (candidates == null || candidates.isEmpty) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return Padding(
                   padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -195,41 +202,61 @@ class _MusicDiscoveryState extends State<_MusicDiscovery>
                       onAction: reload,
                     );
             }
-            final columns = ((widget.width - 2 * gutter) / 324).floor().clamp(
-              1,
-              3,
-            );
-            final count = tracks.length.clamp(1, columns * 3);
-            return Padding(
-              padding: EdgeInsets.symmetric(horizontal: gutter),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < count; i += columns)
-                    Row(
-                      spacing: AppSpacing.md,
-                      children: [
-                        for (var j = 0; j < columns; j++)
-                          Expanded(
-                            child: i + j >= count
-                                ? const SizedBox.shrink()
-                                : MusicTrackRow(
-                                    tracks[i + j],
-                                    trailing: TrackFavorite(tracks[i + j]),
-                                    onTap: () =>
-                                        _isTrack(music.current, tracks[i + j])
-                                        ? music.toggle()
-                                        : music.start(tracks, i + j),
-                                  ),
-                          ),
-                      ],
-                    ),
-                  Text(
-                    tracks.first.isYouTube ? 'YouTube' : loc.musicCredit,
-                    style: context.appColors.typography.caption,
+            return ListenableBuilder(
+              listenable: music.taste,
+              builder: (context, _) {
+                final tracks = MusicAffinity(
+                  taste: music.taste,
+                  history: music.history,
+                  favorites: music.favorites,
+                  playlists: music.playlists.values,
+                ).recommend(candidates, curated: true);
+                if (tracks.isEmpty)
+                  return AndroidStateView.empty(
+                    compact: true,
+                    body: loc.musicEmpty,
+                    actionLabel: loc.homeViewAll,
+                    onAction: () async => widget.onMusic(),
+                  );
+                final columns = ((widget.width - 2 * gutter) / 324)
+                    .floor()
+                    .clamp(1, 3);
+                final count = tracks.length.clamp(1, columns * 3);
+                return Padding(
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var i = 0; i < count; i += columns)
+                        Row(
+                          spacing: AppSpacing.md,
+                          children: [
+                            for (var j = 0; j < columns; j++)
+                              Expanded(
+                                child: i + j >= count
+                                    ? const SizedBox.shrink()
+                                    : MusicTrackRow(
+                                        tracks[i + j],
+                                        trailing: TrackFavorite(tracks[i + j]),
+                                        onTap: () =>
+                                            _isTrack(
+                                              music.current,
+                                              tracks[i + j],
+                                            )
+                                            ? music.toggle()
+                                            : music.start(tracks, i + j),
+                                      ),
+                              ),
+                          ],
+                        ),
+                      Text(
+                        loc.musicCredit,
+                        style: context.appColors.typography.caption,
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             );
           },
         ),

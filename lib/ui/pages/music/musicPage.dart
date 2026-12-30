@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,10 +6,13 @@ import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
+import 'package:kumaanime/core/music/services/recommendation_engine.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/music/controllers/music_discovery.dart';
 import 'package:kumaanime/features/music/services/daily_mixes.dart';
+import 'package:kumaanime/features/music/services/music_trending.dart';
+import 'package:kumaanime/features/music/widgets/playlist_tools.dart';
 import 'package:kumaanime/features/music/settings/music_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/musicAmbient.dart';
@@ -22,6 +25,8 @@ import 'package:provider/provider.dart';
 part '../../../features/music/widgets/quick_picks.dart';
 part '../../../features/music/widgets/listening_shelf.dart';
 part '../../../features/music/widgets/library_shelf.dart';
+part '../../../features/music/widgets/discovery_shelves.dart';
+part '../../../features/music/widgets/discovery_preferences.dart';
 
 class MusicPage extends StatefulWidget {
   const MusicPage({super.key});
@@ -34,20 +39,40 @@ class _MusicPageState extends State<MusicPage> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   late final MusicDiscoveryController _selection;
-  final ValueNotifier<List<String>> _suggestions = ValueNotifier(const []);
 
   @override
   void initState() {
     super.initState();
+    final music = context.read<MusicController>();
     _selection = MusicDiscoveryController(
-      context.read<MusicController>().repository,
+      music.repository,
+      onSearch: (result) {
+        if (music.preferences.listenHistory)
+          music.taste.searched(result.allTracks);
+      },
     );
+    _renewSavedMetadata(music);
+  }
+
+  Future<void> _renewSavedMetadata(MusicController music) async {
+    final items = music.favorites
+        .followedBy(music.history)
+        .followedBy(music.playlists.values.expand((songs) => songs));
+    try {
+      final fresh = await music.repository.refreshLibrary(items);
+      if (mounted &&
+          fresh.isNotEmpty &&
+          identical(context.read<MusicController>(), music)) {
+        music.refreshLibraryMetadata(fresh);
+      }
+    } on Exception {
+      // A failed refresh must not block access to the local library.
+    }
   }
 
   @override
   void dispose() {
     _scroll.dispose();
-    _suggestions.dispose();
     _selection.dispose();
     _search.dispose();
     super.dispose();
@@ -62,7 +87,6 @@ class _MusicPageState extends State<MusicPage> {
   }
 
   void _select(MusicSection shelf, {MusicSearchFilter? filter}) {
-    _suggestions.value = const [];
     if (shelf != MusicSection.search) {
       _search.clear();
       FocusScope.of(context).unfocus();
@@ -75,12 +99,6 @@ class _MusicPageState extends State<MusicPage> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  void _chooseSource(MusicSourceType source) {
-    if (_selection.value.source == source) return;
-    _suggestions.value = const [];
-    _selection.changeSource(source, _search.text);
-  }
-
   Future<void> _refresh() async {
     _selection.refresh(_search.text);
     final next = _selection.value;
@@ -91,26 +109,6 @@ class _MusicPageState extends State<MusicPage> {
     } on Exception {
       // FutureBuilder presents the provider error and owns retry.
     }
-  }
-
-  // AppSearchField owns the debounce and cancels it on submit, clear and disposal.
-  void _find(String value, {bool submit = false}) {
-    if (value != _search.text) return;
-    final query = value.trim();
-    _select(query.isEmpty ? MusicSection.trending : MusicSection.search);
-    if (query.length < 2 || submit) return;
-    final request = _selection.value;
-    unawaited(
-      context.read<MusicController>().repository.searchSuggestions(query).then((
-        items,
-      ) {
-        if (mounted &&
-            request == _selection.value &&
-            _search.text.trim() == query) {
-          _suggestions.value = items;
-        }
-      }),
-    );
   }
 
   void _applySuggestion(String suggestion) {
@@ -148,8 +146,10 @@ class _MusicPageState extends State<MusicPage> {
                     : loc.musicFindContent,
                 controller: _search,
                 margin: EdgeInsets.zero,
-                onChanged: _find,
-                onSubmitted: (value) => _find(value, submit: true),
+                debounce: Duration.zero,
+                onChanged: _selection.edit,
+                onSubmitted: (value) =>
+                    _selection.select(MusicSection.search, value),
               );
               final scroll = CustomScrollView(
                 controller: _scroll,
@@ -200,9 +200,11 @@ class _MusicPageState extends State<MusicPage> {
                                         icon: AppIcons.refresh,
                                         onPressed: _refresh,
                                       ),
-                                    MusicSourcePicker(
-                                      source: selection.source,
-                                      onChanged: _chooseSource,
+                                    AppIconButton(
+                                      tooltip: loc.discoveryPreferences,
+                                      icon: Icons.tune_rounded,
+                                      onPressed: () =>
+                                          _openDiscoveryPreferences(context),
                                     ),
                                   ],
                                 ),
@@ -228,7 +230,7 @@ class _MusicPageState extends State<MusicPage> {
                             ),
                           ),
                         ValueListenableBuilder<List<String>>(
-                          valueListenable: _suggestions,
+                          valueListenable: _selection.suggestions,
                           builder: (context, items, _) {
                             if (items.isEmpty) {
                               return const SliverToBoxAdapter(
@@ -295,7 +297,9 @@ class _MusicPageState extends State<MusicPage> {
                                 if (selection.richSearch != null)
                                   _RichSearchSliver(
                                     future: selection.richSearch!,
-                                    source: selection.source,
+                                    loadMore: _selection.loadMore,
+                                    loadingMore: selection.loadingMore,
+                                    pageError: selection.pageError,
                                     query: selection.query!,
                                     filter: selection.filter,
                                     wide: wide,
@@ -306,18 +310,19 @@ class _MusicPageState extends State<MusicPage> {
                                 else if (selection.shelf ==
                                         MusicSection.explore &&
                                     selection.homeShelves != null)
-                                  _HomeShelvesSliver(
-                                    future: selection.homeShelves!,
-                                    onRetry: _refresh,
+                                  ListenableBuilder(
+                                    listenable: context
+                                        .read<MusicController>()
+                                        .taste,
+                                    builder: (context, _) => _HomeShelvesSliver(
+                                      future: selection.homeShelves!,
+                                      onRetry: _refresh,
+                                    ),
                                   )
                                 else if (selection.results != null)
                                   _Discovery(
-                                    key: ValueKey((
-                                      selection.source,
-                                      selection.shelf,
-                                    )),
+                                    key: ValueKey(selection.shelf),
                                     results: selection.results!,
-                                    source: selection.source,
                                     home:
                                         selection.shelf ==
                                         MusicSection.trending,
@@ -326,7 +331,11 @@ class _MusicPageState extends State<MusicPage> {
                                     onSelect: _openLibrary,
                                   )
                                 else
-                                  _Library(shelf: selection.shelf, wide: wide),
+                                  _Library(
+                                    shelf: selection.shelf,
+                                    wide: wide,
+                                    discovery: _selection,
+                                  ),
                               ],
                             );
                           },
@@ -400,237 +409,6 @@ class _ShelfPicker extends StatelessWidget {
   }
 }
 
-class _Discovery extends StatefulWidget {
-  const _Discovery({
-    super.key,
-    required this.results,
-    required this.source,
-    required this.home,
-    required this.wide,
-    required this.onRetry,
-    required this.onSelect,
-  });
-
-  final ValueChanged<MusicSection> onSelect;
-  final Future<List<MusicTrack>> results;
-  final MusicSourceType source;
-  final bool home;
-  final bool wide;
-  final VoidCallback onRetry;
-
-  @override
-  State<_Discovery> createState() => _DiscoveryState();
-}
-
-class _DiscoveryState extends State<_Discovery> {
-  List<MusicTrack> _last = const [];
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    final music = context.read<MusicController>();
-    return FutureBuilder<List<MusicTrack>>(
-      future: widget.results,
-      builder: (context, snapshot) {
-        final loading = snapshot.connectionState != ConnectionState.done;
-        final tracks = snapshot.data ?? _last;
-        if (!loading && snapshot.hasData) _last = tracks;
-        final error = snapshot.error;
-        final unavailable =
-            error is YouTubeApiException && error.blocksDiscovery;
-        return SliverMainAxisGroup(
-          slivers: [
-            if (widget.home)
-              SliverToBoxAdapter(
-                child: _ChartHeading(
-                  source: widget.source,
-                  onRefresh: loading || error != null || tracks.isEmpty
-                      ? null
-                      : widget.onRetry,
-                ),
-              ),
-            if (loading && tracks.isEmpty)
-              const SliverToBoxAdapter(child: _LoadingTracks()),
-            if (!loading && (error != null || tracks.isEmpty))
-              _Message(
-                icon: error == null ? AppIcons.search01 : NovaIcons.music,
-                error: error != null,
-                text: error == null
-                    ? loc.musicEmpty
-                    : musicErrorMessage(loc, error),
-                onRetry: widget.onRetry,
-              ),
-            if (tracks.isNotEmpty) ...[
-              SliverToBoxAdapter(
-                child: _Spotlight(
-                  track: tracks.first,
-                  onPlay: () => music.start(tracks, 0),
-                ),
-              ),
-              if (widget.home && tracks.length > 1)
-                SliverToBoxAdapter(
-                  child: _QuickPicks(tracks: tracks, start: 1),
-                ),
-              if (!widget.home) _Tracks(tracks, wide: widget.wide, start: 1),
-            ],
-            if (widget.home &&
-                (tracks.isNotEmpty || (!loading && !unavailable)))
-              _Personalized(source: widget.source, tracks: tracks),
-            if (widget.home) ...[
-              SliverToBoxAdapter(
-                child: _LibraryShelf(onSelect: widget.onSelect),
-              ),
-              const SliverToBoxAdapter(child: _FavoriteArtists()),
-              const SliverToBoxAdapter(child: _DailyRail()),
-              SliverToBoxAdapter(child: _SpeedDial(source: widget.source)),
-              if (tracks.length > 12) ...[
-                SliverToBoxAdapter(
-                  child: AppSectionHeading(title: loc.musicTrend, gutter: 0),
-                ),
-                _Tracks(tracks, wide: widget.wide, start: 12),
-              ],
-            ],
-            if (!widget.home && tracks.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Text(
-                  tracks.first.isAudius ? 'Audius' : 'YouTube',
-                  style: context.appColors.typography.caption,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _ChartHeading extends StatelessWidget {
-  const _ChartHeading({required this.source, required this.onRefresh});
-  final MusicSourceType source;
-  final VoidCallback? onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    final type = context.appColors.typography;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(loc.musicTrend, style: type.title),
-            ),
-          ),
-          Text(
-            source == MusicSourceType.audius ? 'Audius' : 'YouTube',
-            style: type.caption,
-          ),
-          if (onRefresh != null)
-            AppIconButton(
-              tooltip: loc.cbRefresh,
-              icon: AppIcons.refresh,
-              iconSize: AppIconSize.sm,
-              color: context.appColors.textSub,
-              onPressed: onRefresh,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Personalized extends StatelessWidget {
-  const _Personalized({required this.source, required this.tracks});
-  final MusicSourceType source;
-  final List<MusicTrack> tracks;
-
-  @override
-  Widget build(BuildContext context) {
-    final music = context.read<MusicController>();
-    final revision = context.select((MusicController m) => m.tasteRevision);
-    final youtube = source == MusicSourceType.youtube;
-    final hasSeeds =
-        music.history.any((t) => t.isYouTube == youtube) ||
-        music.favorites.any((t) => t.isYouTube == youtube);
-    if (tracks.isEmpty && !hasSeeds) return const SliverToBoxAdapter();
-    final seeds = !hasSeeds
-        ? tracks
-        : [
-            ...music.speedDial().where((t) => t.isYouTube == youtube).take(2),
-            ...tracks,
-          ];
-    final key = (revision, tracks);
-    return SliverMainAxisGroup(
-      slivers: [
-        if (seeds.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _ChannelPlaylists(key: ValueKey(key), tracks: seeds),
-          ),
-        if (hasSeeds)
-          _TasteShelves(key: ValueKey(key), source: source, tracks: tracks),
-      ],
-    );
-  }
-}
-
-class _TasteShelves extends StatefulWidget {
-  const _TasteShelves({super.key, required this.source, required this.tracks});
-  final MusicSourceType source;
-  final List<MusicTrack> tracks;
-  @override
-  State<_TasteShelves> createState() => _TasteShelvesState();
-}
-
-class _TasteShelvesState extends State<_TasteShelves> {
-  late final _music = context.read<MusicController>();
-  late Future<List<MusicShelf>> _shelves = _load();
-
-  Future<List<MusicShelf>> _load() => _music.repository.loadHomeShelves(
-    source: widget.source,
-    history: _music.history,
-    favorites: _music.favorites,
-    chart: widget.tracks,
-  );
-
-  @override
-  Widget build(BuildContext context) => _HomeShelvesSliver(
-    future: _shelves,
-    onRetry: () => setState(() {
-      _shelves = _load()..ignore();
-    }),
-    compact: true,
-  );
-}
-
-class _DailyRail extends StatelessWidget {
-  const _DailyRail();
-
-  @override
-  Widget build(BuildContext context) {
-    final music = context.read<MusicController>();
-    context.select((MusicController m) => m.tasteRevision);
-    final id = Localizations.localeOf(context).languageCode == 'id';
-    if (music.history.length + music.favorites.length < 6)
-      return const SizedBox.shrink();
-    final mixes = DailyMixes.build(
-      history: music.history,
-      favorites: music.favorites,
-      playCounts: music.playCounts,
-      day: DateTime.now(),
-      indonesian: id,
-    );
-    if (mixes.isEmpty) return const SizedBox.shrink();
-    return MusicShelfRail(
-      shelf: MusicShelf(
-        title: AppLocalizations.of(context).musicMadeForYou,
-        albums: mixes,
-      ),
-    );
-  }
-}
-
 class _ChannelPlaylists extends StatefulWidget {
   const _ChannelPlaylists({super.key, required this.tracks});
   final List<MusicTrack> tracks;
@@ -653,7 +431,15 @@ class _ChannelPlaylistsState extends State<_ChannelPlaylists> {
     return FutureBuilder<List<MusicAlbum>>(
       future: _collections,
       builder: (context, snapshot) {
-        final albums = snapshot.data;
+        final albums = snapshot.data
+            ?.where(
+              (item) => MusicTrendingService.allowedCollection(
+                item.title,
+                item.artist,
+                hidden: context.read<MusicController>().taste.isHidden,
+              ),
+            )
+            .toList(growable: false);
         if (snapshot.hasError) {
           return _ShelfError(
             title: loc.musicCollections,
@@ -670,7 +456,7 @@ class _ChannelPlaylistsState extends State<_ChannelPlaylists> {
             title: !playlists
                 ? loc.musicCollections
                 : loc.musicFeaturedCollections,
-            subtitle: widget.tracks.first.isAudius ? 'Audius' : 'YouTube',
+            subtitle: 'YouTube',
             albums: albums,
           ),
         );
@@ -710,32 +496,6 @@ class _ShelfError extends StatelessWidget {
   }
 }
 
-class _SpeedDial extends StatelessWidget {
-  const _SpeedDial({required this.source});
-  final MusicSourceType source;
-
-  @override
-  Widget build(BuildContext context) {
-    context.select((MusicController m) => m.tasteRevision);
-    final music = context.read<MusicController>();
-    if (music.history.length + music.favorites.length < 3) {
-      return const SizedBox.shrink();
-    }
-    final youtube = source == MusicSourceType.youtube;
-    final tracks = music
-        .speedDial()
-        .where((track) => track.isYouTube == youtube)
-        .toList(growable: false);
-    if (tracks.length < 3) return const SizedBox.shrink();
-    return MusicShelfRail(
-      shelf: MusicShelf(
-        title: AppLocalizations.of(context).musicSpeedDial,
-        tracks: tracks,
-      ),
-    );
-  }
-}
-
 class _HomeShelvesSliver extends StatelessWidget {
   const _HomeShelvesSliver({
     required this.future,
@@ -757,7 +517,22 @@ class _HomeShelvesSliver extends StatelessWidget {
             return const SliverToBoxAdapter(child: SizedBox.shrink());
           return const SliverToBoxAdapter(child: _LoadingTracks());
         }
-        final shelves = snap.data ?? const <MusicShelf>[];
+        final taste = context.read<MusicController>().taste;
+        final shelves = <MusicShelf>[];
+        for (final shelf in snap.data ?? const <MusicShelf>[]) {
+          final tracks = shelf.tracks
+              .where(taste.includes)
+              .toList(growable: false);
+          if (tracks.isEmpty) continue;
+          shelves.add(
+            MusicShelf(
+              title: shelf.title,
+              kind: shelf.kind,
+              tracks: tracks,
+              subtitle: 'YouTube',
+            ),
+          );
+        }
         final loc = AppLocalizations.of(context);
         final title = loc.musicRecommendedTracks;
         if (shelves.isEmpty) {
@@ -787,8 +562,13 @@ class _HomeShelvesSliver extends StatelessWidget {
             child: MusicShelfRail(
               shelf: MusicShelf(
                 title: title,
-                subtitle: shelves.map((s) => s.title).join(' · '),
-                tracks: [for (final shelf in shelves) ...shelf.tracks],
+                subtitle:
+                    '${shelves.map((s) => s.title).join(' · ')} · YouTube',
+                tracks: MusicTrendingService.curate(
+                  [for (final shelf in shelves) ...shelf.tracks],
+                  include: taste.includes,
+                  affinity: taste.affinity,
+                ),
               ),
             ),
           );
@@ -806,7 +586,9 @@ class _HomeShelvesSliver extends StatelessWidget {
 class _RichSearchSliver extends StatelessWidget {
   const _RichSearchSliver({
     required this.future,
-    required this.source,
+    required this.loadMore,
+    required this.loadingMore,
+    required this.pageError,
     required this.query,
     required this.filter,
     required this.wide,
@@ -815,7 +597,9 @@ class _RichSearchSliver extends StatelessWidget {
   });
 
   final Future<MusicSearchResult> future;
-  final MusicSourceType source;
+  final VoidCallback loadMore;
+  final bool loadingMore;
+  final Object? pageError;
   final String query;
   final MusicSearchFilter filter;
   final bool wide;
@@ -827,31 +611,41 @@ class _RichSearchSliver extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     return SliverMainAxisGroup(
       slivers: [
-        if (source == MusicSourceType.youtube)
-          SliverToBoxAdapter(
-            child: FluentSegmented<MusicSearchFilter>(
-              margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-              values: MusicSearchFilter.values,
-              selected: filter,
-              labelOf: (f) => switch (f) {
-                MusicSearchFilter.all => loc.musicFilterAll,
-                MusicSearchFilter.songs => loc.musicSongs,
-                MusicSearchFilter.videos => loc.musicVideos,
-                MusicSearchFilter.albums => loc.musicAlbums,
-                MusicSearchFilter.artists => loc.musicArtists,
-                MusicSearchFilter.playlists => loc.musicPlaylists,
-              },
-              onChanged: onFilterChanged,
-            ),
+        SliverToBoxAdapter(
+          child: FluentSegmented<MusicSearchFilter>(
+            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+            values: MusicSearchFilter.values,
+            selected: filter,
+            labelOf: (f) => switch (f) {
+              MusicSearchFilter.all => loc.musicFilterAll,
+              MusicSearchFilter.songs => loc.musicSongs,
+              MusicSearchFilter.videos => loc.musicVideos,
+              MusicSearchFilter.albums => loc.musicAlbums,
+              MusicSearchFilter.artists => loc.musicArtists,
+              MusicSearchFilter.playlists => loc.musicPlaylists,
+            },
+            onChanged: onFilterChanged,
           ),
+        ),
         FutureBuilder<MusicSearchResult>(
           future: future,
           builder: (context, snap) {
+            final local =
+                filter == MusicSearchFilter.all ||
+                filter == MusicSearchFilter.songs ||
+                filter == MusicSearchFilter.playlists;
             if (snap.connectionState != ConnectionState.done) {
-              return const SliverToBoxAdapter(child: _LoadingTracks());
+              return SliverMainAxisGroup(
+                slivers: [
+                  const SliverToBoxAdapter(child: _LoadingTracks()),
+                  if (local)
+                    _LocalMatches(query: query, wide: wide, filter: filter),
+                ],
+              );
             }
             final res = snap.data;
-            if (res == null || res.isEmpty) {
+            if (res == null ||
+                (res.isEmpty && (res.nextPageToken?.isEmpty ?? true))) {
               return SliverMainAxisGroup(
                 slivers: [
                   _Message(
@@ -862,9 +656,7 @@ class _RichSearchSliver extends StatelessWidget {
                         : loc.musicEmpty,
                     onRetry: snap.hasError ? onRetry : null,
                   ),
-                  if (filter == MusicSearchFilter.all ||
-                      filter == MusicSearchFilter.songs ||
-                      filter == MusicSearchFilter.playlists)
+                  if (local)
                     _LocalMatches(query: query, wide: wide, filter: filter),
                 ],
               );
@@ -878,80 +670,18 @@ class _RichSearchSliver extends StatelessWidget {
 
             return SliverMainAxisGroup(
               slivers: [
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                    child: Text('YouTube'),
+                  ),
+                ),
                 if (res.artists.isNotEmpty)
                   SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            loc.musicArtists,
-                            style: context.appColors.typography.subtitle,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          for (final a
-                              in filter == MusicSearchFilter.artists
-                                  ? res.artists
-                                  : res.artists.take(3))
-                            AppAnimatedCard(
-                              margin: const EdgeInsets.only(
-                                bottom: AppSpacing.xs,
-                              ),
-                              padding: const EdgeInsets.all(AppSpacing.sm),
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => MusicArtistPage(
-                                    artistId: a.id,
-                                    source: source,
-                                    artistName: a.name,
-                                    thumbnail: a.thumbnail,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  FluentPoster(
-                                    url: a.thumbnail,
-                                    width: 48,
-                                    height: 48,
-                                    radius: 24,
-                                  ),
-                                  const SizedBox(width: AppSpacing.md),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          a.name,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: context
-                                              .appColors
-                                              .typography
-                                              .bodyStrong,
-                                        ),
-                                        if (a.subscribers != null)
-                                          Text(
-                                            a.subscribers!,
-                                            style: context
-                                                .appColors
-                                                .typography
-                                                .caption,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  AppIcon(
-                                    AppIcons.arrowRight01,
-                                    size: AppIconSize.md,
-                                    color: context.appColors.textSub,
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
+                    child: MusicShelfRail(
+                      shelf: MusicShelf(
+                        title: loc.musicArtists,
+                        artists: res.artists,
                       ),
                     ),
                   ),
@@ -974,6 +704,24 @@ class _RichSearchSliver extends StatelessWidget {
                     ),
                   ),
                 if (tracks.isNotEmpty) _Tracks(tracks, wide: wide),
+                if (loadingMore)
+                  const SliverToBoxAdapter(child: LinearProgressIndicator())
+                else if (pageError != null)
+                  _Message(
+                    icon: NovaIcons.music,
+                    text: musicErrorMessage(loc, pageError),
+                    onRetry: loadMore,
+                    error: true,
+                  )
+                else if (res.nextPageToken?.isNotEmpty == true)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: TextButton(
+                        onPressed: loadMore,
+                        child: Text(loc.loadMore),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -999,15 +747,12 @@ class _Spotlight extends StatelessWidget {
       builder: (context, bounds) {
         final colors = context.appColors;
         final wide = bounds.maxWidth >= 540;
-        final side = (bounds.maxWidth * .36).clamp(96.0, 148.0);
-        final art = track.isYouTube
-            ? FluentPoster(
-                url: track.art,
-                width: wide ? 216 : 120,
-                height: wide ? 122 : 70,
-                radius: AppRadius.sm,
-              )
-            : TrackCover(track, size: side, radius: AppRadius.sm);
+        final art = FluentPoster(
+          url: track.art,
+          width: wide ? 216 : 120,
+          height: wide ? 122 : 70,
+          radius: AppRadius.sm,
+        );
         final info = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1085,7 +830,12 @@ class _Spotlight extends StatelessWidget {
 }
 
 class _Library extends StatelessWidget {
-  const _Library({required this.shelf, required this.wide});
+  const _Library({
+    required this.shelf,
+    required this.wide,
+    required this.discovery,
+  });
+  final MusicDiscoveryController discovery;
 
   final MusicSection shelf;
   final bool wide;
@@ -1096,45 +846,55 @@ class _Library extends StatelessWidget {
     final music = context.read<MusicController>();
     if (shelf == MusicSection.playlists) {
       context.select((MusicController m) => m.playlistsRevision);
-      final entries = music.playlists.entries.toList(growable: false);
-      return SliverMainAxisGroup(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton.icon(
-                  onPressed: () => _createPlaylist(context, music),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(loc.musicNew),
+      return ListenableBuilder(
+        listenable: music.playlistDetails,
+        builder: (context, _) {
+          final entries = _orderedPlaylists(music);
+          return SliverMainAxisGroup(
+            slivers: [
+              const SliverToBoxAdapter(child: MusicPlaylistTools()),
+              SliverToBoxAdapter(
+                child: ListenableBuilder(
+                  listenable: discovery.chart,
+                  builder: (_, _) =>
+                      _SmartPlaylists(trending: discovery.indonesia),
                 ),
               ),
-            ),
-          ),
-          if (entries.isEmpty)
-            _Message(icon: AppIcons.listView, text: loc.musicPlaylistEmpty)
-          else
-            SliverList.builder(
-              itemCount: entries.length,
-              itemBuilder: (context, i) {
-                final entry = entries[i];
-                return _PlaylistRow(
-                  key: ValueKey(entry.key),
-                  name: entry.key,
-                  tracks: entry.value,
-                );
-              },
-            ),
-        ],
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton.icon(
+                      onPressed: () => _createPlaylist(context, music),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(loc.musicNew),
+                    ),
+                  ),
+                ),
+              ),
+              if (entries.isEmpty)
+                _Message(icon: AppIcons.listView, text: loc.musicPlaylistEmpty)
+              else
+                SliverList.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (context, i) {
+                    final entry = entries[i];
+                    return _PlaylistRow(
+                      key: ValueKey(entry.key),
+                      name: entry.key,
+                      tracks: entry.value,
+                    );
+                  },
+                ),
+            ],
+          );
+        },
       );
     }
 
     final favorites = shelf == MusicSection.favorites;
-    context.select<MusicController, (int, MusicTrack?)>((m) {
-      final tracks = favorites ? m.favorites : m.history;
-      return (tracks.length, tracks.firstOrNull);
-    });
+    context.select((MusicController m) => m.tasteRevision);
     final tracks = favorites ? music.favorites : music.history;
     if (tracks.isEmpty) {
       return _Message(
@@ -1151,19 +911,7 @@ class _Library extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () async {
-                    final clear = await AppDialog.confirm(
-                      context,
-                      title: '${loc.musicClearHistory}?',
-                      body: loc.musicRemoveHistoryHint,
-                      confirmLabel: loc.stgClear,
-                      danger: true,
-                    );
-                    if (context.mounted && clear) {
-                      music.clearHistory();
-                      AppNotification.success(loc.musicHistoryRemoved);
-                    }
-                  },
+                  onPressed: () => _clearMusicHistory(context, music),
                   child: Text(loc.musicClearHistory),
                 ),
               ),
@@ -1191,7 +939,9 @@ class _Tracks extends StatelessWidget {
       final row = MusicTrackRow(
         track,
         key: ValueKey((track.provider, track.id)),
-        onTap: () => music.start(tracks, index),
+        onTap: () => track.isYouTube
+            ? music.start(tracks, index)
+            : showTrackContextSheet(context, music, track),
       );
       return index < 6 ? AppEntrance(index: index, child: row) : row;
     }
