@@ -1,0 +1,535 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "profile",
+      "name": {
+        "id": "Profil & Peran",
+        "en": "Profile & roles"
+      }
+    },
+    {
+      "id": "screen",
+      "name": {
+        "id": "Film & Manga",
+        "en": "Cinema & manga"
+      }
+    },
+    {
+      "id": "music",
+      "name": {
+        "id": "Musik",
+        "en": "Music"
+      }
+    },
+    {
+      "id": "nchat",
+      "name": {
+        "id": "NChat",
+        "en": "NChat"
+      }
+    },
+    {
+      "id": "achievements",
+      "name": {
+        "id": "Pencapaian",
+        "en": "Achievements"
+      }
+    },
+    {
+      "id": "world",
+      "name": {
+        "id": "Nova World",
+        "en": "Nova World"
+      }
+    }
+  ],
+  "badges": [
+    {
+      "id": "nova_profile_nova_core",
+      "group": "profile",
+      "name": {
+        "id": "Inti Nova",
+        "en": "Nova Core"
+      },
+      "asset": "assets/nova_badges/nova_profile_nova_core.webp"
+    },
+    {
+      "id": "nova_profile_premium",
+      "group": "profile",
+      "name": {
+        "id": "Premium",
+        "en": "Premium"
+      },
+      "asset": "assets/nova_badges/nova_profile_premium.webp"
+    },
+    {
+      "id": "nova_profile_verified",
+      "group": "profile",
+      "name": {
+        "id": "Terverifikasi",
+        "en": "Verified"
+      },
+      "asset": "assets/nova_badges/nova_profile_verified.webp"
+    },
+    {
+      "id": "nova_profile_creator",
+      "group": "profile",
+      "name": {
+        "id": "Kreator",
+        "en": "Creator"
+      },
+      "asset": "assets/nova_badges/nova_profile_creator.webp"
+    },
+    {
+      "id": "nova_profile_moderator",
+      "group": "profile",
+      "name": {
+        "id": "Moderator",
+        "en": "Moderator"
+      },
+      "asset": "assets/nova_badges/nova_profile_moderator.webp"
+    },
+    {
+      "id": "nova_profile_developer",
+      "group": "profile",
+      "name": {
+        "id": "Pengembang",
+        "en": "Developer"
+      },
+      "asset": "assets/nova_badges/nova_profile_developer.webp"
+    },
+    {
+      "id": "nova_profile_bug_hunter",
+      "group": "profile",
+      "name": {
+        "id": "Pemburu Bug",
+        "en": "Bug Hunter"
+      },
+      "asset": "assets/nova_badges/nova_profile_bug_hunter.webp"
+    },
+    {
+      "id": "nova_profile_early_access",
+      "group": "profile",
+      "name": {
+        "id": "Akses Awal",
+        "en": "Early Access"
+      },
+      "asset": "assets/nova_badges/nova_profile_early_access.webp"
+    },
+    {
+      "id": "nova_profile_supporter",
+      "group": "profile",
+      "name": {
+        "id": "Pendukung",
+        "en": "Supporter"
+      },
+      "asset": "assets/nova_badges/nova_profile_supporter.webp"
+    },
+    {
+      "id": "nova_screen_movie_night",
+      "group": "screen",
+      "name": {
+        "id": "Malam Film",
+        "en": "Movie Night"
+      },
+      "asset": "assets/nova_badges/nova_screen_movie_night.webp"
+    },
+    {
+      "id": "nova_screen_director",
+      "group": "screen",
+      "name": {
+        "id": "Sutradara",
+        "en": "Director"
+      },
+      "asset": "assets/nova_badges/nova_screen_director.webp"
+    },
+    {
+      "id": "nova_screen_manga_reader",
+      "group": "screen",
+      "name": {
+        "id": "Pembaca Manga",
+        "en": "Manga Reader"
+      },
+      "asset": "assets/nova_badges/nova_screen_manga_reader.webp"
+    },
+    {
+      "id": "nova_screen_kitsune",
+      "group": "screen",
+      "name": {
+        "id": "Kitsune",
+        "en": "Kitsune"
+      },
+      "asset": "assets/nova_badges/nova_screen_kitsune.webp"
+    },
+    {
+      "id": "nova_screen_3d_cinema",
+      "group": "screen",
+      "name": {
+        "id": "Sinema 3D",
+        "en": "3D Cinema"
+      },
+      "asset": "assets/nova_badges/nova_screen_3d_cinema.webp"
+    },
+    {
+      "id": "nova_screen_marathon",
+      "group": "screen",
+      "name": {
+        "id": "Maraton",
+        "en": "Marathon"
+      },
+      "asset": "assets/nova_badges/nova_screen_marathon.webp"
+    },
+    {
+      "id": "nova_screen_premiere",
+      "group": "screen",
+      "name": {
+        "id": "Tayang Perdana",
+        "en": "Premiere"
+      },
+      "asset": "assets/nova_badges/nova_screen_premiere.webp"
+    },
+    {
+      "id": "nova_screen_series_fan",
+      "group": "screen",
+      "name": {
+        "id": "Penggemar Serial",
+        "en": "Series Fan"
+      },
+      "asset": "assets/nova_badges/nova_screen_series_fan.webp"
+    },
+    {
+      "id": "nova_screen_film_collector",
+      "group": "screen",
+      "name": {
+        "id": "Kolektor Film",
+        "en": "Film Collector"
+      },
+      "asset": "assets/nova_badges/nova_screen_film_collector.webp"
+    },
+    {
+      "id": "nova_music_audiophile",
+      "group": "music",
+      "name": {
+        "id": "Pencinta Audio",
+        "en": "Audiophile"
+      },
+      "asset": "assets/nova_badges/nova_music_audiophile.webp"
+    },
+    {
+      "id": "nova_music_vinyl_collector",
+      "group": "music",
+      "name": {
+        "id": "Kolektor Vinil",
+        "en": "Vinyl Collector"
+      },
+      "asset": "assets/nova_badges/nova_music_vinyl_collector.webp"
+    },
+    {
+      "id": "nova_music_vocalist",
+      "group": "music",
+      "name": {
+        "id": "Vokalis",
+        "en": "Vocalist"
+      },
+      "asset": "assets/nova_badges/nova_music_vocalist.webp"
+    },
+    {
+      "id": "nova_music_mixtape",
+      "group": "music",
+      "name": {
+        "id": "Kaset Kompilasi",
+        "en": "Mixtape"
+      },
+      "asset": "assets/nova_badges/nova_music_mixtape.webp"
+    },
+    {
+      "id": "nova_music_soundwave",
+      "group": "music",
+      "name": {
+        "id": "Gelombang Suara",
+        "en": "Soundwave"
+      },
+      "asset": "assets/nova_badges/nova_music_soundwave.webp"
+    },
+    {
+      "id": "nova_music_guitarist",
+      "group": "music",
+      "name": {
+        "id": "Jago Gitar",
+        "en": "Guitarist"
+      },
+      "asset": "assets/nova_badges/nova_music_guitarist.webp"
+    },
+    {
+      "id": "nova_music_composer",
+      "group": "music",
+      "name": {
+        "id": "Komposer",
+        "en": "Composer"
+      },
+      "asset": "assets/nova_badges/nova_music_composer.webp"
+    },
+    {
+      "id": "nova_music_retro_beats",
+      "group": "music",
+      "name": {
+        "id": "Irama Retro",
+        "en": "Retro Beats"
+      },
+      "asset": "assets/nova_badges/nova_music_retro_beats.webp"
+    },
+    {
+      "id": "nova_music_power_play",
+      "group": "music",
+      "name": {
+        "id": "Lagu Andalan",
+        "en": "Power Play"
+      },
+      "asset": "assets/nova_badges/nova_music_power_play.webp"
+    },
+    {
+      "id": "nova_nchat_bunny",
+      "group": "nchat",
+      "name": {
+        "id": "Bunny",
+        "en": "Bunny"
+      },
+      "asset": "assets/nova_badges/nova_nchat_bunny.webp"
+    },
+    {
+      "id": "nova_nchat_heart_to_heart",
+      "group": "nchat",
+      "name": {
+        "id": "Dari Hati",
+        "en": "Heart to Heart"
+      },
+      "asset": "assets/nova_badges/nova_nchat_heart_to_heart.webp"
+    },
+    {
+      "id": "nova_nchat_messenger",
+      "group": "nchat",
+      "name": {
+        "id": "Pengirim Pesan",
+        "en": "Messenger"
+      },
+      "asset": "assets/nova_badges/nova_nchat_messenger.webp"
+    },
+    {
+      "id": "nova_nchat_best_friends",
+      "group": "nchat",
+      "name": {
+        "id": "Sahabat",
+        "en": "Best Friends"
+      },
+      "asset": "assets/nova_badges/nova_nchat_best_friends.webp"
+    },
+    {
+      "id": "nova_nchat_gift_giver",
+      "group": "nchat",
+      "name": {
+        "id": "Pemberi Hadiah",
+        "en": "Gift Giver"
+      },
+      "asset": "assets/nova_badges/nova_nchat_gift_giver.webp"
+    },
+    {
+      "id": "nova_nchat_on_call",
+      "group": "nchat",
+      "name": {
+        "id": "Penelepon",
+        "en": "On Call"
+      },
+      "asset": "assets/nova_badges/nova_nchat_on_call.webp"
+    },
+    {
+      "id": "nova_nchat_good_vibes",
+      "group": "nchat",
+      "name": {
+        "id": "Pembawa Tawa",
+        "en": "Good Vibes"
+      },
+      "asset": "assets/nova_badges/nova_nchat_good_vibes.webp"
+    },
+    {
+      "id": "nova_nchat_host",
+      "group": "nchat",
+      "name": {
+        "id": "Pembawa Acara",
+        "en": "Host"
+      },
+      "asset": "assets/nova_badges/nova_nchat_host.webp"
+    },
+    {
+      "id": "nova_nchat_strong_bond",
+      "group": "nchat",
+      "name": {
+        "id": "Ikatan Erat",
+        "en": "Strong Bond"
+      },
+      "asset": "assets/nova_badges/nova_nchat_strong_bond.webp"
+    },
+    {
+      "id": "nova_achievements_lucky_charm",
+      "group": "achievements",
+      "name": {
+        "id": "Keberuntungan",
+        "en": "Lucky Charm"
+      },
+      "asset": "assets/nova_badges/nova_achievements_lucky_charm.webp"
+    },
+    {
+      "id": "nova_achievements_night_owl",
+      "group": "achievements",
+      "name": {
+        "id": "Pencinta Malam",
+        "en": "Night Owl"
+      },
+      "asset": "assets/nova_badges/nova_achievements_night_owl.webp"
+    },
+    {
+      "id": "nova_achievements_on_fire",
+      "group": "achievements",
+      "name": {
+        "id": "Penuh Semangat",
+        "en": "On Fire"
+      },
+      "asset": "assets/nova_badges/nova_achievements_on_fire.webp"
+    },
+    {
+      "id": "nova_achievements_orbit",
+      "group": "achievements",
+      "name": {
+        "id": "Orbit",
+        "en": "Orbit"
+      },
+      "asset": "assets/nova_badges/nova_achievements_orbit.webp"
+    },
+    {
+      "id": "nova_achievements_champion",
+      "group": "achievements",
+      "name": {
+        "id": "Juara",
+        "en": "Champion"
+      },
+      "asset": "assets/nova_badges/nova_achievements_champion.webp"
+    },
+    {
+      "id": "nova_achievements_diamond",
+      "group": "achievements",
+      "name": {
+        "id": "Berlian",
+        "en": "Diamond"
+      },
+      "asset": "assets/nova_badges/nova_achievements_diamond.webp"
+    },
+    {
+      "id": "nova_achievements_shooting_star",
+      "group": "achievements",
+      "name": {
+        "id": "Bintang Jatuh",
+        "en": "Shooting Star"
+      },
+      "asset": "assets/nova_badges/nova_achievements_shooting_star.webp"
+    },
+    {
+      "id": "nova_achievements_early_bird",
+      "group": "achievements",
+      "name": {
+        "id": "Bangun Pagi",
+        "en": "Early Bird"
+      },
+      "asset": "assets/nova_badges/nova_achievements_early_bird.webp"
+    },
+    {
+      "id": "nova_achievements_legend",
+      "group": "achievements",
+      "name": {
+        "id": "Legenda",
+        "en": "Legend"
+      },
+      "asset": "assets/nova_badges/nova_achievements_legend.webp"
+    },
+    {
+      "id": "nova_world_explorer",
+      "group": "world",
+      "name": {
+        "id": "Penjelajah",
+        "en": "Explorer"
+      },
+      "asset": "assets/nova_badges/nova_world_explorer.webp"
+    },
+    {
+      "id": "nova_world_duelist",
+      "group": "world",
+      "name": {
+        "id": "Petarung",
+        "en": "Duelist"
+      },
+      "asset": "assets/nova_badges/nova_world_duelist.webp"
+    },
+    {
+      "id": "nova_world_clan_leader",
+      "group": "world",
+      "name": {
+        "id": "Ketua Clan",
+        "en": "Clan Leader"
+      },
+      "asset": "assets/nova_badges/nova_world_clan_leader.webp"
+    },
+    {
+      "id": "nova_world_alchemist",
+      "group": "world",
+      "name": {
+        "id": "Alkemis",
+        "en": "Alchemist"
+      },
+      "asset": "assets/nova_badges/nova_world_alchemist.webp"
+    },
+    {
+      "id": "nova_world_builder",
+      "group": "world",
+      "name": {
+        "id": "Pembangun",
+        "en": "Builder"
+      },
+      "asset": "assets/nova_badges/nova_world_builder.webp"
+    },
+    {
+      "id": "nova_world_treasure_hunter",
+      "group": "world",
+      "name": {
+        "id": "Pemburu Harta",
+        "en": "Treasure Hunter"
+      },
+      "asset": "assets/nova_badges/nova_world_treasure_hunter.webp"
+    },
+    {
+      "id": "nova_world_jade_dragon",
+      "group": "world",
+      "name": {
+        "id": "Naga Giok",
+        "en": "Jade Dragon"
+      },
+      "asset": "assets/nova_badges/nova_world_jade_dragon.webp"
+    },
+    {
+      "id": "nova_world_key_keeper",
+      "group": "world",
+      "name": {
+        "id": "Penjaga Kunci",
+        "en": "Key Keeper"
+      },
+      "asset": "assets/nova_badges/nova_world_key_keeper.webp"
+    },
+    {
+      "id": "nova_world_knight",
+      "group": "world",
+      "name": {
+        "id": "Kesatria",
+        "en": "Knight"
+      },
+      "asset": "assets/nova_badges/nova_world_knight.webp"
+    }
+  ]
+}

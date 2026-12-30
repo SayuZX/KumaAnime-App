@@ -1,0 +1,229 @@
+{
+  "version": 2,
+  "groups": [
+    {
+      "id": "achievement",
+      "name": {
+        "id": "Pencapaian",
+        "en": "Achievements"
+      }
+    },
+    {
+      "id": "rank",
+      "name": {
+        "id": "Peringkat",
+        "en": "Ranks"
+      }
+    }
+  ],
+  "badges": [
+    {
+      "id": "nova_first_light",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Cahaya Pertama",
+        "en": "Nova First Light"
+      },
+      "asset": "assets/nova_badges_v2/nova_first_light.webp"
+    },
+    {
+      "id": "nova_episode_explorer",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Penjelajah Episode",
+        "en": "Nova Episode Explorer"
+      },
+      "asset": "assets/nova_badges_v2/nova_episode_explorer.webp"
+    },
+    {
+      "id": "nova_double_feature",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Duet Film",
+        "en": "Nova Double Feature"
+      },
+      "asset": "assets/nova_badges_v2/nova_double_feature.webp"
+    },
+    {
+      "id": "nova_page_turner",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Kutu Buku",
+        "en": "Nova Page Turner"
+      },
+      "asset": "assets/nova_badges_v2/nova_page_turner.webp"
+    },
+    {
+      "id": "nova_on_repeat",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Putar Ulang",
+        "en": "Nova On Repeat"
+      },
+      "asset": "assets/nova_badges_v2/nova_on_repeat.webp"
+    },
+    {
+      "id": "nova_break_the_ice",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Pencair Suasana",
+        "en": "Nova Break the Ice"
+      },
+      "asset": "assets/nova_badges_v2/nova_break_the_ice.webp"
+    },
+    {
+      "id": "nova_a_familiar_voice",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Suara yang Akrab",
+        "en": "Nova A Familiar Voice"
+      },
+      "asset": "assets/nova_badges_v2/nova_a_familiar_voice.webp"
+    },
+    {
+      "id": "nova_stronger_together",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Kuat Bersama",
+        "en": "Nova Stronger Together"
+      },
+      "asset": "assets/nova_badges_v2/nova_stronger_together.webp"
+    },
+    {
+      "id": "nova_new_horizon",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Cakrawala Baru",
+        "en": "Nova New Horizon"
+      },
+      "asset": "assets/nova_badges_v2/nova_new_horizon.webp"
+    },
+    {
+      "id": "nova_on_the_guest_list",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Tamu Undangan",
+        "en": "Nova On the Guest List"
+      },
+      "asset": "assets/nova_badges_v2/nova_on_the_guest_list.webp"
+    },
+    {
+      "id": "nova_season_star",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Bintang Musim Ini",
+        "en": "Nova Season Star"
+      },
+      "asset": "assets/nova_badges_v2/nova_season_star.webp"
+    },
+    {
+      "id": "nova_hidden_achievement",
+      "group": "achievement",
+      "name": {
+        "id": "Nova Pencapaian Tersembunyi",
+        "en": "Nova Hidden Achievement"
+      },
+      "asset": "assets/nova_badges_v2/nova_hidden_achievement.webp"
+    },
+    {
+      "id": "nova_bronze",
+      "group": "rank",
+      "tier": 1,
+      "name": {
+        "id": "Nova Perunggu",
+        "en": "Nova Bronze"
+      },
+      "asset": "assets/nova_badges_v2/nova_bronze.webp"
+    },
+    {
+      "id": "nova_silver",
+      "group": "rank",
+      "tier": 2,
+      "name": {
+        "id": "Nova Perak",
+        "en": "Nova Silver"
+      },
+      "asset": "assets/nova_badges_v2/nova_silver.webp"
+    },
+    {
+      "id": "nova_gold",
+      "group": "rank",
+      "tier": 3,
+      "name": {
+        "id": "Nova Emas",
+        "en": "Nova Gold"
+      },
+      "asset": "assets/nova_badges_v2/nova_gold.webp"
+    },
+    {
+      "id": "nova_platinum",
+      "group": "rank",
+      "tier": 4,
+      "name": {
+        "id": "Nova Platina",
+        "en": "Nova Platinum"
+      },
+      "asset": "assets/nova_badges_v2/nova_platinum.webp"
+    },
+    {
+      "id": "nova_diamond",
+      "group": "rank",
+      "tier": 5,
+      "name": {
+        "id": "Nova Berlian",
+        "en": "Nova Diamond"
+      },
+      "asset": "assets/nova_badges_v2/nova_diamond.webp"
+    },
+    {
+      "id": "nova_master",
+      "group": "rank",
+      "tier": 6,
+      "name": {
+        "id": "Nova Master",
+        "en": "Nova Master"
+      },
+      "asset": "assets/nova_badges_v2/nova_master.webp"
+    },
+    {
+      "id": "nova_grandmaster",
+      "group": "rank",
+      "tier": 7,
+      "name": {
+        "id": "Nova Grandmaster",
+        "en": "Nova Grandmaster"
+      },
+      "asset": "assets/nova_badges_v2/nova_grandmaster.webp"
+    },
+    {
+      "id": "nova_celestial",
+      "group": "rank",
+      "tier": 8,
+      "name": {
+        "id": "Nova Celestial",
+        "en": "Nova Celestial"
+      },
+      "asset": "assets/nova_badges_v2/nova_celestial.webp"
+    },
+    {
+      "id": "nova_legend",
+      "group": "rank",
+      "tier": 9,
+      "name": {
+        "id": "Nova Legenda",
+        "en": "Nova Legend"
+      },
+      "asset": "assets/nova_badges_v2/nova_legend.webp"
+    },
+    {
+      "id": "nova_god",
+      "group": "rank",
+      "tier": 10,
+      "name": {
+        "id": "Nova Dewa",
+        "en": "Nova God"
+      },
+      "asset": "assets/nova_badges_v2/nova_god.webp"
+    }
+  ]
+}
