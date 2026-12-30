@@ -5,6 +5,8 @@ import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/audio/audio_text.dart';
+import 'package:kumaanime/features/audio/spatial_settings.dart';
 import 'package:kumaanime/features/music/player/music_art_design.dart';
 import 'package:kumaanime/features/music/widgets/music_theme.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -179,6 +181,16 @@ class _SettingsPageState extends State<_SettingsPage> {
     );
   }
 
+  Widget _spatial(bool id) {
+    final text = AudioText(id);
+    return FluentNavTile(
+      icon: AppIcons.headphones,
+      title: text.spatial,
+      description: text.spatialDetail,
+      onTap: () => openAudioPage(context, const SpatialAudioPage()),
+    );
+  }
+
   Widget _home(bool id) {
     Widget link(_Category category) => FluentNavTile(
       icon: category.icon,
@@ -205,7 +217,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         FluentOverline(id ? 'Perangkat' : 'Device'),
         FluentTileGroup(
           margin: EdgeInsets.zero,
-          children: [link(_Category.data)],
+          children: [_spatial(id), link(_Category.data)],
         ),
       ],
     );
@@ -244,6 +256,11 @@ class _SettingsPageState extends State<_SettingsPage> {
             title: 'YouTube',
             description: loc.musicYouTubeVisible,
           ),
+        if (group == _Group.playback &&
+            (all ||
+                ('Spatial Audio', 'Audio Spasial').matches(_query) ||
+                AudioText(id).spatialDetail.toLowerCase().contains(_query)))
+          _spatial(id),
         for (final setting in group.settings)
           if (available(setting) && (all || setting.matches(_query)))
             _SettingControl(

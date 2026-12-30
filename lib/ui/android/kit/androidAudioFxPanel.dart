@@ -3,6 +3,8 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/audio/fx/audioFxService.dart';
 import 'package:kumaanime/core/audio/fx/audioFxSettings.dart';
+import 'package:kumaanime/features/audio/audio_text.dart';
+import 'package:kumaanime/features/audio/spatial_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/widgets/player/audioFxPanel.dart'
     show audioFxProfileName;
@@ -73,6 +75,16 @@ class AndroidAudioFxPanel extends StatelessWidget {
           ],
         ),
         _engineStatus(loc, fx, c),
+        SpatialAudioObserver(builder: (context, spatial) {
+          final text = AudioText.of(context);
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: AppIcon(AppIcons.headphones, color: palette.accent),
+            title: Text(text.spatial, style: palette.typography.bodyStrong),
+            subtitle: Text('${text.preset(spatial.preset)} · ${text.status(spatial.status)}'),
+            onTap: () => openAudioPage(context, const SpatialAudioPage()),
+          );
+        }),
         const SizedBox(height: 12),
         AnimatedOpacity(
           duration: AppAnimations.fast,

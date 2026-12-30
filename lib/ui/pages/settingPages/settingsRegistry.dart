@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:kumaanime/core/app/launcherIconService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
+import 'package:kumaanime/features/audio/audio_text.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart' show Color;
 
@@ -92,6 +93,7 @@ List<SettingsGroup> buildSettingsGroups(
   final member = access == SettingsAccess.member;
   final profile = member || access == SettingsAccess.local;
   final gestures = android || Platform.isIOS;
+  final audio = AudioText(l.localeName.startsWith('id'));
   return [
     if (access != SettingsAccess.restoring)
       SettingsGroup(l.novaSettingsAccount, [
@@ -354,9 +356,17 @@ List<SettingsGroup> buildSettingsGroups(
         SettingsTarget.audio,
         AppIcons.headphones,
         _purple,
-        l.settingsAudio,
-        description: l.settingsAudioDesc,
+        audio.title,
+        description: audio.summary,
         terms: [
+          l.settingsAudio,
+          'Spatial Audio',
+          'Audio Spasial',
+          audio.spatialDetail,
+          audio.output,
+          audio.effects,
+          audio.playback,
+          audio.advanced,
           l.audioFxTitle,
           l.audioFxEnable,
           l.audioFxEqualizer,
