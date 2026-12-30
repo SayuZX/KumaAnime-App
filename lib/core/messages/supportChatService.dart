@@ -8,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nova_greeting.dart';
 
 class SupportChatException implements Exception {
   final String code;
@@ -319,6 +320,7 @@ class SupportChatService {
     required String clientMessageId,
     required String text,
     MessageType type = MessageType.text,
+    NovaGreeting? greeting,
     String? uploadId,
     String? replyToId,
     int durationMs = 0,
@@ -345,11 +347,13 @@ class SupportChatService {
             waveform.any((sample) => sample < 0 || sample > 255))) {
       throw const SupportChatException('invalid-argument', 'invalid_voice');
     }
-    if (type != MessageType.text && !mediaTypes.contains(type)) {
+    final uploadRequired = mediaTypes.contains(type);
+    if (type == MessageType.sticker
+        ? greeting == null || trimmed.isNotEmpty
+        : greeting != null || (type != MessageType.text && !uploadRequired)) {
       throw const SupportChatException('invalid-argument', 'invalid_type');
     }
-    if ((type == MessageType.text && uploadId != null) ||
-        (type != MessageType.text && (uploadId?.trim().isEmpty ?? true))) {
+    if (uploadRequired ? (uploadId?.trim().isEmpty ?? true) : uploadId != null) {
       throw const SupportChatException('invalid-argument', 'invalid_upload');
     }
 
@@ -359,9 +363,9 @@ class SupportChatService {
     final staff = _isStaffRole(role);
     final chatRef = _db.collection('chats').doc(conversationId);
     final messageRef = chatRef.collection('messages').doc(clientMessageId);
-    final uploadRef = type == MessageType.text
-        ? null
-        : chatRef.collection('uploads').doc(uploadId);
+    final uploadRef = uploadRequired
+        ? chatRef.collection('uploads').doc(uploadId)
+        : null;
     final now = Timestamp.now();
     return _db.runTransaction((transaction) async {
       final chat = await transaction.get(chatRef);
@@ -418,7 +422,7 @@ class SupportChatService {
         'clientMessageId': clientMessageId,
         'type': type.name,
         'text': trimmed,
-        'mediaUrl': upload?['mediaUrl'] ?? '',
+        'mediaUrl': greeting?.reference ?? upload?['mediaUrl'] ?? '',
         if (voice) ...{
           'subtype': 'voice',
           'duration': seconds,
