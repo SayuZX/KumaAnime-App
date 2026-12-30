@@ -90,7 +90,8 @@ test("restore recovers a dropped checkout by owner, observes the retry delay and
   t.mock.timers.tick(8_000);
   fx.replies.push(observation(row, "PAID"));
   const [restored] = await Promise.all([fx.restore(), fx.store.reconcileBatch()]);
-  assert.deepEqual(restored, { uid: owner.uid, active: true, tierId: "weekly" });
+  assert.deepEqual(restored, { uid: owner.uid, active: true, tierId: "weekly",
+    serverTimeMs: Date.now(), lifetime: false, activeUntil: Date.now() + 7 * day });
   const paid = await fx.invoice(transactionId);
   assert.deepEqual(paid.history.map((item) => item.status), ["pending", "paid"]);
   assert.deepEqual(paid.payload, {});
@@ -103,7 +104,8 @@ test("restore recovers a dropped checkout by owner, observes the retry delay and
   const check = `GET /check-payment?qris_id=${row.qris_id}&amount=15000`;
   assert.deepEqual(fx.requests, ["POST /create-qris", `GET /api/nova-orders/${transactionId}`, check, check]);
   t.mock.timers.tick(7 * day);
-  assert.equal((await fx.restore()).active, false);
+  assert.deepEqual(await fx.restore(), { uid: owner.uid, active: false, tierId: "",
+    serverTimeMs: Date.now(), lifetime: false, activeUntil: null });
   assert.equal(fx.store.watchGetQuota(owner, {}).limit, 6);
 });
 

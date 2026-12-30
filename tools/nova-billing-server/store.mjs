@@ -500,7 +500,11 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
           uid
         );
       }
-      return { uid, active: !!active, tierId: active?.tierId ?? "" };
+      return {
+        uid, active: !!active, tierId: active?.tierId ?? "",
+        lifetime: active?.lifetime === true, activeUntil: active?.activeUntil ?? null,
+        serverTimeMs: now,
+      };
     });
   }
 
