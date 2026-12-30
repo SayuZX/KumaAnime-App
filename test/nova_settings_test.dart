@@ -470,6 +470,7 @@ void main() {
     await _tap(tester, find.text(l.watchQuotaRetry));
     expect(attempts, 2);
     expect(find.text(l.supportChatUnavailable), findsOneWidget);
+    expect(find.textContaining('firebase_unavailable'), findsNothing);
     expect(find.text(l.watchQuotaRetry), findsOneWidget);
   });
 

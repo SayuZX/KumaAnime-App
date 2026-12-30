@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -64,6 +65,16 @@ class _AndroidSupportPageState extends State<AndroidSupportPage> {
     } finally {
       if (mounted) setState(() => _connecting = false);
     }
+  }
+
+  String _failureText(AppLocalizations loc, SupportChatException error) {
+    if (error.isNotDeployed) return loc.supportServiceNotDeployed;
+    if (error.code == 'unavailable') return loc.supportChatUnavailable;
+    return novaErrorText(
+      loc,
+      FirebaseException(plugin: 'support', code: error.code, message: error.message),
+      fallback: loc.supportChatUnavailable,
+    );
   }
 
   @override
@@ -129,14 +140,9 @@ class _AndroidSupportPageState extends State<AndroidSupportPage> {
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
-                                    _error!.isNotDeployed
-                                        ? loc.supportServiceNotDeployed
-                                        : loc.supportChatUnavailable,
+                                    _failureText(loc, _error!),
                                     style: palette.typography.body,
                                   ),
-                                  const SizedBox(height: 10),
-                                  Text(_error!.diagnostic,
-                                      style: palette.typography.caption),
                                 ],
                               ),
                             ),
