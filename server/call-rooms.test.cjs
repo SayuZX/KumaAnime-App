@@ -55,10 +55,14 @@ test('billing periods, grace, scheduled renewal, cancellation and refund are enf
   for (const action of ['list', 'join', 'create', 'ice', 'resolve', 'premium']) {
     await assert.rejects(run('bob', action, {id, ...mask, ...voice, premium: true}), {message: 'premium_required'});
   }
+  for (const tierId of ['supporter', 'early_access']) {
+    await grant.set({tierId, entitlement: tierId, lifetime: true, featureIds: ['nova_together']});
+    await denied(run('bob', 'list'));
+  }
   await grant.set({tierId: 'premium', lifetime: true, sandbox: true});
   await denied(run('bob', 'list'));
   await grant.set({tierId: 'premium', activeUntil: Timestamp.fromMillis(now() + 1000), autoRenewEnabled: false,
-    next: {tierId: 'prepaid', activeUntil: now() + 2000}});
+    next: {tierId: 'prepaid', entitlement: 'premium', activeUntil: now() + 2000}});
   advance(1000);
   assert.equal((await run('bob', 'resolve', {id})).convId, 'team');
   advance(1000);

@@ -10,7 +10,9 @@ async function requirePremium(ctx, now) {
   const grant = await ctx.data(`entitlements/${ctx.uid}`);
   const period = currentMembership(grant, now) ??
     (grant?.status === 'grace' && asMillis(grant.graceUntil) > now ? grant : null);
-  if (!period?.tierId || period.sandbox || grant.sandbox ||
+  const premium = (period?.entitlement ?? period?.subscriberRole ?? period?.tierId) === 'premium';
+  if (!premium || !period.tierId || period.sandbox || grant.sandbox ||
+      (grant.uid != null && grant.uid !== ctx.uid) ||
       [grant, period].some(row => row.revokedAt || row.refundedAt ||
         ['revoked', 'refunded', 'suspended'].includes(row.status))) {
     fail('permission-denied', 'premium_required');

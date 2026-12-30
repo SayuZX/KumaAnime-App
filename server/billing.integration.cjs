@@ -160,6 +160,9 @@ test('restore resolves existing prepaid periods across restart and removes expir
   const {readData, commitData} = require('./nova-access.cjs');
   const {uid, claims, post} = await register();
   const other = await register();
+  const {createCallRooms} = require('./call-rooms.cjs');
+  const rooms = createCallRooms({db, env: {}});
+  const premium = () => rooms.run({auth: {uid, token: claims}, data: {owner: uid, action: 'premium'}});
   const profile = db.doc(`users/${uid}`);
   const entitlement = db.doc(`entitlements/${uid}`);
   const visible = db.doc(`avatar_decorations/${uid}`);
@@ -184,6 +187,7 @@ test('restore resolves existing prepaid periods across restart and removes expir
   assert.equal((await post('watchGetQuota')).limit, 16);
   assert.equal((await other.post('subscriptionSyncAccess')).active, false);
   await publish();
+  assert.equal((await premium()).active, true);
   await select();
   assert.equal((await visible.get()).get('id'), 'pearl');
   assert.deepEqual((await view()).subscriptionBadgeIds, ['PREMIUM']);
@@ -192,6 +196,7 @@ test('restore resolves existing prepaid periods across restart and removes expir
   assert.equal((await post('watchGetQuota')).limit, 9);
   await publish();
   assert.deepEqual((await view()).subscriptionBadgeIds, ['SUPPORTER']);
+  await assert.rejects(premium(), {message: 'premium_required'});
   assert.equal((await member.get()).get('next'), null);
   assert.equal((await visible.get()).get('id'), 'pearl');
   t.mock.timers.tick(60_000);
