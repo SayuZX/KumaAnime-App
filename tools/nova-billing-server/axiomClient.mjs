@@ -1,3 +1,5 @@
+import { decodeQrImage } from './qrImage.mjs';
+
 export class OrderRejected extends Error {
   constructor() {
     super("payment_rejected");
@@ -35,7 +37,7 @@ function parseExpiry(value) {
 }
 
 // Validate EMV Merchant-Presented Dynamic QRIS TLV tags + CRC16-CCITT + exact IDR amount.
-export function verifyQrString(value, amount) {
+function instructions(value, amount) {
   verify(matches(value, /^000201[ -~]{1,2042}6304[0-9A-F]{4}$/));
   const fields = new Map();
   for (let i = 0; i < value.length; ) {
@@ -50,6 +52,7 @@ export function verifyQrString(value, amount) {
   }
   verify(
     fields.get("01") === "12" &&
+      fields.has("59") && fields.get("59").trim().length > 0 &&
       fields.get("53") === "360" &&
       fields.get("58") === "ID" &&
       (fields.get("54") === String(amount) || fields.get("54") === `${amount}.00`)
@@ -62,7 +65,11 @@ export function verifyQrString(value, amount) {
     }
   }
   verify(fields.get("63") === crc.toString(16).toUpperCase().padStart(4, "0"));
-  return value;
+  return { qrString: value, merchantName: fields.get("59").trim() };
+}
+
+export function verifyQrString(value, amount) {
+  return instructions(value, amount).qrString;
 }
 
 function axiomRefs(order, row) {
@@ -85,9 +92,14 @@ export function createAxiomClient({ origin, apiKey, fetchImpl = fetch }) {
   if (!origin || !matches(apiKey, /^axp_[A-Za-z0-9_-]{43}$/)) {
     throw new Error("Invalid AXIOM origin or customer API key");
   }
-  const cleanOrigin = origin.replace(/\/$/, "");
+  const url = new URL(origin);
+  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+      (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) {
+    throw new Error('Invalid AXIOM origin');
+  }
+  const cleanOrigin = url.origin;
 
-  async function request(path, charge) {
+  async function request(path, charge, cancellation = false) {
     const headers = {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -102,10 +114,14 @@ export function createAxiomClient({ origin, apiKey, fetchImpl = fetch }) {
         headers,
         redirect: "error",
         signal: controller.signal,
-        body: charge ? JSON.stringify({ amount: charge.amount }) : undefined,
+        body: charge ? JSON.stringify({ amount: charge.amount, ...(cancellation && {
+          qris_id: charge.providerRef, trx_id: charge.providerOrderId,
+        }) }) : undefined,
       });
       const http = response.status;
-      verify(http === 200 || (charge ? http === 201 : http === 404));
+      if (http !== 200 && !(charge ? http === 201 : http === 404)) {
+        throw new Error('gateway_unavailable');
+      }
       verify(response.body && /^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""));
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -115,22 +131,43 @@ export function createAxiomClient({ origin, apiKey, fetchImpl = fetch }) {
         const chunk = await reader.read();
         if (chunk.done) break;
         bytes += chunk.value.byteLength;
-        verify(bytes <= 65_536);
+        verify(bytes <= 384 * 1024);
         text += decoder.decode(chunk.value, { stream: true });
       }
       const data = JSON.parse(text + decoder.decode());
       verify(isObject(data));
       return { http, data };
-    } catch {
+    } catch (error) {
       controller.abort();
-      throw new Error("payment_unverified");
+      throw new Error(error.message === 'payment_unverified' ? 'payment_unverified' : 'gateway_unavailable');
     } finally {
       clearTimeout(timer);
     }
   }
 
+  async function payload(source, amount) {
+    const text = source.qris_string || source.qr_string || await decodeQrImage(source, fetchImpl);
+    return instructions(text, amount);
+  }
+
+  let probe, availableUntil = 0;
+  async function availability() {
+    if (!probe || Date.now() >= availableUntil) {
+      availableUntil = Date.now() + 60_000;
+      probe = request('/api/nova-capabilities').then(({ http, data }) => {
+        verify(http === 200 && data.success === true && typeof data.data?.qris === 'boolean');
+        return data.data.qris ? null : 'qris_inactive';
+      }).catch(() => {
+        availableUntil = Date.now() + 10_000;
+        return 'gateway_unavailable';
+      });
+    }
+    return probe;
+  }
+
   return {
     configured: true,
+    availability,
     async createOrder(order) {
       verify(order.providerRef === undefined && order.providerOrderId === undefined);
       if (!validOrder(order) || order.expiresAtMs <= Date.now()) throw new OrderRejected();
@@ -139,8 +176,21 @@ export function createAxiomClient({ origin, apiKey, fetchImpl = fetch }) {
       const invoice = data.data;
       const result = axiomRefs(order, invoice);
       if (invoice.status === "PENDING" && result.expiresAtMs > Date.now()) {
-        result.payload = { qrString: verifyQrString(invoice.qris_string, order.amount) };
+        result.payload = await payload(invoice, order.amount);
       }
+      return result;
+    },
+
+    async cancelOrder(order) {
+      verify(validOrder(order) && order.providerRef && order.providerOrderId);
+      const { data } = await request(`/api/nova-orders/${order.id}/cancel`, order, true);
+      verify(data.success === true && isObject(data.data?.payment));
+      const { payment, outcome } = data.data;
+      const result = axiomRefs(order, payment);
+      if (payment.status === 'PAID' || outcome === 'settlement') return this.checkOrder(order);
+      verify(payment.status === 'EXPIRED' && ['cancel', 'expire', 'deny', 'failure'].includes(outcome));
+      if (outcome === 'cancel') result.status = 'cancelled';
+      if (outcome === 'deny' || outcome === 'failure') result.status = 'failed';
       return result;
     },
 
@@ -174,9 +224,11 @@ export function createAxiomClient({ origin, apiKey, fetchImpl = fetch }) {
         );
         result.status = "paid";
         result.providerTransactionId = tx.transaction_id;
-      } else if (recovered && result.status === "pending" && result.expiresAtMs > Date.now()) {
-        verify(recovered.status === "PENDING");
-        if (!recovered.qris_string) {
+      } else if ((recovered || order.recoverInstructions) && result.status === "pending" && result.expiresAtMs > Date.now()) {
+        if (recovered) verify(recovered.status === "PENDING");
+        if (data.data.qr_image_url || data.data.qr_base64 || data.data.qris_base64) {
+          recovered = data.data;
+        } else if (!recovered?.qris_string && !recovered?.qr_string) {
           const refresh = await request(`/api/nova-orders/${order.id}`);
           const body = refresh.data;
           verify(refresh.http === 200 && body.success === true && isObject(body.data) && isObject(body.data.payment));
@@ -184,7 +236,7 @@ export function createAxiomClient({ origin, apiKey, fetchImpl = fetch }) {
           axiomRefs({ ...order, providerRef, providerOrderId }, recovered);
           verify(recovered.status === "PENDING");
         }
-        result.payload = { qrString: verifyQrString(recovered.qris_string, order.amount) };
+        result.payload = await payload(recovered, order.amount);
       }
       return result;
     },

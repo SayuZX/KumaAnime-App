@@ -1,0 +1,16 @@
+{
+  "name": "nova-billing-services",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "avatar": "node avatarServer.mjs",
+    "test:avatar": "node --test avatarSync.test.mjs"
+  },
+  "dependencies": {
+    "@firebase/app": "0.16.2",
+    "@firebase/auth": "1.13.6",
+    "@firebase/firestore": "4.17.2",
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0"
+  }
+}

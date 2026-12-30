@@ -46,6 +46,10 @@ async function setup(t) {
   // No merchant or settlement simulator: fail creation and confirm only missing orders.
   const attempts = [];
   const unavailable = createServer((req, res) => {
+    if (req.url === '/api/nova-capabilities') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      return res.end(JSON.stringify({success: true, data: {qris: true}}));
+    }
     if (req.method === 'POST' && req.url === '/create-qris') {
       attempts.push(req.headers['idempotency-key']);
       req.resume();
