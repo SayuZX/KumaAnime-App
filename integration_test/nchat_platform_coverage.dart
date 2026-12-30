@@ -28,7 +28,7 @@ Future<_Data> _platform(_Data command) async {
         throw StateError('test needs a profile without library access');
       }
       await _tap(find.byTooltip(loc.ncAttach));
-      await _tap(find.text(loc.ncAttachGallery));
+      await _tap(find.text(loc.ncmPhotos));
       await _tap(find.text(loc.cbContinue));
       return {};
     case 'review':

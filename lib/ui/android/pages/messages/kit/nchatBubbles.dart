@@ -36,7 +36,7 @@ import 'package:kumaanime/core/messages/telegramStickerService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatFontScope.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatMiniMap.dart';
+import 'package:kumaanime/features/nchat/location/live_location_bubble.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRemoteSticker.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
@@ -1079,8 +1079,32 @@ class NChatBubble extends StatelessWidget {
   ) {
     switch (attach) {
       case NChatAttachSubtype.location:
-        final data = nchatLocationOf(message);
-        return data == null ? null : _locationContent(loc, data, screenWidth);
+        final location = message.extras['location'];
+        if (location is! Map ||
+            (location['session'] is! String && location['ended'] != true &&
+                nchatLocationOf(message) == null)) return null;
+        return SizedBox(
+          width: NChatPhotoSizing.maxWidth(screenWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IgnorePointer(
+                ignoring: onOpenAttachment == null,
+                child: NChatLiveLocationBubble(
+                  key: ValueKey(message.id),
+                  message: message,
+                  room: conversationId,
+                  viewer: myUid,
+                  name: senderName,
+                  nameOf: nameOf,
+                  avatar: roomSender?.card['avatar'] ??
+                      message.extras['senderAvatar']?.toString() ?? '',
+                ),
+              ),
+              Align(alignment: AlignmentDirectional.centerEnd, child: _meta),
+            ],
+          ),
+        );
       case NChatAttachSubtype.poll:
         final poll = nchatPollOf(message);
         if (poll == null) return null;
@@ -1103,93 +1127,6 @@ class NChatBubble extends StatelessWidget {
       default:
         return null;
     }
-  }
-
-  Widget _locationContent(
-    AppLocalizations loc,
-    NChatLocationData data,
-    double screenWidth,
-  ) {
-    final width = NChatPhotoSizing.maxWidth(screenWidth);
-    final title = data.name.trim().isNotEmpty
-        ? data.name.trim()
-        : (message.text.trim().isNotEmpty
-              ? message.text.trim()
-              : loc.ncPreviewLocation);
-    final subtitle = data.address.trim().isNotEmpty
-        ? data.address.trim()
-        : data.coordinateLabel;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: onOpenAttachment,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(NChatTokens.mediaRadius),
-            child: SizedBox(
-              width: width,
-              height: width * 0.6,
-              child: NChatMiniMap(
-                latitude: data.latitude,
-                longitude: data.longitude,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 7),
-        SizedBox(
-          width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AppIcon(
-                AppIcons.location01,
-                size: AppIconSize.sm,
-                color: mine ? NChatTokens.onBubbleOut : NChatTokens.accent,
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        height: 1.25,
-                        fontWeight: FontWeight.w600,
-                        color: _foreground,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.2,
-                        color: _dim,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 3),
-        SizedBox(
-          width: width,
-          child: Align(alignment: AlignmentDirectional.centerEnd, child: _meta),
-        ),
-      ],
-    );
   }
 
   Widget _pollContent(

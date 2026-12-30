@@ -19,6 +19,7 @@ import Network
   private var nchatClipboardChannel: FlutterMethodChannel?
   private var voiceNoteChannel: FlutterMethodChannel?
   private var voiceNoteActive = false
+  private var nchatLocation: NChatLocation?
   private let musicNetwork = NWPathMonitor()
   private var spatialAudio: SpatialAudioChannel?
 
@@ -31,6 +32,7 @@ import Network
       AppDelegate.continueLaunchScreen(on: controller)
       configureUpdates(on: controller)
       configureVoiceNotes(on: controller)
+      nchatLocation = NChatLocation(controller: controller)
       configureChatClipboard(on: controller)
       nchatDeviceChannel = configureNChatDevice(on: controller, monitor: musicNetwork)
       let account = FlutterMethodChannel(name: "nova/auth", binaryMessenger: controller.binaryMessenger)
