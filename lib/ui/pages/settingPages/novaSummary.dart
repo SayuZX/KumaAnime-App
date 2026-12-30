@@ -1,4 +1,10 @@
 import 'package:flutter/services.dart';
+import 'package:kumaanime/core/auth/providers/auth_provider.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
+import 'package:provider/provider.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidLogsPage.dart';
 import 'package:kumaanime/ui/pages/settingPages/logs.dart';
@@ -66,7 +72,22 @@ class NovaSummary extends StatelessWidget {
 
 abstract final class NovaLinks {
   static const repository = 'https://github.com/SayuZX/KumaAnime-App';
-  static const email = 'mailto:pixelraihan77@gmail.com';
+
+  static void openSupport(BuildContext context) {
+    final auth = context.read<AuthProvider?>();
+    final social = SocialService.instance;
+    final role = social.profile.role.trim().toLowerCase();
+    final staff =
+        auth?.isLoggedIn == true &&
+        social.uid == auth?.user?.uid &&
+        (role == 'founder' || role == 'moderator');
+    NChatRoutes.push(
+      context,
+      staff
+          ? const NChatSupportInboxPage()
+          : const AndroidSupportPage(connectOnOpen: true),
+    );
+  }
 
   static Future<void> open(BuildContext context, String link) async {
     final l = AppLocalizations.of(context);
