@@ -53,7 +53,10 @@ flutter_*.png
 *.env
 *.env.g.dart
 .env.json
+.env.development.json
+.env.staging.json
 .env.production.json
+/build/nova-music/
 assets/config/keys.json
 lib/assets/.kuma/*.kuma
 

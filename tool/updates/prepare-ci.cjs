@@ -14,6 +14,8 @@ async function overlay(source, target) {
   for (const entry of await readdir(source, {withFileTypes: true})) {
     check(!/^(\.git|\.github|\.env.*|key\.properties|local\.properties|.*\.(pem|jks|keystore|p12))$/i.test(entry.name), 'Unexpected baseline file');
     const from = join(source, entry.name), to = join(target, entry.name);
+    // The private baseline may predate the move to the official iframe.
+    if (/^Music(?:PlaybackService|Normalizer|Crossfade)\.kt$|^YouTubeMediaControls\.kt$|^android_music_audio\.dart$/.test(entry.name)) continue;
     if (entry.isDirectory()) {
       await mkdir(to, {recursive: true});
       check((await lstat(to)).isDirectory(), 'Unsafe baseline destination');

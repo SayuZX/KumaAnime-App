@@ -61,7 +61,6 @@ Future<void> main(List<String> args) async {
       const clientFields = {
         'TENOR_API_KEY',
         'GIPHY_API_KEY',
-        'YOUTUBE_API_KEY',
         'CLOUDINARY_CLOUD_NAME',
         'CLOUDINARY_UPLOAD_PRESET',
         'UPLOADCARE_PUBLIC_KEY',

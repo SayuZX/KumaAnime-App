@@ -14,7 +14,6 @@ fi
 mkdir -p build/nova-packed
 output=$(mktemp -d "$ROOT/build/nova-packed/$identifier.XXXXXXXX")
 options=(--obfuscate --tree-shake-icons)
-if [[ -f .env.json ]]; then options+=(--dart-define-from-file=.env.json); fi
 for platform in android-arm64 android-arm; do
   select_build release "$platform"
   symbols="$output/symbols/$ABI"

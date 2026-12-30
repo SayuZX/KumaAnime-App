@@ -42,7 +42,7 @@ def dartOptions = (project.findProperty('dart-defines') ?: '').tokenize(',').col
     def option = new String(it.decodeBase64(), 'UTF-8').split('=', 2)
     [(option[0]): option.length == 2 ? option[1] : '']
 }
-['NOVA_DISPLAY_VERSION', 'NOVA_RELEASE_CHANNEL', 'NOVA_DISTRIBUTION'].each { key ->
+['NOVA_DISPLAY_VERSION', 'NOVA_RELEASE_CHANNEL', 'NOVA_DISTRIBUTION', 'YOUTUBE_API_KEY'].each { key ->
     def value = providers.environmentVariable(key).orNull
     if (value && dartOptions[key] && value != dartOptions[key]) {
         throw new GradleException("Conflicting environment and Dart values for ${key}")
@@ -213,8 +213,6 @@ flutter {
 }
 
 dependencies {
-    implementation 'androidx.media3:media3-exoplayer:1.8.0'
-    implementation 'androidx.media3:media3-session:1.8.0'
     implementation platform('com.google.firebase:firebase-bom:34.15.0')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'com.google.firebase:firebase-firestore'
@@ -348,6 +346,44 @@ tasks.register("kumaObfuscateAssets") {
         if (proc.exitValue() != 0) {
             throw new GradleException("kumaObfuscateAssets failed with exit ${proc.exitValue()}: $out")
         }
+    }
+}
+
+// Flutter registers its own dartDefines assignment inside onVariants. Attach
+// after that action or the plugin overwrites injected keys on clean builds.
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def compileName = "compileFlutterBuild${variant.name.capitalize()}".toString()
+    if (!tasks.names.contains(compileName)) return
+    tasks.named(compileName).configure { task ->
+        def mode = task.buildMode
+        def root = rootProject.rootDir.parentFile
+        def output = Files.createTempDirectory('nova-music-').toFile()
+        def config = new File(output, 'mobile.json')
+        def options = new LinkedHashMap(dartOptions)
+        try {
+            def builder = new ProcessBuilder('node', 'tool/updates/music.cjs', 'prepare', 'android', mode, config.absolutePath)
+                    .directory(root).redirectErrorStream(true)
+            ['NOVA_RELEASE_CHANNEL', 'YOUTUBE_API_KEY'].each { key ->
+                if (options[key]) builder.environment().put(key, options[key])
+            }
+            def proc = builder.start()
+            def message = proc.inputStream.text.trim()
+            if (proc.waitFor() != 0) throw new GradleException("Nova Music: ${message}")
+            def music = new JsonSlurper().parse(config)
+            if (options.NOVA_MUSIC_ENV && options.NOVA_MUSIC_ENV != music.NOVA_MUSIC_ENV) {
+                throw new GradleException('Nova Music environment does not match build mode and release channel')
+            }
+            if (options.YOUTUBE_API_KEY && options.YOUTUBE_API_KEY != music.YOUTUBE_API_KEY) {
+                throw new GradleException('Conflicting YouTube client configuration')
+            }
+            options.putAll(music)
+        } finally {
+            Files.deleteIfExists(config.toPath())
+            Files.deleteIfExists(output.toPath())
+        }
+        task.dartDefines = options.collect { key, value ->
+            "${key}=${value}".getBytes('UTF-8').encodeBase64().toString()
+        }.join(',')
     }
 }
 
