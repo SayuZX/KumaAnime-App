@@ -70,9 +70,9 @@ switch_link "$target" current
 for file in "${files[@]:1}"; do install -m644 "deploy/${file##*/}" "$file"; done
 nginx -t
 systemctl daemon-reload
+systemctl reload nginx
 systemctl start "$service.service"
 test -s /var/lib/nova-site/releases.json
-systemctl reload nginx
 systemctl enable --now "$service.timer"
 for path in / /id/ /releases.json /img/share.jpg; do
     curl --resolve "$host:443:127.0.0.1" --max-time 12 --silent --show-error --fail --head "https://$host$path" >/dev/null

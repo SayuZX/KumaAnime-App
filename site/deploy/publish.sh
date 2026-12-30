@@ -14,9 +14,10 @@ tag=$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 4)
 target=$base/releases/$tag
 stage=$(mktemp -d)
 trap 'rm -r "$stage"' EXIT
-mkdir -p "$stage"/{server,site,dist}
-cp server/updates-manifest.cjs "$stage/server/"
+mkdir -p "$stage"/{site/public/assets,dist}
+cp site/package.json "$stage/site/"
+cp site/public/assets/update-files.js "$stage/site/public/assets/"
 cp -R site/releases "$stage/site/"
 cp -R site/deploy "$stage/"
 cp -R site/dist/{assets,img,licenses,id,privacy,terms,support,index.html,404.html,site.webmanifest,sitemap.xml,robots.txt,source.zip} "$stage/dist/"
-COPYFILE_DISABLE=1 tar -C "$stage" --exclude=.DS_Store -czf - dist server site deploy | remote "set -eu; sudo -n mkdir -p $base/releases; sudo -n mkdir -m755 $target; sudo -n tar --no-same-owner -xzf - -C $target; sudo -n bash $target/deploy/activate.sh releases/$tag"
+COPYFILE_DISABLE=1 tar -C "$stage" --exclude=.DS_Store -czf - dist site deploy | remote "set -eu; sudo -n mkdir -p $base/releases; sudo -n mkdir -m755 $target; sudo -n tar --no-same-owner -xzf - -C $target; sudo -n bash $target/deploy/activate.sh releases/$tag"

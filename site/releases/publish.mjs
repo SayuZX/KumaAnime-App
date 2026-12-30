@@ -1,9 +1,6 @@
-import {createHash} from 'node:crypto';
-import {createWriteStream} from 'node:fs';
 import {copyFile, mkdir, mkdtemp, readdir, rename, rm, stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {pipeline} from 'node:stream/promises';
-import {syncReleases} from './sync.mjs';
+import {syncReleases, verifyDownload} from './sync.mjs';
 
 // The site user has no access to Nova's update tree. Mirror only verified public
 // installers. Digest paths let in-flight downloads survive an atomic feed switch.
@@ -22,19 +19,7 @@ async function install({sha256, url, size}) {
   const prior = await stat(out).catch(missing);
   if (prior?.size === size) return;
   const file = join(temp, filename);
-  const response = await fetch(url, {redirect:'error', headers:{'Accept-Encoding':'identity'}, signal:AbortSignal.timeout(180_000)});
-  if (response.status !== 200 || Number(response.headers.get('content-length')) !== size) throw new Error('Unexpected APK size');
-  const hash = createHash('sha256');
-  let count = 0;
-  await pipeline(response.body, async function* (source) {
-    for await (const bytes of source) {
-      count += bytes.length;
-      if (count > size) throw new Error('Oversized APK');
-      hash.update(bytes);
-      yield bytes;
-    }
-  }, createWriteStream(file, {flags:'wx',mode:0o644}));
-  if (count !== size || hash.digest('hex') !== sha256) throw new Error('Downloaded APK does not match the signed manifest');
+  await verifyDownload(fetch, {url, sha256, size}, file);
   await rename(file, out);
 }
 

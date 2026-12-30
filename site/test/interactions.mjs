@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import {mkdir, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {resolve, join} from 'node:path';
 import {chromium} from 'playwright';
+import {apk, fixture, floor, version} from './signed-release.mjs';
 
 const output = resolve(process.env.CAPTURES || '.visual','motion');
 const base = process.env.SITE_URL || 'http://127.0.0.1:4180/';
@@ -213,8 +216,80 @@ async function recovery() {
   console.log('Recovery: no JavaScript, reduced motion, missing splash and failed feed retry passed');
 }
 
+async function patches() {
+  const {android, publish, cleanup, files} = await fixture();
+  // Chromium hands <a download> requests to its download service, outside
+  // page.route. Exercise the browser's actual same-origin download path.
+  const server = createServer(async (req, res) => {
+    const bytes = files.get('https://nova.axiomcreative.xyz' + req.url);
+    if (bytes) {
+      res.writeHead(200, {'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length});
+      return res.end(bytes);
+    }
+    const response = await fetch(new URL(req.url, base));
+    res.writeHead(response.status, {'Content-Type': response.headers.get('content-type') || 'application/octet-stream'});
+    res.end(Buffer.from(await response.arrayBuffer()));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const preview = 'http://127.0.0.1:' + server.address().port + '/';
+  try {
+    const core = android({architecture: 'arm64-v8a'});
+    const feed = await publish([core, apk('universal', 'b')]);
+    const edge = core.delta.patches[0];
+    const patchPath = new URL(edge.url).pathname;
+    for (const mobile of [false, true]) {
+      const page = await browser.newPage({viewport: mobile ? {width: 320, height: 640} : {width: 1366, height: 768},
+        isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce'});
+      page.setDefaultTimeout(6000);
+      page.on('pageerror', e => errors.push(e.message));
+      await page.route('**/releases.json', route => route.fulfill({json: feed}));
+      await page.goto(new URL(mobile ? 'id/' : '', preview).href);
+      await page.locator('#patch-jump').click();
+      const abi = page.locator('#patch-abi');
+      const installed = page.locator('#patch-version');
+      const patch = page.locator('#patch-options [download$=".patch"]');
+      await abi.selectOption(core.architecture);
+      assert.equal(await patch.count(), 0);
+      await installed.selectOption(floor);
+      assert.equal(await patch.getAttribute('href'), patchPath);
+      assert.equal(await page.locator('#patch-options [download$=".apk"]').getAttribute('href'), `/apk/${core.files[0].sha256}.apk`);
+      assert.deepEqual(await page.locator('#checksums code').allTextContents(), [edge.sha256, edge.sourceSha256, edge.targetSha256]);
+      assert.match(await page.locator('#patch-status').innerText(), mobile ? /Hemat 4,8 kB/ : /Save 4\.8 kB/);
+      const [download] = await Promise.all([page.waitForEvent('download'), patch.click()]);
+      assert.equal(download.suggestedFilename(), edge.path);
+      assert.equal(await download.failure(), null);
+      assert.deepEqual(await readFile(await download.path()), files.get(edge.url));
+      await page.locator('#patch-guide summary').click();
+      assert.match(await page.locator('#patch-guide ol').innerText(), mobile ? /Pasang patch lokal/ : /Install local patch/);
+      await page.locator('#apk-archive summary').click();
+      assert.equal(await page.locator('#previous-apks a').getAttribute('href'), new URL(core.delta.releases[0].parts[0].url).pathname);
+      const picker = page.locator('#incremental');
+      assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth));
+      await picker.screenshot({path: join(output, mobile ? 'patch-id.png' : 'patch-en.png')});
+      await installed.selectOption('other');
+      assert.equal(await patch.count(), 0);
+      assert.match(await page.locator('#patch-status').innerText(), mobile ? /Patch langsung belum tersedia/ : /No direct patch/);
+      await installed.selectOption(version);
+      assert.equal(await patch.count(), 0);
+      await installed.selectOption(floor);
+      await abi.selectOption('universal');
+      assert.equal(await patch.count(), 0);
+      assert.equal(await installed.inputValue(), '');
+      assert.match(await page.locator('#patch-status').innerText(), mobile ? /Patch langsung belum tersedia/ : /No direct patch/);
+      assert.ok(await page.locator('#apk-archive').isHidden());
+      assert.equal(await page.locator('#patch-options a').getAttribute('href'), `/apk/${'b'.repeat(64)}.apk`);
+      await page.close();
+    }
+  } finally {
+    server.close();
+    await cleanup();
+  }
+  console.log('Downloads: signed feed, patch selection and download, archive, language and ABI reset passed');
+}
+
 try {
-  const checks = {reference:()=>motion(true),nova:()=>motion(false),phone,recovery};
+  const checks = {reference:()=>motion(true),nova:()=>motion(false),phone,recovery,patches};
   for (const key of process.env.CHECKS?.split(',') ?? Object.keys(checks)) await checks[key]();
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }

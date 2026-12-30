@@ -15,7 +15,7 @@ const icons = await readFile(join(site, 'components/icons.svg'), 'utf8');
 const addresses = [];
 const assets = new Map();
 for (const name of ['tokens.css', 'site.css', 'splash.css', 'hero.css', 'device.css', 'showcase.css', 'features.css', 'releases.css', 'responsive.css',
-  'motion.js', 'glass.js', 'releases.js', 'player.js', 'player3d.js', 'features.js', 'splash.js', 'screens.js']) {
+  'motion.js', 'glass.js', 'update-files.js', 'player3d.js', 'features.js', 'splash.js', 'screens.js']) {
   const bytes = await readFile(join(site,'public/assets',name));
   const version = createHash('sha256').update(bytes).digest('hex').slice(0,12);
   assets.set(name, `/assets/${name}?v=${version}`);
@@ -53,10 +53,12 @@ function documentFor(lang, page, info) {
 }
 
 await cp(join(site,'public'), dist, {recursive:true});
-const player = await readFile(join(site, 'public/assets/player.js'), 'utf8');
-const versionedPlayer = player.replace("'./screens.js'", `'${assets.get('screens.js')}'`);
-assets.set('player.js', `/assets/player.js?v=${createHash('sha256').update(versionedPlayer).digest('hex').slice(0,12)}`);
-await writeFile(join(dist, 'assets/player.js'),versionedPlayer);
+for (const [name, dependency] of [['player.js', 'screens.js'], ['releases.js', 'update-files.js']]) {
+  const source = await readFile(join(site, 'public/assets', name), 'utf8');
+  const versioned = source.replace(`'./${dependency}'`, `'${assets.get(dependency)}'`);
+  assets.set(name, `/assets/${name}?v=${createHash('sha256').update(versioned).digest('hex').slice(0,12)}`);
+  await writeFile(join(dist, 'assets', name), versioned);
+}
 for (const lang of ['en', 'id']) {
   const error = lang === 'en' ? ['Page not found', 'The address may have changed.'] : ['Halaman tidak ditemukan', 'Alamat ini mungkin sudah berubah.'];
   for (const [page, info] of Object.entries({'': null, ...pages(lang), '404.html': {title:error[0], description:error[1], sections:[['404', `<a class="btn btn-primary" href="${home(lang)}">${lang === 'id' ? 'Kembali ke Nova' : 'Back to Nova'}</a>`]]}})) {
@@ -75,7 +77,7 @@ ${addresses.map(url => `  <url><loc>${url}</loc></url>`).join('\n')}
 
 // Use an allowlist; never archive the Flutter checkout or local credentials.
 const source = join(dist, `source-${process.pid}.zip`);
-execFileSync('zip', ['-qXr', source, 'site/package.json', 'site/package-lock.json', 'site/build.mjs', 'site/serve.mjs',
-  'site/components', 'site/public', 'site/releases', 'site/test', 'server/updates-manifest.cjs', '-x', '*/.DS_Store'], {cwd: join(site, '..')});
+execFileSync('zip', ['-qXr', source, 'package.json', 'package-lock.json', 'build.mjs', 'serve.mjs',
+  'components', 'public', 'releases', 'test', '-x', '*/.DS_Store'], {cwd: site});
 await rename(source, join(dist, 'source.zip'));
 console.log(`Built ${addresses.length} localized pages, error pages and corresponding source in ${dist}`);

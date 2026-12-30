@@ -1,10 +1,13 @@
+import {compatiblePatch, stableProxy, trustedFile} from './update-files.js';
+
 const byId = id => document.getElementById(id);
 const indonesian = document.documentElement.lang.startsWith('id');
 const t = (en, id) => indonesian ? id : en;
 const locale = t('en-GB', 'id-ID');
 const dates = new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeZone: 'UTC'});
 const sizes = new Intl.NumberFormat(locale, {minimumFractionDigits: 1, maximumFractionDigits: 1});
-const mb = bytes => `${sizes.format(bytes / 1_000_000)} MB`;
+const mb = bytes => bytes >= 1_000_000 ? `${sizes.format(bytes / 1_000_000)} MB`
+  : bytes >= 1000 ? `${sizes.format(bytes / 1000)} kB` : `${bytes} B`;
 const github = 'https://github.com/SayuZX/KumaAnime-App/releases';
 const architectures = new Map([
   ['universal', 'Universal'], ['arm64-v8a', 'ARM64'], ['armeabi-v7a', 'ARMv7'], ['x86_64', 'x86_64'],
@@ -26,8 +29,7 @@ function link(url, text, className) {
 }
 
 function validApk(file) {
-  return architectures.has(file?.architecture) && typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256) &&
-    file.url === `https://ai.axiomcreative.xyz/nova-api/updates/files/stable/${file.sha256}` &&
+  return architectures.has(file?.architecture) && trustedFile(file) &&
     /^[1-9]\d{0,9}$/.test(file.buildNumber) && validSize(file.size);
 }
 
@@ -45,6 +47,78 @@ function platform(title, description, button) {
   return row;
 }
 
+function checksum(digest, label = '') {
+  const line = element('p', 'note', `${label} SHA-256`.trim());
+  line.append(element('code', '', digest));
+  return line;
+}
+
+function updateFinder(apks, version) {
+  const abi = byId('patch-abi');
+  const installed = byId('patch-version');
+  const status = byId('patch-status');
+  const buttons = byId('patch-options');
+  const hashes = byId('checksums');
+  const archive = byId('previous-apks');
+  const full = t('Full APK', 'APK lengkap');
+  const download = t('Download', 'Unduh');
+  const current = t('You already have the latest version.', 'Kamu sudah memakai versi terbaru.');
+  const missing = t('No direct patch is available. Use the full APK or check Update Center.',
+    'Patch langsung belum tersedia. Gunakan APK lengkap atau periksa Pusat Pembaruan.');
+  const selectVersion = t('Choose your version', 'Pilih versimu');
+  byId('incremental').hidden = false;
+  byId('patch-jump').hidden = false;
+  for (const apk of apks) abi.add(new Option(apk.architecture === 'universal' ? 'Universal' : apk.architecture, apk.architecture));
+
+  function chooseArchitecture() {
+    const apk = apks[abi.selectedIndex];
+    const previous = Array.isArray(apk.previous) ? apk.previous.filter(item => novaVersion(item?.version) &&
+      /^[1-9]\d{0,9}$/.test(item.buildNumber) && +item.buildNumber < +apk.buildNumber && validSize(item.size) &&
+      typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256)) : [];
+    installed.replaceChildren(new Option(selectVersion, ''), new Option(`v${version}`, version));
+    archive.replaceChildren();
+    for (const item of previous) {
+      installed.add(new Option(`v${item.version} · ${item.buildNumber}`, item.version));
+      if (!trustedFile(item)) continue;
+      const name = architectures.get(apk.architecture);
+      const button = link(stableProxy + item.sha256, `${download} ${name}`, 'btn btn-sm');
+      button.download = `Nova-${item.version}-${apk.architecture}.apk`;
+      const row = platform(`v${item.version}`, `${name} · Build ${item.buildNumber} · ${mb(item.size)}`, button);
+      row.append(checksum(item.sha256));
+      archive.append(row);
+    }
+    byId('apk-archive').hidden = !archive.childElementCount;
+    installed.add(new Option(t('Not listed', 'Tidak terdaftar'), 'other'));
+    function chooseVersion() {
+      const source = previous.find(item => item.version === installed.value);
+      const patch = source?.patch;
+      buttons.replaceChildren();
+      hashes.replaceChildren();
+      const action = element('a', 'btn', `${full} · ${mb(apk.size)}`);
+      apkLink(action, version, apk);
+      const target = `Nova ${version} · ${apk.architecture} · Build ${apk.buildNumber}`;
+      if (compatiblePatch(patch, source, apk)) {
+        const savings = mb(apk.size - patch.size);
+        status.textContent = `v${source.version} → ${target}. ${t(`Save ${savings}. Requires Nova patch verifier v${patch.minUpdaterVersion} or later.`,
+          `Hemat ${savings}. Memerlukan pemeriksa patch Nova v${patch.minUpdaterVersion} atau lebih baru.`)}`;
+        const button = link(stableProxy + patch.sha256 + '.patch', `${download} .patch · ${mb(patch.size)}`, 'btn btn-primary');
+        button.download = patch.path;
+        buttons.append(button);
+        hashes.append(checksum(patch.sha256, '.patch'), checksum(source.sha256, t('Installed APK', 'APK terpasang')));
+      } else {
+        const message = installed.value === version ? current : installed.value || !previous.some(item => item.patch) ? missing : '';
+        status.textContent = `${target}. ${message}`;
+      }
+      buttons.append(action);
+      hashes.append(checksum(apk.sha256, full));
+    }
+    installed.onchange = chooseVersion;
+    chooseVersion();
+  }
+  abi.onchange = chooseArchitecture;
+  chooseArchitecture();
+}
+
 function platforms(release, apks) {
   const {version, windows, ios} = release;
   const rows = byId('everywhere');
@@ -54,9 +128,7 @@ function platforms(release, apks) {
     apkLink(button, version, file);
     const arch = file.architecture === 'universal' ? t('All supported processors', 'Semua prosesor yang didukung') : file.architecture;
     const row = platform(`${name} APK`, `${arch} · Build ${file.buildNumber} · ${mb(file.size)}`, button);
-    const checksum = element('p', 'note', 'SHA-256');
-    checksum.append(element('code', '', file.sha256));
-    row.append(checksum);
+    row.append(checksum(file.sha256));
     rows.append(row);
   }
   if (windows && windows.url === `${github}/download/v${version}/Nova-${version}-Installer.exe` && validSize(windows.size)) {
@@ -147,6 +219,7 @@ function showLatest(release) {
     byId('release-retry').hidden = false;
     return;
   }
+  updateFinder(apks, version);
   const channel = t('Stable', 'Stabil');
   const primary = universal ?? (apks.length === 1 ? apks[0] : null);
   const info = primary ? `Build ${primary.buildNumber} · ${mb(primary.size)} · ${architectures.get(primary.architecture)} APK`
@@ -168,7 +241,7 @@ function showLatest(release) {
     size.hidden = false;
     const abi = architectures.get(primary.architecture);
     byId('hero-abi').textContent = ` · ${abi}`;
-    byId('android-apk-label').textContent = `${t('Download', 'Unduh')} ${abi} APK`;
+    byId('android-apk-label').textContent = t(`Full APK · ${abi}`, `APK lengkap · ${abi}`);
   } else {
     byId('android-apk-label').textContent = t('Choose an APK', 'Pilih APK');
   }

@@ -31,7 +31,7 @@ function follow(event) {
   if (event.type === 'pointerup') pressed = false;
   x = event.clientX; y = event.clientY;
   rx ??= x; ry ??= y;
-  target = pressed ? .8 : event.target.closest('a, button, summary, input, video') ? 1.7 : 1;
+  target = pressed ? .8 : event.target.closest('a, button, summary, input, select, video') ? 1.7 : 1;
   root.classList.add('fx-cursor');
   dot.style.transform = `translate3d(${x}px,${y}px,0)`;
   if (!frame) frame = requestAnimationFrame(animate);

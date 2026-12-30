@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {extname, join} from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {stableProxy, trustedFile} from './public/assets/update-files.js';
 
 const root = join(import.meta.dirname, 'dist');
 const mime = {'.html':'text/html; charset=utf-8', '.css':'text/css', '.js':'text/javascript', '.webp':'image/webp', '.png':'image/png', '.svg':'image/svg+xml', '.woff2':'font/woff2', '.mp4':'video/mp4', '.json':'application/json', '.webmanifest':'application/manifest+json', '.jpg':'image/jpeg', '.xml':'application/xml', '.zip':'application/zip'};
@@ -12,15 +13,19 @@ async function serve(request, res) {
   const path = new URL(request.url, 'http://localhost').pathname;
   if (!['GET', 'HEAD'].includes(request.method)) return res.writeHead(405).end();
   const apk = /^\/apk\/([a-f0-9]{64})\.apk$/.exec(path);
-  if (apk) {
+  const proxy = path.startsWith(stableProxy) && /^([a-f0-9]{64})(\.patch)?$/.exec(path.slice(stableProxy.length));
+  if (apk || proxy) {
     const {latest} = JSON.parse(await readFile(join(root,'releases.json'), 'utf8'));
-    const file = latest?.apks.find(entry => entry.sha256 === apk[1]);
-    const url = `https://ai.axiomcreative.xyz/nova-api/updates/files/stable/${apk[1]}`;
-    if (file?.url !== url) return res.writeHead(404).end();
+    const current = latest?.apks ?? [];
+    const suffix = proxy?.[2] ?? '';
+    const files = apk ? current : current.flatMap(file => file.previous ?? []).map(prior => suffix ? prior.patch : prior);
+    const file = files.find(entry => entry?.sha256 === (apk || proxy)[1]);
+    if (!trustedFile(file, suffix)) return res.writeHead(404).end();
+    const {url} = file;
     const headers = request.headers.range ? {Range: request.headers.range} : {};
     const response = await fetch(url, {method:request.method, headers, redirect:'error', signal:AbortSignal.timeout(120000)});
     for (const key of ['content-length','content-range','accept-ranges','etag']) if (response.headers.has(key)) res.setHeader(key, response.headers.get(key));
-    res.writeHead(response.status, {'Content-Type':'application/vnd.android.package-archive','Content-Disposition':'attachment'});
+    res.writeHead(response.status, {'Content-Type':suffix ? 'application/octet-stream' : 'application/vnd.android.package-archive','Content-Disposition':'attachment'});
     if (!response.body) return res.end();
     return pipeline(Readable.fromWeb(response.body),res);
   }

@@ -1,24 +1,13 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync, sign} from 'node:crypto';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {generateKeyPairSync} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
-import {syncReleases} from '../releases/sync.mjs';
+import {verifyDownload} from '../releases/sync.mjs';
+import {apk, fixture, floor, generation, releaseDate, version} from './signed-release.mjs';
+import {legacyOrigin as origin, updateOrigin} from '../public/assets/update-files.js';
 
-const origin = 'https://ai.axiomcreative.xyz/nova-api';
 const repo = 'https://github.com/SayuZX/KumaAnime-App/releases';
-const version = '5.0.261229.02';
-const floor = '5.0.261229.01';
-const releaseDate = '2026-12-29T16:00:00Z';
-const generation = Date.parse('2026-12-30T00:00:00Z');
-
-function apk(architecture = 'universal', hash = 'a', host = origin) {
-  const sha256 = hash.repeat(64);
-  return {id: 'core', distribution: 'apk', platform: 'android', architecture, buildNumber: '1200',
-    minimumSupportedVersion: floor, version, minAppVersion: floor, releaseDate, notes: 'Nova changes',
-    required: false, dependencies: {}, files: [{path: 'nova.apk', sha256, size: 12345, url: `${host}/updates/files/stable/${sha256}`}]};
-}
 
 function github(tag, body = '') {
   return {tag_name: tag, html_url: `${repo}/tag/${tag}`, draft: false, prerelease: false,
@@ -29,27 +18,87 @@ function range(bytes, size) {
   return new Response(Buffer.from(bytes), {status: 206, headers: {'content-range': `bytes 0-3/${size}`}});
 }
 
-async function fixture(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'nova-site-release-'));
-  t.after(() => rm(dir, {recursive: true, force: true}));
-  const file = join(dir, 'releases.json');
-  const {privateKey, publicKey: key} = generateKeyPairSync('ed25519');
-  const requests = [];
-  async function publish(modules, {epoch = generation, releases = [], signer = privateKey, artifact} = {}) {
-    const payload = Buffer.from(JSON.stringify({schema: 1, channel: 'stable', generation: epoch,
-      publishedAt: new Date(epoch).toISOString(), modules}));
-    const signature = sign(null, payload, signer).toString('base64');
-    async function request(url) {
-      requests.push(url);
-      if (url === `${origin}/updates/manifest?channel=stable`) return Response.json({signature, payload: payload.toString('base64')});
-      if (url.startsWith('https://api.github.com/repos/SayuZX/KumaAnime-App/releases?')) return Response.json(releases);
-      if (artifact) return artifact(url);
-      return range([0x50, 0x4b, 3, 4], 12345);
-    }
-    return syncReleases(file, {request, key});
-  }
-  return {publish, requests, saved: async () => JSON.parse(await readFile(file, 'utf8'))};
-}
+test('legacy stable manifests still work when the site proxy is not yet deployed', async t => {
+  const {publish, requests} = await fixture(t);
+  const feed = await publish([apk()], {legacy: true});
+  assert.deepEqual(requests.slice(0, 2), [updateOrigin, origin].map(host => `${host}/updates/manifest?channel=stable`));
+  assert.equal(feed.latest.apks[0].url, apk().files[0].url);
+});
+
+test('signed history and direct patch are probed, hashed, then only re-probed for immutable digests', async t => {
+  const {android, publish, requests, saved} = await fixture(t);
+  const core = android();
+  const edge = core.delta.patches[0];
+  const feed = await publish([core]);
+  const [previous] = feed.latest.apks[0].previous;
+  assert.equal(previous.version, floor);
+  assert.equal(previous.url, core.delta.releases[0].parts[0].url);
+  assert.equal(previous.patch.url, edge.url);
+  assert.equal(previous.patch.targetSha256, core.files[0].sha256);
+  assert.equal(previous.patch.size, edge.size);
+  assert.equal(requests.filter(url => url === edge.url).length, 2);
+  await publish([core]);
+  assert.equal(requests.filter(url => url === edge.url).length, 3);
+  const prior = await saved();
+  edge.signature = Buffer.alloc(64).toString('base64');
+  await assert.rejects(publish([core], {epoch: generation + 1}), /signature/i);
+  assert.deepEqual(await saved(), prior);
+});
+
+test('corruption after the range probe cannot publish a patch, and leaves both APK choices available', async t => {
+  const {android, publish, files} = await fixture(t);
+  const core = android();
+  const edge = core.delta.patches[0];
+  files.get(edge.url)[edge.size - 1] ^= 1;
+  const feed = await publish([core]);
+  assert.equal(feed.latest.apks[0].url, core.files[0].url);
+  assert.equal(feed.latest.apks[0].previous[0].url, core.delta.releases[0].parts[0].url);
+  assert.equal(feed.latest.apks[0].previous[0].patch, undefined);
+});
+
+test('future updater requirements fall back to the full APK without fetching the patch', async t => {
+  const {android, publish, requests} = await fixture(t);
+  const core = android();
+  const [edge] = core.delta.patches;
+  edge.minUpdaterVersion = 2;
+  const feed = await publish([core]);
+  assert.equal(feed.latest.apks[0].previous[0].patch, undefined);
+  assert.equal(requests.includes(edge.url), false);
+});
+
+test('the full installer is written intact and a wrong digest cannot be promoted', async t => {
+  const {android, files, dir} = await fixture(t);
+  const [full] = android().files;
+  const bytes = files.get(full.url);
+  const request = async () => new Response(bytes, {headers: {'content-length': bytes.length}});
+  const path = join(dir, 'nova.apk');
+  await verifyDownload(request, full, path);
+  assert.deepEqual(await readFile(path), bytes);
+  bytes[bytes.length - 1] ^= 1;
+  await assert.rejects(verifyDownload(request, full, path + '.candidate'), /signed manifest/);
+  assert.notDeepEqual(await readFile(path), bytes);
+});
+
+test('intermediate patch targets are not offered as direct updates or fetched for publication', async t => {
+  const {android, publish, requests} = await fixture(t);
+  const core = android();
+  const intermediate = core.delta.patches[0];
+  core.version = '5.0.261229.03';
+  core.buildNumber = '1210';
+  core.files = apk('universal', 'c').files;
+  core.delta.releases.push({version: core.version, versionCode: +core.buildNumber, parts: [{...core.files[0], name: 'base'}]});
+  const feed = await publish([core]);
+  assert.deepEqual(feed.latest.apks[0].previous.map(entry => [entry.version, Boolean(entry.patch)]), [[version, false], [floor, false]]);
+  assert.equal(requests.includes(intermediate.url), false);
+});
+
+test('a complete split update is never offered as individual APK or patch downloads', async t => {
+  const {android, publish, requests} = await fixture(t);
+  const core = android({split: true});
+  const feed = await publish([core]);
+  assert.deepEqual(feed.latest.apks[0].previous, []);
+  assert.deepEqual(requests.filter(url => url.includes('/updates/files/')), [core.files[0].url]);
+});
 
 test('World-only publication does not promote resource packs, beta tags or legacy installers as Nova', async t => {
   const {publish, requests} = await fixture(t);

@@ -33,6 +33,31 @@
   .elsewhere .btn-row { justify-content: flex-start; margin-top: 8px; }
 }
 
+.patch-picker { scroll-margin-top: 100px; }
+.patch-picker > h3 { font-size: var(--step-2); margin-bottom: 8px; }
+.patch-picker p, .patch-picker ol { max-width: 78ch; color: var(--ink-2); }
+.patch-picker ol { padding-left: 1.25em; }
+.patch-picker ol li { padding: 4px 0; }
+.patch-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; max-width: 740px; margin: 24px 0; }
+.patch-inputs label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
+.patch-inputs select {
+  width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; font: inherit; font-weight: 400;
+  cursor: pointer; background: var(--bg-3); color: var(--ink); border: 1px solid var(--ink-3); border-radius: 10px;
+}
+.patch-picker :is(select, summary, .btn) { scroll-margin-top: 100px; }
+.patch-picker .btn { max-width: 100%; }
+.patch-picker details { border-top: 1px solid var(--line-2); }
+.patch-picker summary { display: list-item; padding: 14px 0; font-weight: 600; cursor: pointer; }
+.patch-picker summary:active, .patch-inputs select:focus-visible { color: var(--coral-text); }
+@media (hover: hover) and (pointer: fine) {
+  .patch-picker summary:hover { color: var(--coral-text); }
+  .patch-inputs select:hover { border-color: var(--coral-text); }
+}
+#patch-status { margin: 16px 0; }
+#patch-options { margin-bottom: 20px; }
+#checksums code { display: block; color: var(--ink); font-size: var(--step--1); user-select: all; }
+#checksums p { font-size: var(--step--1); }
+
 /* ---------- Latest release + support ---------- */
 .duo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 18px; }
 .duo > * { min-width: 0; padding: clamp(26px, 4vw, 46px); }

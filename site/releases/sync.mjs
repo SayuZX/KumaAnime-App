@@ -1,15 +1,16 @@
+import {createHash} from 'node:crypto';
+import {createWriteStream} from 'node:fs';
+import {pipeline} from 'node:stream/promises';
 import {readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import manifest from '../../server/updates-manifest.cjs';
+import {abis, check, compare, maxEnvelope, releaseKey, stableManifest} from './manifest.mjs';
+import {compatiblePatch, legacyOrigin, stablePath, trustedFile, updateOrigin} from '../public/assets/update-files.js';
 
-const {check, compare, maxEnvelope, publicKey, verifyManifest} = manifest;
-const origin = 'https://ai.axiomcreative.xyz/nova-api';
+const apkMagic = Buffer.from([0x50, 0x4b, 3, 4]);
+const patchMagic = Buffer.from('HDIFFSF20');
 const repo = 'SayuZX/KumaAnime-App';
 const github = `https://github.com/${repo}/releases`;
 const api = `https://api.github.com/repos/${repo}/releases`;
-// Same Ed25519 pin as lib/core/update/verification/update_verifier.dart.
-const pin = publicKey('VEAQyQbAki7Ok9N/qnyyoEXQQ/1r1lvLDU53V8pflKE=');
-const abis = ['universal', 'arm64-v8a', 'armeabi-v7a', 'x86_64'];
 const historyLimit = 20;
 
 async function bytes(response, limit) {
@@ -31,8 +32,9 @@ function get(request, url, headers) {
 
 // Check only the magic bytes and total length. A 200 HTML error page, expired
 // redirect or partial upload must never turn into an installer link.
-async function probe(request, file, magic) {
-  const headers = {Range: 'bytes=0-3', 'Accept-Encoding': 'identity'};
+async function probe(request, file, magic, requireIdentity = false) {
+  const length = Math.max(4, magic.length);
+  const headers = {Range: `bytes=0-${length - 1}`, 'Accept-Encoding': 'identity'};
   let response = await get(request, file.url, headers);
   if (file.url.startsWith(`${github}/download/`) && response.status === 302) {
     await response.body?.cancel();
@@ -42,12 +44,12 @@ async function probe(request, file, magic) {
     response = await get(request, target.href, headers);
   }
   try {
-    check(response.status === 206 && response.headers.get('content-range') === `bytes 0-3/${file.size}`,
+    check(response.status === 206 && response.headers.get('content-range') === `bytes 0-${length - 1}/${file.size}`,
       'Invalid artifact range');
     const etag = response.headers.get('etag');
-    if (file.sha256 && etag) check(etag === `"${file.sha256}"`, 'Incorrect APK identity');
-    const data = await bytes(response, 4);
-    check(data.length === 4 && data.subarray(0, magic.length).equals(magic), 'Incorrect artifact format');
+    if (file.sha256 && (etag || requireIdentity)) check(etag === `"${file.sha256}"`, 'Incorrect artifact identity');
+    const data = await bytes(response, length);
+    check(data.length === length && data.subarray(0, magic.length).equals(magic), 'Incorrect artifact format');
   } finally {
     if (!response.bodyUsed) await response.body?.cancel();
   }
@@ -131,7 +133,66 @@ function history(cache, releases, latest) {
   return [...entries.values()].sort((a, b) => Date.parse(b.releaseDate) - Date.parse(a.releaseDate)).slice(0, historyLimit);
 }
 
-async function latestRelease(request, modules, releases) {
+export async function verifyDownload(request, {url, size, sha256}, destination) {
+  const response = await request(url, {redirect: 'error', headers: {'Accept-Encoding': 'identity'}, signal: AbortSignal.timeout(180_000)});
+  if (response.status !== 200 || Number(response.headers.get('content-length')) !== size) {
+    await response.body?.cancel();
+    throw new Error('Incorrect object size');
+  }
+  const hash = createHash('sha256');
+  let total = 0;
+  async function* checked(source) {
+    for await (const chunk of source) {
+      total += chunk.length;
+      check(total <= size, 'Oversized object');
+      hash.update(chunk);
+      yield chunk;
+    }
+    check(total === size && hash.digest('hex') === sha256, 'Object does not match signed manifest');
+  }
+  if (destination) await pipeline(response.body, checked, createWriteStream(destination, {flags: 'wx', mode: 0o644}));
+  else for await (const _ of checked(response.body)) { /* Verify without storing a second copy. */ }
+}
+
+// Historical installers and patches stay in Nova's immutable object store. Verify
+// the exact proxy route used by the browser, streaming each new digest once.
+async function publicObject(request, file, known, patch = false) {
+  const suffix = patch ? '.patch' : '';
+  check(trustedFile(file, suffix), 'Untrusted update host');
+  const {sha256, size} = file;
+  const url = updateOrigin + stablePath + sha256 + suffix;
+  const object = {url, sha256, size};
+  await probe(request, object, patch ? patchMagic : apkMagic, true);
+  if (known.get(sha256) !== size) await verifyDownload(request, object);
+  return object;
+}
+
+async function androidDownload(request, core, known) {
+  const {architecture, buildNumber, files: [{sha256, size, url}], delta} = core;
+  const apk = {architecture, buildNumber, sha256, size, url};
+  check(trustedFile(apk), 'Untrusted APK host');
+  await probe(request, apk, apkMagic);
+  if (!delta) return apk;
+  const sources = delta.releases.filter(entry => entry.parts.length === 1 && compare(entry.version, core.version) < 0)
+    .sort((a, b) => b.versionCode - a.versionCode);
+  apk.previous = [];
+  for (const {version, versionCode, parts: [base]} of sources) {
+    const prior = {version, buildNumber: String(versionCode), sha256: base.sha256, size: base.size};
+    const old = await optional('Previous APK', () => publicObject(request, base, known));
+    if (old) prior.url = old.url;
+    // A local import is one file. Never offer a split member or a chain step.
+    const edge = delta.patches.find(item => item.sourceBase === base.sha256 && item.targetBase === sha256 && item.part === 'base');
+    if (compatiblePatch(edge, base, apk)) {
+      const patch = await optional('Incremental patch', () => publicObject(request, edge, known, true));
+      if (patch) prior.patch = {...patch, path: edge.path, minUpdaterVersion: edge.minUpdaterVersion,
+        sourceSha256: edge.sourceSha256, targetSha256: edge.targetSha256};
+    }
+    apk.previous.push(prior);
+  }
+  return apk;
+}
+
+async function latestRelease(request, modules, releases, cache) {
   const core = modules.filter(item => item.id === 'core' && novaVersion(item.version))
     .sort((a, b) => compare(b.version, a.version));
   const android = core.filter(item => item.distribution === 'apk');
@@ -141,11 +202,14 @@ async function latestRelease(request, modules, releases) {
   const {version, releaseDate, notes} = current;
   const candidates = android.filter(item => item.version === version)
     .sort((a, b) => abis.indexOf(a.architecture) - abis.indexOf(b.architecture));
-  const downloads = candidates.map(({architecture, buildNumber, files: [{sha256, size, url}]}) =>
-    optional(architecture, () => {
-      check(url === `${origin}/updates/files/stable/${sha256}`, 'Untrusted APK host');
-      return probe(request, {architecture, buildNumber, sha256, size, url}, Buffer.from([0x50, 0x4b, 3, 4]));
-    }));
+  const known = new Map();
+  for (const apk of cache?.latest?.apks ?? []) {
+    for (const file of apk.previous ?? []) {
+      if (file.url) known.set(file.sha256, file.size);
+      if (file.patch) known.set(file.patch.sha256, file.patch.size);
+    }
+  }
+  const downloads = candidates.map(item => optional(item.architecture, () => androidDownload(request, item, known)));
   const [apks, installer, listings] = await Promise.all([
     Promise.all(downloads),
     optional('Windows installer', () => windows(request, releases, version)),
@@ -158,7 +222,7 @@ async function latestRelease(request, modules, releases) {
     apks: apks.filter(Boolean), windows: installer, ios: listing ?? null};
 }
 
-export async function syncReleases(destination, {request = fetch, key = pin} = {}) {
+export async function syncReleases(destination, {request = fetch, key = releaseKey} = {}) {
   let cache;
   try {
     cache = JSON.parse(await readFile(destination, 'utf8'));
@@ -166,11 +230,18 @@ export async function syncReleases(destination, {request = fetch, key = pin} = {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const response = await get(request, `${origin}/updates/manifest?channel=stable`);
-  const payload = verifyManifest(await bytes(response, maxEnvelope), 'stable', key, origin);
+  const path = '/updates/manifest?channel=stable';
+  let response = await get(request, updateOrigin + path);
+  // Older deployments may not have the site proxy yet. A bad signature or a
+  // rollback is never a reason to retry verification against another endpoint.
+  if ([404, 502, 503, 504].includes(response.status)) {
+    await response.body?.cancel();
+    response = await get(request, legacyOrigin + path);
+  }
+  const payload = stableManifest(await bytes(response, maxEnvelope), key);
   check(!cache || payload.generation >= cache.generation, 'Stale signed manifest');
   const releases = await optional('GitHub Releases', () => publicReleases(request)) ?? [];
-  const latest = await latestRelease(request, payload.modules, releases);
+  const latest = await latestRelease(request, payload.modules, releases, cache);
   const result = {schema: 1, generation: payload.generation, checkedAt: new Date().toISOString(),
     latest, history: history(cache, releases, latest)};
   const temp = `${destination}.${process.pid}.tmp`;
@@ -185,7 +256,7 @@ export async function syncReleases(destination, {request = fetch, key = pin} = {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2];
-  if (!file) throw new Error('Usage: node site/releases/sync.mjs /path/to/releases.json');
+  if (!file) throw new Error('Usage: node releases/sync.mjs /path/to/releases.json');
   try {
     const feed = await syncReleases(file);
     console.log(`Stable: ${feed.latest?.version ?? 'no app release'}; ${feed.history.length} earlier releases`);
