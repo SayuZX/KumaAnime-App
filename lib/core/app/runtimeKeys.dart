@@ -73,8 +73,6 @@ class RuntimeKeys {
       _of('TENOR_API_KEY', KumaAnimeEnvironment.tenorApiKey);
   static String get giphyApiKey =>
       _of('GIPHY_API_KEY', const String.fromEnvironment('GIPHY_API_KEY'));
-  static String get youtubeApiKey =>
-      _of('YOUTUBE_API_KEY', const String.fromEnvironment('YOUTUBE_API_KEY'));
   static String get cloudinaryCloudName => _of(
     'CLOUDINARY_CLOUD_NAME',
     const String.fromEnvironment('CLOUDINARY_CLOUD_NAME'),

@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
-/// Each provider owns a separate client, including its Retry-After window.
+/// Each service owns a separate client, including its Retry-After window.
 class MusicHttpClient {
   MusicHttpClient(http.Client? client) : _client = client;
 
@@ -18,8 +18,23 @@ class MusicHttpClient {
     required Map<String, String> headers,
     required bool Function(http.Response) retryable,
     bool followRedirects = true,
+    Future<void>? abortTrigger,
+    void Function()? onAttempt,
   }) async {
+    var cancelled = false;
+    Completer<void>? active;
+    if (abortTrigger != null) {
+      unawaited(
+        abortTrigger.then((_) {
+          cancelled = true;
+          if (active?.isCompleted == false) active!.complete();
+        }),
+      );
+      // Allow an already completed cancellation to beat the first dispatch.
+      await Future<void>.value();
+    }
     for (var attempt = 0; ; attempt++) {
+      if (cancelled) throw http.RequestAbortedException();
       if (_closed) throw http.ClientException('Client closed');
       final until = _retryAfter;
       if (until != null && DateTime.now().isBefore(until)) {
@@ -28,23 +43,32 @@ class MusicHttpClient {
       var delay = Duration(
         milliseconds: (250 << attempt) + _random.nextInt(100),
       );
-      final abort = Completer<void>();
+      final abort = active = Completer<void>();
       final request =
           http.AbortableRequest('GET', uri, abortTrigger: abort.future)
             ..followRedirects = followRedirects
             ..headers.addAll(headers);
       try {
         final client = _client ??= http.Client();
-        final response = await client
-            .send(request)
-            .then(http.Response.fromStream)
-            .timeout(
-              const Duration(seconds: 5),
-              onTimeout: () {
-                abort.complete();
-                throw TimeoutException('Music metadata request timed out');
-              },
-            );
+        onAttempt?.call();
+        final sent = client.send(request).then(http.Response.fromStream);
+        // AbortableRequest cancels IO; the race also releases callers when
+        // the platform adapter has already begun decoding the response.
+        final received = abortTrigger == null
+            ? sent
+            : Future.any<http.Response>([
+                sent,
+                abort.future.then<http.Response>(
+                  (_) => throw http.RequestAbortedException(),
+                ),
+              ]);
+        final response = await received.timeout(
+          const Duration(seconds: 5),
+          onTimeout: () {
+            if (!abort.isCompleted) abort.complete();
+            throw TimeoutException('Music metadata request timed out');
+          },
+        );
         if (!retryable(response)) return response;
         final wait = _serverDelay(response.headers['retry-after']);
         if (wait != null && wait > Duration.zero) {
@@ -65,7 +89,15 @@ class MusicHttpClient {
       } on SocketException {
         if (attempt == 2 || _closed) rethrow;
       }
-      await Future<void>.delayed(delay);
+      if (cancelled) throw http.RequestAbortedException();
+      if (abortTrigger == null) {
+        await Future<void>.delayed(delay);
+      } else {
+        final wake = active = Completer<void>();
+        final timer = Timer(delay, wake.complete);
+        await wake.future;
+        timer.cancel();
+      }
     }
   }
 

@@ -5,11 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kumaanime/core/music/catalog.dart';
-import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/providers/lyrics_service.dart';
 import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
-import 'package:kumaanime/features/music/controllers/music_discovery.dart';
+import 'package:kumaanime/features/music/services/music_metadata_cache.dart';
 
 const _seed = 'seed_song01';
 const _other = 'next_song02';
@@ -32,39 +31,16 @@ Map<String, Object> _video(String id) => {
     },
   },
   'contentDetails': {'duration': 'PT3M'},
+  'status': {'embeddable': true, 'privacyStatus': 'public'},
 };
-
-http.Response _audius() => _json({
-  'data': [
-    for (final id in ['A', 'B'])
-      {
-        'id': id,
-        'title': 'Day $id',
-        'user': {'name': 'Artist'},
-        'duration': 180,
-        'permalink': '/artist/$id',
-        'is_streamable': true,
-        'is_stream_gated': false,
-        'access': {'stream': true},
-        'artwork': {
-          '150x150': 'https://example.org/small.jpg',
-          '480x480': 'https://example.org/large.jpg',
-        },
-      },
-  ],
-});
 
 MusicRepository _repository({
   required Future<http.Response> Function(http.Request) youtube,
-  Future<http.Response> Function(http.Request)? audius,
   Future<http.Response> Function(http.Request)? lyrics,
   String apiKey = 'test-only',
 }) {
   final repo = MusicRepository(
     dataApi: YouTubeDataApiClient(apiKey: apiKey, client: MockClient(youtube)),
-    audiusCatalog: MusicCatalog(
-      client: MockClient(audius ?? (_) async => fail('Unexpected Audius call')),
-    ),
     lyricsService: LyricsService(
       client: MockClient(lyrics ?? (_) async => fail('Unexpected lyrics call')),
     ),
@@ -75,138 +51,67 @@ MusicRepository _repository({
 
 void main() {
   test(
-    'changing sources during a filtered search drops the old filter',
+    'an expired entry is refreshed once even when two callers race',
     () async {
-      final pending = Completer<http.Response>();
-      final repo = _repository(
-        youtube: (request) async {
-          if (request.url.path.endsWith('/search')) return pending.future;
-          return _items([_video(_seed)]);
-        },
-        audius: (_) async => _audius(),
-      );
-      final discovery = MusicDiscoveryController(repo);
-      addTearDown(discovery.dispose);
-      await discovery.value.results!;
-      discovery.select(
-        MusicSection.search,
-        'night',
-        filter: MusicSearchFilter.videos,
-      );
-      final previous = discovery.value.richSearch!;
-      discovery.changeSource(MusicSourceType.audius, '  day  ');
-      final current = discovery.value;
-      expect(current.filter, MusicSearchFilter.all);
-      expect(current.query, 'day');
-      expect((await current.richSearch!).songs.map((t) => t.id), ['A', 'B']);
-      pending.complete(
-        _items([
-          {
-            'id': {'videoId': _seed},
-          },
-        ]),
-      );
-      await previous;
-      expect(discovery.value.source, MusicSourceType.audius);
-      expect((await discovery.value.richSearch!).query, 'day');
-      discovery.select(MusicSection.search, '   ');
-      expect(discovery.value.shelf, MusicSection.trending);
-      expect((await discovery.value.results!).first.isAudius, isTrue);
+      var now = DateTime.utc(2026, 1, 1);
+      final cache = MusicMetadataCache(now: () => now);
+      var requests = 0;
+      Future<String> load() =>
+          cache.getOrLoad('playlist', () async => 'version ${++requests}');
+      expect(await load(), 'version 1');
+      now = now.add(const Duration(minutes: 4));
+      expect(await load(), 'version 1');
+      now = now.add(const Duration(minutes: 1));
+      expect(await Future.wait([load(), load()]), ['version 2', 'version 2']);
+      expect(requests, 2);
     },
   );
 
-  test('explicit audio and YouTube catalogs stay isolated with valid YouTube credentials', () async {
-    final calls = <String>[];
-    final repo = _repository(
-      youtube: (request) async {
-        calls.add(request.url.pathSegments.last);
-        return _items([_video(_seed)]);
-      },
-      audius: (request) async {
-        calls.add(request.url.path);
-        return _audius();
-      },
+  test('even long-lived metadata expires within 30 days', () async {
+    var now = DateTime.utc(2026, 1, 1);
+    final cache = MusicMetadataCache(now: () => now);
+    await cache.getOrLoad(
+      'channel',
+      () async => 'old',
+      ttl: const Duration(days: 60),
     );
-    final audio = await repo.loadShelfTracks(
-      '',
-      source: MusicSourceType.audius,
-    );
-    expect(audio.every((t) => t.isAudius), isTrue);
-    expect(
-      (await repo.searchAll(
-        'night',
-        source: MusicSourceType.audius,
-      )).songs.first.isAudius,
-      isTrue,
-    );
-    expect(
-      (await repo.fetchArtist(
-        '',
-        fallbackName: 'Artist',
-        source: MusicSourceType.audius,
-      ))!.topSongs.first.isAudius,
-      isTrue,
-    );
-    expect(calls, [
-      '/v1/tracks/trending',
-      '/v1/tracks/search',
-      '/v1/tracks/search',
-    ]);
-    final videos = await repo.loadShelfTracks(
-      '',
-      source: MusicSourceType.youtube,
-    );
-    expect(videos.single.id, _seed);
-    expect(calls.last, 'videos');
+    now = now.add(const Duration(days: 30));
+    expect(await cache.getOrLoad('channel', () async => 'updated'), 'updated');
   });
 
-  test(
-    'shrinking the shared budget retains recently used provider data',
-    () async {
-      var chartCalls = 0;
-      var lyricCalls = 0;
-      var relatedCalls = 0;
-      final repo = _repository(
-        youtube: (_) async {
-          chartCalls++;
-          return _items([_video(_seed)]);
-        },
-        audius: (request) async {
-          if (request.url.path == '/v1/tracks/A/related') relatedCalls++;
-          return _audius();
-        },
-        lyrics: (_) async {
-          lyricCalls++;
-          return _json({'plainLyrics': 'A line'});
-        },
-      );
-      final track = (await repo.loadShelfTracks('')).single;
-      final audio = (await repo.audius.load('Artist')).first;
-      await repo.fetchLyrics(track);
-      expect((await repo.fetchRelatedSongs(audio)).single.id, 'B');
-      // Leave the chart and related list in the last 32 entries, but evict lyrics.
-      for (var i = 0; i < 30; i++) {
-        await repo.audius.load('query $i');
-      }
-      await repo.loadShelfTracks('');
-      repo.configureCache(maxEntries: 32, dataSaver: false);
-      expect(repo.cacheEntries, 32);
-      await repo.loadShelfTracks('');
-      await repo.fetchRelatedSongs(audio);
-      await repo.fetchLyrics(track);
-      expect(chartCalls, 1);
-      expect(lyricCalls, 2);
-      expect(relatedCalls, 1);
-      expect(await repo.searchSuggestions('night'), isNotEmpty);
-      repo.clearCache();
-      expect(repo.cacheEntries, 0);
-      expect(await repo.searchSuggestions('night'), isEmpty);
-      await repo.fetchRelatedSongs(audio);
-      await repo.loadShelfTracks('');
-      await repo.fetchLyrics(track);
-      expect((chartCalls, relatedCalls, lyricCalls), (2, 2, 3));
-    },
-  );
+  test('shrinking the shared budget retains recent charts and expires the least recent entry', () async {
+    var charts = 0;
+    var lyricCalls = 0;
+    final repo = _repository(
+      youtube: (request) async {
+        if (request.url.path.endsWith('/search')) return _items([]);
+        charts++;
+        return _items([_video(_seed)]);
+      },
+      lyrics: (_) async {
+        lyricCalls++;
+        return _json({'plainLyrics': 'A line'});
+      },
+    );
+    final track = (await repo.loadShelfTracks('')).single;
+    await repo.fetchLyrics(track);
+    for (var i = 0; i < 31; i++) {
+      await repo.searchAll('query $i');
+    }
+    await repo.loadShelfTracks('');
+    repo.configureCache(maxEntries: 32, dataSaver: false);
+    expect(repo.cacheEntries, 32);
+    await repo.loadShelfTracks('');
+    await repo.fetchLyrics(track);
+    expect((charts, lyricCalls), (1, 2));
+    expect(await repo.searchSuggestions('night'), isNotEmpty);
+    repo.clearCache();
+    expect(repo.cacheEntries, 0);
+    expect(await repo.searchSuggestions('night'), isEmpty);
+    await repo.loadShelfTracks('');
+    await repo.fetchLyrics(track);
+    expect((charts, lyricCalls), (2, 3));
+  });
 
   test(
     'clearing during search also detaches video hydration and suggestions',
@@ -244,75 +149,49 @@ void main() {
     },
   );
 
-  test('late Audius responses cannot replace a post-clear request', () async {
+  test('late chart responses cannot replace a post-clear request', () async {
     final started = Completer<void>();
     final first = Completer<http.Response>();
     var calls = 0;
     final repo = _repository(
-      apiKey: '',
-      youtube: (_) async => fail('Unexpected YouTube call'),
-      audius: (_) async {
+      youtube: (_) async {
         if (++calls == 1) {
           started.complete();
           return first.future;
         }
-        return _audius();
+        return _items([_video(_other)]);
       },
     );
-    final stale = repo.loadShelfTracks(
-      'artist',
-      source: MusicSourceType.audius,
-    );
+    final stale = repo.loadShelfTracks('');
     await started.future;
     repo.clearCache();
-    final next = repo.loadShelfTracks('artist', source: MusicSourceType.audius);
-    first.complete(_json({'data': []}));
-    expect(await stale, isEmpty);
-    expect((await next).first.id, 'A');
-    expect(
-      (await repo.loadShelfTracks(
-        'artist',
-        source: MusicSourceType.audius,
-      )).first.id,
-      'A',
-    );
+    expect((await repo.loadShelfTracks('')).single.id, _other);
+    first.complete(_items([_video(_seed)]));
+    expect((await stale).single.id, _seed);
+    expect((await repo.loadShelfTracks('')).single.id, _other);
     expect(calls, 2);
   });
 
-  test(
-    'data saver requests smaller pages and covers without changing media',
-    () async {
-      final ytLimits = <int>[];
-      final audioLimits = <int>[];
-      final repo = _repository(
-        youtube: (request) async {
-          final params = request.url.queryParameters;
-          ytLimits.add(int.parse(params['maxResults']!));
-          if (ytLimits.length == 2) {
-            expect(params['fields'], contains('medium/url'));
-          }
-          return _items([_video(_seed)]);
-        },
-        audius: (request) async {
-          audioLimits.add(int.parse(request.url.queryParameters['limit']!));
-          return _audius();
-        },
-      );
-      final normal = (await repo.loadShelfTracks('')).single;
-      final audio = (await repo.audius.load('')).first;
-      repo.configureCache(maxEntries: 96, dataSaver: true);
-      final saving = (await repo.loadShelfTracks('')).single;
-      final audioSaving = (await repo.audius.load('')).first;
-      expect(saving.art, endsWith('medium.jpg'));
-      expect(normal.art, endsWith('high.jpg'));
-      expect(audioSaving.art, endsWith('small.jpg'));
-      expect(audio.art, endsWith('large.jpg'));
-      expect(saving.source, normal.source);
-      expect(audioSaving.url, audio.url);
-      expect(ytLimits.last, lessThan(ytLimits.first));
-      expect(audioLimits.last, lessThan(audioLimits.first));
-    },
-  );
+  test('data saver requests smaller pages and covers without changing playback identity', () async {
+    final limits = <int>[];
+    final repo = _repository(
+      youtube: (request) async {
+        final params = request.url.queryParameters;
+        limits.add(int.parse(params['maxResults']!));
+        if (limits.length == 2) {
+          expect(params['fields'], contains('medium/url'));
+        }
+        return _items([_video(_seed)]);
+      },
+    );
+    final normal = (await repo.loadShelfTracks('')).single;
+    repo.configureCache(maxEntries: 96, dataSaver: true);
+    final saving = (await repo.loadShelfTracks('')).single;
+    expect(saving.art, endsWith('medium.jpg'));
+    expect(normal.art, endsWith('high.jpg'));
+    expect(saving.source, normal.source);
+    expect(limits.last, lessThan(limits.first));
+  });
 
   test(
     'metered lyrics skip the fuzzy search unless explicitly retried',
@@ -396,72 +275,61 @@ void main() {
     },
   );
 
-  test('a broken Audius chart does not cancel the soundtrack shelf', () async {
-    final repo = _repository(
-      youtube: (_) async => fail('No cross-provider fallback'),
-      audius: (request) async {
-        if (request.url.path.endsWith('/trending')) return _json({}, 404);
-        expect(request.url.queryParameters['query'], 'anime ost');
-        return _audius();
-      },
-    );
-    final shelves = await repo.loadExploreShelves(
-      source: MusicSourceType.audius,
-    );
-    expect(shelves.single.kind, MusicShelfKind.soundtrack);
-    expect(shelves.single.tracks.map((track) => track.title), [
-      'Day A',
-      'Day B',
-    ]);
-  });
-
   test('working recommendations survive a missing regional chart', () async {
     final repo = _repository(
-      youtube: (_) async => fail('No cross-provider fallback'),
-      audius: (request) async {
-        if (request.url.path.endsWith('/trending')) return _json({}, 404);
-        expect(request.url.path, '/v1/tracks/A/related');
-        return _audius();
+      youtube: (request) async {
+        final params = request.url.queryParameters;
+        return switch (request.url.pathSegments.last) {
+          'videos' when params.containsKey('chart') => _json({}, 404),
+          'channels' => _items([
+            {
+              'contentDetails': {
+                'relatedPlaylists': {'uploads': 'UUmusic'},
+              },
+            },
+          ]),
+          'channelSections' => _items([]),
+          'playlistItems' => _items([
+            {
+              'contentDetails': {'videoId': _other},
+            },
+          ]),
+          'videos' => _items([_video(_other)]),
+          _ => fail('Recommendations should use channel curation'),
+        };
       },
     );
-    final seed = MusicTrack.fromStorage({
-      'id': 'A',
-      'artist': 'Artist',
-      'title': 'Day A',
-      'path': '/artist/A',
-      'seconds': 180,
-    })!;
-    final shelves = await repo.loadHomeShelves(
-      source: MusicSourceType.audius,
-      favorites: [seed],
-    );
-    expect(shelves.single.tracks.single.id, 'B');
+    final seed = MusicTrack.youtube(
+      videoId: _seed,
+      title: 'Day',
+      artist: 'Artist',
+      artistId: 'UCmusic',
+    )!;
+    final shelves = await repo.loadHomeShelves(favorites: [seed]);
+    expect(shelves.single.tracks.single.id, _other);
   });
 
-  test(
-    'YouTube recommendations never cross providers or hide auth failures',
-    () async {
-      final seed = MusicTrack.youtube(
-        videoId: _seed,
-        artist: 'Artist',
-        title: 'Night',
-      )!;
-      final offline = _repository(
-        apiKey: '',
-        youtube: (_) async => fail('No API key'),
-      );
-      expect(await offline.fetchRelatedSongs(seed), isEmpty);
-      final denied = _repository(youtube: (_) async => _json({}, 401));
-      await expectLater(
-        denied.loadHomeShelves(history: [seed]),
-        throwsA(
-          isA<YouTubeApiException>().having(
-            (error) => error.kind,
-            'kind',
-            YouTubeApiErrorKind.invalidKey,
-          ),
+  test('YouTube recommendations do not hide authorization failures', () async {
+    final seed = MusicTrack.youtube(
+      videoId: _seed,
+      artist: 'Artist',
+      title: 'Night',
+    )!;
+    final offline = _repository(
+      apiKey: '',
+      youtube: (_) async => fail('No API key'),
+    );
+    expect(await offline.fetchRelatedSongs(seed), isEmpty);
+    final denied = _repository(youtube: (_) async => _json({}, 401));
+    await expectLater(
+      denied.loadHomeShelves(history: [seed]),
+      throwsA(
+        isA<YouTubeApiException>().having(
+          (error) => error.kind,
+          'kind',
+          YouTubeApiErrorKind.invalidKey,
         ),
-      );
-    },
-  );
+      ),
+    );
+  });
 }

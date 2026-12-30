@@ -56,9 +56,11 @@ function content(value) {
     valid(kinds.has(value.source) && value.url === '' && (!value.poster || safeUrl(value.poster)));
     parseInput({action: 'detail', id: value.ref});
   } else if (value.type === 'music') {
-    valid(https(value.url, 2048) && ['www.youtube.com', 'audius.co'].includes(new URL(value.url).hostname));
     if (value.source === 'youtube-playlist') {
       valid(/^[a-zA-Z0-9_-]{1,128}$/.test(value.ref) && value.url === `https://www.youtube.com/playlist?list=${value.ref}`);
+    } else {
+      valid(value.source === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(value.ref) &&
+        value.url === `https://www.youtube.com/watch?v=${value.ref}`);
     }
   } else {
     valid(value.url === '' && (value.type === 'anime' ? /^[1-9][0-9]{0,9}$/.test(value.ref) :

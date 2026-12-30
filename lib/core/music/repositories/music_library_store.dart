@@ -8,6 +8,9 @@ typedef MusicSession = ({
   bool shuffle,
   int repeat,
   bool clearedUpcoming,
+  List<int> played,
+  List<int> remaining,
+  List<int> autoQueued,
 });
 
 class MusicLibraryStore {
@@ -15,23 +18,20 @@ class MusicLibraryStore {
 
   final Box _box;
 
-  // The previous release stored both providers under music.youtube.*.
-  // Only unscoped legacy lists need to be filtered to YouTube tracks.
-  bool _isLegacy(String key) =>
-      !_box.containsKey('music.library.$key') &&
-      !_box.containsKey('music.youtube.$key');
-
   Object? _read(String key) =>
       _box.get('music.library.$key') ??
       _box.get('music.youtube.$key') ??
       _box.get('music.$key');
 
-  static List<MusicTrack> decodeTracks(Object? value, {bool legacy = false}) {
+  static List<MusicTrack> decodeTracks(
+    Object? value, {
+    bool playableOnly = false,
+  }) {
     if (value is! List) return [];
     return [
       for (final item in value.whereType<Map>())
         if (MusicTrack.fromStorage(item) case final track?)
-          if (!legacy || track.isYouTube) track,
+          if (!playableOnly || track.isYouTube) track,
     ];
   }
 
@@ -39,21 +39,16 @@ class MusicLibraryStore {
       tracks.map((track) => track.toMap()).toList();
 
   List<MusicTrack> readTracks(String key) =>
-      decodeTracks(_read(key), legacy: _isLegacy(key));
+      decodeTracks(_read(key), playableOnly: key == 'queue');
 
   Map<String, List<MusicTrack>> readPlaylists() {
     final saved = _read('playlists');
     if (saved is! Map) return {};
-    final legacy = _isLegacy('playlists');
-    final playlists = <String, List<MusicTrack>>{};
-    for (final entry in saved.entries) {
-      final items = entry.value;
-      final tracks = decodeTracks(items, legacy: legacy);
-      if (tracks.isNotEmpty || (items is List && items.isEmpty)) {
-        playlists[entry.key as String] = tracks;
-      }
-    }
-    return playlists;
+    return {
+      for (final entry in saved.entries)
+        if (entry.key is String && entry.value is List)
+          entry.key as String: decodeTracks(entry.value),
+    };
   }
 
   Map<String, int> readPlayCounts() {
@@ -61,7 +56,8 @@ class MusicLibraryStore {
     if (saved is! Map) return {};
     return {
       for (final entry in saved.entries)
-        if (entry.value case final num count) entry.key.toString(): count.toInt(),
+        if (entry.value case final num count)
+          entry.key.toString(): count.toInt(),
     };
   }
 
@@ -83,7 +79,21 @@ class MusicLibraryStore {
         : queue[index].seconds * 1000;
     final offset = saved['position'];
     final mode = saved['repeat'];
+    List<int> order(String key) {
+      final positions = saved[key];
+      if (positions is! List || positions.length > queue.length || at != index)
+        return [];
+      final seen = <int>{};
+      for (final n in positions) {
+        if (n is! int || n < 0 || n >= queue.length || !seen.add(n)) return [];
+      }
+      return seen.toList(growable: false);
+    }
+
     return (
+      played: order('played'),
+      remaining: order('remaining'),
+      autoQueued: order('autoQueued'),
       index: index,
       duration: duration,
       position: offset is int ? offset.clamp(0, duration) : 0,
@@ -92,6 +102,11 @@ class MusicLibraryStore {
       clearedUpcoming: saved['clearedUpcoming'] == true,
     );
   }
+
+  Future<void> clearHistory() => _box.putAll({
+    'music.playCounts': const <String, int>{},
+    'music.library.history': const <Map>[],
+  });
 
   Future<void> save(String key, Object value) {
     final storageKey = switch (key) {

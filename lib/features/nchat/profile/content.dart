@@ -207,7 +207,7 @@ class _LibraryPickerState extends State<_LibraryPicker> {
                 'list': playlist.id,
               }).toString(),
             ),
-      for (final track in tracks)
+      for (final track in tracks.where((track) => track.isYouTube))
         _item(
           type: 'music',
           ref: track.id,
@@ -365,8 +365,11 @@ class ContentTile extends StatelessWidget {
               initialThumbnail: shared['poster'] as String,
             ),
           );
+        } else if (shared['source'] == 'youtube' &&
+            RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id)) {
+          openProfileUrl(context, Uri.https('www.youtube.com', '/watch', {'v': id}).toString());
         } else {
-          openProfileUrl(context, shared['url'] as String);
+          AppNotification.warning(AppLocalizations.of(context).musicApiUnavailable);
         }
     }
   }

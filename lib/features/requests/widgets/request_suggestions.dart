@@ -96,9 +96,7 @@ class RequestSuggestions extends StatelessWidget {
                       request: item.content,
                       source: item.track == null
                           ? item.item?.text('providerName')
-                          : item.track!.isYouTube
-                          ? 'YouTube'
-                          : 'Audius',
+                          : 'YouTube',
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),

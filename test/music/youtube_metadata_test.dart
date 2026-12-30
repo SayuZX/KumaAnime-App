@@ -10,6 +10,7 @@ import 'package:kumaanime/core/music/providers/lyrics_service.dart';
 import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/music/services/recommendation_engine.dart';
+import 'package:kumaanime/features/music/services/music_metadata_cache.dart';
 
 const _first = 'one_track01';
 const _second = 'two_track02';
@@ -68,6 +69,51 @@ Matcher _fails(YouTubeApiErrorKind kind) =>
     throwsA(isA<YouTubeApiException>().having((e) => e.kind, 'kind', kind));
 
 void main() {
+  for (final detail in [true, false]) {
+    test(
+      'disconnecting stops ${detail ? 'playlist items' : 'account lists'} before the next page',
+      () async {
+        final abort = Completer<void>();
+        final started = Completer<void>();
+        final response = Completer<http.Response>();
+        final endpoints = <String>[];
+        final api = YouTubeDataApiClient(
+          apiKey: '',
+          client: MockClient((request) async {
+            final endpoint = request.url.pathSegments.last;
+            endpoints.add(endpoint);
+            if (detail && endpoint == 'playlists') {
+              return _items([
+                {
+                  'id': 'PLmine',
+                  'snippet': {'title': 'Private'},
+                },
+              ]);
+            }
+            started.complete();
+            return response.future;
+          }),
+        );
+        addTearDown(api.dispose);
+        final cancelled = expectLater(
+          detail
+              ? api.accountPlaylist(
+                  'PLmine',
+                  'synthetic',
+                  abortTrigger: abort.future,
+                )
+              : api.accountPlaylists('synthetic', abortTrigger: abort.future),
+          throwsA(isA<http.RequestAbortedException>()),
+        );
+        await started.future;
+        abort.complete();
+        await cancelled;
+        response.complete(_items([], next: 'next'));
+        await Future<void>.delayed(Duration.zero);
+        expect(endpoints, ['playlists', if (detail) 'playlistItems']);
+      },
+    );
+  }
   test('home interleaves public channel collections and only fetches playlist tracks on demand', () async {
     var requests = 0;
     final api = _api((request) async {
@@ -358,6 +404,219 @@ void main() {
     );
     await repo.searchAll('night & day');
     expect(calls, 2);
+  });
+
+  test(
+    'filtered search drains cached matches before requesting the next page',
+    () async {
+      const third = 'three_song3';
+      final pages = <String?>[];
+      final api = _api((request) async {
+        final params = request.url.queryParameters;
+        if (request.url.path.endsWith('/search')) {
+          expect(params['fields'], contains('nextPageToken'));
+          expect(params['type'], 'video');
+          expect(params['videoSyndicated'], 'true');
+          pages.add(params['pageToken']);
+          final more = params['pageToken'] == 'next+token=';
+          return _items([
+            for (final id in more ? [third] : [_first, _second])
+              {
+                'id': {'videoId': id},
+              },
+          ], next: more ? null : 'next+token=');
+        }
+        expect(params, isNot(contains('maxResults')));
+        expect(params, isNot(contains('pageToken')));
+        expect(params, isNot(contains('regionCode')));
+        return _items([
+          for (final id in params['id']!.split(',').reversed) _video(id),
+        ]);
+      });
+      Future<MusicSearchResult> page([String? token]) => api.search(
+        'Band',
+        filter: MusicSearchFilter.songs,
+        maxResults: 1,
+        pageToken: token,
+      );
+      final first = await page();
+      final second = await page(first.nextPageToken);
+      expect(first.songs.single.id, _first);
+      expect(second.songs.single.id, _second);
+      expect(pages, [null]);
+      final last = await page(second.nextPageToken);
+      expect(last.songs.single.id, third);
+      expect(last.nextPageToken, isNull);
+      expect(pages, [null, 'next+token=']);
+      expect((api.quota.searches, api.quota.reads), (2, 2));
+    },
+  );
+
+  test(
+    'cancelling one subscriber does not abort a shared remote search',
+    () async {
+      final abort = Completer<void>();
+      final started = Completer<void>();
+      final finish = Completer<http.Response>();
+      final api = _api((request) async {
+        if (request.url.path.endsWith('/videos'))
+          return _items([_video(_first)]);
+        started.complete();
+        return finish.future;
+      });
+      final cancelled = expectLater(
+        api.search('Night', abortTrigger: abort.future),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      await started.future;
+      final active = api.search('night');
+      abort.complete();
+      await cancelled;
+      finish.complete(
+        _items([
+          {
+            'id': {'videoId': _first},
+          },
+        ]),
+      );
+      expect((await active).songs.single.id, _first);
+      expect(api.quota.searches, 1);
+    },
+  );
+
+  test(
+    'an abandoned search cannot hydrate, cache, or replace a new request',
+    () async {
+      final abort = Completer<void>();
+      final started = Completer<void>();
+      final finish = Completer<http.Response>();
+      var requests = 0;
+      final api = _api((request) async {
+        if (request.url.path.endsWith('/videos')) {
+          expect(request.url.queryParameters['id'], _second);
+          return _items([_video(_second)]);
+        }
+        if (++requests == 1) {
+          started.complete();
+          return finish.future;
+        }
+        return _items([
+          {
+            'id': {'videoId': _second},
+          },
+        ]);
+      });
+      final cancelled = expectLater(
+        api.search('Night', abortTrigger: abort.future),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      await started.future;
+      abort.complete();
+      await cancelled;
+      final active = api.search('Night');
+      finish.complete(
+        _items([
+          {
+            'id': {'videoId': _first},
+          },
+        ]),
+      );
+      expect((await active).songs.single.id, _second);
+      expect((await api.search('Night')).songs.single.id, _second);
+      expect((api.quota.searches, api.quota.reads), (2, 1));
+    },
+  );
+
+  testWidgets('cancellation during transient backoff stops the retry', (
+    tester,
+  ) async {
+    final abort = Completer<void>();
+    final api = _api((_) async => _json({}, 503));
+    final cancelled = expectLater(
+      api.search('Night', abortTrigger: abort.future),
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    await tester.pump();
+    expect(api.quota.searches, 1);
+    abort.complete();
+    await tester.pump();
+    await cancelled;
+    await tester.pump(const Duration(seconds: 1));
+    expect(api.quota.searches, 1);
+  });
+
+  test(
+    'a linked video reports regional restrictions; a discovery batch skips it',
+    () async {
+      final api = _api(
+        (_) async => _items([
+          {
+            ..._video(_first),
+            'contentDetails': {
+              'duration': 'PT3M',
+              'regionRestriction': {
+                'allowed': ['JP'],
+              },
+            },
+          },
+        ]),
+      );
+      expect(await api.fetchVideosByIds([_first]), isEmpty);
+      await expectLater(
+        api.search('https://youtu.be/$_first'),
+        _fails(YouTubeApiErrorKind.regionalRestriction),
+      );
+      expect(api.quota.reads, 1);
+      expect(api.quota.searches, 0);
+    },
+  );
+
+  test('release hints, language, publication and child-directed status survive hydration', () async {
+    final api = _api((request) async {
+      final fields = request.url.queryParameters['fields']!;
+      for (final field in [
+        'description',
+        'defaultAudioLanguage',
+        'defaultLanguage',
+        'madeForKids',
+        'publishedAt',
+      ]) {
+        expect(fields, contains(field));
+      }
+      return _items([
+        for (final id in [_first, _second])
+          {
+            ..._video(id),
+            'snippet': {
+              'title': 'Ocean (Official Audio)',
+              'channelTitle': 'Studio',
+              'categoryId': '10',
+              'description': 'New release',
+              'defaultLanguage': 'en',
+              if (id == _first) 'defaultAudioLanguage': 'id',
+              'publishedAt': '2026-05-21T00:00:00Z',
+            },
+            'status': {
+              'privacyStatus': 'public',
+              'embeddable': true,
+              'madeForKids': id == _first,
+            },
+            'contentDetails': {
+              'duration': 'PT3M',
+              'licensedContent': id == _first,
+            },
+          },
+      ]);
+    });
+    final tracks = await api.fetchVideosByIds([_first, _second]);
+    expect(tracks.first.language, 'id');
+    expect(tracks.last.language, 'en');
+    expect(tracks.first.publishedAt, DateTime.utc(2026, 5, 21));
+    expect(tracks.first.description, 'New release');
+    expect(tracks.first.madeForKids, isTrue);
+    expect(tracks.first.official, isTrue);
+    expect(tracks.last.official, isFalse);
+    expect(tracks.last.madeForKids, isFalse);
   });
 
   test('switching video filters shares search quota and only returns the requested section', () async {
@@ -686,6 +945,192 @@ void main() {
     },
   );
 
+  test('playlist links accept only validated YouTube playlist IDs', () {
+    for (final url in [
+      'https://music.youtube.com/playlist?list=PL_id-12&si=ignored',
+      'https://www.youtube.com/watch?v=$_second&list=PL_id-12',
+      'm.youtube.com/browse/VLPL_id-12/',
+      'https://youtu.be/$_first?list=PL_id-12',
+    ]) {
+      expect(YouTubeDataApiClient.playlistId(url), 'PL_id-12');
+    }
+    for (final url in [
+      'https://youtube.com.other.org/playlist?list=PLprivate',
+      'https://user@youtube.com/playlist?list=PLprivate',
+      'youtube.com/playlist?list=bad%0Aid',
+      'youtube.com/playlist?list=../invalid',
+      'youtube.com/playlist?list=',
+      'PL_id-12',
+    ]) {
+      expect(YouTubeDataApiClient.playlistId(url), isNull);
+    }
+  });
+
+  test('account playlist pages and video lookups do not leak into public cache, headers or other accounts', () async {
+    final cache = MusicMetadataCache();
+    final api = YouTubeDataApiClient(
+      apiKey: 'public-test',
+      client: MockClient((request) async {
+        final auth = request.headers['authorization'];
+        final params = request.url.queryParameters;
+        expect(request.url.origin, 'https://youtube.googleapis.com');
+        expect(request.url.toString(), isNot(contains('synthetic-')));
+        expect(request.followRedirects, isFalse);
+        if (auth == null) {
+          expect(request.headers['x-goog-api-key'], 'public-test');
+          if (request.url.path.endsWith('/playlists')) return _items([]);
+          expect(params['id'], _first);
+          return _items([_video(_first, title: 'Public')]);
+        }
+        expect(request.headers['x-goog-api-key'], isNull);
+        final owner = switch (auth) {
+          'Bearer synthetic-one' => 'First',
+          'Bearer synthetic-two' => 'Second',
+          _ => fail('Unexpected identity'),
+        };
+        switch (request.url.pathSegments.last) {
+          case 'playlists':
+            expect(params['part'], contains('contentDetails'));
+            expect(params['fields'], contains('itemCount'));
+            final mine = params['mine'] == 'true';
+            if (mine) {
+              expect(params['id'], isNull);
+              expect(params['channelId'], isNull);
+            } else {
+              expect(params['id'], 'PLprivate');
+            }
+            final more = params['pageToken'] == 'next-page';
+            return _items([
+              {
+                'id': more ? 'PLmore' : 'PLprivate',
+                'snippet': {'title': '$owner album', 'channelTitle': owner},
+                'status': {'privacyStatus': 'private'},
+                'contentDetails': {'itemCount': more ? 0 : 3},
+              },
+            ], next: mine && !more ? 'next-page' : null);
+          case 'playlistItems':
+            expect(params['playlistId'], 'PLprivate');
+            return _items([
+              _playlistItem(_first),
+              _playlistItem(_second),
+              {
+                ..._playlistItem('private_001'),
+                'status': {'privacyStatus': 'private'},
+              },
+            ]);
+          case 'videos':
+            expect(params['id'], '$_first,$_second');
+            return _items([
+              _video(_first, title: 'Public song'),
+              {
+                ..._video(_second),
+                'status': {'privacyStatus': 'unlisted', 'embeddable': true},
+              },
+            ]);
+          default:
+            fail('Unexpected account endpoint');
+        }
+      }),
+    )..useMetadataCache(cache);
+    addTearDown(api.dispose);
+    final lists = await Future.wait([
+      api.accountPlaylists('synthetic-one'),
+      api.accountPlaylists('synthetic-two'),
+    ]);
+    expect(lists.first.map((album) => album.id), ['PLprivate', 'PLmore']);
+    expect(lists.first.first.artist, 'First');
+    expect(lists.first.first.trackCount, 3);
+    expect(lists.last.first.artist, 'Second');
+    for (final (token, name) in [
+      ('synthetic-one', 'First'),
+      ('synthetic-two', 'Second'),
+    ]) {
+      final album = await api.accountPlaylist('PLprivate', token);
+      expect(album!.title, '$name album');
+      expect(album.tracks.single.id, _first);
+      expect(album.tracks.single.albumId, isNull);
+      expect(album.tracks.single.albumTitle, isNull);
+    }
+    expect(cache.length, 0);
+    expect(await api.fetchPlaylist('PLprivate'), isNull);
+    expect((await api.fetchVideosByIds([_first])).single.title, 'Public');
+    expect(
+      (await api.accountPlaylist('PLprivate', 'synthetic-one'))!.artist,
+      'First',
+    );
+  });
+
+  test('OAuth-only reads reject missing or insufficient grants without retrying or exposing a token', () async {
+    var calls = 0;
+    final api = YouTubeDataApiClient(
+      apiKey: '',
+      client: MockClient((request) async {
+        calls++;
+        expect(request.headers['x-goog-api-key'], isNull);
+        expect(request.headers['authorization'], 'Bearer synthetic');
+        return _json({
+          'error': {
+            'message': 'private title and synthetic token',
+            'errors': [
+              {'reason': 'insufficientPermissions'},
+            ],
+          },
+        }, 403);
+      }),
+    );
+    addTearDown(api.dispose);
+    for (final token in ['', 'bad\r\nvalue', 'synthetic']) {
+      await expectLater(
+        api.accountPlaylists(token),
+        throwsA(
+          isA<YouTubeApiException>()
+              .having(
+                (e) => e.kind,
+                'kind',
+                YouTubeApiErrorKind.authenticationRequired,
+              )
+              .having(
+                (e) => e.toString(),
+                'safe description',
+                isNot(contains('synthetic')),
+              ),
+        ),
+      );
+    }
+    expect(calls, 1);
+  });
+
+  test(
+    'refresh replaces the playlist header, tracks and video metadata together',
+    () async {
+      var revision = 1;
+      final api = _api(
+        (request) async => switch (request.url.pathSegments.last) {
+          'playlists' => _items([
+            {
+              'id': 'PLlist',
+              'snippet': {'title': 'List $revision'},
+              'contentDetails': {'itemCount': 2},
+            },
+          ]),
+          'playlistItems' => _items([
+            {'id': 'a', ..._playlistItem(_first)},
+            {'id': 'b', ..._playlistItem(_first)},
+          ]),
+          'videos' => _items([_video(_first, title: 'Song $revision')]),
+          _ => fail('Unexpected request'),
+        },
+      );
+      expect((await api.fetchPlaylist('PLlist'))!.title, 'List 1');
+      revision++;
+      final fresh = await api.fetchPlaylist('PLlist', refresh: true);
+      expect(fresh!.title, 'List 2');
+      expect(fresh.trackCount, 2);
+      expect(fresh.tracks.map((t) => t.title), ['Song 2', 'Song 2']);
+      expect((await api.fetchPlaylist('PLlist'))!.title, 'List 2');
+    },
+  );
+
   test('playlist positions across pages outrank item arrival and private entries are skipped', () async {
     final api = _api((request) async {
       final params = request.url.queryParameters;
@@ -727,7 +1172,7 @@ void main() {
       }
     });
     final album = await api.fetchPlaylist('PLrecord');
-    expect(album!.tracks.map((t) => t.id), [_first, _second]);
+    expect(album!.tracks.map((t) => t.id), [_first, _second, _second]);
     expect(album.tracks.last.albumTitle, 'Night - EP');
   });
 
@@ -1208,6 +1653,77 @@ void main() {
     },
   );
 
+  for (final midnight in [
+    DateTime.utc(2026, 1, 2, 8),
+    DateTime.utc(2026, 3, 9, 7),
+    DateTime.utc(2026, 11, 2, 8),
+  ]) {
+    test(
+      'server quota backoff survives cache clear and resets at $midnight',
+      () async {
+        var now = midnight.subtract(const Duration(minutes: 30));
+        var calls = 0;
+        final api = YouTubeDataApiClient(
+          apiKey: 'test',
+          now: () => now,
+          client: MockClient((_) async {
+            if (++calls > 1) return _items([_video(_first)]);
+            return _json({
+              'error': {
+                'errors': [
+                  {'reason': 'quotaExceeded'},
+                ],
+              },
+            }, 403);
+          }),
+        );
+        addTearDown(api.dispose);
+        final cache = MusicMetadataCache();
+        api.useMetadataCache(cache);
+        await expectLater(
+          api.fetchTrendingMusic(),
+          _fails(YouTubeApiErrorKind.quotaExceeded),
+        );
+        cache.clear();
+        now = midnight.subtract(const Duration(seconds: 1));
+        await expectLater(
+          api.fetchTrendingMusic(),
+          _fails(YouTubeApiErrorKind.quotaExceeded),
+        );
+        expect(api.quota.resetsAt, midnight);
+        expect(api.quota.readBlocked, isTrue);
+        expect(api.quota.searchBlocked, isFalse);
+        expect(calls, 1);
+        now = midnight;
+        expect((await api.fetchTrendingMusic()).single.id, _first);
+        expect(api.quota.reads, 1);
+        expect(api.quota.readBlocked, isFalse);
+      },
+    );
+  }
+
+  testWidgets(
+    'a retryable transport error recovers without spending a second search page',
+    (tester) async {
+      var calls = 0;
+      final api = _api((request) async {
+        if (request.url.path.endsWith('/videos'))
+          return _items([_video(_first)]);
+        if (++calls == 1) throw http.ClientException('offline');
+        return _items([
+          {
+            'id': {'videoId': _first},
+          },
+        ]);
+      });
+      final result = api.search('Night');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect((await result).songs.single.id, _first);
+      expect((api.quota.searches, api.quota.reads), (2, 1));
+    },
+  );
+
   for (final (reason, kind) in [
     ('API_KEY_INVALID', YouTubeApiErrorKind.invalidKey),
     ('API_KEY_ANDROID_APP_BLOCKED', YouTubeApiErrorKind.restricted),
@@ -1344,9 +1860,6 @@ void main() {
       dataApi: YouTubeDataApiClient(
         apiKey: '',
         client: MockClient((_) async => fail('No key')),
-      ),
-      audiusCatalog: MusicCatalog(
-        client: MockClient((_) async => fail('No fallback')),
       ),
     );
     addTearDown(repo.dispose);

@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 
-enum MusicSourceType { youtube, audius }
-
 enum MusicSearchFilter { all, songs, videos, albums, artists, playlists }
 
 enum MusicPlayerStyle {
@@ -52,6 +50,7 @@ class MusicAlbum {
   final String? year;
   final String? subtitle;
   final bool isPlaylist;
+  final int? trackCount;
   final List<MusicTrack> tracks;
 
   const MusicAlbum({
@@ -63,11 +62,12 @@ class MusicAlbum {
     this.year,
     this.subtitle,
     this.isPlaylist = false,
+    this.trackCount,
     this.tracks = const [],
   });
 }
 
-enum MusicShelfKind { related, audius, soundtrack, indonesia, japan }
+enum MusicShelfKind { related, soundtrack, indonesia, japan }
 
 class MusicShelf {
   final String title;
@@ -96,6 +96,7 @@ class MusicSearchResult {
   final List<MusicAlbum> albums;
   final List<MusicArtist> artists;
   final List<MusicAlbum> playlists;
+  final String? nextPageToken;
   final List<MusicTrack>? _rankedTracks;
 
   const MusicSearchResult({
@@ -105,6 +106,7 @@ class MusicSearchResult {
     this.albums = const [],
     this.artists = const [],
     this.playlists = const [],
+    this.nextPageToken,
     List<MusicTrack>? rankedTracks,
   }) : _rankedTracks = rankedTracks;
 

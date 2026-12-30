@@ -5,10 +5,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:html/parser.dart' show parseFragment;
 import 'package:http/http.dart' as http;
-import 'package:kumaanime/core/anime/registry/responseCache.dart';
-import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
+import 'package:kumaanime/core/music/music_configuration.dart';
 import 'package:kumaanime/core/music/playback.dart';
 import 'package:kumaanime/core/music/providers/music_http_client.dart';
 import 'package:kumaanime/features/music/services/music_metadata_cache.dart';
@@ -20,6 +19,8 @@ enum YouTubeApiErrorKind {
   identityUnavailable,
   restricted,
   accessDenied,
+  authenticationRequired,
+  regionalRestriction,
   apiDisabled,
   quotaExceeded,
   rateLimited,
@@ -57,32 +58,84 @@ typedef _Json = Map<String, dynamic>;
 typedef _Page = ({List<_Json> items, String next});
 typedef _Features = ({List<String> channels, String? playlist});
 
-/// Public metadata only. Playback belongs to the official YouTube player.
+/// YouTube resets its search and general read buckets at Pacific midnight.
+/// At midnight DST starts *after* the second Sunday in March and ends *after*
+/// the first Sunday in November. Work in UTC regardless of the device zone.
+DateTime _nextQuotaReset(DateTime instant) {
+  final now = instant.toUtc();
+  var date = DateTime.utc(now.year, now.month, now.day);
+  while (true) {
+    final march = DateTime.utc(date.year, 3, 8);
+    final november = DateTime.utc(date.year, 11);
+    final start = march.add(Duration(days: 7 - march.weekday));
+    final end = november.add(Duration(days: 7 - november.weekday));
+    final summer = date.isAfter(start) && !date.isAfter(end);
+    final reset = date.add(Duration(hours: summer ? 7 : 8));
+    if (reset.isAfter(now)) return reset;
+    date = date.add(const Duration(days: 1));
+  }
+}
+
+/// Official Data API metadata only. Playback belongs to the YouTube player.
 class YouTubeDataApiClient {
-  YouTubeDataApiClient({http.Client? client, String? apiKey})
-    : _http = MusicHttpClient(client),
-      _explicitApiKey = apiKey?.trim();
+  YouTubeDataApiClient({
+    http.Client? client,
+    String? apiKey,
+    DateTime Function()? now,
+  }) : _http = MusicHttpClient(client),
+       _now = now ?? DateTime.now,
+       _explicitApiKey = apiKey?.trim();
 
   final MusicHttpClient _http;
   final String? _explicitApiKey;
   late MusicMetadataCache _cache = MusicMetadataCache();
-  // Server-enforced backoff is independent of user-clearable metadata.
-  final _quota = ResponseCache(maxEntries: 2);
+  final DateTime Function() _now;
+  late DateTime _reset = _nextQuotaReset(_now());
+  int _searches = 0;
+  int _reads = 0;
+  YouTubeApiException? _searchLimit;
+  YouTubeApiException? _readLimit;
   Map<String, String>? _headers;
+
+  void _rollQuotaWindow() {
+    final now = _now();
+    if (now.isBefore(_reset)) return;
+    _reset = _nextQuotaReset(now);
+    _searches = _reads = 0;
+    _searchLimit = _readLimit = null;
+  }
+
+  /// Dispatches by this instance, including retries, not project-wide usage.
+  /// Only an explicit server quota error blocks a bucket. Clearing metadata
+  /// cannot spend another request against an exhausted daily quota.
+  ({
+    int searches,
+    int reads,
+    bool searchBlocked,
+    bool readBlocked,
+    DateTime resetsAt,
+  })
+  get quota {
+    _rollQuotaWindow();
+    return (
+      searches: _searches,
+      reads: _reads,
+      searchBlocked: _searchLimit != null,
+      readBlocked: _readLimit != null,
+      resetsAt: _reset,
+    );
+  }
 
   void useMetadataCache(MusicMetadataCache cache) => _cache = cache;
 
   // A Firebase app key does not grant access to YouTube Data API v3.
-  String get _apiKey => _explicitApiKey ?? RuntimeKeys.youtubeApiKey;
+  bool get isConfigured =>
+      (_explicitApiKey ?? MusicConfiguration.currentKey).isNotEmpty;
 
-  bool get isConfigured => _apiKey.isNotEmpty;
+  Future<String> _resolveKey() async =>
+      _explicitApiKey ?? await MusicConfiguration.resolveKey();
 
-  Future<bool> configured() async {
-    if (_explicitApiKey == null && RuntimeKeys.youtubeApiKey.isEmpty) {
-      await RuntimeKeys.load();
-    }
-    return isConfigured;
-  }
+  Future<bool> configured() async => (await _resolveKey()).isNotEmpty;
 
   static Future<Map<String, String>> _applicationHeaders() async {
     if (!Platform.isAndroid && !Platform.isIOS) return const {};
@@ -107,6 +160,12 @@ class YouTubeDataApiClient {
   static final _keyFormat = RegExp(r'^[A-Za-z0-9_-]+$');
   static final _resourceId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
   static final _topic = RegExp(r'\s*-\s*Topic$', caseSensitive: false);
+  static final _vevo = RegExp(r'VEVO$', caseSensitive: false);
+  static final _officialRelease = RegExp(
+    r'\bofficial (?:music video|audio|video|visualizer|lyric[s]? video)\b',
+    caseSensitive: false,
+  );
+  static final _tokenFormat = RegExp(r'^[a-zA-Z0-9._~+/-]+=*$');
   static final _album = RegExp(r'\balbum\b|アルバム|앨범', caseSensitive: false);
   static final _single = RegExp(
     r'\b(?:single|ep)\s*(?:$|\]|\))|シングル|싱글',
@@ -165,7 +224,10 @@ class YouTubeDataApiClient {
     return '';
   }
 
-  static YouTubeApiErrorKind _failure(http.Response response) {
+  static YouTubeApiErrorKind _failure(
+    http.Response response, {
+    required bool authorized,
+  }) {
     final reasons = <String>{};
     try {
       final body = _map(jsonDecode(utf8.decode(response.bodyBytes)));
@@ -203,6 +265,8 @@ class YouTubeDataApiClient {
     if (reasons.any(
       const {
         'videoChartNotFound',
+        'videoNotFound',
+        'playlistForbidden',
         'playlistItemsNotAccessible',
         'playlistNotFound',
         'channelNotFound',
@@ -210,6 +274,21 @@ class YouTubeDataApiClient {
       }.contains,
     )) {
       return YouTubeApiErrorKind.notFound;
+    }
+    if (reasons.any(
+      const {
+        'UNAUTHENTICATED',
+        'ACCESS_TOKEN_EXPIRED',
+        'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+        'authError',
+        'authorizationRequired',
+        'expired',
+        'insufficientPermissions',
+        'youtubeSignupRequired',
+        'required',
+      }.contains,
+    )) {
+      return YouTubeApiErrorKind.authenticationRequired;
     }
     if (reasons.contains('SERVICE_DISABLED') ||
         reasons.contains('accessNotConfigured')) {
@@ -233,7 +312,10 @@ class YouTubeDataApiClient {
       return YouTubeApiErrorKind.rateLimited;
     }
     return switch (response.statusCode) {
-      401 => YouTubeApiErrorKind.invalidKey,
+      401 =>
+        authorized
+            ? YouTubeApiErrorKind.authenticationRequired
+            : YouTubeApiErrorKind.invalidKey,
       403 => YouTubeApiErrorKind.accessDenied,
       404 => YouTubeApiErrorKind.notFound,
       408 || 504 => YouTubeApiErrorKind.timeout,
@@ -243,17 +325,31 @@ class YouTubeDataApiClient {
     };
   }
 
-  Future<_Page> _request(String endpoint, Map<String, String> params) async {
-    if (!await configured()) {
-      throw const YouTubeApiException(YouTubeApiErrorKind.notConfigured);
+  Future<_Page> _request(
+    String endpoint,
+    Map<String, String> params, {
+    String? accessToken,
+  }) async {
+    final String credential;
+    if (accessToken != null) {
+      if (!_tokenFormat.hasMatch(accessToken)) {
+        throw const YouTubeApiException(
+          YouTubeApiErrorKind.authenticationRequired,
+        );
+      }
+      credential = 'Bearer $accessToken';
+    } else {
+      credential = await _resolveKey();
+      if (credential.isEmpty) {
+        throw const YouTubeApiException(YouTubeApiErrorKind.notConfigured);
+      }
+      if (!_keyFormat.hasMatch(credential)) {
+        throw const YouTubeApiException(YouTubeApiErrorKind.invalidKey);
+      }
     }
-    final key = _apiKey;
-    if (!_keyFormat.hasMatch(key)) {
-      throw const YouTubeApiException(YouTubeApiErrorKind.invalidKey);
-    }
-    // search.list has a separate daily quota from the other read endpoints.
-    final bucket = endpoint == 'search' ? 'search' : 'read';
-    final exhausted = _quota.get<YouTubeApiException>(bucket);
+    final search = endpoint == 'search';
+    _rollQuotaWindow();
+    final exhausted = search ? _searchLimit : _readLimit;
     if (exhausted != null) throw exhausted;
     final fields = params['fields'];
     if (_cache.dataSaver && fields != null && fields.contains('thumbnails')) {
@@ -272,13 +368,27 @@ class YouTubeDataApiClient {
       final response = await _http.get(
         uri,
         headers: {
-          'X-Goog-Api-Key': key,
+          if (accessToken == null)
+            'X-Goog-Api-Key': credential
+          else
+            'Authorization': credential,
           ...(_headers ??= await _applicationHeaders()),
         },
         followRedirects: false,
+        abortTrigger: _cache.abortTrigger,
+        onAttempt: () {
+          _rollQuotaWindow();
+          final blocked = search ? _searchLimit : _readLimit;
+          if (blocked != null) throw blocked;
+          if (search) {
+            _searches++;
+          } else {
+            _reads++;
+          }
+        },
         retryable: (res) {
           if (res.statusCode == 200) return false;
-          failure = _failure(res);
+          failure = _failure(res, authorized: accessToken != null);
           return failure == YouTubeApiErrorKind.rateLimited ||
               failure == YouTubeApiErrorKind.timeout ||
               failure == YouTubeApiErrorKind.unavailable;
@@ -290,7 +400,11 @@ class YouTubeDataApiClient {
           statusCode: response.statusCode,
         );
         if (failure == YouTubeApiErrorKind.quotaExceeded) {
-          _quota.set(bucket, error, const Duration(minutes: 15));
+          if (search) {
+            _searchLimit = error;
+          } else {
+            _readLimit = error;
+          }
         }
         throw error;
       }
@@ -313,6 +427,8 @@ class YouTubeDataApiClient {
       throw const YouTubeApiException(YouTubeApiErrorKind.timeout);
     } on MusicRateLimitException {
       throw const YouTubeApiException(YouTubeApiErrorKind.rateLimited);
+    } on http.RequestAbortedException {
+      throw http.RequestAbortedException();
     } on http.ClientException {
       throw const YouTubeApiException(YouTubeApiErrorKind.network);
     } on IOException {
@@ -324,13 +440,15 @@ class YouTubeDataApiClient {
 
   static const _videoParams = {
     'part': 'snippet,contentDetails,status',
-    'fields': 'items(id,snippet(title,channelTitle,channelId,categoryId,liveBroadcastContent,thumbnails),contentDetails(duration,regionRestriction,contentRating/ytRating),status(privacyStatus,uploadStatus,embeddable))',
+    'fields': 'items(id,snippet(title,channelTitle,channelId,categoryId,liveBroadcastContent,thumbnails,description,publishedAt,defaultAudioLanguage,defaultLanguage),contentDetails(duration,licensedContent,regionRestriction,contentRating/ytRating),status(privacyStatus,uploadStatus,embeddable,madeForKids))',
   };
 
   Map<String, MusicTrack> _parseVideos(
     List<_Json> items, {
     required String region,
     ({String id, String title})? album,
+    bool onlyPublic = false,
+    String? linkedVideo,
   }) {
     final tracks = <String, MusicTrack>{};
     for (final item in items) {
@@ -346,34 +464,55 @@ class YouTubeDataApiClient {
         continue;
       if (status['privacyStatus'] == 'private' || status['embeddable'] == false)
         continue;
+      if (onlyPublic &&
+          (status['privacyStatus'] != 'public' || status['embeddable'] != true))
+        continue;
       if (status['uploadStatus'] != null &&
           status['uploadStatus'] != 'processed')
         continue;
       if (_map(details['contentRating'])['ytRating'] == 'ytAgeRestricted')
         continue;
-      if (restriction['blocked'] case List blocked
-          when blocked.contains(region))
+      final blocked = restriction['blocked'];
+      final allowed = restriction['allowed'];
+      if ((blocked is List && blocked.contains(region)) ||
+          (allowed is List && !allowed.contains(region))) {
+        if (id == linkedVideo) {
+          throw const YouTubeApiException(
+            YouTubeApiErrorKind.regionalRestriction,
+          );
+        }
         continue;
-      if (restriction['allowed'] case List allowed
-          when !allowed.contains(region))
-        continue;
+      }
       final seconds = parseIsoDurationSeconds(_text(details['duration']));
       final title = _label(snippet['title']);
       if (seconds == 0 || title.isEmpty) continue;
       final channel = _text(snippet['channelId']);
+      final owner = _text(snippet['channelTitle']);
+      final topic = _topic.hasMatch(owner);
+      final language = _text(snippet['defaultAudioLanguage']);
       final track = MusicTrack.youtube(
         videoId: id,
         title: title,
-        artist: _artist(snippet['channelTitle']),
+        artist: _artist(owner),
+        publishedAt: DateTime.tryParse(_text(snippet['publishedAt'])),
+        language: language.isEmpty
+            ? _text(snippet['defaultLanguage'])
+            : language,
+        description: _text(snippet['description']),
+        madeForKids: status['madeForKids'] == true,
+        // A release hint, not a claim that YouTube verified the artist.
+        official:
+            topic ||
+            _vevo.hasMatch(owner) ||
+            (details['licensedContent'] == true &&
+                _officialRelease.hasMatch(title)),
         artistId: _resourceId.hasMatch(channel) ? channel : null,
         explicit: _explicit.hasMatch(title),
         albumId: album?.id,
         albumTitle: album?.title,
         art: _thumbnail(snippet, videoId: id),
         seconds: seconds,
-        isVideo:
-            _video.hasMatch(title) &&
-            !_topic.hasMatch(_text(snippet['channelTitle'])),
+        isVideo: _video.hasMatch(title) && !topic,
       );
       if (track != null) tracks[id] = track;
     }
@@ -451,13 +590,17 @@ class YouTubeDataApiClient {
     MusicSearchFilter filter = MusicSearchFilter.all,
     int maxResults = 20,
     bool refresh = false,
+    String? pageToken,
+    Future<void>? abortTrigger,
   }) => _cache.request(
     () => _search(
       query,
       filter: filter,
       maxResults: maxResults,
       refresh: refresh,
+      pageToken: pageToken,
     ),
+    abortTrigger: abortTrigger,
   );
 
   Future<MusicSearchResult> _search(
@@ -466,6 +609,7 @@ class YouTubeDataApiClient {
     required int maxResults,
     required bool refresh,
     bool includeMusicVideos = false,
+    String? pageToken,
   }) async {
     final q = query.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (q.isEmpty) return const MusicSearchResult(query: '');
@@ -491,12 +635,26 @@ class YouTubeDataApiClient {
         !_cache.dataSaver && (type == 'video' || type == 'playlist')
         ? 50
         : count;
-    final key = 'search:$type:$pageSize:${term.toLowerCase()}';
+    // A shared 50-video page can contain more matching songs or videos than
+    // fit in this section. Drain it locally before spending another request.
+    var token = pageToken ?? '';
+    var skip = 0;
+    if (token.startsWith('nova:')) {
+      final end = token.indexOf(':', 5);
+      skip = end < 0 ? -1 : int.tryParse(token.substring(5, end)) ?? -1;
+      if (skip < 1 || skip >= 50) {
+        throw const YouTubeApiException(YouTubeApiErrorKind.invalidRequest);
+      }
+      token = token.substring(end + 1);
+    }
+    final key =
+        'search:$type:$pageSize:${token.length}:$token:${term.toLowerCase()}';
     final page = await _cache.getOrLoad(
       key,
       () => _request('search', {
         'part': 'snippet',
-        'fields': type == 'video' ? 'items(id/videoId)' : 'items(id,snippet(title,channelTitle,channelId,thumbnails,publishedAt))',
+        'fields': type == 'video' ? 'nextPageToken,items(id/videoId)' : 'nextPageToken,items(id,snippet(title,channelTitle,channelId,thumbnails,publishedAt))',
+        if (token.isNotEmpty) 'pageToken': token,
         'q': term,
         'type': type,
         'maxResults': '$pageSize',
@@ -511,6 +669,14 @@ class YouTubeDataApiClient {
       ttl: const Duration(minutes: 15),
       refresh: refresh,
     );
+    if (token.isNotEmpty && token == page.next) {
+      throw const YouTubeApiException(YouTubeApiErrorKind.invalidResponse);
+    }
+    String? next(int matches) => matches > skip + count
+        ? 'nova:${skip + count}:$token'
+        : page.next.isEmpty
+        ? null
+        : page.next;
     final ids = <String>{};
     final artists = <String, MusicArtist>{};
     final albums = <String, MusicAlbum>{};
@@ -539,7 +705,7 @@ class YouTubeDataApiClient {
         if (playlists.containsKey(playlist) || albums.containsKey(playlist)) {
           continue;
         }
-        final collection = _collection(playlist, snippet);
+        final collection = _collection(playlist, item);
         if (collection == null) continue;
         if (collection.isPlaylist) {
           if (filter != MusicSearchFilter.albums)
@@ -568,7 +734,10 @@ class YouTubeDataApiClient {
       );
     }
     // Mixed searches cannot specify videoCategoryId or videoEmbeddable.
-    if (filter == MusicSearchFilter.all && ids.isNotEmpty && tracks.isEmpty) {
+    if (filter == MusicSearchFilter.all &&
+        token.isEmpty &&
+        ids.isNotEmpty &&
+        tracks.isEmpty) {
       try {
         tracks = await searchMusic(q, maxResults: count, refresh: refresh);
       } on YouTubeApiException {
@@ -582,13 +751,15 @@ class YouTubeDataApiClient {
     // explicit MV labels and Topic uploads to separate sections when known.
     final songs = <MusicTrack>[];
     final videos = <MusicTrack>[];
+    var matches = 0;
     for (final track in tracks) {
-      if (track.isVideo) {
-        if (filter != MusicSearchFilter.songs) videos.add(track);
-      } else if (filter != MusicSearchFilter.videos) {
-        songs.add(track);
-      }
-      if (songs.length + videos.length == count) break;
+      if (track.isVideo
+          ? filter == MusicSearchFilter.songs
+          : filter == MusicSearchFilter.videos)
+        continue;
+      if (matches++ < skip) continue;
+      if (matches > skip + count) break;
+      (track.isVideo ? videos : songs).add(track);
     }
     return MusicSearchResult(
       query: q,
@@ -596,8 +767,16 @@ class YouTubeDataApiClient {
       videos: videos,
       rankedTracks: filter == MusicSearchFilter.all ? tracks : null,
       artists: artists.values.take(count).toList(growable: false),
-      albums: albums.values.take(count).toList(growable: false),
-      playlists: playlists.values.take(count).toList(growable: false),
+      albums: albums.values.skip(skip).take(count).toList(growable: false),
+      playlists: playlists.values
+          .skip(skip)
+          .take(count)
+          .toList(growable: false),
+      nextPageToken: next(switch (filter) {
+        MusicSearchFilter.albums => albums.length,
+        MusicSearchFilter.playlists => playlists.length,
+        _ => matches,
+      }),
     );
   }
 
@@ -606,15 +785,7 @@ class YouTubeDataApiClient {
     caseSensitive: false,
   );
 
-  // Official share links already identify the resource. Do not spend search
-  // quota, or send a user's share parameters to the search endpoint.
-  Future<MusicSearchResult> _linkedResult(
-    String query,
-    MusicSearchFilter filter,
-    bool refresh,
-    bool includeMusicVideos,
-  ) async {
-    final empty = MusicSearchResult(query: query);
+  static Uri? _shareUri(String query) {
     final uri = Uri.tryParse(
       _shareHost.hasMatch(query) ? 'https://$query' : query,
     );
@@ -628,8 +799,43 @@ class YouTubeDataApiClient {
           'm.youtube.com',
           'youtu.be',
         }.contains(uri.host)) {
-      return empty;
+      return null;
     }
+    return uri;
+  }
+
+  static String? _linkedPlaylist(Uri uri, List<String> path) {
+    final id = switch (path) {
+      ['browse', final id] when id.startsWith('VL') => id.substring(2),
+      ['playlist'] ||
+      ['watch'] ||
+      ['embed', 'videoseries'] => uri.queryParameters['list'],
+      [final video] when uri.host == 'youtu.be' && _videoId.hasMatch(video) =>
+        uri.queryParameters['list'],
+      _ => null,
+    };
+    return id != null && _resourceId.hasMatch(id) ? id : null;
+  }
+
+  static String? playlistId(String input) {
+    final uri = _shareUri(input.trim());
+    if (uri == null) return null;
+    return _linkedPlaylist(
+      uri,
+      uri.pathSegments.where((s) => s.isNotEmpty).toList(),
+    );
+  }
+
+  // Resolve share links directly, without forwarding tracking parameters.
+  Future<MusicSearchResult> _linkedResult(
+    String query,
+    MusicSearchFilter filter,
+    bool refresh,
+    bool includeMusicVideos,
+  ) async {
+    final empty = MusicSearchResult(query: query);
+    final uri = _shareUri(query);
+    if (uri == null) return empty;
     final path = uri.pathSegments.where((s) => s.isNotEmpty).toList();
     final video = switch (path) {
       [final id] when uri.host == 'youtu.be' => id,
@@ -637,10 +843,7 @@ class YouTubeDataApiClient {
       ['shorts' || 'embed' || 'live', final id] => id,
       _ => null,
     };
-    final list = switch (path) {
-      ['browse', final id] when id.startsWith('VL') => id.substring(2),
-      _ => uri.queryParameters['list'],
-    };
+    final list = _linkedPlaylist(uri, path);
     final all = filter == MusicSearchFilter.all;
     final artist = switch (path) {
       ['channel', final id, ...] when _resourceId.hasMatch(id) => id,
@@ -667,8 +870,13 @@ class YouTubeDataApiClient {
         (all ||
             filter == MusicSearchFilter.songs ||
             filter == MusicSearchFilter.videos)) {
-      final track = (await _videos([video], refresh: refresh)).firstOrNull;
-      if (track == null) return empty;
+      final track = (await _videos(
+        [video],
+        refresh: refresh,
+        linkedVideo: video,
+      )).firstOrNull;
+      if (track == null)
+        throw const YouTubeApiException(YouTubeApiErrorKind.notFound);
       if (track.isVideo && !includeMusicVideos) {
         return filter == MusicSearchFilter.songs
             ? empty
@@ -679,13 +887,12 @@ class YouTubeDataApiClient {
           : MusicSearchResult(query: query, songs: [track]);
     }
     if (list != null &&
-        _resourceId.hasMatch(list) &&
         (all ||
             filter == MusicSearchFilter.albums ||
             filter == MusicSearchFilter.playlists)) {
-      final snippet = await _playlistSnippet(list, refresh: refresh);
-      if (snippet == null) return empty;
-      final collection = _collection(list, snippet);
+      final header = await _playlistHeader(list, refresh: refresh);
+      if (header == null) return empty;
+      final collection = _collection(list, header);
       if (collection == null) return empty;
       if (collection.isPlaylist) {
         return filter == MusicSearchFilter.albums
@@ -699,7 +906,7 @@ class YouTubeDataApiClient {
     return empty;
   }
 
-  /// Fetch descriptions and topics only when a request preview needs them.
+  /// Request previews additionally need the video topic categories.
   Future<MusicRequestMetadata> requestMetadata(MusicTrack track) async {
     if (!track.isYouTube) throw ArgumentError('Expected a YouTube track');
     final page = await _request('videos', {
@@ -746,6 +953,8 @@ class YouTubeDataApiClient {
     List<String> ids, {
     bool refresh = false,
     ({String id, String title})? album,
+    String? accessToken,
+    String? linkedVideo,
   }) async {
     if (ids.isEmpty) return const [];
     final tracks = <MusicTrack>[];
@@ -757,18 +966,30 @@ class YouTubeDataApiClient {
       final batches = <Future<_Page>>[];
       for (var i = start; i < end; i += 50) {
         final param = ids.getRange(i, (i + 50).clamp(0, end)).join(',');
+        Future<_Page> load() => _request('videos', {
+          ..._videoParams,
+          'id': param,
+        }, accessToken: accessToken);
         batches.add(
-          _cache.getOrLoad(
-            'videos:$param',
-            () => _request('videos', {..._videoParams, 'id': param}),
-            refresh: refresh,
-            shouldCache: (_) => ids.length <= window,
-          ),
+          accessToken != null
+              ? load()
+              : _cache.getOrLoad(
+                  'videos:$param',
+                  load,
+                  refresh: refresh,
+                  shouldCache: (_) => ids.length <= window,
+                ),
         );
       }
       final pages = await Future.wait(batches, eagerError: true);
       for (var j = 0; j < pages.length; j++) {
-        final videos = _parseVideos(pages[j].items, region: 'ID', album: album);
+        final videos = _parseVideos(
+          pages[j].items,
+          region: 'ID',
+          album: album,
+          onlyPublic: accessToken != null,
+          linkedVideo: linkedVideo,
+        );
         final offset = start + j * 50;
         for (final id in ids.getRange(offset, (offset + 50).clamp(0, end))) {
           if (videos[id] case final track?) tracks.add(track);
@@ -784,9 +1005,12 @@ class YouTubeDataApiClient {
       _single.hasMatch(title);
   MusicAlbum? _collection(
     String id,
-    _Json snippet, {
+    _Json item, {
     List<MusicTrack> tracks = const [],
+    bool account = false,
   }) {
+    final snippet = _map(item['snippet']);
+    final count = _map(item['contentDetails'])['itemCount'];
     final title = _label(snippet['title']);
     if (title.isEmpty || !_resourceId.hasMatch(id)) return null;
     final art = _thumbnail(snippet);
@@ -804,7 +1028,8 @@ class YouTubeDataApiClient {
           ? null
           : [if (artist.isNotEmpty) artist, year].join(' · '),
       thumbnail: art.isEmpty && tracks.isNotEmpty ? tracks.first.art : art,
-      isPlaylist: !_isAlbum(id, title),
+      isPlaylist: account || !_isAlbum(id, title),
+      trackCount: count is int && count >= 0 ? count : null,
       tracks: tracks,
     );
   }
@@ -814,42 +1039,56 @@ class YouTubeDataApiClient {
     bool uploads = false,
     bool refresh = false,
     String? albumTitle,
+    String? accessToken,
   }) async {
-    final positions = <String, int>{};
+    final entries = <({String video, int position, int order})>[];
+    final seen = <String>{};
     final pages = <String>{};
     var token = '';
     var offset = 0;
     var needsSort = false;
     do {
-      if (!pages.add(token) || pages.length > 200) {
+      if (!pages.add(token)) {
         throw const YouTubeApiException(YouTubeApiErrorKind.invalidResponse);
       }
       final page = await _request('playlistItems', {
         'part': 'snippet,contentDetails,status',
-        'fields': 'nextPageToken,items(snippet/position,contentDetails/videoId,status/privacyStatus)',
+        'fields': 'nextPageToken,items(id,snippet/position,contentDetails/videoId,status/privacyStatus)',
         'playlistId': playlistId,
         'maxResults': uploads && _cache.dataSaver ? '12' : '50',
         if (token.isNotEmpty) 'pageToken': token,
-      });
+      }, accessToken: accessToken);
       for (final item in page.items) {
         final index = offset++;
-        if (_map(item['status'])['privacyStatus'] == 'private') continue;
-        final videoId = _text(_map(item['contentDetails'])['videoId']);
-        if (!_videoId.hasMatch(videoId)) continue;
+        final privacy = _map(item['status'])['privacyStatus'];
+        if (privacy == 'private' ||
+            (accessToken != null && privacy == 'unlisted'))
+          continue;
+        final video = _text(_map(item['contentDetails'])['videoId']);
+        if (!_videoId.hasMatch(video)) continue;
         final position = _map(item['snippet'])['position'];
         final rank = position is int && position >= 0 ? position : index;
-        final previous = positions[videoId];
-        if (previous == null || rank < previous) positions[videoId] = rank;
+        final itemId = _text(item['id']);
+        // A video may occur more than once. Only remove overlapping items,
+        // not distinct occurrences of the same song in the source playlist.
+        if (!seen.add(itemId.isEmpty ? '$video:$position' : itemId)) continue;
+        entries.add((video: video, position: rank, order: index));
         if (rank != index) needsSort = true;
       }
       token = page.next;
       if (uploads || token.isEmpty) {
-        final ids = positions.keys.toList(growable: false);
-        if (needsSort)
-          ids.sort((a, b) => positions[a]!.compareTo(positions[b]!));
+        if (needsSort) {
+          entries.sort(
+            (a, b) => a.position == b.position
+                ? a.order.compareTo(b.order)
+                : a.position.compareTo(b.position),
+          );
+        }
+        final ids = entries.map((entry) => entry.video).toSet();
         final tracks = await _videos(
-          ids,
+          ids.toList(growable: false),
           refresh: refresh,
+          accessToken: accessToken,
           album: albumTitle == null
               ? null
               : (id: playlistId, title: albumTitle),
@@ -858,39 +1097,88 @@ class YouTubeDataApiClient {
             token.isEmpty ||
             _cache.dataSaver ||
             pages.length == 2) {
-          return tracks;
+          if (ids.length == entries.length) return tracks;
+          final byId = {for (final track in tracks) track.id: track};
+          return [
+            for (final entry in entries)
+              if (byId[entry.video] case final track?) track,
+          ];
         }
-        // An artist's latest uploads can be entirely live or private. Look
-        // one page further only if the preview would otherwise be empty.
-        positions.clear();
+        // Only artist previews are bounded. Full playlists follow every page.
+        entries.clear();
+        seen.clear();
       }
     } while (true);
   }
 
-  static const _playlistFields =
-      'items(id,snippet(title,channelId,channelTitle,thumbnails,publishedAt))';
+  static const _playlistParams = {
+    'part': 'snippet,contentDetails,status',
+    'fields': 'nextPageToken,items(id,snippet(title,channelId,channelTitle,thumbnails,publishedAt),contentDetails/itemCount,status/privacyStatus)',
+  };
 
-  Future<_Json?> _playlistSnippet(String id, {bool refresh = false}) =>
-      _cache.getOrLoad(
-        'playlist-header:$id',
-        () async {
-          final page = await _request('playlists', {
-            'part': 'snippet',
-            'fields': _playlistFields,
-            'id': id,
-          });
-          if (page.items.isEmpty) return null;
-          final snippet = _map(page.items.first['snippet']);
-          if (_text(snippet['title']).isEmpty) {
-            throw const YouTubeApiException(
-              YouTubeApiErrorKind.invalidResponse,
-            );
-          }
-          return snippet;
-        },
-        refresh: refresh,
-        ttl: const Duration(minutes: 15),
-      );
+  Future<_Json?> _playlistHeader(
+    String id, {
+    bool refresh = false,
+    String? accessToken,
+  }) {
+    Future<_Json?> load() async {
+      final page = await _request('playlists', {
+        ..._playlistParams,
+        'id': id,
+      }, accessToken: accessToken);
+      if (page.items.isEmpty) return null;
+      final item = page.items.first;
+      if (accessToken == null &&
+          _map(item['status'])['privacyStatus'] == 'private')
+        return null;
+      if ((item['id'] != null && item['id'] != id) ||
+          _text(_map(item['snippet'])['title']).isEmpty) {
+        throw const YouTubeApiException(YouTubeApiErrorKind.invalidResponse);
+      }
+      return item;
+    }
+
+    if (accessToken != null) return load();
+    return _cache.getOrLoad(
+      'playlist-header:$id',
+      load,
+      refresh: refresh,
+      ttl: const Duration(minutes: 15),
+    );
+  }
+
+  Future<List<MusicAlbum>> _playlists({
+    String? channelId,
+    String? accessToken,
+  }) async {
+    final account = accessToken != null;
+    final pages = <String>{};
+    final result = <String, MusicAlbum>{};
+    var token = '';
+    do {
+      if (!pages.add(token)) {
+        throw const YouTubeApiException(YouTubeApiErrorKind.invalidResponse);
+      }
+      final page = await _request('playlists', {
+        ..._playlistParams,
+        if (account) 'mine': 'true' else 'channelId': channelId!,
+        'maxResults': '50',
+        if (token.isNotEmpty) 'pageToken': token,
+      }, accessToken: accessToken);
+      for (final item in page.items) {
+        if (!account &&
+            (_map(item['contentDetails'])['itemCount'] == 0 ||
+                _map(item['status'])['privacyStatus'] == 'private'))
+          continue;
+        final id = _text(item['id']);
+        if (result.containsKey(id)) continue;
+        final album = _collection(id, item, account: account);
+        if (album != null) result[id] = album;
+      }
+      token = page.next;
+    } while (token.isNotEmpty);
+    return result.values.toList(growable: false);
+  }
 
   Future<List<MusicAlbum>> channelPlaylists(
     String channelId, {
@@ -899,42 +1187,68 @@ class YouTubeDataApiClient {
     if (!_resourceId.hasMatch(channelId)) return const [];
     return _cache.getOrLoad(
       'channel-playlists:$channelId',
-      () async {
-        final page = await _request('playlists', {
-          'part': 'snippet,contentDetails,status',
-          'fields': 'items(id,snippet(title,channelId,channelTitle,thumbnails,publishedAt),contentDetails/itemCount,status/privacyStatus)',
-          'channelId': channelId,
-          'maxResults': _cache.dataSaver ? '10' : '50',
-        });
-        final result = <MusicAlbum>[];
-        final seen = <String>{};
-        for (final item in page.items) {
-          if (_map(item['contentDetails'])['itemCount'] == 0 ||
-              _map(item['status'])['privacyStatus'] == 'private')
-            continue;
-          final album = _collection(_text(item['id']), _map(item['snippet']));
-          if (album != null && seen.add(album.id)) result.add(album);
-        }
-        return result;
-      },
+      () => _playlists(channelId: channelId),
       ttl: const Duration(minutes: 30),
       refresh: refresh,
     );
   }
 
-  Future<MusicAlbum?> fetchPlaylist(String playlistId) async {
+  Future<MusicAlbum?> _playlist(
+    String id, {
+    bool refresh = false,
+    String? accessToken,
+  }) async {
+    final item = await _playlistHeader(
+      id,
+      refresh: refresh,
+      accessToken: accessToken,
+    );
+    if (item == null) return null;
+    final title = _label(_map(item['snippet'])['title']);
+    final tracks = await _playlistTracks(
+      id,
+      refresh: refresh,
+      accessToken: accessToken,
+      // Never attach a private collection title or ID to a saved public song.
+      albumTitle: accessToken == null && _isAlbum(id, title) ? title : null,
+    );
+    return _collection(id, item, tracks: tracks, account: accessToken != null);
+  }
+
+  Future<MusicAlbum?> fetchPlaylist(
+    String playlistId, {
+    bool refresh = false,
+  }) async {
     final id = playlistId.trim();
     if (!_resourceId.hasMatch(id)) return null;
-    return _cache.getOrLoad('playlist:$id', () async {
-      final snippet = await _playlistSnippet(id);
-      if (snippet == null) return null;
-      final title = _label(snippet['title']);
-      final tracks = await _playlistTracks(
-        id,
-        albumTitle: _isAlbum(id, title) ? title : null,
-      );
-      return _collection(id, snippet, tracks: tracks);
-    }, ttl: const Duration(minutes: 15));
+    return _cache.getOrLoad(
+      'playlist:$id',
+      () => _playlist(id, refresh: refresh),
+      refresh: refresh,
+      ttl: const Duration(minutes: 15),
+    );
+  }
+
+  /// Read-only OAuth calls bypass public caches, including in-flight loads.
+  Future<List<MusicAlbum>> accountPlaylists(
+    String accessToken, {
+    Future<void>? abortTrigger,
+  }) => _cache.request(
+    () => _playlists(accessToken: accessToken),
+    abortTrigger: abortTrigger,
+  );
+
+  Future<MusicAlbum?> accountPlaylist(
+    String playlistId,
+    String accessToken, {
+    Future<void>? abortTrigger,
+  }) async {
+    final id = playlistId.trim();
+    if (!_resourceId.hasMatch(id)) return null;
+    return _cache.request(
+      () => _playlist(id, accessToken: accessToken),
+      abortTrigger: abortTrigger,
+    );
   }
 
   Future<_Json?> _channel(String id, {bool refresh = false}) async {
@@ -1211,6 +1525,5 @@ class YouTubeDataApiClient {
   void dispose() {
     _http.dispose();
     _cache.clear();
-    _quota.clear();
   }
 }

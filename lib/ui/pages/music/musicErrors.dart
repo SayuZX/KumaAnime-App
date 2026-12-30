@@ -19,13 +19,15 @@ String musicErrorMessage(AppLocalizations loc, Object? error) {
     YouTubeApiErrorKind.invalidKey ||
     YouTubeApiErrorKind.restricted => loc.musicCheckForUpdate,
     YouTubeApiErrorKind.accessDenied => loc.musicAccessDenied,
+    YouTubeApiErrorKind.authenticationRequired => loc.musicCatalogConnect,
+    YouTubeApiErrorKind.regionalRestriction => loc.musicCatalogRegion,
     YouTubeApiErrorKind.quotaExceeded => loc.musicApiQuota,
     YouTubeApiErrorKind.rateLimited => loc.musicTryLater,
     YouTubeApiErrorKind.timeout => loc.musicApiTimeout,
     YouTubeApiErrorKind.notFound => loc.musicApiUnavailable,
     YouTubeApiErrorKind.network => loc.musicListError,
-    YouTubeApiErrorKind.invalidRequest ||
-    YouTubeApiErrorKind.invalidResponse ||
-    YouTubeApiErrorKind.unavailable => loc.musicContentUnavailable,
+    YouTubeApiErrorKind.invalidRequest => loc.musicCatalogRequest,
+    YouTubeApiErrorKind.invalidResponse => loc.musicCatalogResponse,
+    YouTubeApiErrorKind.unavailable => loc.musicCatalogTemporary,
   };
 }

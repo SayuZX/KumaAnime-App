@@ -1,5 +1,6 @@
 export 'catalog.dart';
 export 'models/music_models.dart';
+export 'music_configuration.dart';
 export 'musicController.dart';
 export 'playback.dart';
 export 'providers/lyrics_service.dart';

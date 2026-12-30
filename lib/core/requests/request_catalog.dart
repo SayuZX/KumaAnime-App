@@ -1,5 +1,4 @@
 import 'package:kumaanime/core/music/catalog.dart';
-import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/requests/animeRequestModels.dart';
 import 'package:kumaanime/core/requests/request_metadata.dart';
@@ -63,28 +62,10 @@ class RequestCatalog {
   Future<List<RequestSuggestion>> _tracks(String q) async {
     final music = _music;
     if (music == null) throw StateError('Music unavailable');
-    // Use Music's own cache and source policies (including quota and data
-    // saver). A failure in one catalog must not hide the other one's tracks.
-    Object? failure;
-    Future<List<MusicTrack>> load(MusicSourceType source) async {
-      try {
-        return await music.loadShelfTracks(q, source: source).timeout(_probe);
-      } on Exception catch (error) {
-        failure = error;
-        return const [];
-      }
-    }
-
-    final lists = await Future.wait([
-      load(MusicSourceType.youtube),
-      load(MusicSourceType.audius),
-    ]);
-    if (failure != null && lists.every((list) => list.isEmpty)) throw failure!;
+    final tracks = await music.loadShelfTracks(q).timeout(_probe);
     return [
-      for (var i = 0; i < lists[0].length || i < lists[1].length; i++)
-        for (final list in lists)
-          if (i < list.length && list[i].title.length >= 2)
-            RequestSuggestion.music(list[i]),
+      for (final track in tracks)
+        if (track.title.length >= 2) RequestSuggestion.music(track),
     ];
   }
 

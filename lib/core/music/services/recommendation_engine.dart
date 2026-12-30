@@ -1,9 +1,58 @@
 import 'dart:math';
 
 import 'package:kumaanime/core/music/catalog.dart';
+import 'package:kumaanime/features/music/services/music_taste.dart';
+import 'package:kumaanime/features/music/services/music_trending.dart';
 
-/// On-device taste & recommendation engine modeled after OpenTune's
-/// `SpeedDial`, `DailyMixes`, and `QueueEngine` (`ARTIST_GAP = 3`).
+/// A single bounded pass over the local library supplies artist preferences
+/// for the whole feed. Listening events never update the public feed order.
+class MusicAffinity {
+  MusicAffinity({
+    required this.taste,
+    required List<MusicTrack> history,
+    required List<MusicTrack> favorites,
+    required Iterable<List<MusicTrack>> playlists,
+  }) {
+    if (!taste.useLibrary) return;
+    void add(MusicTrack track, int weight) {
+      if (!taste.includes(track)) return;
+      final key = MusicTrendingService.artistKey(track);
+      _artists[key] = ((_artists[key] ?? 0) + weight + taste.signal(track))
+          .clamp(-3, 6);
+      _known.add(track.id);
+    }
+
+    for (final (index, track) in history.take(50).indexed) {
+      add(track, index < 10 ? 2 : 1);
+    }
+    for (final track in favorites.take(100)) {
+      add(track, 3);
+    }
+    for (final track in playlists.expand((list) => list).take(200)) {
+      add(track, 1);
+    }
+  }
+
+  final MusicTaste taste;
+  final _artists = <String, int>{};
+  final _known = <String>{};
+
+  bool get personalized => _known.length >= 3 || taste.hasPreferences;
+  int affinity(MusicTrack track) =>
+      taste.affinity(track) +
+      (personalized ? _artists[MusicTrendingService.artistKey(track)] ?? 0 : 0);
+
+  List<MusicTrack> recommend(
+    List<MusicTrack> candidates, {
+    bool curated = false,
+  }) => MusicTrendingService.curate(
+    candidates,
+    include: taste.includes,
+    affinity: personalized ? affinity : null,
+    alreadyCurated: curated,
+  );
+}
+
 class MusicRecommendationEngine {
   MusicRecommendationEngine._();
 
@@ -15,14 +64,19 @@ class MusicRecommendationEngine {
     required List<MusicTrack> favorites,
     required Map<String, int> playCounts,
     List<MusicTrack> fallbackTrending = const [],
+    MusicTaste? taste,
   }) {
     final ranked =
         <(String, String), ({MusicTrack track, int order, double score})>{};
     void score(MusicTrack track, double points) {
+      if (!(taste?.includes(track) ?? MusicTrendingService.allowed(track)))
+        return;
       final key = (track.provider, track.id);
       final previous = ranked[key];
       final base =
-          previous?.score ?? min((playCounts[track.id] ?? 0) * 4.0, 32.0);
+          previous?.score ??
+          min((playCounts[track.id] ?? 0) * 4.0, 32.0) +
+              (taste?.affinity(track) ?? 0);
       ranked[key] = (
         track: previous?.track ?? track,
         order: previous?.order ?? ranked.length,
@@ -45,7 +99,9 @@ class MusicRecommendationEngine {
     if (result.length == 9 || fallbackTrending.isEmpty) return result;
     final seen = ranked.keys.toSet();
     for (final track in fallbackTrending) {
-      if (!seen.add((track.provider, track.id))) continue;
+      if (!(taste?.includes(track) ?? MusicTrendingService.allowed(track)) ||
+          !seen.add((track.provider, track.id)))
+        continue;
       result.add(track);
       if (result.length == 9) return result;
     }
@@ -84,17 +140,16 @@ class MusicRecommendationEngine {
     required MusicTrack current,
     required List<MusicTrack> queue,
     required List<MusicTrack> related,
+    MusicTaste? taste,
   }) {
-    if (related.isEmpty) return const [];
-    final provider = current.provider;
-    final seen = {
-      for (final track in queue)
-        if (track.provider == provider) track.id,
-    };
-    return _spread([
-      for (final track in related)
-        if (track.provider == provider && seen.add(track.id)) track,
-    ]);
+    if (related.isEmpty || !current.isYouTube) return const [];
+    final seen = {current.id, for (final track in queue) track.id};
+    return MusicTrendingService.curate(
+      related,
+      include: (track) =>
+          !seen.contains(track.id) && (taste?.includes(track) ?? true),
+      affinity: taste?.affinity,
+    );
   }
 
   /// OpenTune-style smart shuffle & autoplay candidate ranker enforcing

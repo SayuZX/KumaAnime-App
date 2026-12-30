@@ -405,6 +405,12 @@ test('wishlist kind filters join both catalogs and Board only accepts canonical 
   const {owner, reader, seed} = await setup(t);
   const playlist = {...shared, type: 'music', ref: 'PL_fixture', source: 'youtube-playlist', url: 'https://www.youtube.com/playlist?list=PL_fixture'};
   await invalid(owner('savePost', {...post, shared: {...playlist, ref: 'different'}}));
+  const track = {...playlist, source: 'youtube', ref: 'fixture_123', url: 'https://www.youtube.com/watch?v=fixture_123'};
+  await invalid(owner('savePost', {...post, shared: {...track, ref: 'fixture_124'}}));
+  await invalid(owner('savePost', {...post, shared: {...track, source: 'unknown'}}));
+  await invalid(owner('savePost', {...post, shared: {...track, url: `${track.url}&list=unrelated`}}));
+  await owner('savePost', {...post, shared: track});
+  assert.deepEqual((await reader('board')).items[0].shared, track);
   await owner('savePost', {...post, shared: playlist});
   assert.deepEqual((await reader('board')).items[0].shared, playlist);
   await owner('saveWish', {...wish, shared: playlist, privacy: 'public'});
