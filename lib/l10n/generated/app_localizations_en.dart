@@ -3665,7 +3665,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String ahDeleteBody(String email) {
-    return 'Delete the Nova account for $email? This permanently removes your login, profile and private NChat settings. Shared messages and billing records remain. Deleting your account does not cancel a store subscription.';
+    return 'Delete the Nova account for $email? Your login, profile and private NChat settings will be permanently removed. Shared messages and payment records will remain.';
   }
 
   @override

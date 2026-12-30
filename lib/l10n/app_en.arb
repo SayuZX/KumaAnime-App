@@ -1150,7 +1150,7 @@
   "ahDeviceMissing": "This device is no longer connected. Refresh the list.",
   "ahExport": "Export account data",
   "ahExportBody": "The file contains your profile, email, NChat preferences and recent sign-in activity. It does not include chat history. Only share it with people you trust.",
-  "ahDeleteBody": "Delete the Nova account for {email}? This permanently removes your login, profile and private NChat settings. Shared messages and billing records remain. Deleting your account does not cancel a store subscription.",
+  "ahDeleteBody": "Delete the Nova account for {email}? Your login, profile and private NChat settings will be permanently removed. Shared messages and payment records will remain.",
   "@ahDeleteBody": {"placeholders":{"email":{"type":"String"}}},
   "ahPermanent": "I understand that this cannot be undone.",
   "ahDeleted": "Account deleted",

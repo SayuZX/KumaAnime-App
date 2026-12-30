@@ -1093,7 +1093,7 @@
   "ahDeviceMissing": "Perangkat ini tidak lagi terhubung. Muat ulang daftar.",
   "ahExport": "Ekspor data akun",
   "ahExportBody": "File berisi profil, email, preferensi NChat, dan aktivitas login terbaru Anda. Riwayat obrolan tidak disertakan. Bagikan hanya kepada orang yang Anda percaya.",
-  "ahDeleteBody": "Hapus akun Nova untuk {email}? Login, profil, dan pengaturan pribadi NChat akan dihapus permanen. Pesan bersama dan catatan pembayaran tetap tersimpan. Menghapus akun tidak membatalkan langganan di toko aplikasi.",
+  "ahDeleteBody": "Hapus akun Nova untuk {email}? Login, profil, dan pengaturan pribadi NChat akan dihapus permanen. Pesan bersama dan catatan pembayaran tetap tersimpan.",
   "ahPermanent": "Saya paham bahwa tindakan ini tidak dapat dibatalkan.",
   "ahDeleted": "Akun dihapus",
   "ahCurrent": "Perangkat ini",

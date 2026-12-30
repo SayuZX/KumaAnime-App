@@ -3583,7 +3583,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String ahDeleteBody(String email) {
-    return 'Hapus akun Nova untuk $email? Login, profil, dan pengaturan pribadi NChat akan dihapus permanen. Pesan bersama dan catatan pembayaran tetap tersimpan. Menghapus akun tidak membatalkan langganan di toko aplikasi.';
+    return 'Hapus akun Nova untuk $email? Login, profil, dan pengaturan pribadi NChat akan dihapus permanen. Pesan bersama dan catatan pembayaran tetap tersimpan.';
   }
 
   @override
