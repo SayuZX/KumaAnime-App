@@ -20,6 +20,7 @@ import Network
   private var voiceNoteChannel: FlutterMethodChannel?
   private var voiceNoteActive = false
   private let musicNetwork = NWPathMonitor()
+  private var spatialAudio: SpatialAudioChannel?
 
   override func application(
     _ application: UIApplication,
@@ -50,6 +51,7 @@ import Network
       novaWorldWindowChannel = channel
       notifications = NChatNotifications(controller: controller)
       configureMusicFocus(on: controller)
+      spatialAudio = SpatialAudioChannel(messenger: controller.binaryMessenger)
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
