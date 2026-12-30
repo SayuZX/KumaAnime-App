@@ -98,6 +98,900 @@ abstract class AppLocalizations {
     Locale('id'),
   ];
 
+  /// No description provided for @musicCatalogConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect your YouTube account and allow Nova to view your playlists.'**
+  String get musicCatalogConnect;
+
+  /// No description provided for @musicCatalogRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'This video isn’t available in your region.'**
+  String get musicCatalogRegion;
+
+  /// No description provided for @musicCatalogTemporary.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube is temporarily unavailable. Try again in a moment.'**
+  String get musicCatalogTemporary;
+
+  /// No description provided for @musicCatalogRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube couldn’t open this request. Check the link or try a different search.'**
+  String get musicCatalogRequest;
+
+  /// No description provided for @musicCatalogResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube returned incomplete results. Refresh to try again.'**
+  String get musicCatalogResponse;
+
+  /// No description provided for @discoveryIndonesia.
+  ///
+  /// In en, this message translates to:
+  /// **'Trending in Indonesia'**
+  String get discoveryIndonesia;
+
+  /// No description provided for @discoveryPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova picks · YouTube'**
+  String get discoveryPicks;
+
+  /// No description provided for @discoveryPreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Tune recommendations'**
+  String get discoveryPreferences;
+
+  /// No description provided for @discoveryUseLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Use my library'**
+  String get discoveryUseLibrary;
+
+  /// No description provided for @discoveryUseLibraryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailor Nova picks to favorites, playlists and listening history on this device.'**
+  String get discoveryUseLibraryHint;
+
+  /// No description provided for @discoveryGenres.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite genres'**
+  String get discoveryGenres;
+
+  /// No description provided for @discoveryHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide from recommendations'**
+  String get discoveryHidden;
+
+  /// No description provided for @discoveryHiddenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You can still search for hidden genres.'**
+  String get discoveryHiddenHint;
+
+  /// No description provided for @discoveryClearFeedback.
+  ///
+  /// In en, this message translates to:
+  /// **'Show songs I’ve hidden again'**
+  String get discoveryClearFeedback;
+
+  /// No description provided for @discoveryReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset recommendations'**
+  String get discoveryReset;
+
+  /// No description provided for @discoveryResetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear genre choices and feedback, then stop using your library for recommendations. Playlists, favorites and history will stay intact.'**
+  String get discoveryResetHint;
+
+  /// No description provided for @discoveryResetDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommendations reset.'**
+  String get discoveryResetDone;
+
+  /// No description provided for @discoverySmart.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart playlists'**
+  String get discoverySmart;
+
+  /// No description provided for @discoveryLiked.
+  ///
+  /// In en, this message translates to:
+  /// **'Liked songs'**
+  String get discoveryLiked;
+
+  /// No description provided for @discoveryMostPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Most played'**
+  String get discoveryMostPlayed;
+
+  /// No description provided for @discoveryWeekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover weekly'**
+  String get discoveryWeekly;
+
+  /// No description provided for @discoveryArtistMix.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite artists mix'**
+  String get discoveryArtistMix;
+
+  /// No description provided for @discoveryRecentlyAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently added'**
+  String get discoveryRecentlyAdded;
+
+  /// No description provided for @discoveryTopSongs.
+  ///
+  /// In en, this message translates to:
+  /// **'Your top songs'**
+  String get discoveryTopSongs;
+
+  /// No description provided for @discoveryNewReleases.
+  ///
+  /// In en, this message translates to:
+  /// **'New releases'**
+  String get discoveryNewReleases;
+
+  /// No description provided for @discoveryNewWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'New this week'**
+  String get discoveryNewWeek;
+
+  /// No description provided for @discoveryFresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover something new'**
+  String get discoveryFresh;
+
+  /// No description provided for @discoveryIndonesianPop.
+  ///
+  /// In en, this message translates to:
+  /// **'Indonesian pop'**
+  String get discoveryIndonesianPop;
+
+  /// No description provided for @discoveryInternationalPop.
+  ///
+  /// In en, this message translates to:
+  /// **'International pop'**
+  String get discoveryInternationalPop;
+
+  /// No description provided for @discoveryIndie.
+  ///
+  /// In en, this message translates to:
+  /// **'Indonesian indie'**
+  String get discoveryIndie;
+
+  /// No description provided for @discoveryAlternative.
+  ///
+  /// In en, this message translates to:
+  /// **'Alternative'**
+  String get discoveryAlternative;
+
+  /// No description provided for @discoveryElectronic.
+  ///
+  /// In en, this message translates to:
+  /// **'Electronic'**
+  String get discoveryElectronic;
+
+  /// No description provided for @discoveryChill.
+  ///
+  /// In en, this message translates to:
+  /// **'Chill & relax'**
+  String get discoveryChill;
+
+  /// No description provided for @discoverySoundtrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Soundtracks'**
+  String get discoverySoundtrack;
+
+  /// No description provided for @discoveryAnime.
+  ///
+  /// In en, this message translates to:
+  /// **'Anime soundtracks'**
+  String get discoveryAnime;
+
+  /// No description provided for @discoveryFiltered.
+  ///
+  /// In en, this message translates to:
+  /// **'No songs match your choices yet. Try changing your genres or searching for a song.'**
+  String get discoveryFiltered;
+
+  /// No description provided for @discoveryShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'View all trending songs'**
+  String get discoveryShowAll;
+
+  /// No description provided for @nrEnterEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'What’s your email?'**
+  String get nrEnterEmail;
+
+  /// No description provided for @nrEmailHint.
+  ///
+  /// In en, this message translates to:
+  /// **'We’ll send a code to check it’s yours. If you already use Nova, you can sign in instead.'**
+  String get nrEmailHint;
+
+  /// No description provided for @nrExisting.
+  ///
+  /// In en, this message translates to:
+  /// **'I already have a Nova account'**
+  String get nrExisting;
+
+  /// No description provided for @nrVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your inbox'**
+  String get nrVerify;
+
+  /// No description provided for @nrCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the six-digit code sent to {email}.'**
+  String nrCodeHint(String email);
+
+  /// No description provided for @nrCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Verification code'**
+  String get nrCode;
+
+  /// No description provided for @nrChangeEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Change email'**
+  String get nrChangeEmail;
+
+  /// No description provided for @nrSendCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Send code'**
+  String get nrSendCode;
+
+  /// No description provided for @nrResend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send another code'**
+  String get nrResend;
+
+  /// No description provided for @nrCountdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Send again in {seconds}s'**
+  String nrCountdown(int seconds);
+
+  /// No description provided for @nrInvalidCode.
+  ///
+  /// In en, this message translates to:
+  /// **'That code didn’t match. Check the latest email and try again.'**
+  String get nrInvalidCode;
+
+  /// No description provided for @nrExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'That code has expired. Request a new one to continue.'**
+  String get nrExpired;
+
+  /// No description provided for @nrAlreadyLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'You have a Nova account. Sign in to use it for NChat.'**
+  String get nrAlreadyLinked;
+
+  /// No description provided for @nrVerifyLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Nova account is linked. Finish verifying this email to continue in NChat.'**
+  String get nrVerifyLater;
+
+  /// No description provided for @nrAccountChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The active account changed. Reopen setup to continue.'**
+  String get nrAccountChanged;
+
+  /// No description provided for @nrUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn’t verify your email. Please try again.'**
+  String get nrUnavailable;
+
+  /// No description provided for @nrVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Email verified'**
+  String get nrVerified;
+
+  /// No description provided for @nrIdentity.
+  ///
+  /// In en, this message translates to:
+  /// **'What should friends call you?'**
+  String get nrIdentity;
+
+  /// No description provided for @nrIdentityHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your display name and unique username are shared across Nova and NChat.'**
+  String get nrIdentityHint;
+
+  /// No description provided for @nrPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a password'**
+  String get nrPassword;
+
+  /// No description provided for @nrPasswordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this password to sign in to Nova and NChat on other devices.'**
+  String get nrPasswordHint;
+
+  /// No description provided for @nrWelcomeBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue as {name}'**
+  String nrWelcomeBack(String name);
+
+  /// No description provided for @nrReuse.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your Nova profile to chat with friends. No new account or password needed.'**
+  String get nrReuse;
+
+  /// No description provided for @nrPrivacyNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova uses your email to verify and recover your account. Your name, username and any photo or bio you choose are part of your Nova profile. You can choose who can contact you and see your information before entering NChat.'**
+  String get nrPrivacyNotice;
+
+  /// No description provided for @nrSuggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Try @{handle}'**
+  String nrSuggestion(String handle);
+
+  /// No description provided for @nrPersonalize.
+  ///
+  /// In en, this message translates to:
+  /// **'Make it yours'**
+  String get nrPersonalize;
+
+  /// No description provided for @nrProfileHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a photo or a short bio if you like. You can change them later in your Nova profile.'**
+  String get nrProfileHint;
+
+  /// No description provided for @nrBioHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A little about you (optional)'**
+  String get nrBioHint;
+
+  /// No description provided for @nrReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome, {name}!'**
+  String nrReady(String name);
+
+  /// No description provided for @nrReadyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your NChat profile is ready. You can change privacy and notification preferences in Settings.'**
+  String get nrReadyHint;
+
+  /// No description provided for @nrGoToChats.
+  ///
+  /// In en, this message translates to:
+  /// **'Open NChat'**
+  String get nrGoToChats;
+
+  /// No description provided for @nrSyncFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn’t finish syncing this device. Your setup is saved. Try again when you’re connected.'**
+  String get nrSyncFailed;
+
+  /// No description provided for @nrResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue setup'**
+  String get nrResume;
+
+  /// No description provided for @nrSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn’t save this step. Check your connection and try again.'**
+  String get nrSaveFailed;
+
+  /// No description provided for @nrPhotoFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo couldn’t be uploaded. Try again or remove it to continue.'**
+  String get nrPhotoFailed;
+
+  /// No description provided for @nrFinishVerification.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish verification'**
+  String get nrFinishVerification;
+
+  /// No description provided for @nrBackToNova.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to Nova'**
+  String get nrBackToNova;
+
+  /// No description provided for @plImportUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Import link'**
+  String get plImportUrl;
+
+  /// No description provided for @plImportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Import a YouTube playlist'**
+  String get plImportTitle;
+
+  /// No description provided for @plUrlLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube playlist link'**
+  String get plUrlLabel;
+
+  /// No description provided for @plUrlError.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a YouTube link that includes a playlist.'**
+  String get plUrlError;
+
+  /// No description provided for @plPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get plPreview;
+
+  /// No description provided for @plYouTubeAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'My YouTube playlists'**
+  String get plYouTubeAccount;
+
+  /// No description provided for @plConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect YouTube'**
+  String get plConnect;
+
+  /// No description provided for @plConnectInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a Google account to view its playlists, including private ones. Nova requests read-only YouTube access. It won’t change your playlists or sign you into Nova.'**
+  String get plConnectInfo;
+
+  /// No description provided for @plSessionInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'This connection ends when you leave this page. Only public songs you choose to play or save can appear in your Nova library and listening activity.'**
+  String get plSessionInfo;
+
+  /// No description provided for @plAccessNeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow read-only YouTube access to see your playlists.'**
+  String get plAccessNeeded;
+
+  /// No description provided for @plUnlink.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect YouTube'**
+  String get plUnlink;
+
+  /// No description provided for @plManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage Google access'**
+  String get plManage;
+
+  /// No description provided for @plRevokeInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'This closes your YouTube session. You can revoke Nova’s permissions in your Google Account. Removing all access there can also stop Google Drive backups.'**
+  String get plRevokeInfo;
+
+  /// No description provided for @plOpenGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Google Account'**
+  String get plOpenGoogle;
+
+  /// No description provided for @plOpenFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open Google Account settings.'**
+  String get plOpenFailed;
+
+  /// No description provided for @plRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get plRefresh;
+
+  /// No description provided for @plNoPlaylists.
+  ///
+  /// In en, this message translates to:
+  /// **'No playlists found for this YouTube account.'**
+  String get plNoPlaylists;
+
+  /// No description provided for @plPlayableOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only public songs available for playback in Nova are shown.'**
+  String get plPlayableOnly;
+
+  /// No description provided for @plSaveLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Save a copy to Nova'**
+  String get plSaveLocal;
+
+  /// No description provided for @plCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate playlist'**
+  String get plCopy;
+
+  /// No description provided for @plShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share playlist'**
+  String get plShare;
+
+  /// No description provided for @plShareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t share this playlist.'**
+  String get plShareFailed;
+
+  /// No description provided for @plOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist options'**
+  String get plOptions;
+
+  /// No description provided for @plCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose cover photo'**
+  String get plCover;
+
+  /// No description provided for @plClearCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove cover photo'**
+  String get plClearCover;
+
+  /// No description provided for @plCoverError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save that photo. Choose another image.'**
+  String get plCoverError;
+
+  /// No description provided for @plSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort songs'**
+  String get plSort;
+
+  /// No description provided for @plOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist order'**
+  String get plOrder;
+
+  /// No description provided for @plTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get plTitle;
+
+  /// No description provided for @plArtist.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist'**
+  String get plArtist;
+
+  /// No description provided for @plLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently added'**
+  String get plLatest;
+
+  /// No description provided for @plOldest.
+  ///
+  /// In en, this message translates to:
+  /// **'Date added · oldest first'**
+  String get plOldest;
+
+  /// No description provided for @plSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search within playlist'**
+  String get plSearch;
+
+  /// No description provided for @plNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching songs in this playlist.'**
+  String get plNoMatches;
+
+  /// No description provided for @plUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get plUnavailable;
+
+  /// No description provided for @plReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a replacement'**
+  String get plReplace;
+
+  /// No description provided for @plReplaceQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace this song in your library?'**
+  String get plReplaceQuestion;
+
+  /// No description provided for @plReplaceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This updates the song in your playlists, favorites and listening history.'**
+  String get plReplaceHint;
+
+  /// No description provided for @plReplaceAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace song'**
+  String get plReplaceAction;
+
+  /// No description provided for @plNotInterested.
+  ///
+  /// In en, this message translates to:
+  /// **'Not interested'**
+  String get plNotInterested;
+
+  /// No description provided for @plNotInterestedSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'This song won’t appear in recommendations.'**
+  String get plNotInterestedSaved;
+
+  /// No description provided for @plAddAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Add all to queue'**
+  String get plAddAll;
+
+  /// No description provided for @plSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get plSelectAll;
+
+  /// No description provided for @plClearSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get plClearSelection;
+
+  /// No description provided for @musicPlayerSeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek'**
+  String get musicPlayerSeek;
+
+  /// No description provided for @musicPlayerSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback speed'**
+  String get musicPlayerSpeed;
+
+  /// No description provided for @musicPlayerShowDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Show total duration'**
+  String get musicPlayerShowDuration;
+
+  /// No description provided for @musicPlayerShowRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'Show time remaining'**
+  String get musicPlayerShowRemaining;
+
+  /// No description provided for @setupPrivacyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your privacy'**
+  String get setupPrivacyTitle;
+
+  /// No description provided for @setupPrivacyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who can reach you and see your details. You can change these choices in NChat settings.'**
+  String get setupPrivacyBody;
+
+  /// No description provided for @setupPrivacyMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'Who can message me'**
+  String get setupPrivacyMessages;
+
+  /// No description provided for @setupPrivacyProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Who can see my profile details'**
+  String get setupPrivacyProfile;
+
+  /// No description provided for @setupPrivacyRequests.
+  ///
+  /// In en, this message translates to:
+  /// **'Who can send friend requests'**
+  String get setupPrivacyRequests;
+
+  /// No description provided for @setupPrivacyMixed.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get setupPrivacyMixed;
+
+  /// No description provided for @setupPrivacyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your name and username stay visible. Your existing exceptions still apply.'**
+  String get setupPrivacyHint;
+
+  /// No description provided for @setupPrivacyLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn’t load your current privacy settings. Check your connection and try again.'**
+  String get setupPrivacyLoadError;
+
+  /// No description provided for @setupPrivacySaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn’t confirm your privacy changes. Check your connection and try again.'**
+  String get setupPrivacySaveError;
+
+  /// No description provided for @setupPermissionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay in the conversation'**
+  String get setupPermissionTitle;
+
+  /// No description provided for @setupPermissionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow notifications on this device to know when a message or call arrives, even when NChat isn’t open.'**
+  String get setupPermissionBody;
+
+  /// No description provided for @setupPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are off. You can turn them on later in device settings.'**
+  String get setupPermissionDenied;
+
+  /// No description provided for @setupPermissionEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are already allowed on this device. You can choose which alerts to receive in NChat settings.'**
+  String get setupPermissionEnabled;
+
+  /// No description provided for @setupPermissionOther.
+  ///
+  /// In en, this message translates to:
+  /// **'NChat asks for the camera or microphone only when you use them. You can choose individual photos without sharing your entire library.'**
+  String get setupPermissionOther;
+
+  /// No description provided for @setupContacts.
+  ///
+  /// In en, this message translates to:
+  /// **'NChat finds people by username. It doesn’t read your phone contacts.'**
+  String get setupContacts;
+
+  /// No description provided for @setupSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get setupSkip;
+
+  /// No description provided for @setupMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone'**
+  String get setupMic;
+
+  /// No description provided for @setupMicBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow microphone access so the other people on this call can hear you. You can mute at any time.'**
+  String get setupMicBody;
+
+  /// No description provided for @setupVoiceBody.
+  ///
+  /// In en, this message translates to:
+  /// **'NChat needs the microphone to record a voice message. You can listen to it or delete it before sending.'**
+  String get setupVoiceBody;
+
+  /// No description provided for @setupCameraBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access to take a photo. You can review it before sending.'**
+  String get setupCameraBody;
+
+  /// No description provided for @setupVideoBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the camera to share video on this call. You can turn it off at any time.'**
+  String get setupVideoBody;
+
+  /// No description provided for @setupPreviewBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your camera and microphone on this device. This test doesn’t make a call or save a recording.'**
+  String get setupPreviewBody;
+
+  /// No description provided for @setupPhotoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose photos and videos'**
+  String get setupPhotoTitle;
+
+  /// No description provided for @setupPhotoBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your device’s picker to share only the items you choose. Your other photos stay private.'**
+  String get setupPhotoBody;
+
+  /// No description provided for @setupGallerySave.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Nova to save the photos and videos you choose to your device’s gallery.'**
+  String get setupGallerySave;
+
+  /// No description provided for @setupPermissionSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'This permission is off. You can change it in device settings.'**
+  String get setupPermissionSettings;
+
+  /// No description provided for @setupRestoreLater.
+  ///
+  /// In en, this message translates to:
+  /// **'To restore later, open Chat backup in NChat settings.'**
+  String get setupRestoreLater;
+
   /// No description provided for @ncmExpired.
   ///
   /// In en, this message translates to:
@@ -1220,12 +2114,6 @@ abstract class AppLocalizations {
   /// **'Listening history cleared.'**
   String get musicHistoryRemoved;
 
-  /// No description provided for @musicSourcePicker.
-  ///
-  /// In en, this message translates to:
-  /// **'Music source'**
-  String get musicSourcePicker;
-
   /// No description provided for @musicYoutubeVideo.
   ///
   /// In en, this message translates to:
@@ -1375,18 +2263,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Applause'**
   String get grApplause;
-
-  /// No description provided for @musicBackgroundAudio.
-  ///
-  /// In en, this message translates to:
-  /// **'Play Audius in the background'**
-  String get musicBackgroundAudio;
-
-  /// No description provided for @musicBackgroundAudioHint.
-  ///
-  /// In en, this message translates to:
-  /// **'When off, audio pauses when you leave Nova. YouTube always requires a visible player.'**
-  String get musicBackgroundAudioHint;
 
   /// No description provided for @chHistoryRemove.
   ///
@@ -11027,7 +11903,7 @@ abstract class AppLocalizations {
   /// No description provided for @musicSource.
   ///
   /// In en, this message translates to:
-  /// **'Open on Audius'**
+  /// **'Open on YouTube'**
   String get musicSource;
 
   /// No description provided for @musicAdd.
@@ -11099,7 +11975,7 @@ abstract class AppLocalizations {
   /// No description provided for @musicCredit.
   ///
   /// In en, this message translates to:
-  /// **'Public tracks on Audius · May include covers and remixes'**
+  /// **'Music from YouTube · Curated by Nova'**
   String get musicCredit;
 
   /// No description provided for @musicUnfavorite.

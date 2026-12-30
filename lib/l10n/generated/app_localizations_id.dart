@@ -10,6 +10,514 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
+  String get musicCatalogConnect =>
+      'Hubungkan kembali akun YouTube dan izinkan Nova melihat playlist kamu.';
+
+  @override
+  String get musicCatalogRegion => 'Video ini tidak tersedia di wilayah kamu.';
+
+  @override
+  String get musicCatalogTemporary =>
+      'YouTube sedang tidak tersedia. Coba lagi sebentar lagi.';
+
+  @override
+  String get musicCatalogRequest =>
+      'YouTube tidak dapat membuka permintaan ini. Periksa tautan atau coba pencarian lain.';
+
+  @override
+  String get musicCatalogResponse =>
+      'Hasil dari YouTube tidak lengkap. Muat ulang untuk mencoba lagi.';
+
+  @override
+  String get discoveryIndonesia => 'Trending di Indonesia';
+
+  @override
+  String get discoveryPicks => 'Pilihan Nova · YouTube';
+
+  @override
+  String get discoveryPreferences => 'Atur rekomendasi';
+
+  @override
+  String get discoveryUseLibrary => 'Gunakan koleksi saya';
+
+  @override
+  String get discoveryUseLibraryHint =>
+      'Sesuaikan pilihan Nova dengan lagu favorit, playlist, dan riwayat putar di perangkat ini.';
+
+  @override
+  String get discoveryGenres => 'Genre favorit';
+
+  @override
+  String get discoveryHidden => 'Sembunyikan dari rekomendasi';
+
+  @override
+  String get discoveryHiddenHint =>
+      'Genre tersembunyi tetap bisa ditemukan lewat pencarian.';
+
+  @override
+  String get discoveryClearFeedback =>
+      'Tampilkan lagi lagu yang saya sembunyikan';
+
+  @override
+  String get discoveryReset => 'Reset rekomendasi';
+
+  @override
+  String get discoveryResetHint =>
+      'Hapus pilihan genre dan masukan, lalu berhenti menggunakan koleksi untuk rekomendasi. Playlist, favorit, dan riwayat tetap tersimpan.';
+
+  @override
+  String get discoveryResetDone => 'Rekomendasi direset.';
+
+  @override
+  String get discoverySmart => 'Playlist pintar';
+
+  @override
+  String get discoveryLiked => 'Lagu yang disukai';
+
+  @override
+  String get discoveryMostPlayed => 'Paling sering diputar';
+
+  @override
+  String get discoveryWeekly => 'Temuan mingguan';
+
+  @override
+  String get discoveryArtistMix => 'Mix artis favorit';
+
+  @override
+  String get discoveryRecentlyAdded => 'Baru ditambahkan';
+
+  @override
+  String get discoveryTopSongs => 'Lagu teratasmu';
+
+  @override
+  String get discoveryNewReleases => 'Rilisan baru';
+
+  @override
+  String get discoveryNewWeek => 'Baru minggu ini';
+
+  @override
+  String get discoveryFresh => 'Temukan musik baru';
+
+  @override
+  String get discoveryIndonesianPop => 'Pop Indonesia';
+
+  @override
+  String get discoveryInternationalPop => 'Pop internasional';
+
+  @override
+  String get discoveryIndie => 'Indie Indonesia';
+
+  @override
+  String get discoveryAlternative => 'Alternatif';
+
+  @override
+  String get discoveryElectronic => 'Elektronik';
+
+  @override
+  String get discoveryChill => 'Bersantai';
+
+  @override
+  String get discoverySoundtrack => 'Soundtrack';
+
+  @override
+  String get discoveryAnime => 'Soundtrack anime';
+
+  @override
+  String get discoveryFiltered =>
+      'Belum ada lagu yang cocok. Coba ubah pilihan genre atau cari lagu.';
+
+  @override
+  String get discoveryShowAll => 'Lihat semua lagu trending';
+
+  @override
+  String get nrEnterEmail => 'Apa alamat emailmu?';
+
+  @override
+  String get nrEmailHint =>
+      'Kami akan mengirim kode untuk memverifikasi emailmu. Sudah pakai Nova? Kamu bisa langsung masuk.';
+
+  @override
+  String get nrExisting => 'Saya sudah punya akun Nova';
+
+  @override
+  String get nrVerify => 'Periksa kotak masukmu';
+
+  @override
+  String nrCodeHint(String email) {
+    return 'Masukkan kode enam digit yang dikirim ke $email.';
+  }
+
+  @override
+  String get nrCode => 'Kode verifikasi';
+
+  @override
+  String get nrChangeEmail => 'Ganti email';
+
+  @override
+  String get nrSendCode => 'Kirim kode';
+
+  @override
+  String get nrResend => 'Kirim kode baru';
+
+  @override
+  String nrCountdown(int seconds) {
+    return 'Kirim lagi dalam $seconds dtk';
+  }
+
+  @override
+  String get nrInvalidCode =>
+      'Kode tidak cocok. Periksa email terbaru dan coba lagi.';
+
+  @override
+  String get nrExpired =>
+      'Kode sudah kedaluwarsa. Minta kode baru untuk melanjutkan.';
+
+  @override
+  String get nrAlreadyLinked =>
+      'Kamu sudah punya akun Nova. Masuk dengan akun itu untuk menggunakan NChat.';
+
+  @override
+  String get nrVerifyLater =>
+      'Akun Nova sudah tertaut. Selesaikan verifikasi email ini untuk melanjutkan di NChat.';
+
+  @override
+  String get nrAccountChanged =>
+      'Akun aktif berubah. Buka kembali pengaturan akun untuk melanjutkan.';
+
+  @override
+  String get nrUnavailable =>
+      'Emailmu belum bisa diverifikasi. Silakan coba lagi.';
+
+  @override
+  String get nrVerified => 'Email terverifikasi';
+
+  @override
+  String get nrIdentity => 'Siapa nama panggilanmu?';
+
+  @override
+  String get nrIdentityHint =>
+      'Nama tampilan dan nama pengguna unikmu berlaku untuk Nova dan NChat.';
+
+  @override
+  String get nrPassword => 'Buat kata sandi';
+
+  @override
+  String get nrPasswordHint =>
+      'Gunakan kata sandi ini untuk masuk ke Nova dan NChat di perangkat lain.';
+
+  @override
+  String nrWelcomeBack(String name) {
+    return 'Lanjut sebagai $name';
+  }
+
+  @override
+  String get nrReuse =>
+      'Pakai profil Nova untuk mengobrol dengan teman. Tidak perlu akun atau kata sandi baru.';
+
+  @override
+  String get nrPrivacyNotice =>
+      'Nova memakai emailmu untuk verifikasi dan pemulihan akun. Nama, nama pengguna, serta foto atau bio yang kamu pilih menjadi bagian dari profil Nova. Sebelum masuk ke NChat, kamu bisa memilih siapa yang boleh menghubungi dan melihat informasimu.';
+
+  @override
+  String nrSuggestion(String handle) {
+    return 'Coba @$handle';
+  }
+
+  @override
+  String get nrPersonalize => 'Lengkapi profilmu';
+
+  @override
+  String get nrProfileHint =>
+      'Tambahkan foto atau bio singkat jika mau. Keduanya bisa diubah nanti di profil Nova.';
+
+  @override
+  String get nrBioHint => 'Ceritakan sedikit tentang dirimu (opsional)';
+
+  @override
+  String nrReady(String name) {
+    return 'Selamat datang, $name!';
+  }
+
+  @override
+  String get nrReadyHint =>
+      'Profil NChat sudah siap. Kamu bisa mengubah privasi dan notifikasi di Pengaturan.';
+
+  @override
+  String get nrGoToChats => 'Buka NChat';
+
+  @override
+  String get nrSyncFailed =>
+      'Sinkronisasi perangkat belum selesai. Pengaturanmu sudah disimpan. Coba lagi saat terhubung.';
+
+  @override
+  String get nrResume => 'Lanjutkan pengaturan';
+
+  @override
+  String get nrSaveFailed =>
+      'Langkah ini belum tersimpan. Periksa koneksi dan coba lagi.';
+
+  @override
+  String get nrPhotoFailed =>
+      'Foto gagal diunggah. Coba lagi atau hapus foto untuk melanjutkan.';
+
+  @override
+  String get nrFinishVerification => 'Selesaikan verifikasi';
+
+  @override
+  String get nrBackToNova => 'Kembali ke Nova';
+
+  @override
+  String get plImportUrl => 'Impor tautan';
+
+  @override
+  String get plImportTitle => 'Impor playlist YouTube';
+
+  @override
+  String get plUrlLabel => 'Tautan playlist YouTube';
+
+  @override
+  String get plUrlError => 'Tempel tautan YouTube yang menyertakan playlist.';
+
+  @override
+  String get plPreview => 'Pratinjau';
+
+  @override
+  String get plYouTubeAccount => 'Playlist YouTube saya';
+
+  @override
+  String get plConnect => 'Hubungkan YouTube';
+
+  @override
+  String get plConnectInfo =>
+      'Pilih akun Google untuk melihat playlist, termasuk yang pribadi. Nova hanya meminta akses baca ke YouTube. Playlist tidak akan diubah dan akun ini tidak digunakan untuk masuk ke Nova.';
+
+  @override
+  String get plSessionInfo =>
+      'Koneksi berakhir saat kamu meninggalkan halaman ini. Hanya lagu publik yang kamu putar atau simpan yang dapat muncul di koleksi dan aktivitas mendengarkan di Nova.';
+
+  @override
+  String get plAccessNeeded =>
+      'Izinkan akses baca ke YouTube untuk melihat playlist kamu.';
+
+  @override
+  String get plUnlink => 'Putuskan koneksi YouTube';
+
+  @override
+  String get plManage => 'Kelola akses Google';
+
+  @override
+  String get plRevokeInfo =>
+      'Sesi YouTube ini akan berakhir. Kamu bisa mencabut izin Nova di Akun Google. Mencabut semua akses di sana juga dapat menghentikan pencadangan Google Drive.';
+
+  @override
+  String get plOpenGoogle => 'Buka Akun Google';
+
+  @override
+  String get plOpenFailed => 'Pengaturan Akun Google tidak dapat dibuka.';
+
+  @override
+  String get plRefresh => 'Muat ulang';
+
+  @override
+  String get plNoPlaylists => 'Tidak ada playlist di akun YouTube ini.';
+
+  @override
+  String get plPlayableOnly =>
+      'Hanya lagu publik yang bisa diputar di Nova yang ditampilkan.';
+
+  @override
+  String get plSaveLocal => 'Simpan salinan ke Nova';
+
+  @override
+  String get plCopy => 'Duplikat playlist';
+
+  @override
+  String get plShare => 'Bagikan playlist';
+
+  @override
+  String get plShareFailed => 'Playlist tidak dapat dibagikan.';
+
+  @override
+  String get plOptions => 'Opsi playlist';
+
+  @override
+  String get plCover => 'Pilih foto sampul';
+
+  @override
+  String get plClearCover => 'Hapus foto sampul';
+
+  @override
+  String get plCoverError => 'Foto tidak dapat disimpan. Pilih gambar lain.';
+
+  @override
+  String get plSort => 'Urutkan lagu';
+
+  @override
+  String get plOrder => 'Urutan playlist';
+
+  @override
+  String get plTitle => 'Judul';
+
+  @override
+  String get plArtist => 'Artis';
+
+  @override
+  String get plLatest => 'Baru ditambahkan';
+
+  @override
+  String get plOldest => 'Tanggal ditambahkan · terlama dahulu';
+
+  @override
+  String get plSearch => 'Cari dalam playlist';
+
+  @override
+  String get plNoMatches => 'Tidak ada lagu yang cocok di playlist ini.';
+
+  @override
+  String get plUnavailable => 'Tidak tersedia';
+
+  @override
+  String get plReplace => 'Pilih pengganti';
+
+  @override
+  String get plReplaceQuestion => 'Ganti lagu ini di koleksi kamu?';
+
+  @override
+  String get plReplaceHint =>
+      'Lagu ini akan diganti di playlist, favorit, dan riwayat mendengarkan.';
+
+  @override
+  String get plReplaceAction => 'Ganti lagu';
+
+  @override
+  String get plNotInterested => 'Tidak tertarik';
+
+  @override
+  String get plNotInterestedSaved =>
+      'Lagu ini tidak akan muncul di rekomendasi.';
+
+  @override
+  String get plAddAll => 'Tambahkan semua ke antrean';
+
+  @override
+  String get plSelectAll => 'Pilih semua';
+
+  @override
+  String get plClearSelection => 'Batalkan pilihan';
+
+  @override
+  String get musicPlayerSeek => 'Geser posisi pemutaran';
+
+  @override
+  String get musicPlayerSpeed => 'Kecepatan pemutaran';
+
+  @override
+  String get musicPlayerShowDuration => 'Tampilkan durasi total';
+
+  @override
+  String get musicPlayerShowRemaining => 'Tampilkan sisa waktu';
+
+  @override
+  String get setupPrivacyTitle => 'Privasimu';
+
+  @override
+  String get setupPrivacyBody =>
+      'Pilih siapa yang bisa menghubungi dan melihat detail profilmu. Kamu bisa mengubahnya di pengaturan NChat.';
+
+  @override
+  String get setupPrivacyMessages => 'Siapa yang bisa mengirimiku pesan';
+
+  @override
+  String get setupPrivacyProfile => 'Siapa yang bisa melihat detail profilku';
+
+  @override
+  String get setupPrivacyRequests =>
+      'Siapa yang bisa mengirim permintaan pertemanan';
+
+  @override
+  String get setupPrivacyMixed => 'Khusus';
+
+  @override
+  String get setupPrivacyHint =>
+      'Nama dan nama penggunamu tetap terlihat. Pengecualian yang sudah kamu atur tetap berlaku.';
+
+  @override
+  String get setupPrivacyLoadError =>
+      'Pengaturan privasimu belum bisa dimuat. Periksa koneksi dan coba lagi.';
+
+  @override
+  String get setupPrivacySaveError =>
+      'Perubahan privasimu belum terkonfirmasi. Periksa koneksi dan coba lagi.';
+
+  @override
+  String get setupPermissionTitle => 'Jangan lewatkan pesan';
+
+  @override
+  String get setupPermissionBody =>
+      'Izinkan notifikasi di perangkat ini agar kamu tahu saat ada pesan atau panggilan masuk, meski NChat sedang ditutup.';
+
+  @override
+  String get setupPermissionDenied =>
+      'Notifikasi dinonaktifkan. Kamu bisa mengaktifkannya nanti di pengaturan perangkat.';
+
+  @override
+  String get setupPermissionEnabled =>
+      'Notifikasi sudah diizinkan di perangkat ini. Kamu bisa memilih jenis notifikasi di pengaturan NChat.';
+
+  @override
+  String get setupPermissionOther =>
+      'NChat hanya meminta akses kamera atau mikrofon saat digunakan. Kamu bisa memilih foto tanpa membagikan seluruh isi galeri.';
+
+  @override
+  String get setupContacts =>
+      'NChat mencari orang lewat nama pengguna tanpa membaca kontak ponselmu.';
+
+  @override
+  String get setupSkip => 'Nanti saja';
+
+  @override
+  String get setupMic => 'Mikrofon';
+
+  @override
+  String get setupMicBody =>
+      'Izinkan akses mikrofon agar peserta panggilan bisa mendengarmu. Kamu bisa membisukan mikrofon kapan saja.';
+
+  @override
+  String get setupVoiceBody =>
+      'NChat membutuhkan mikrofon untuk merekam pesan suara. Kamu bisa mendengarkan atau menghapusnya sebelum mengirim.';
+
+  @override
+  String get setupCameraBody =>
+      'Izinkan akses kamera untuk mengambil foto. Kamu bisa memeriksanya sebelum mengirim.';
+
+  @override
+  String get setupVideoBody =>
+      'Gunakan kamera untuk berbagi video dalam panggilan ini. Kamu bisa mematikannya kapan saja.';
+
+  @override
+  String get setupPreviewBody =>
+      'Periksa kamera dan mikrofon di perangkat ini tanpa memulai panggilan atau menyimpan rekaman.';
+
+  @override
+  String get setupPhotoTitle => 'Pilih foto dan video';
+
+  @override
+  String get setupPhotoBody =>
+      'Gunakan pemilih media di perangkatmu untuk membagikan hanya yang kamu pilih. Foto lain tetap pribadi.';
+
+  @override
+  String get setupGallerySave =>
+      'Izinkan Nova menyimpan foto dan video yang kamu pilih ke galeri perangkat ini.';
+
+  @override
+  String get setupPermissionSettings =>
+      'Izin ini dinonaktifkan. Kamu bisa mengubahnya di pengaturan perangkat.';
+
+  @override
+  String get setupRestoreLater =>
+      'Untuk memulihkan nanti, buka Cadangan chat di pengaturan NChat.';
+
+  @override
   String get ncmExpired => 'Media kedaluwarsa';
 
   @override
@@ -614,9 +1122,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get musicHistoryRemoved => 'Riwayat dihapus.';
 
   @override
-  String get musicSourcePicker => 'Sumber musik';
-
-  @override
   String get musicYoutubeVideo => 'Video YouTube';
 
   @override
@@ -703,13 +1208,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get grApplause => 'Tepuk tangan';
-
-  @override
-  String get musicBackgroundAudio => 'Putar Audius di latar belakang';
-
-  @override
-  String get musicBackgroundAudioHint =>
-      'Jika nonaktif, audio dijeda saat kamu meninggalkan Nova. Pemutar YouTube harus selalu terlihat.';
 
   @override
   String get chHistoryRemove => 'Hapus dari perangkat ini?';
@@ -6047,7 +6545,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get musicStop => 'Hentikan pemutaran';
 
   @override
-  String get musicSource => 'Buka di Audius';
+  String get musicSource => 'Buka di YouTube';
 
   @override
   String get musicAdd => 'Tambahkan ke playlist';
@@ -6085,8 +6583,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get musicSaveError => 'Perubahan gagal disimpan di perangkat ini.';
 
   @override
-  String get musicCredit =>
-      'Lagu publik Audius · Termasuk versi cover dan remix';
+  String get musicCredit => 'Musik dari YouTube · Pilihan Nova';
 
   @override
   String get musicUnfavorite => 'Hapus dari favorit';

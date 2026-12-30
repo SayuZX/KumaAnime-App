@@ -10,6 +10,511 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get musicCatalogConnect =>
+      'Reconnect your YouTube account and allow Nova to view your playlists.';
+
+  @override
+  String get musicCatalogRegion => 'This video isn’t available in your region.';
+
+  @override
+  String get musicCatalogTemporary =>
+      'YouTube is temporarily unavailable. Try again in a moment.';
+
+  @override
+  String get musicCatalogRequest =>
+      'YouTube couldn’t open this request. Check the link or try a different search.';
+
+  @override
+  String get musicCatalogResponse =>
+      'YouTube returned incomplete results. Refresh to try again.';
+
+  @override
+  String get discoveryIndonesia => 'Trending in Indonesia';
+
+  @override
+  String get discoveryPicks => 'Nova picks · YouTube';
+
+  @override
+  String get discoveryPreferences => 'Tune recommendations';
+
+  @override
+  String get discoveryUseLibrary => 'Use my library';
+
+  @override
+  String get discoveryUseLibraryHint =>
+      'Tailor Nova picks to favorites, playlists and listening history on this device.';
+
+  @override
+  String get discoveryGenres => 'Favorite genres';
+
+  @override
+  String get discoveryHidden => 'Hide from recommendations';
+
+  @override
+  String get discoveryHiddenHint => 'You can still search for hidden genres.';
+
+  @override
+  String get discoveryClearFeedback => 'Show songs I’ve hidden again';
+
+  @override
+  String get discoveryReset => 'Reset recommendations';
+
+  @override
+  String get discoveryResetHint =>
+      'Clear genre choices and feedback, then stop using your library for recommendations. Playlists, favorites and history will stay intact.';
+
+  @override
+  String get discoveryResetDone => 'Recommendations reset.';
+
+  @override
+  String get discoverySmart => 'Smart playlists';
+
+  @override
+  String get discoveryLiked => 'Liked songs';
+
+  @override
+  String get discoveryMostPlayed => 'Most played';
+
+  @override
+  String get discoveryWeekly => 'Discover weekly';
+
+  @override
+  String get discoveryArtistMix => 'Favorite artists mix';
+
+  @override
+  String get discoveryRecentlyAdded => 'Recently added';
+
+  @override
+  String get discoveryTopSongs => 'Your top songs';
+
+  @override
+  String get discoveryNewReleases => 'New releases';
+
+  @override
+  String get discoveryNewWeek => 'New this week';
+
+  @override
+  String get discoveryFresh => 'Discover something new';
+
+  @override
+  String get discoveryIndonesianPop => 'Indonesian pop';
+
+  @override
+  String get discoveryInternationalPop => 'International pop';
+
+  @override
+  String get discoveryIndie => 'Indonesian indie';
+
+  @override
+  String get discoveryAlternative => 'Alternative';
+
+  @override
+  String get discoveryElectronic => 'Electronic';
+
+  @override
+  String get discoveryChill => 'Chill & relax';
+
+  @override
+  String get discoverySoundtrack => 'Soundtracks';
+
+  @override
+  String get discoveryAnime => 'Anime soundtracks';
+
+  @override
+  String get discoveryFiltered =>
+      'No songs match your choices yet. Try changing your genres or searching for a song.';
+
+  @override
+  String get discoveryShowAll => 'View all trending songs';
+
+  @override
+  String get nrEnterEmail => 'What’s your email?';
+
+  @override
+  String get nrEmailHint =>
+      'We’ll send a code to check it’s yours. If you already use Nova, you can sign in instead.';
+
+  @override
+  String get nrExisting => 'I already have a Nova account';
+
+  @override
+  String get nrVerify => 'Check your inbox';
+
+  @override
+  String nrCodeHint(String email) {
+    return 'Enter the six-digit code sent to $email.';
+  }
+
+  @override
+  String get nrCode => 'Verification code';
+
+  @override
+  String get nrChangeEmail => 'Change email';
+
+  @override
+  String get nrSendCode => 'Send code';
+
+  @override
+  String get nrResend => 'Send another code';
+
+  @override
+  String nrCountdown(int seconds) {
+    return 'Send again in ${seconds}s';
+  }
+
+  @override
+  String get nrInvalidCode =>
+      'That code didn’t match. Check the latest email and try again.';
+
+  @override
+  String get nrExpired =>
+      'That code has expired. Request a new one to continue.';
+
+  @override
+  String get nrAlreadyLinked =>
+      'You have a Nova account. Sign in to use it for NChat.';
+
+  @override
+  String get nrVerifyLater =>
+      'Your Nova account is linked. Finish verifying this email to continue in NChat.';
+
+  @override
+  String get nrAccountChanged =>
+      'The active account changed. Reopen setup to continue.';
+
+  @override
+  String get nrUnavailable =>
+      'We couldn’t verify your email. Please try again.';
+
+  @override
+  String get nrVerified => 'Email verified';
+
+  @override
+  String get nrIdentity => 'What should friends call you?';
+
+  @override
+  String get nrIdentityHint =>
+      'Your display name and unique username are shared across Nova and NChat.';
+
+  @override
+  String get nrPassword => 'Set a password';
+
+  @override
+  String get nrPasswordHint =>
+      'Use this password to sign in to Nova and NChat on other devices.';
+
+  @override
+  String nrWelcomeBack(String name) {
+    return 'Continue as $name';
+  }
+
+  @override
+  String get nrReuse =>
+      'Use your Nova profile to chat with friends. No new account or password needed.';
+
+  @override
+  String get nrPrivacyNotice =>
+      'Nova uses your email to verify and recover your account. Your name, username and any photo or bio you choose are part of your Nova profile. You can choose who can contact you and see your information before entering NChat.';
+
+  @override
+  String nrSuggestion(String handle) {
+    return 'Try @$handle';
+  }
+
+  @override
+  String get nrPersonalize => 'Make it yours';
+
+  @override
+  String get nrProfileHint =>
+      'Add a photo or a short bio if you like. You can change them later in your Nova profile.';
+
+  @override
+  String get nrBioHint => 'A little about you (optional)';
+
+  @override
+  String nrReady(String name) {
+    return 'Welcome, $name!';
+  }
+
+  @override
+  String get nrReadyHint =>
+      'Your NChat profile is ready. You can change privacy and notification preferences in Settings.';
+
+  @override
+  String get nrGoToChats => 'Open NChat';
+
+  @override
+  String get nrSyncFailed =>
+      'We couldn’t finish syncing this device. Your setup is saved. Try again when you’re connected.';
+
+  @override
+  String get nrResume => 'Continue setup';
+
+  @override
+  String get nrSaveFailed =>
+      'We couldn’t save this step. Check your connection and try again.';
+
+  @override
+  String get nrPhotoFailed =>
+      'The photo couldn’t be uploaded. Try again or remove it to continue.';
+
+  @override
+  String get nrFinishVerification => 'Finish verification';
+
+  @override
+  String get nrBackToNova => 'Back to Nova';
+
+  @override
+  String get plImportUrl => 'Import link';
+
+  @override
+  String get plImportTitle => 'Import a YouTube playlist';
+
+  @override
+  String get plUrlLabel => 'YouTube playlist link';
+
+  @override
+  String get plUrlError => 'Paste a YouTube link that includes a playlist.';
+
+  @override
+  String get plPreview => 'Preview';
+
+  @override
+  String get plYouTubeAccount => 'My YouTube playlists';
+
+  @override
+  String get plConnect => 'Connect YouTube';
+
+  @override
+  String get plConnectInfo =>
+      'Choose a Google account to view its playlists, including private ones. Nova requests read-only YouTube access. It won’t change your playlists or sign you into Nova.';
+
+  @override
+  String get plSessionInfo =>
+      'This connection ends when you leave this page. Only public songs you choose to play or save can appear in your Nova library and listening activity.';
+
+  @override
+  String get plAccessNeeded =>
+      'Allow read-only YouTube access to see your playlists.';
+
+  @override
+  String get plUnlink => 'Disconnect YouTube';
+
+  @override
+  String get plManage => 'Manage Google access';
+
+  @override
+  String get plRevokeInfo =>
+      'This closes your YouTube session. You can revoke Nova’s permissions in your Google Account. Removing all access there can also stop Google Drive backups.';
+
+  @override
+  String get plOpenGoogle => 'Open Google Account';
+
+  @override
+  String get plOpenFailed => 'Couldn’t open Google Account settings.';
+
+  @override
+  String get plRefresh => 'Refresh';
+
+  @override
+  String get plNoPlaylists => 'No playlists found for this YouTube account.';
+
+  @override
+  String get plPlayableOnly =>
+      'Only public songs available for playback in Nova are shown.';
+
+  @override
+  String get plSaveLocal => 'Save a copy to Nova';
+
+  @override
+  String get plCopy => 'Duplicate playlist';
+
+  @override
+  String get plShare => 'Share playlist';
+
+  @override
+  String get plShareFailed => 'Couldn’t share this playlist.';
+
+  @override
+  String get plOptions => 'Playlist options';
+
+  @override
+  String get plCover => 'Choose cover photo';
+
+  @override
+  String get plClearCover => 'Remove cover photo';
+
+  @override
+  String get plCoverError => 'Couldn’t save that photo. Choose another image.';
+
+  @override
+  String get plSort => 'Sort songs';
+
+  @override
+  String get plOrder => 'Playlist order';
+
+  @override
+  String get plTitle => 'Title';
+
+  @override
+  String get plArtist => 'Artist';
+
+  @override
+  String get plLatest => 'Recently added';
+
+  @override
+  String get plOldest => 'Date added · oldest first';
+
+  @override
+  String get plSearch => 'Search within playlist';
+
+  @override
+  String get plNoMatches => 'No matching songs in this playlist.';
+
+  @override
+  String get plUnavailable => 'Unavailable';
+
+  @override
+  String get plReplace => 'Choose a replacement';
+
+  @override
+  String get plReplaceQuestion => 'Replace this song in your library?';
+
+  @override
+  String get plReplaceHint =>
+      'This updates the song in your playlists, favorites and listening history.';
+
+  @override
+  String get plReplaceAction => 'Replace song';
+
+  @override
+  String get plNotInterested => 'Not interested';
+
+  @override
+  String get plNotInterestedSaved =>
+      'This song won’t appear in recommendations.';
+
+  @override
+  String get plAddAll => 'Add all to queue';
+
+  @override
+  String get plSelectAll => 'Select all';
+
+  @override
+  String get plClearSelection => 'Clear selection';
+
+  @override
+  String get musicPlayerSeek => 'Seek';
+
+  @override
+  String get musicPlayerSpeed => 'Playback speed';
+
+  @override
+  String get musicPlayerShowDuration => 'Show total duration';
+
+  @override
+  String get musicPlayerShowRemaining => 'Show time remaining';
+
+  @override
+  String get setupPrivacyTitle => 'Your privacy';
+
+  @override
+  String get setupPrivacyBody =>
+      'Choose who can reach you and see your details. You can change these choices in NChat settings.';
+
+  @override
+  String get setupPrivacyMessages => 'Who can message me';
+
+  @override
+  String get setupPrivacyProfile => 'Who can see my profile details';
+
+  @override
+  String get setupPrivacyRequests => 'Who can send friend requests';
+
+  @override
+  String get setupPrivacyMixed => 'Custom';
+
+  @override
+  String get setupPrivacyHint =>
+      'Your name and username stay visible. Your existing exceptions still apply.';
+
+  @override
+  String get setupPrivacyLoadError =>
+      'We couldn’t load your current privacy settings. Check your connection and try again.';
+
+  @override
+  String get setupPrivacySaveError =>
+      'We couldn’t confirm your privacy changes. Check your connection and try again.';
+
+  @override
+  String get setupPermissionTitle => 'Stay in the conversation';
+
+  @override
+  String get setupPermissionBody =>
+      'Allow notifications on this device to know when a message or call arrives, even when NChat isn’t open.';
+
+  @override
+  String get setupPermissionDenied =>
+      'Notifications are off. You can turn them on later in device settings.';
+
+  @override
+  String get setupPermissionEnabled =>
+      'Notifications are already allowed on this device. You can choose which alerts to receive in NChat settings.';
+
+  @override
+  String get setupPermissionOther =>
+      'NChat asks for the camera or microphone only when you use them. You can choose individual photos without sharing your entire library.';
+
+  @override
+  String get setupContacts =>
+      'NChat finds people by username. It doesn’t read your phone contacts.';
+
+  @override
+  String get setupSkip => 'Not now';
+
+  @override
+  String get setupMic => 'Microphone';
+
+  @override
+  String get setupMicBody =>
+      'Allow microphone access so the other people on this call can hear you. You can mute at any time.';
+
+  @override
+  String get setupVoiceBody =>
+      'NChat needs the microphone to record a voice message. You can listen to it or delete it before sending.';
+
+  @override
+  String get setupCameraBody =>
+      'Allow camera access to take a photo. You can review it before sending.';
+
+  @override
+  String get setupVideoBody =>
+      'Use the camera to share video on this call. You can turn it off at any time.';
+
+  @override
+  String get setupPreviewBody =>
+      'Check your camera and microphone on this device. This test doesn’t make a call or save a recording.';
+
+  @override
+  String get setupPhotoTitle => 'Choose photos and videos';
+
+  @override
+  String get setupPhotoBody =>
+      'Use your device’s picker to share only the items you choose. Your other photos stay private.';
+
+  @override
+  String get setupGallerySave =>
+      'Allow Nova to save the photos and videos you choose to your device’s gallery.';
+
+  @override
+  String get setupPermissionSettings =>
+      'This permission is off. You can change it in device settings.';
+
+  @override
+  String get setupRestoreLater =>
+      'To restore later, open Chat backup in NChat settings.';
+
+  @override
   String get ncmExpired => 'Media expired';
 
   @override
@@ -613,9 +1118,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get musicHistoryRemoved => 'Listening history cleared.';
 
   @override
-  String get musicSourcePicker => 'Music source';
-
-  @override
   String get musicYoutubeVideo => 'YouTube video';
 
   @override
@@ -706,13 +1208,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get grApplause => 'Applause';
-
-  @override
-  String get musicBackgroundAudio => 'Play Audius in the background';
-
-  @override
-  String get musicBackgroundAudioHint =>
-      'When off, audio pauses when you leave Nova. YouTube always requires a visible player.';
 
   @override
   String get chHistoryRemove => 'Remove from this device?';
@@ -6139,7 +6634,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get musicStop => 'Stop playback';
 
   @override
-  String get musicSource => 'Open on Audius';
+  String get musicSource => 'Open on YouTube';
 
   @override
   String get musicAdd => 'Add to playlist';
@@ -6179,8 +6674,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get musicSaveError => 'Changes could not be saved on this device.';
 
   @override
-  String get musicCredit =>
-      'Public tracks on Audius · May include covers and remixes';
+  String get musicCredit => 'Music from YouTube · Curated by Nova';
 
   @override
   String get musicUnfavorite => 'Remove from favorites';
