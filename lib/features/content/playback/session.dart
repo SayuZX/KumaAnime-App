@@ -26,6 +26,7 @@ class _Controls extends NovaPlayerController {
   _Controls(this.session)
     : super(
         engine: session.engine,
+        callLease: session._callLease,
         orientationService: session.engine.viewport,
         allowPortraitShell:
             currentUserSettings?.playerOrientation == 'portrait',
@@ -89,13 +90,15 @@ class CatalogSession extends ChangeNotifier {
     required List<ContentUnit> episodes,
     required this.strings,
     CatalogEngine? playbackEngine,
+    AudioLease? callLease,
     ContentRepository? repository,
     ContentDownloads? downloads,
     int? nextPage,
     this.season,
     this.sync,
     this.publish,
-  }) : engine = playbackEngine ?? CatalogEngine(),
+  }) : _callLease = callLease,
+       engine = playbackEngine ?? CatalogEngine(callLease: callLease),
        _repository = repository ?? ContentRepository.instance,
        _downloads = downloads ?? ContentDownloads.instance,
        unit = initial {
@@ -104,7 +107,8 @@ class CatalogSession extends ChangeNotifier {
       for (final entry in episodes)
         if (seen.add(entry.id) &&
             (entry.id == initial.id ||
-                !party && entry.release?.isAfter(DateTime.now()) != true))
+                (!party || callLease != null) &&
+                    entry.release?.isAfter(DateTime.now()) != true))
           entry,
     ];
     if (!units.any((entry) => entry.id == initial.id)) units.add(initial);
@@ -136,6 +140,7 @@ class CatalogSession extends ChangeNotifier {
   }
 
   final ContentItem item;
+  final AudioLease? _callLease;
   final ContentRepository _repository;
   final ContentDownloads _downloads;
   ContentUnit unit;
@@ -173,7 +178,7 @@ class CatalogSession extends ChangeNotifier {
   NovaPlaybackStatus _status = NovaPlaybackStatus.idle;
   String qualityId = 'auto';
   bool get guest => sync != null;
-  bool get party => sync != null || publish != null;
+  bool get party => _callLease != null || sync != null || publish != null;
   bool get offlineOnly => item.data['offline'] == true;
   bool get isCurrent =>
       !_disposed && _tracking.owner == _owner && failure != 'unauthenticated';
@@ -220,6 +225,10 @@ class CatalogSession extends ChangeNotifier {
       await _restoring!.future;
     }
     if (!isCurrent) return;
+    if (_callLease != null) {
+      await open(unit);
+      return;
+    }
     if (currentUserSettings?.playerOrientation == 'landscape') {
       unawaited(controls.setFullscreen(true));
     } else if (currentUserSettings?.playerOrientation == 'portrait') {
@@ -300,7 +309,8 @@ class CatalogSession extends ChangeNotifier {
           protectedMedia(item.data) ||
           protectedMedia(unit.data))
         throw const ContentFailure('rights');
-      if ((!refresh || offlineOnly) && (selected == null || offlineSelected)) {
+      if (_callLease == null &&
+          (!refresh || offlineOnly) && (selected == null || offlineSelected)) {
         final local = await _downloads.local(item.id, unit.id);
         if (!isCurrent) return;
         if (local != null && local.id == unit.id) {
@@ -567,7 +577,7 @@ class CatalogSession extends ChangeNotifier {
     notifyListeners();
     if (guest) {
       _follow();
-    } else if (resume && !_background && !AudioSessionManager.instance.inCall) {
+    } else if (_callLease == null && resume && !_background && !AudioSessionManager.instance.inCall) {
       await controls.togglePlayPause();
     }
     if (!isCurrent) return;
@@ -797,7 +807,8 @@ class CatalogSession extends ChangeNotifier {
       }
     }
     if (controls.skipPrompt.value != prompt) controls.skipPrompt.value = prompt;
-    if (prompt != null &&
+    if (_callLease == null &&
+        prompt != null &&
         snap.isPlaying &&
         prompt.targetPosition < snap.duration &&
         currentUserSettings?.autoOpEdSkip == true &&

@@ -18,7 +18,7 @@ import 'viewport.dart';
 /// Owns one decoder and one texture across episode, provider and quality changes.
 /// Loading and authorizing are separate: a decodable frame must not grant play.
 interface class CatalogEngine implements NovaPlaybackEngine {
-  CatalogEngine() {
+  CatalogEngine({AudioLease? callLease}) : _callLease = callLease {
     final accelerated = currentUserSettings?.hardwareAcceleration ?? true;
     final surface = Platform.isAndroid && accelerated;
     _controller = video.VideoController(
@@ -61,9 +61,12 @@ interface class CatalogEngine implements NovaPlaybackEngine {
           _updateVariants(tracks);
       }),
     );
-    if (Platform.isAndroid) _subscriptions.add(pipChanges.listen(_pipChanged));
+    if (Platform.isAndroid && callLease == null) {
+      _subscriptions.add(pipChanges.listen(_pipChanged));
+    }
   }
 
+  final AudioLease? _callLease;
   final viewport = CatalogViewport();
   final _player = kit.Player(
     configuration: const kit.PlayerConfiguration(
@@ -114,8 +117,10 @@ interface class CatalogEngine implements NovaPlaybackEngine {
             snapshot.value.isPip ||
             state != AppLifecycleState.paused &&
                 state != AppLifecycleState.hidden) &&
-        !AudioSessionManager.instance.inCall &&
-        MediaAudioCoordinator.instance.activeOwner == MediaAudioOwner.video;
+        (_callLease == null
+            ? !AudioSessionManager.instance.inCall &&
+                MediaAudioCoordinator.instance.activeOwner == MediaAudioOwner.video
+            : _callLease.use == AudioUse.call && _callLease.isActive);
   }
 
   Future<bool> _configure() async {
@@ -150,6 +155,7 @@ interface class CatalogEngine implements NovaPlaybackEngine {
             ? 0
             : currentUserSettings?.audioVolume ?? 1,
       );
+      if (_callLease != null) return true;
       supportsPip = Platform.isWindows || Platform.isLinux;
       if (Platform.isAndroid) {
         try {
