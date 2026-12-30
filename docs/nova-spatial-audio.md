@@ -22,6 +22,20 @@ Data KEMAR Genelec Aural ID serta estimasi perbedaan waktu antartelinga berasal 
 
 Checkout privat yang lebih lama perlu hook `PlayerAudioPipeline` pada fork Better Player. Gunakan `git apply --unidiff-zero --directory=betterplayer native/spatial/betterplayer.patch` dari root hanya bila hook belum ada. Persiapan CI menangani baseline lama secara otomatis.
 
+## Mengukur APK Android yang sudah terpasang
+
+Gunakan perangkat QA fisik dengan ADB nirkabel yang sudah diotorisasi. Lepaskan pengisi daya. Buka Audio Spasial, pilih Sinema dan putar berkas stereo lokal berizin yang lebih panjang dari empat menit. Biarkan indikator, sumber, dan tombol perbandingan terlihat. Mulai dari **Audio Asli**. Gunakan jalur APK lokal yang sama persis dengan instalasi di ponsel.
+
+```sh
+python3 native/spatial/measure_android.py --serial "$SERIAL" --apk "$APK" --mode original --route wired > original.json
+# Putar ulang berkas yang sama dari awal, pilih Audio Spasial dan tunggu Aktif.
+python3 native/spatial/measure_android.py --serial "$SERIAL" --apk "$APK" --mode spatial --route wired > spatial.json
+```
+
+Alat ini tidak membangun, memasang, membuka, atau mengganti APK. Setiap pengukuran mengambil sampel tiap 15 detik selama sedikitnya 180 detik secara default. Pertahankan volume, kecerahan, beban latar dan posisi awal berkas yang sama. Ulangi dengan urutan terbalik dan rute `speaker`, `bluetooth` atau `usb`. Pengukuran ditolak bila APK tidak cocok, perangkat virtual, track terhenti atau rute berubah. Uji pemutusan headphone terpisah dari pengukuran stabil.
+
+`cpu_core_percent` dan `median_pss_KiB` mengukur proses Nova. `underrun_frames` menghitung frame yang hilang, bukan jumlah kejadian. `track_latency_ms` berasal dari timestamp track AudioFlinger, bukan loopback akustik. `device_charge_uAh` adalah penurunan muatan **seluruh ponsel**, bukan konsumsi DSP saja. `null` berarti metrik tidak tersedia atau resolusi sensor tidak cukup. Firmware yang menyembunyikan statistik atau berbeda dari format AudioFlinger AOSP bisa menolak pengukuran. Tidak ada rekaman audio atau salinan layar dalam laporan.
+
 ## Uji sebelum distribusi
 
 - Jalankan `c++ -std=c++17 -O3 -pthread native/spatial/spatial.cpp native/spatial/pcm_test.cpp -o /tmp/nova-pcm && /tmp/nova-pcm` untuk mengukur impuls dan bypass. Waktu callback tidak mengukur latensi perangkat.
