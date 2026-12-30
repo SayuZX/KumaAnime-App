@@ -11,6 +11,8 @@
 		4E5653500000000000000001 /* SpatialAudioChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000002 /* SpatialAudioChannel.swift */; };
 		4E5653500000000000000003 /* NovaSpatialPreview.mm in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000004 /* NovaSpatialPreview.mm */; settings = {COMPILER_FLAGS = "-std=c++17"; }; };
 		4E5653500000000000000005 /* spatial.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000006 /* spatial.cpp */; settings = {COMPILER_FLAGS = "-std=c++17 -O3"; }; };
+		4E43414C0000000000000001 /* NChatCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E43414C0000000000000002; };
+		4E43414C0000000000000003 /* NChatCallPicture.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E43414C0000000000000004; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
@@ -49,6 +51,9 @@
 		4E5653500000000000000004 /* NovaSpatialPreview.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = NovaSpatialPreview.mm; sourceTree = "<group>"; };
 		4E5653500000000000000006 /* spatial.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = spatial.cpp; path = ../native/spatial/spatial.cpp; sourceTree = SOURCE_ROOT; };
 		4E5653500000000000000007 /* NovaSpatialPreview.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NovaSpatialPreview.h; sourceTree = "<group>"; };
+		4E43414C0000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatCalls.swift; sourceTree = "<group>"; };
+		4E43414C0000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NChatCallPicture.m; sourceTree = "<group>"; };
+		4E43414C0000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NChatCallPicture.h; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
@@ -138,6 +143,9 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				4E4C4F430000000000000002 /* NChatLocation.swift */,
 				4E5653500000000000000008 /* SpatialAudio */,
+				4E43414C0000000000000002 /* NChatCalls.swift */,
+				4E43414C0000000000000004 /* NChatCallPicture.m */,
+				4E43414C0000000000000005 /* NChatCallPicture.h */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -296,6 +304,8 @@
 				4E5653500000000000000001 /* SpatialAudioChannel.swift in Sources */,
 				4E5653500000000000000003 /* NovaSpatialPreview.mm in Sources */,
 				4E5653500000000000000005 /* spatial.cpp in Sources */,
+				4E43414C0000000000000001 /* NChatCalls.swift in Sources */,
+				4E43414C0000000000000003 /* NChatCallPicture.m in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

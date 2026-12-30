@@ -7,6 +7,7 @@ import Network
 @UIApplicationMain
 @objc class AppDelegate: FlutterAppDelegate {
   private var notifications: NChatNotifications?
+  private var calls: NChatCalls?
   private var novaWorldWindowChannel: FlutterMethodChannel?
   private var updateChannel: FlutterMethodChannel?
   private var musicChannel: FlutterMethodChannel?
@@ -57,6 +58,7 @@ import Network
       }
       novaWorldWindowChannel = channel
       notifications = NChatNotifications(controller: controller)
+      calls = NChatCalls(controller: controller)
       configureMusicFocus(on: controller)
       spatialAudio = SpatialAudioChannel(messenger: controller.binaryMessenger)
     }
