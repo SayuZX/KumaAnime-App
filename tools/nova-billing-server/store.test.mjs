@@ -49,6 +49,7 @@ function fixture(t) {
     origin: "https://billing.invalid", apiKey: `axp_${"x".repeat(43)}`,
     async fetchImpl(url, options) {
       const path = new URL(url);
+      if (path.pathname === '/api/nova-capabilities') return Response.json({success: true, data: {qris: true}});
       requests.push(`${options.method} ${path.pathname}${path.search}`);
       const reply = replies.shift();
       if (reply instanceof Error) throw reply;
@@ -85,7 +86,7 @@ test("restore recovers a dropped checkout by owner, observes the retry delay and
   assert.deepEqual(fx.requests, ["POST /create-qris"]);
   fx.replies.push({ success: true, data: { payment: row } }, observation(row, "PENDING"));
   assert.equal((await fx.restore()).active, false);
-  assert.deepEqual((await fx.invoice(transactionId)).payload, { qrString: qr });
+  assert.deepEqual((await fx.invoice(transactionId)).payload, { qrString: qr, merchantName: 'NOVA TEST' });
   t.mock.timers.tick(8_000);
   fx.replies.push(observation(row, "PAID"));
   const [restored] = await Promise.all([fx.restore(), fx.store.reconcileBatch()]);
@@ -193,7 +194,7 @@ test("legacy invoices and sandbox periods stay outside live reconciliation and q
   await fx.store.reconcileBatch();
   assert.deepEqual((await fx.invoice(transactionId)).payload, {});
   for (const caller of [owner, other]) {
-    assert.equal(fx.store.getState(caller).entitlement.active, false);
+    assert.equal((await fx.store.getState(caller)).entitlement.active, false);
     assert.equal((await fx.restore(caller)).active, false);
     assert.equal(fx.store.watchGetQuota(caller, {}).limit, 6);
   }

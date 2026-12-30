@@ -14,8 +14,10 @@ const XP_PER_EPISODE = 5;
 const ORBS_PER_EPISODE = 5;
 
 const TRANSITIONS = {
-  pending: ["paid", "failed", "expired"],
+  pending: ["paid", "failed", "expired", "cancelled"],
   expired: ["paid"],
+  cancelled: ["paid"],
+  failed: ["paid"],
 };
 
 export class ApiError extends Error {
@@ -159,7 +161,7 @@ function invoiceView(row, showInstructions, now) {
   const payload = row.payload_json ? JSON.parse(row.payload_json) : {};
   const visible =
     showInstructions && axiomInvoice(row) &&
-    row.status === "pending" &&
+    row.status === "pending" && !row.issue &&
     row.expires_at > now &&
     typeof payload?.qrString === "string";
   return {
@@ -182,7 +184,8 @@ function invoiceView(row, showInstructions, now) {
     activeFrom: row.active_from ?? null,
     activeUntil: row.active_until ?? null,
     lifetime: row.lifetime === 1,
-    payload: visible ? { qrString: payload.qrString } : {},
+    ...(row.issue && {issue: row.issue}),
+    payload: visible ? { qrString: payload.qrString, merchantName: payload.merchantName } : {},
   };
 }
 
@@ -301,6 +304,9 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
   `);
 
   withImmediateTx(() => {
+    if (!db.prepare("PRAGMA table_info(payment_transactions)").all().some((column) => column.name === "issue")) {
+      db.exec("ALTER TABLE payment_transactions ADD COLUMN issue TEXT");
+    }
     // Existing claims predate receipt IDs; retain their QR claim keys unchanged.
     if (!db.prepare("PRAGMA table_info(payment_claims)").all().some((column) => column.name === "receipt_key")) {
       db.exec("ALTER TABLE payment_claims ADD COLUMN receipt_key TEXT");
@@ -494,8 +500,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
     });
   }
 
-  function reserveInvoice(uid, choice) {
-    const id = sha256(JSON.stringify([uid, choice.requestId])).slice(0, 40);
+  function reserveInvoice(uid, choice, id, unavailable) {
     return withImmediateTx(() => {
       const existing = db.prepare("SELECT * FROM payment_transactions WHERE id = ?").get(id);
       if (existing) {
@@ -514,8 +519,8 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       const tier = catalog.tiers.find((t) => t.id === choice.tierId);
       if (!tier?.active) throw new ApiError("invalid-argument", "unknown_tier", 400);
       if (tier.price !== choice.expectedPrice) throw new ApiError("failed-precondition", "price_changed", 409);
-      if (catalog.gateway !== "axiom" || catalog.currency !== "IDR" || !axiom.configured) {
-        throw new ApiError("failed-precondition", "gateway_unavailable", 503);
+      if (catalog.gateway !== "axiom" || catalog.currency !== "IDR" || !axiom.configured || unavailable) {
+        throw new ApiError("failed-precondition", unavailable || "gateway_unavailable", 503);
       }
 
       const now = Date.now();
@@ -580,10 +585,10 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
     });
   }
 
-  function commitObservation(id, result) {
+  function commitObservation(id, result, cancelledBy = null) {
     return withImmediateTx(() => {
       const row = db.prepare("SELECT * FROM payment_transactions WHERE id = ?").get(id);
-      if (!row || !["pending", "expired"].includes(row.status)) return;
+      if (!row || !Object.hasOwn(TRANSITIONS, row.status)) return;
       if (!result && (row.provider_ref || row.status !== "pending")) return;
       const now = Date.now();
       const expires = result?.expiresAtMs ?? row.expires_at;
@@ -646,11 +651,13 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
           activeUntil = period.activeUntil;
           lifetime = period.lifetime ? 1 : 0;
         }
-        history.push({ status, at: now, actorType: "system", actorUid: "axiom" });
+        const byOwner = status === 'cancelled' && cancelledBy === row.uid;
+        const actorUid = byOwner ? cancelledBy : 'axiom';
+        history.push({ status, at: now, actorType: byOwner ? 'user' : 'system', actorUid });
         writeAudit({
           category: "payment",
           action: "payment_status_changed",
-          actorUid: "axiom",
+          actorUid,
           subjectUid: row.uid,
           refId: id,
           fromStatus: row.status,
@@ -671,7 +678,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         `UPDATE payment_transactions
          SET status = ?, entitlement_applied = ?, provider_ref = ?, provider_order_id = ?,
              payload_json = ?, history_json = ?, updated_at = ?, paid_at = ?, expires_at = ?,
-             active_from = ?, active_until = ?, lifetime = ?, next_check_at = ?, failures = 0
+             active_from = ?, active_until = ?, lifetime = ?, next_check_at = ?, failures = 0, issue = NULL
          WHERE id = ?`
       ).run(
         nextStatus,
@@ -695,21 +702,20 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
   function deferCheck(id, code, paymentObserved = false) {
     withImmediateTx(() => {
       const row = db.prepare("SELECT status, failures, expires_at FROM payment_transactions WHERE id = ?").get(id);
-      if (!row || !["pending", "expired"].includes(row.status)) return;
+      if (!row || !Object.hasOwn(TRANSITIONS, row.status)) return;
       const now = Date.now();
       const failures = row.failures + 1;
       const delay = Math.min(3600_000, CHECK_INTERVAL_MS * 2 ** Math.min(failures, 9));
-      const nextCheckAt = row.status === "expired" && now >= row.expires_at + LATE_WINDOW_MS ? null : now + delay;
+      const nextCheckAt = row.status !== 'pending' && now >= row.expires_at + LATE_WINDOW_MS && !paymentObserved
+        ? null : now + delay;
+      const issue = code === 'gateway_unavailable' || code === 'payment_rejected' ? 'gateway_unavailable' : 'payment_unverified';
       // A verified transfer can outlive a failed local commit. Never invite another payment during retry.
       db.prepare(`UPDATE payment_transactions SET failures = ?, next_check_at = ?, updated_at = ?,
+        issue = CASE WHEN status = 'pending' THEN ? ELSE NULL END,
         payload_json = CASE WHEN ? THEN NULL ELSE payload_json END WHERE id = ?`).run(
-        failures,
-        nextCheckAt,
-        now,
-        Number(paymentObserved),
-        id
+        failures, nextCheckAt, now, issue, Number(paymentObserved), id
       );
-      logger.warn?.(`billing_reconciliation_deferred id=${id} code=${code} failures=${failures}`);
+      logger.warn?.(`billing_reconciliation_deferred code=${issue} failures=${failures}`);
     });
   }
 
@@ -720,6 +726,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       expiresAtMs: row.expires_at,
       providerRef: row.provider_ref ?? undefined,
       providerOrderId: row.provider_order_id ?? undefined,
+      recoverInstructions: row.status === 'pending' && !row.payload_json,
     };
   }
 
@@ -740,7 +747,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       const row = db.prepare("SELECT * FROM payment_transactions WHERE id = ?").get(id);
       const now = Date.now();
       if (!row || row.next_check_at === null || row.next_check_at > now) return null;
-      if (!axiomInvoice(row) || !["pending", "expired"].includes(row.status)) {
+      if (!axiomInvoice(row) || !Object.hasOwn(TRANSITIONS, row.status)) {
         db.prepare("UPDATE payment_transactions SET next_check_at = NULL WHERE id = ?").run(id);
         return null;
       }
@@ -758,6 +765,86 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       } else {
         deferCheck(id, error instanceof Error ? error.message : "reconcile_failed", result?.status === "paid");
       }
+    }
+  }
+
+  // Signed callbacks are hints. AXIOM must independently confirm the order,
+  // QR reference, payer transaction and amount before the atomic ledger claim.
+  const settling = new Map();
+  async function receiveSettlement(tx) {
+    const row = db.prepare(`SELECT * FROM payment_transactions WHERE gateway = 'axiom' AND provider_order_id = ?`).get(tx.order_id);
+    // The merchant also processes non-Nova sales. Unbound Nova reservations
+    // are recovered by request ID, never matched on price or payer identity.
+    if (!row || !axiomInvoice(row)) return;
+    if (row.amount !== tx.amount) throw new ApiError('invalid-argument', 'amount_mismatch', 409);
+    const receipt = sha256(JSON.stringify(['axiom', tx.id]));
+    if (row.status === 'paid') {
+      const claim = db.prepare('SELECT receipt_key FROM payment_claims WHERE transaction_id = ?').get(row.id);
+      if (!claim || (claim.receipt_key && claim.receipt_key !== receipt)) {
+        throw new ApiError('already-exists', 'receipt_mismatch', 409);
+      }
+      return;
+    }
+    if (!Object.hasOwn(TRANSITIONS, row.status)) return;
+    const pending = settling.get(row.id);
+    if (pending) {
+      if (pending.receipt !== receipt) throw new ApiError('already-exists', 'receipt_mismatch', 409);
+      return pending.promise;
+    }
+    const promise = verifySettlement(row, tx).finally(() => settling.delete(row.id));
+    settling.set(row.id, {receipt, promise});
+    return promise;
+  }
+
+  async function verifySettlement(row, tx) {
+    db.prepare(`UPDATE payment_transactions SET issue='payment_unverified', payload_json=NULL,
+      next_check_at=? WHERE id=? AND status <> 'paid'`).run(Date.now() + LOCK_MS, row.id);
+    try {
+      const result = await axiom.checkOrder({...orderFromRow(row), recoverInstructions: false});
+      if (result.status !== 'paid' || result.providerTransactionId !== tx.id) throw new Error('payment_unverified');
+      commitObservation(row.id, result);
+    } catch (error) {
+      deferCheck(row.id, error.message, true);
+      throw new ApiError('unavailable', 'payment_unverified', 503);
+    }
+  }
+
+  const cancelling = new Map();
+  async function cancelInvoice(caller, data) {
+    checkRateLimit(caller.uid, 'cancel', 10, 60);
+    const id = data?.transactionId;
+    const row = ownerInvoiceRow(caller.uid, id);
+    if (!axiomInvoice(row)) throw new ApiError('invalid-argument', 'invalid_transaction');
+    if (row.status === 'pending') {
+      if (settling.has(id)) await settling.get(id).promise;
+      else if (cancelling.has(id)) await cancelling.get(id);
+      else {
+        const attempt = cancelPending(row).finally(() => cancelling.delete(id));
+        cancelling.set(id, attempt);
+        await attempt;
+      }
+    }
+    const serverTimeMs = Date.now();
+    return {transaction: invoiceView(ownerInvoiceRow(caller.uid, id), true, serverTimeMs), serverTimeMs};
+  }
+
+  async function cancelPending(row) {
+    if (!row.provider_ref || !row.provider_order_id) {
+      await reconcileInvoice(row.id);
+      row = ownerInvoiceRow(row.uid, row.id);
+      if (row.status !== 'pending') return;
+      if (!row.provider_ref || !row.provider_order_id) throw new ApiError('unavailable', 'payment_unverified', 503);
+    }
+    db.prepare(`UPDATE payment_transactions SET issue='payment_unverified', next_check_at=?
+      WHERE id=? AND status='pending'`).run(Date.now() + LOCK_MS, row.id);
+    let result;
+    try {
+      result = await axiom.cancelOrder(orderFromRow(row));
+      commitObservation(row.id, result, row.uid);
+    } catch (error) {
+      if (ownerInvoiceRow(row.uid, row.id).status === 'paid') return;
+      deferCheck(row.id, error.message, result?.status === 'paid');
+      throw new ApiError('unavailable', 'payment_unverified', 503);
     }
   }
 
@@ -798,13 +885,16 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       db.close();
     },
 
-    getState(caller) {
+    receiveSettlement,
+    cancelInvoice,
+    async getState(caller) {
       checkRateLimit(caller.uid, "state", 60, 60);
       const catalog = loadCatalog();
+      const unavailable = catalog.gateway === 'axiom' && catalog.currency === 'IDR' && axiom.configured
+        ? await axiom.availability() : 'gateway_unavailable';
       const serverTimeMs = Date.now();
       const entitlement = membershipView(readEntitlementRow(caller.uid), serverTimeMs);
       const page = historyPage(caller.uid);
-      const canIssue = catalog.gateway === "axiom" && catalog.currency === "IDR" && axiom.configured;
       return {
         serverTimeMs,
         access: { visible: true, tester: false },
@@ -813,7 +903,8 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         catalog: {
           currency: catalog.currency,
           gateway: "axiom",
-          methods: canIssue ? ["qris"] : [],
+          methods: unavailable ? [] : ['qris'],
+          ...(unavailable && {unavailableReason: unavailable}),
           freeBenefits: catalog.freeBenefits,
           headline: catalog.headline,
           tiers: catalog.tiers.filter((t) => t.active),
@@ -841,11 +932,9 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       ) {
         throw new ApiError("invalid-argument", "invalid_checkout", 400);
       }
-      const { id, fresh } = reserveInvoice(caller.uid, {
-        requestId: data.requestId,
-        expectedPrice: data.expectedPrice,
-        tierId: data.tierId,
-      });
+      const id = sha256(JSON.stringify([caller.uid, data.requestId])).slice(0, 40);
+      const existing = db.prepare('SELECT 1 FROM payment_transactions WHERE id = ?').get(id);
+      const {fresh} = reserveInvoice(caller.uid, data, id, existing ? null : await axiom.availability());
       if (fresh) await issueInvoice(id);
       const row = ownerInvoiceRow(caller.uid, id);
       return {
@@ -885,7 +974,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       if (data?.reconcile === true) {
         const due = db.prepare(
           `SELECT id FROM payment_transactions WHERE uid = ? AND next_check_at <= ?
-           AND status IN ('pending', 'expired') ORDER BY status = 'pending' DESC, next_check_at LIMIT 1`
+           AND status IN ('pending', 'expired', 'cancelled', 'failed') ORDER BY status = 'pending' DESC, next_check_at LIMIT 1`
         ).get(caller.uid, Date.now());
         if (due) await reconcileInvoice(due.id);
       }

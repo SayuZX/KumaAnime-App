@@ -1,0 +1,29 @@
+[Unit]
+Description=Nova Billing & Watch Quota API (AXIOM QRIS)
+After=network-online.target axiom-payment-api.service
+Wants=axiom-payment-api.service
+
+[Service]
+Type=simple
+User=nova-billing
+Group=nova-billing
+WorkingDirectory=/opt/nova-billing
+EnvironmentFile=/etc/nova-billing/env
+Environment=NOVA_WATCH_AUTHORITY=http://127.0.0.1:3087/internal/watch
+LoadCredential=webhook.key:/etc/nova-billing/webhook.key
+ExecStart=/opt/node-v24.24.0-linux-x64/bin/node /opt/nova-billing/server.mjs
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/nova-billing
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=192M
+
+[Install]
+WantedBy=multi-user.target
