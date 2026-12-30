@@ -1208,7 +1208,6 @@ class _InboxPaneState extends State<_InboxPane> {
         muted: muted,
         active: _inbox.room.value?.conversation.id == id,
         verified: peer['verified'] == 'true',
-        role: peer['role'] ?? '',
         clanTag: peer['clanTag'] ?? '',
         online: online,
         delivery: mine
@@ -1246,7 +1245,6 @@ class _InboxPaneState extends State<_InboxPane> {
       frameId: card['frame'] ?? '',
       online: online,
       verified: card['verified'] == 'true',
-      role: card['role'] ?? '',
       clanTag: card['clanTag'] ?? '',
       onTap: () => conversation == null
           ? _startChatWith(card)

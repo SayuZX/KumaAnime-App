@@ -23,6 +23,7 @@ import 'package:kumaanime/ui/android/pages/messages/androidChatFoldersPage.dart'
 import 'package:kumaanime/ui/android/pages/messages/androidClanPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatAccessibilityPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
@@ -262,11 +263,15 @@ class IdentityHeader extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      social.nickname,
-                      style: context.appColors.typography.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    NovaIdentityName(
+                      uid: uid,
+                      size: 20,
+                      child: Text(
+                        social.nickname,
+                        style: context.appColors.typography.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     if (profile.username.isNotEmpty)
                       Text(

@@ -165,21 +165,15 @@ class _NovaMemberTileState extends State<NovaMemberTile>
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: AppSpacing.xs,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                name,
-                style: colors.typography.bodyStrong,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (member['verified'] == 'true') ...[
-              const SizedBox(width: AppSpacing.xs),
-              const NChatVerifiedBadge(size: AppIconSize.xs),
-            ],
-          ],
+        NovaIdentityName(
+          uid: id,
+          verified: member['verified'] == 'true',
+          child: Text(
+            name,
+            style: colors.typography.bodyStrong,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         if (handle.isNotEmpty || clan.isNotEmpty || presence.isNotEmpty)
           Wrap(

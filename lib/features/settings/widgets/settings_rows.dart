@@ -50,6 +50,7 @@ class SettingsRow extends StatelessWidget {
     required this.title,
     this.icon,
     this.leading,
+    this.titleBuilder,
     this.tone,
     this.detail,
     this.onTap,
@@ -62,6 +63,7 @@ class SettingsRow extends StatelessWidget {
   final String title;
   final Object? icon;
   final Widget? leading;
+  final Widget Function(Widget title)? titleBuilder;
   final Color? tone;
   final String? detail;
   final VoidCallback? onTap;
@@ -74,6 +76,13 @@ class SettingsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final label = profile ? colors.typography.subtitle : colors.typography.body;
+    final titleText = Text(
+      title,
+      style: label.copyWith(
+        color: selected ? colors.accent : colors.text,
+        fontWeight: selected || profile ? FontWeight.w600 : FontWeight.w500,
+      ),
+    );
     final fill = tone ?? colors.accent;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final arrow = AppIcon(
@@ -128,15 +137,7 @@ class SettingsRow extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            title,
-                            style: label.copyWith(
-                              color: selected ? colors.accent : colors.text,
-                              fontWeight: selected || profile
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                            ),
-                          ),
+                          titleBuilder?.call(titleText) ?? titleText,
                           if (detail != null && detail!.isNotEmpty)
                             Text(detail!, style: colors.typography.caption),
                         ],

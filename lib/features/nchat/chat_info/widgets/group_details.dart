@@ -113,7 +113,7 @@ class NovaGroupHeader extends StatelessWidget {
               ),
               if (room.verified) ...[
                 const SizedBox(width: AppSpacing.xs),
-                const NChatVerifiedBadge(size: AppSpacing.lg),
+                const NChatVerifiedBadge(size: 22),
               ],
             ],
           ),
@@ -329,10 +329,20 @@ class _GroupDetailsState extends State<GroupDetails> {
                           builder: (context, snapshot) {
                             final card =
                                 snapshot.data?[owner] ?? {'uid': owner};
-                            return FluentNavTile(
+                            return FluentTile(
                               icon: AppIcons.crown,
                               title: loc.ncOwnerRowLabel,
-                              description: card['nickname'] ?? owner,
+                              supporting: NovaIdentityName(
+                                uid: owner,
+                                verified: card['verified'] == 'true',
+                                child: Text(
+                                  card['nickname'] ?? owner,
+                                  style: colors.typography.bodySub,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
                               onTap: () => AndroidUserProfileSheet.show(
                                 context,
                                 peerUid: owner,

@@ -399,7 +399,6 @@ class NChatConversationTile extends StatelessWidget {
     this.pinned = false,
     this.muted = false,
     this.verified = false,
-    this.role = '',
     this.clanTag = '',
     this.online = false,
     this.delivery,
@@ -428,7 +427,6 @@ class NChatConversationTile extends StatelessWidget {
   final bool pinned;
   final bool muted;
   final bool verified;
-  final String role;
   final String clanTag;
   final bool online;
   final NChatDelivery? delivery;
@@ -561,14 +559,16 @@ class NChatConversationTile extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _IdentityLine(
-                  name: name,
-                  highlight: highlight,
+                child: NovaIdentityName(
+                  uid: kind == NChatKind.direct ? userId : null,
                   verified: verified,
-                  role: role,
                   clanTag: clanTag,
-                  style: palette.typography.subtitle.copyWith(
-                    fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
+                  child: HomeHighlight(
+                    name,
+                    term: highlight,
+                    style: palette.typography.subtitle.copyWith(
+                      fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -726,53 +726,6 @@ class _InboxAvatar extends StatelessWidget {
   }
 }
 
-class _IdentityLine extends StatelessWidget {
-  const _IdentityLine({
-    required this.name,
-    required this.verified,
-    required this.role,
-    required this.clanTag,
-    required this.style,
-    required this.highlight,
-  });
-
-  final String name;
-  final bool verified;
-  final String role;
-  final String clanTag;
-  final TextStyle style;
-  final String highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Flexible(
-          flex: 2,
-          child: HomeHighlight(name, term: highlight, style: style),
-        ),
-        if (verified)
-          const Padding(
-            padding: EdgeInsetsDirectional.only(start: AppSpacing.xs),
-            child: NChatVerifiedBadge(size: 14),
-          ),
-        if (NChatRoleBadge.hasBadge(role))
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
-            child: NChatRoleBadge(role: role, size: 12),
-          ),
-        if (clanTag.isNotEmpty)
-          Flexible(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
-              child: NChatClanTag(tag: clanTag),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class NChatContactTile extends StatelessWidget {
   const NChatContactTile({
     super.key,
@@ -783,7 +736,6 @@ class NChatContactTile extends StatelessWidget {
     this.userId,
     this.online = false,
     this.verified = false,
-    this.role = '',
     this.clanTag = '',
     this.decorationId = '',
     this.frameId = '',
@@ -797,7 +749,6 @@ class NChatContactTile extends StatelessWidget {
   final String? userId;
   final bool online;
   final bool verified;
-  final String role;
   final String clanTag;
   final String decorationId;
   final String frameId;
@@ -823,13 +774,15 @@ class NChatContactTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _IdentityLine(
-            name: name,
-            highlight: highlight,
+          NovaIdentityName(
+            uid: userId,
             verified: verified,
-            role: role,
             clanTag: clanTag,
-            style: palette.typography.subtitle,
+            child: HomeHighlight(
+              name,
+              term: highlight,
+              style: palette.typography.subtitle,
+            ),
           ),
           if (subtitle.isNotEmpty)
             Padding(

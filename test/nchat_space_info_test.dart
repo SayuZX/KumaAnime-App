@@ -6,6 +6,7 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/group_details.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
@@ -439,7 +440,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final nameRect = tester.getRect(find.text(name));
-        final verified = tester.getRect(find.byType(NChatVerifiedBadge));
+        final verified = tester.getRect(find.byWidgetPredicate(
+          (widget) => widget is NovaBadge && widget.verified,
+        ));
+        expect(verified.size, const Size.square(18));
         final clan = tester.getRect(find.byType(NChatClanTag));
         expect(verified.left, greaterThanOrEqualTo(nameRect.right));
         expect(clan.top, greaterThan(nameRect.bottom));

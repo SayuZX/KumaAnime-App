@@ -462,7 +462,6 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
       frameId: card['frame'] ?? '',
       verified: card['verified'] == 'true',
       online: card['online'] == 'true',
-      role: card['role'] ?? '',
       clanTag: card['clanTag'] ?? '',
       onTap: () => _openContact(card),
     );
@@ -494,7 +493,6 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
       verified: peer['verified'] == 'true',
       decorationId: peer['decoration'] ?? '',
       frameId: peer['frame'] ?? '',
-      role: peer['role'] ?? '',
       clanTag: peer['clanTag'] ?? '',
       online: peer['online'] == 'true',
       mine: mine,

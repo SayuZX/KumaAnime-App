@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/chat/bubbles.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/bubbles/rich_preview.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/nova_greeting_sticker.dart';
@@ -593,9 +594,7 @@ class NChatBubble extends StatelessWidget {
             (role.isNotEmpty &&
                 _prefs.roleColors == NChatRoleColorMode.besideName));
     final verified = identity?.card['verified'] == 'true';
-    final accountRole = styles ? identity?.card['role'] ?? '' : '';
     final clanTag = identity?.card['clanTag'] ?? '';
-    final level = int.tryParse(identity?.card['level'] ?? '') ?? 0;
     final name = Text(
       senderName,
       maxLines: 1,
@@ -623,26 +622,26 @@ class NChatBubble extends StatelessWidget {
                   ? NovaNameplate(uid: message.senderId, child: name)
                   : name,
             ),
-            if (NChatIdentityBadges.hasAny(
-              verified: verified,
-              role: accountRole,
-              clanTag: clanTag,
-              level: level,
-            )) ...[
-              const SizedBox(width: AppSpacing.xs),
+            if (message.senderId.isNotEmpty)
               Flexible(
                 flex: 2,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: NChatIdentityBadges(
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
+                  child: NovaBadgeRow(
+                    uid: message.senderId,
                     verified: verified,
-                    role: accountRole,
-                    clanTag: clanTag,
-                    level: level,
+                    size: 16,
                   ),
                 ),
               ),
-            ],
+            if (clanTag.isNotEmpty)
+              Flexible(
+                flex: 2,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
+                  child: NChatClanTag(tag: clanTag),
+                ),
+              ),
             if (chip) ...[
               const SizedBox(width: AppSpacing.xs),
               Flexible(

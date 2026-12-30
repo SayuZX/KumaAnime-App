@@ -230,28 +230,18 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.xs,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: colors.typography.bodyStrong,
-                        ),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: NChatIdentityBadges(
-                            verified: UserIdentity.isVerified(data),
-                            role: UserRead.str(data, UserFields.role),
-                            subscriberRole: nchatSubscriberRoleFrom(data),
-                            clanTag: UserRead.str(data, 'clanId').isEmpty
-                                ? ''
-                                : UserRead.str(data, 'clanTag'),
-                          ),
-                        ),
-                      ],
+                    NovaIdentityName(
+                      uid: _uid,
+                      verified: UserIdentity.isVerified(data),
+                      clanTag: UserRead.str(data, 'clanId').isEmpty
+                          ? ''
+                          : UserRead.str(data, 'clanTag'),
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: colors.typography.bodyStrong,
+                      ),
                     ),
                     Text(
                       [

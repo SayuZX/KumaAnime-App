@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:kumaanime/core/app/featureFlags.dart';
-import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
@@ -9,12 +8,12 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/features/profile/badge_collection_tile.dart';
 import 'package:kumaanime/features/profile/profile.dart';
 import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/logic/cosmetics.dart' as legacy;
 import 'package:kumaanime/ui/android/pages/account/androidCosmeticPicker.dart';
-import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:material_ui/material_ui.dart';
 

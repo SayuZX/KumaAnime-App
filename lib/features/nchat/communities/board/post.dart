@@ -186,11 +186,14 @@ class _PostState extends State<_Post> {
                   children: [
                     NovaNameplate(
                       uid: uid,
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: colors.typography.bodyStrong,
+                      child: NovaIdentityName(
+                        uid: uid,
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: colors.typography.bodyStrong,
+                        ),
                       ),
                     ),
                     Text(

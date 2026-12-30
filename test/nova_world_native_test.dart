@@ -8,7 +8,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/services/nova_world_cloud.dart';
 import 'package:kumaanime/core/services/nova_world_store.dart';
 import 'package:kumaanime/features/nova_world/bridge/nova_world_bridge.dart';
+import 'package:kumaanime/features/nova_world/bridge/world_badges.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/nova_world/launcher/nova_world_launch.dart';
+
+class _WorldInventory extends BadgeController {
+  _WorldInventory(this.entries);
+  final Map<String, BadgeEntry> entries;
+  String _uid = 'two';
+
+  @override
+  String get owner => _uid;
+  @override
+  List<String> get equipped => entries.keys.toList();
+  @override
+  BadgeEntry? entry(String id) => entries[id];
+
+  void changeOwner(String uid) {
+    _uid = uid;
+    notifyListeners();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -76,6 +96,44 @@ void main() {
       () => game.boot(const WorldSave(payload: '{}'), idToken: ''),
       throwsFormatException,
     );
+  });
+
+  test('World displays only the current account’s owned, equipped WebPs in order', () async {
+    final updates = <List<Map<String, String>>>[];
+    final registry = BadgeRegistry.instance;
+    await registry.load();
+    final entries = <String, BadgeEntry>{
+      for (final id in ['nova_gold', 'nova_profile_developer', 'nova_profile_premium'])
+        id: BadgeEntry(
+          id: id,
+          group: registry.byId(id)!.group,
+          asset: registry.byId(id)!.asset,
+          nameEn: registry.byId(id)!.nameEn,
+          nameId: registry.byId(id)!.nameId,
+          owned: id != 'nova_profile_premium',
+        ),
+    };
+    final controller = _WorldInventory(entries);
+    final ready = Completer<void>();
+    final bridge = WorldBadgeBridge('one', 'id', (rows) {
+      updates.add(rows);
+      if (rows.isNotEmpty) ready.complete();
+    }, controller: controller)..start();
+    addTearDown(controller.dispose);
+    addTearDown(bridge.dispose);
+    expect(updates, isEmpty);
+    controller.changeOwner('one');
+    await ready.future;
+    expect(updates.single.map((row) => row['name']), [
+      entries['nova_gold']!.nameId,
+      entries['nova_profile_developer']!.nameId,
+    ]);
+    for (final badge in updates.single) {
+      expect(badge.keys, unorderedEquals(['name', 'webp']));
+      expect(ascii.decode(base64Decode(badge['webp']!).sublist(8, 12)), 'WEBP');
+    }
+    controller.changeOwner('two');
+    expect(updates.last, isEmpty);
   });
 
   group('game activity', () {

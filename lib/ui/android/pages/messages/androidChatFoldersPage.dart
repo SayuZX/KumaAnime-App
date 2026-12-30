@@ -21,6 +21,7 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
 class AndroidChatFoldersPage extends StatefulWidget {
   const AndroidChatFoldersPage({super.key});
@@ -1161,12 +1162,15 @@ class _FolderPickRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: palette.typography.bodyStrong.copyWith(
-                          fontSize: 14.5,
+                      NovaIdentityName(
+                        uid: userId,
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: palette.typography.bodyStrong.copyWith(
+                            fontSize: 14.5,
+                          ),
                         ),
                       ),
                       if (preview.isNotEmpty)

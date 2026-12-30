@@ -157,15 +157,15 @@ class _CommentRow extends StatelessWidget {
                             runSpacing: 2,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Text(
-                                name,
-                                style: text.bodyStrong,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              NChatSubscriberBadgeForUser(
+                              NovaIdentityName(
                                 uid: comment.uid,
-                                size: 12,
+                                size: 16,
+                                child: Text(
+                                  name,
+                                  style: text.bodyStrong,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                               if (comment.createdAt != null)
                                 Text(

@@ -1053,10 +1053,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
 
   bool get _peerIsBot => _peerUid == VerifiedClaimService.botUid;
 
-  int get _peerLevel => _peerPresence == null
-      ? int.tryParse(_peer['level'] ?? '') ?? 0
-      : UserRead.integer(_peerPresence!, 'level');
-
   String get _peerClanTag {
     final data = _peerPresence;
     if (data == null) return _peer['clanTag'] ?? '';
@@ -4156,10 +4152,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       decorationId: isDirect ? (_peer['decoration'] ?? '') : '',
       frameId: isDirect ? (_peer['frame'] ?? '') : '',
       verified: isDirect ? _peerVerified : _conversation.verified,
-      role: isDirect
-          ? (_peerPresence?[UserFields.role]?.toString() ?? _peer['role'] ?? '')
-          : '',
-      level: isDirect ? _peerLevel : 0,
       clanTag: isDirect ? _peerClanTag : '',
       onTapTitle: _openHeaderTitle,
       online: isDirect && nchatOnline(_peerPresence),

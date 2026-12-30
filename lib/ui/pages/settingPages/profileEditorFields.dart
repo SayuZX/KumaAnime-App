@@ -196,6 +196,7 @@ extension _ProfileEditorFields on _EditProfilePageState {
                 _refresh();
               },
             ),
+            const BadgeCollectionTile(),
             FluentSwitchTile(
               icon: AppIcons.mailAtSign01,
               title: loc.epLegacyUsername,
@@ -208,40 +209,7 @@ extension _ProfileEditorFields on _EditProfilePageState {
             ),
           ],
         ),
-        _badges(context, loc),
       ],
-    );
-  }
-
-  Widget _badges(BuildContext context, AppLocalizations loc) {
-    final role = nchatNormalizeRole(_draft.role);
-    final labels = {
-      if (role.isNotEmpty) nchatRoleLabel(role),
-      if (_draft.badge.isNotEmpty &&
-          _draft.badge.toLowerCase() != role.toLowerCase())
-        _draft.badge,
-      for (final badge in _draft.badges)
-        if (UserBadge.fromString(badge) case final known?) known.displayLabel,
-    };
-    if (labels.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(loc.epRoleBadge, style: context.appColors.typography.bodyStrong),
-          Text(
-            loc.epBadgeServerManaged,
-            style: context.appColors.typography.caption,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [for (final label in labels) FluentPill(label: label)],
-          ),
-        ],
-      ),
     );
   }
 
@@ -262,6 +230,7 @@ extension _ProfileEditorFields on _EditProfilePageState {
         FluentTileGroup(
           margin: EdgeInsets.zero,
           children: [
+            const BadgeCollectionTile(),
             FluentTile(
               title: loc.epChangeBanner,
               icon: AppIcons.image01,

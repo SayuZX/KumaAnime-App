@@ -620,6 +620,12 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
           ],
         ),
         title: _nameOf(member.uid),
+        titleBuilder: (title) => NovaIdentityName(
+          uid: member.uid,
+          verified: card['verified'] == 'true',
+          size: rank == null ? 18 : 24,
+          child: title,
+        ),
         description: rank != null
             ? loc.clanContribution(member.xp)
             : (username.isNotEmpty
@@ -665,8 +671,10 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
                 size: 40,
               ),
               title: _nameOf(req.uid),
-              titleBuilder: (title) =>
-                  NovaNameplate(uid: req.uid, child: title),
+              titleBuilder: (title) => NovaNameplate(
+                uid: req.uid,
+                child: NovaIdentityName(uid: req.uid, child: title),
+              ),
               description: req.createdAt == null
                   ? null
                   : clanFormatDate(context, req.createdAt!),
@@ -1152,8 +1160,14 @@ class _UserPickerState extends State<_UserPicker> {
                   size: 40,
                 ),
                 title: nick.isNotEmpty ? nick : '@$username',
-                titleBuilder: (title) =>
-                    NovaNameplate(uid: user['uid'], child: title),
+                titleBuilder: (title) => NovaNameplate(
+                  uid: user['uid'],
+                  child: NovaIdentityName(
+                    uid: user['uid'],
+                    verified: user['verified'] == 'true',
+                    child: title,
+                  ),
+                ),
                 description: username.isNotEmpty ? '@$username' : null,
                 enabled: clanTag.isEmpty,
                 trailing: clanTag.isEmpty

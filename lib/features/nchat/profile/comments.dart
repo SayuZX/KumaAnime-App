@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
 import 'repository.dart';
 
@@ -314,10 +315,14 @@ class _AuthorState extends State<_Author> {
           name: user?.resolvedName ?? widget.uid,
           inChat: true,
         ),
-        title: Text(
-          user?.resolvedName ?? widget.uid,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        title: NovaIdentityName(
+          uid: widget.uid,
+          size: 16,
+          child: Text(
+            user?.resolvedName ?? widget.uid,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         subtitle: Text(widget.time),
       );

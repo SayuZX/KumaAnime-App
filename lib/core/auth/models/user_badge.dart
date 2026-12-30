@@ -1,21 +1,19 @@
-import 'package:material_ui/material_ui.dart';
-
+/// Legacy profile metadata. This is not an inventory or a list of permissions.
 enum UserBadge {
-  betaTester('BETA_TESTER', 'Beta Tester', Color(0xFF9C27B0), Icons.bug_report),
-  contributor('CONTRIBUTOR', 'Contributor', Color(0xFF4CAF50), Icons.code),
-  developer('DEVELOPER', 'Developer', Color(0xFF2196F3), Icons.terminal),
-  translator('TRANSLATOR', 'Translator', Color(0xFFFF9800), Icons.translate),
-  moderator('MODERATOR', 'Moderator', Color(0xFFF44336), Icons.shield),
-  earlySupporter('EARLY_SUPPORTER', 'Early Supporter', Color(0xFFE91E63), Icons.favorite),
-  vip('VIP', 'VIP', Color(0xFFFFD700), Icons.star),
-  donator('DONATOR', 'Donator', Color(0xFF00BCD4), Icons.volunteer_activism);
+  founding('FOUNDING', 'Founding Member'),
+  betaTester('BETA_TESTER', 'Beta Tester'),
+  contributor('CONTRIBUTOR', 'Contributor'),
+  developer('DEVELOPER', 'Developer'),
+  translator('TRANSLATOR', 'Translator'),
+  moderator('MODERATOR', 'Moderator'),
+  earlySupporter('EARLY_SUPPORTER', 'Early Supporter'),
+  vip('VIP', 'VIP'),
+  donator('DONATOR', 'Donator');
 
   final String storageKey;
   final String displayLabel;
-  final Color color;
-  final IconData icon;
 
-  const UserBadge(this.storageKey, this.displayLabel, this.color, this.icon);
+  const UserBadge(this.storageKey, this.displayLabel);
 
   static UserBadge? fromString(String key) {
     try {

@@ -215,26 +215,17 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
       children: [
         Semantics(
           header: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: ProfileDisplayName(
-                  profile: profile,
-                  name: name,
-                  prominent: true,
-                  maxLines: 6,
-                ),
-              ),
-              if (verified) ...[
-                const SizedBox(width: AppSpacing.itemTight),
-                NChatVerifiedBadge(
-                  size: MediaQuery.textScalerOf(context)
-                      .scale(AppIconSize.md)
-                      .clamp(AppIconSize.md, 28),
-                ),
-              ],
-            ],
+          child: NovaIdentityName(
+            uid: widget.uid,
+            verified: verified,
+            size: 22,
+            reveal: motion && !preview,
+            child: ProfileDisplayName(
+              profile: profile,
+              name: name,
+              prominent: true,
+              maxLines: 6,
+            ),
           ),
         ),
         Wrap(

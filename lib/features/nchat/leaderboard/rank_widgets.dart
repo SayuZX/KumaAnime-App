@@ -149,12 +149,15 @@ class RankPodium extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
-                                Text(
-                                  item.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: colors.typography.bodyStrong,
+                                SizedBox(
+                                    width: double.infinity,
+                                    child: Text(
+                                      item.name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: colors.typography.bodyStrong,
+                                    ),
                                 ),
                                 if (user)
                                   NovaBadgeRow(
@@ -291,9 +294,7 @@ class NovaLeaderboardTile extends StatelessWidget {
           ),
       ],
     );
-    return Material(
-      color: entry.mine ? colors.accentSoft : colors.layer,
-      child: InkWell(
+    final row = InkWell(
         onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -329,7 +330,10 @@ class NovaLeaderboardTile extends StatelessWidget {
             ],
           ),
         ),
-      ),
+    );
+    return Material(
+      color: entry.mine ? colors.accentSoft : colors.layer,
+      child: row,
     );
   }
 }
@@ -416,11 +420,11 @@ class PersonalRank extends StatelessWidget {
             Text('[${me.clanTag}]', style: colors.typography.caption),
           if (!compact)
             Text(
-              me.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: colors.typography.bodyStrong,
-            ),
+                me.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: colors.typography.bodyStrong,
+              ),
           if (!compact && user)
             NovaBadgeRow(uid: me.id, verified: me.verified, size: 24),
           Text(digits.format(me.value), style: colors.typography.bodyStrong),

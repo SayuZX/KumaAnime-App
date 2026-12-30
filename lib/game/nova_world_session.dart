@@ -11,6 +11,7 @@ import 'package:kumaanime/core/services/nova_world_store.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/game/widgets/world_photo.dart';
+import 'package:kumaanime/features/nova_world/bridge/world_badges.dart';
 import 'package:kumaanime/game/nova_world_presence.dart';
 import 'package:kumaanime/game/nova_world_resource.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -112,6 +113,7 @@ class NovaWorldSession extends ChangeNotifier {
   NovaWorldStore? _store;
   WebViewController? _view;
   WorldPresence? _presence;
+  WorldBadgeBridge? _badges;
   WorldBootWatch? _boot;
   double? get bootProgress => _boot?.fraction;
   Timer? _heartbeat;
@@ -205,6 +207,8 @@ class NovaWorldSession extends ChangeNotifier {
     _heartbeat?.cancel();
     _presence?.dispose();
     _presence = null;
+    _badges?.dispose();
+    _badges = null;
     _view = null;
     _bootSave = null;
   }
@@ -501,6 +505,9 @@ class NovaWorldSession extends ChangeNotifier {
         _sendViewport();
         if (!_foreground) _send({'type': 'pause'});
         if (_cloud != null) {
+          _badges = WorldBadgeBridge(_cloud.uid, locale, (badges) {
+            unawaited(_deliver({'type': 'badges', 'badges': badges}, optional: true));
+          })..start();
           _heartbeat = Timer.periodic(const Duration(seconds: 45), (_) {
             if (_foreground && _phase == WorldPhase.playing) unawaited(_sync());
           });
