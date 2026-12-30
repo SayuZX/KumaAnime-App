@@ -5,6 +5,8 @@ export 'models/update_state.dart';
 export 'models/version.dart';
 export 'presentation/update_center.dart';
 export 'repositories/update_history_repository.dart';
+export 'services/delta_update_service.dart';
+export 'services/update_path_resolver.dart';
 export 'services/module_update_service.dart';
 export 'services/update_manifest_service.dart';
 export 'storage/resource_assets.dart';

@@ -8,7 +8,9 @@ import '../models/update_state.dart';
 import '../models/version.dart';
 import '../storage/resource_manager.dart';
 import '../storage/update_store.dart';
-import '../verification/update_verifier.dart';
+import 'delta_update_service.dart';
+import 'update_manifest_service.dart';
+import 'update_path_resolver.dart';
 
 class AppUpdateService {
   AppUpdateService(this.downloads, this.store, this.version, this.platform);
@@ -16,6 +18,7 @@ class AppUpdateService {
   final UpdateStore store;
   final VersionManager version;
   final Map<String, String> platform;
+  late final delta = DeltaUpdateService(store, downloads, platform);
 
   ModuleRelease? select(UpdateManifest? manifest) {
     if (manifest == null ||
@@ -24,15 +27,17 @@ class AppUpdateService {
             platform['packageName'] != 'app.kumaanime'))
       return null;
     ModuleRelease? best;
+    final installed = platform['apkArchitecture'] ?? platform['architecture'];
     for (final item in manifest.applications) {
       if (item.platform != (platform['platform'] ?? Platform.operatingSystem) ||
           item.distribution != platform['distribution'] ||
           (item.architecture != 'universal' &&
+              installed != item.architecture &&
               platform['architecture'] != item.architecture))
         continue;
       if (best == null ||
           VersionComparator.compare(item.version, best.version) > 0 ||
-          (item.version == best.version && item.architecture != 'universal'))
+          (item.version == best.version && item.architecture == installed))
         best = item;
     }
     return best;
@@ -56,24 +61,43 @@ class AppUpdateService {
     final installed = int.tryParse(
       platform['buildNumber'] ?? version.platformBuild,
     );
-    return installed != null && int.parse(module.buildNumber!) > installed;
+    if (installed == null) return false;
+    if (module.distribution == 'apk' && delta.split) {
+      return module.delta?.releases.values.any(
+                (set) =>
+                    set.split &&
+                    set.version == module.version &&
+                    set.versionCode > installed,
+              ) ==
+              true ||
+          int.parse(module.buildNumber!) > installed;
+    }
+    return int.parse(module.buildNumber!) > installed;
   }
 
-  Future<void> launch(ModuleRelease module) async {
+  Future<void> launch(ModuleRelease module, UpdatePath? path) async {
     if (!newer(module) || module.distribution != platform['distribution'])
       throw const UpdateFailure('incompatible');
     if (module.distribution == 'apk') {
-      if (!await UpdateVerifier.matches(store.apk, module.files.single)) {
-        if (await store.apk.exists()) await store.apk.delete();
-        throw const UpdateFailure('verification');
-      }
-      await downloads.installApk(store.apk, module.buildNumber!);
-    } else if (!await launchUrl(
-      module.storeUrl!,
-      mode: LaunchMode.externalApplication,
-    )) {
-      throw const UpdateFailure('install');
+      if (path == null || path.module.fingerprint != module.fingerprint)
+        throw const UpdateFailure('incompatible');
+      await delta.installer.install(path);
+    } else {
+      await _open(module.storeUrl!);
     }
+  }
+
+  Future<void> external() => _open(
+    platform['distribution'] == 'play'
+        ? Uri.https('play.google.com', '/store/apps/details', {
+            'id': platform['packageName'],
+          })
+        : UpdateManifestService.origin.resolve('/#download'),
+  );
+
+  Future<void> _open(Uri uri) async {
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication))
+      throw const UpdateFailure('install');
   }
 }
 

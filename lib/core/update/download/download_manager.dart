@@ -28,7 +28,7 @@ class DownloadManager {
   DownloadManager({HttpClient Function()? clientFactory})
     : _clientFactory = clientFactory ?? HttpClient.new;
 
-  static const _channel = MethodChannel('kumaanime.app/nova_updates');
+  static const platformChannel = MethodChannel('kumaanime.app/nova_updates');
   final HttpClient Function() _clientFactory;
   late final _changes = StreamController<void>.broadcast(
     onListen: _listen,
@@ -102,12 +102,14 @@ class DownloadManager {
 
   Future<int?> availableStorage() async {
     if (_native == null) return null;
-    return _channel.invokeMethod<int>('availableStorage');
+    return platformChannel.invokeMethod<int>('availableStorage');
   }
 
   Future<Map<String, String>> platformInfo() async {
     if (_native == null) return {'platform': Platform.operatingSystem};
-    final info = await _channel.invokeMapMethod<String, String>('platformInfo');
+    final info = await platformChannel.invokeMapMethod<String, String>(
+      'platformInfo',
+    );
     if (info == null) throw StateError('Missing platform metadata');
     const distribution = String.fromEnvironment('NOVA_DISTRIBUTION');
     if (Platform.isIOS && distribution == 'testflight') {
@@ -119,16 +121,23 @@ class DownloadManager {
     return {...info, 'platform': Platform.operatingSystem};
   }
 
-  Future<void> installApk(File file, String expectedBuild) async {
+  Future<void> installApk(
+    File file,
+    String expectedBuild, {
+    required String version,
+    required List<Map<String, Object>> parts,
+  }) async {
     if (!Platform.isAndroid ||
         (await platformInfo())['distribution'] != 'apk') {
       throw UnsupportedError(
         'APK updates are unavailable for this installation',
       );
     }
-    await _channel.invokeMethod<void>('installApk', {
+    await platformChannel.invokeMethod<void>('installApk', {
       'path': file.path,
       'build': expectedBuild,
+      'version': version,
+      'parts': parts,
     });
   }
 

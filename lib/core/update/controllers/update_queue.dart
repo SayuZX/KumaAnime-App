@@ -9,6 +9,8 @@ import '../download/download_manager.dart';
 import '../models/manifest.dart';
 import '../models/update_state.dart';
 import '../repositories/update_history_repository.dart';
+import '../services/delta_update_service.dart';
+import '../services/update_path_resolver.dart';
 import '../services/update_manifest_service.dart';
 import '../storage/resource_manager.dart';
 import '../storage/update_store.dart';
@@ -21,13 +23,32 @@ String updateError(Object error) => switch (error) {
   TimeoutException() ||
   http.ClientException() => 'offline',
   FormatException() => 'verification',
-  PlatformException() => 'install',
+  PlatformException(:final code) => switch (code) {
+    'cancelled' || 'storage' || 'verification' || 'incompatible' => code,
+    _ => 'install',
+  },
   _ => 'download',
 };
 
 class Transfer {
-  Transfer(this.module, this.group);
+  Transfer(
+    this.module,
+    this.group, {
+    this.path,
+    this.local = false,
+    this.finished,
+  });
   final ModuleRelease module;
+  final UpdatePath? path;
+  final bool local;
+  final Completer<bool>? finished;
+  List<UpdateFile> get files => path?.files ?? module.files;
+  String? stage;
+  void finish(bool ready) {
+    if (finished != null && !finished!.isCompleted) finished!.complete(ready);
+  }
+
+  double? rebuildProgress;
   String group;
   UpdateStatus status = UpdateStatus.queued;
   String? error, runningHash;
@@ -35,9 +56,11 @@ class Transfer {
   int completed = 0, received = 0, bytes = 0;
   bool active = false, ready = false;
   bool get manual => status == UpdateStatus.paused && error == null;
-  double get progress => bytes == 0
-      ? (ready ? 1 : 0)
-      : ((completed + received) / bytes).clamp(0, 1);
+  double get progress =>
+      rebuildProgress ??
+      (bytes == 0
+          ? (ready ? 1 : 0)
+          : ((completed + received) / bytes).clamp(0, 1));
   Duration? get eta => rate > 0
       ? Duration(
           seconds: ((bytes - completed - received).clamp(0, bytes) / rate)
@@ -48,6 +71,8 @@ class Transfer {
     'version': module.version,
     'group': group,
     'manual': manual,
+    if (path != null) 'files': files.map((f) => f.sha256).toList(),
+    if (local) 'local': true,
     'error': error,
     'failed': status == UpdateStatus.failed,
   };
@@ -62,17 +87,19 @@ class UpdateQueue {
     this.resources,
     this.history,
     this.notify,
+    this.delta,
   );
   final DownloadManager downloads;
   final UpdateManifestService service;
   final ResourceManager resources;
   final UpdateHistoryRepository history;
   final VoidCallback notify;
+  final DeltaUpdateService delta;
   UpdateStore get store => service.store;
   final jobs = <String, Transfer>{};
   final _writers = <String, Transfer>{};
   final completed = <String>{};
-  String? apkDigest;
+  UpdatePath? prepared;
   UpdateManifest? _manifest;
   UpdatePreferences _prefs = const UpdatePreferences();
   bool _stopped = false;
@@ -92,26 +119,23 @@ class UpdateQueue {
 
   Future<void> restore(
     UpdateManifest? manifest,
-    ModuleRelease? app,
+    UpdatePath? app,
     UpdatePreferences prefs,
   ) async {
     _prefs = prefs;
     _manifest = manifest;
     final data = await store.load('queue');
-    if (app?.distribution == 'apk' &&
-        data['apk'] == app!.files.single.sha256 &&
-        await store.apk.exists()) {
-      apkDigest = data['apk'];
-    } else if (await store.apk.exists()) {
-      await store.apk.delete();
+    if (app != null && data['apk'] == app.base && await store.apk.exists()) {
+      prepared = data['full'] == true ? app.full : app;
     }
+    await delta.storage.clear(keep: prepared);
     final saved = data['jobs'] as Map?;
     if (manifest == null ||
         saved == null ||
         data['channel'] != manifest.channel)
       return;
     for (final id in saved.keys) {
-      final module = id == 'core' ? app : manifest.resources[id];
+      final module = id == 'core' ? app?.module : manifest.resources[id];
       final row = saved[id];
       if (module == null ||
           row['version'] != module.version ||
@@ -119,7 +143,27 @@ class UpdateQueue {
               (!resources.compatible(module) ||
                   resources.installedVersion(id) == module.version)))
         continue;
-      final job = Transfer(module, row['group']);
+      final local = row['local'] == true;
+      UpdatePath? restored;
+      if (id == 'core') {
+        if (prepared != null || app == null) continue;
+        final hashes = (row['files'] as List?)?.cast<String>().toSet();
+        if (hashes == null || hashes.contains(app.base)) {
+          restored = app.full;
+        } else {
+          try {
+            restored = await delta.select(module, local: hashes);
+          } on UpdateFailure catch (failure) {
+            // A stale path must not silently turn into a full download on restart.
+            if (failure.code != 'storage' || !app.incremental) continue;
+            row['failed'] = true;
+            row['error'] = failure.code;
+            restored = app;
+          }
+          if (restored == null) continue;
+        }
+      }
+      final job = Transfer(module, row['group'], path: restored, local: local);
       if (row['manual'] == true) job.status = UpdateStatus.paused;
       if (row['failed'] == true) {
         job.status = UpdateStatus.failed;
@@ -146,7 +190,8 @@ class UpdateQueue {
     await store.save('queue', {
       'channel': _manifest?.channel,
       'jobs': jobs,
-      'apk': apkDigest,
+      'apk': prepared?.base,
+      'full': prepared?.incremental == false,
     });
     notify();
   }
@@ -182,11 +227,16 @@ class UpdateQueue {
     for (final job in jobs.values) {
       if (job.manual || job.status == UpdateStatus.failed || job.ready)
         continue;
-      if ((different || reason != null) && job.active)
+      if (job.active && (job.local || job.status == UpdateStatus.verifying))
+        continue;
+      final blocked = job.local ? null : reason;
+      if ((different || blocked != null) && job.active)
         await _stop(job, cancel: false);
       if (!job.active) {
-        job.status = reason == null ? UpdateStatus.queued : UpdateStatus.paused;
-        job.error = reason;
+        job.status = blocked == null
+            ? UpdateStatus.queued
+            : UpdateStatus.paused;
+        job.error = blocked;
       }
     }
     await _save();
@@ -196,17 +246,26 @@ class UpdateQueue {
   Future<void> enqueue(
     UpdateManifest manifest,
     List<ModuleRelease> plan,
-    String group,
-  ) => serial(() async {
+    String group, {
+    UpdatePath? path,
+    Completer<bool>? local,
+  }) => serial(() async {
     if (plan.isEmpty) return;
     if (jobs.isNotEmpty && manifest.digest != _manifest?.digest)
       throw const UpdateFailure('incompatible');
     _manifest = manifest;
-    final blocked = await _blocked();
+    if (group == 'core' &&
+        (path == null || jobs.containsKey('core') || prepared != null)) {
+      throw const UpdateFailure('incompatible');
+    }
+    final blocked = local != null ? null : await _blocked();
     final unique = <String>{};
-    var required = 0;
-    for (final module in [...jobs.values.map((job) => job.module), ...plan]) {
-      for (final file in module.files) {
+    var required = path?.scratch ?? jobs['core']?.path?.scratch ?? 0;
+    for (final files in [
+      ...jobs.values.map((job) => job.files),
+      ...plan.map((module) => path?.files ?? module.files),
+    ]) {
+      for (final file in files) {
         if (!unique.add(file.sha256) || resources.includes(file)) continue;
         final partial = store.partial(file.sha256);
         final present = await partial.exists() ? await partial.length() : 0;
@@ -216,7 +275,16 @@ class UpdateQueue {
     final free = await downloads.availableStorage();
     if (free != null && free < required) throw const UpdateFailure('storage');
     for (final module in plan) {
-      final job = jobs.putIfAbsent(module.id, () => Transfer(module, group));
+      final job = jobs.putIfAbsent(
+        module.id,
+        () => Transfer(
+          module,
+          group,
+          path: path,
+          local: local != null,
+          finished: local,
+        )..stage = path == null ? null : 'preparing',
+      );
       if (job.group != group && job.module.id != 'core') {
         final previousGroup = job.group;
         for (final peer in jobs.values.where(
@@ -241,8 +309,8 @@ class UpdateQueue {
       if (remaining == 0) break;
       if (job.active || job.ready || job.status != UpdateStatus.queued)
         continue;
-      if (job.module.files.any((f) => _writers.containsKey(f.sha256))) continue;
-      for (final file in job.module.files) {
+      if (job.files.any((f) => _writers.containsKey(f.sha256))) continue;
+      for (final file in job.files) {
         _writers[file.sha256] = job;
       }
       job.active = true;
@@ -252,6 +320,7 @@ class UpdateQueue {
           job.status = UpdateStatus.failed;
           job.error = 'storage';
           job.active = false;
+          job.finish(false);
           notify();
           _pump();
         }),
@@ -261,7 +330,9 @@ class UpdateQueue {
 
   Future<void> _run(Transfer job, UpdateManifest manifest) async {
     final module = job.module;
-    final files = {for (final f in module.files) f.sha256: f}.values;
+    final path = job.path;
+    final files = {for (final f in job.files) f.sha256: f}.values;
+    job.rebuildProgress = null;
     job.completed = job.received = 0;
     job.bytes = files.fold(0, (total, f) => total + f.size);
     Object? failure;
@@ -272,45 +343,100 @@ class UpdateQueue {
           job.bytes = (job.bytes - file.size).clamp(0, job.bytes);
           continue;
         }
+        final patch = path?.patches[file.sha256];
+        final target = store.partial(file.sha256);
+        if (job.local && patch == null)
+          throw const UpdateFailure('verification');
         for (var attempt = 0; attempt < 2; attempt++) {
           final headers = await service.headers(manifest.channel);
           if (!job.active || _stopped) return;
-          final target = store.partial(file.sha256);
-          job.status = UpdateStatus.downloading;
-          job.runningHash = file.sha256;
           job.received = 0;
+          if (!job.local) {
+            job.status = UpdateStatus.downloading;
+            job.stage = path == null ? null : 'downloading';
+            job.runningHash = file.sha256;
+            notify();
+            await downloads.download(
+              id: file.sha256,
+              url: file.url,
+              target: target,
+              size: file.size,
+              headers: headers,
+              onProgress: (received, speed) {
+                if (!job.active) return;
+                job.received = received;
+                job.rate = speed;
+                notify();
+              },
+            );
+            if (!job.active || _stopped) return;
+          }
+          job.runningHash = null;
+          job.status = UpdateStatus.verifying;
+          job.stage = path == null
+              ? null
+              : patch == null
+              ? 'verifyingApk'
+              : 'verifyingPatch';
+          job.rate = 0;
           notify();
-          await downloads.download(
-            id: file.sha256,
-            url: file.url,
-            target: target,
-            size: file.size,
-            headers: headers,
-            onProgress: (received, speed) {
-              if (!job.active) return;
-              job.received = received;
-              job.rate = speed;
+          if (patch != null) {
+            try {
+              await delta.verifier.verify(target, patch);
+            } on UpdateFailure {
+              if (await target.exists()) await target.delete();
+              rethrow;
+            }
+            if (!job.active || _stopped) return;
+          } else {
+            final valid = path == null
+                ? await resources.stage(file, target)
+                : await UpdateVerifier.matches(target, file);
+            if (!job.active || _stopped) return;
+            if (!valid) {
+              if (await target.exists()) await target.delete();
+              if (attempt == 0) continue;
+              throw const UpdateFailure('verification');
+            }
+          }
+          job.completed += file.size;
+          job.received = 0;
+          break;
+        }
+      }
+      if (path != null && job.active && !_stopped) {
+        if (path.incremental) {
+          final free = await downloads.availableStorage();
+          if (free != null && free < path.scratch)
+            throw const UpdateFailure('storage');
+          if (!job.active || _stopped) return;
+          await delta.applier.rebuild(
+            path,
+            notifications: _prefs.notifications,
+            active: () => job.active && !_stopped,
+            report: (stage, progress) {
+              job.stage = stage;
+              job.rebuildProgress = progress;
               notify();
             },
           );
           if (!job.active || _stopped) return;
-          job.runningHash = null;
-          job.status = UpdateStatus.verifying;
-          job.rate = 0;
-          notify();
-          final valid = module.id == 'core'
-              ? await UpdateVerifier.matches(target, file)
-              : await resources.stage(file, target);
-          if (!job.active || _stopped) return;
-          if (!valid) {
-            if (await target.exists()) await target.delete();
-            if (attempt == 0) continue;
-            throw const UpdateFailure('verification');
+          for (final part in path.artifacts) {
+            if (!await UpdateVerifier.matches(
+              delta.storage.artifact(part),
+              part,
+            )) {
+              throw const UpdateFailure('verification');
+            }
+            if (!job.active || _stopped) return;
           }
-          if (module.id == 'core') await target.rename(store.apk.path);
-          job.completed += file.size;
-          job.received = 0;
-          break;
+        } else {
+          for (final file in path.artifacts) {
+            if (!job.active || _stopped) return;
+            await store
+                .partial(file.sha256)
+                .rename(delta.storage.artifact(file).path);
+          }
         }
       }
     } on Object catch (error) {
@@ -330,7 +456,7 @@ class UpdateQueue {
           job.ready = true;
           job.status = UpdateStatus.queued;
           if (module.id == 'core') {
-            apkDigest = module.files.single.sha256;
+            prepared = path!;
             jobs.remove(module.id);
           } else {
             await _activateReady(_manifest!);
@@ -338,6 +464,7 @@ class UpdateQueue {
         } on Object catch (error) {
           final code = updateError(error);
           job.ready = false;
+          if (path != null) await delta.storage.clear();
           if (code == 'cancelled') {
             for (final peer in jobs.values.where(
               (peer) => peer.group == job.group,
@@ -360,6 +487,13 @@ class UpdateQueue {
           }
         } finally {
           await _save();
+          if (path != null && job.ready) {
+            for (final hash in path.patches.keys) {
+              final patch = store.partial(hash);
+              if (await patch.exists()) await patch.delete();
+            }
+          }
+          job.finish(job.ready);
           _pump();
         }
       });
@@ -395,6 +529,8 @@ class UpdateQueue {
   Future<void> _stop(Transfer job, {required bool cancel}) async {
     job.active = false;
     job.rate = 0;
+    if (cancel) job.finish(false);
+    if (job.path != null) await delta.applier.cancel();
     if (job.runningHash case final hash?) {
       await (cancel ? downloads.cancel(hash) : downloads.pause(hash));
       job.runningHash = null;
@@ -418,7 +554,7 @@ class UpdateQueue {
   Future<void> resume(String id) => serial(() async {
     final job = jobs[id];
     if (job == null) return;
-    final blocked = await _blocked();
+    final blocked = job.local ? null : await _blocked();
     for (final item in jobs.values.where(
       (j) => j.group == job.group && !j.ready && !j.active,
     )) {
@@ -435,7 +571,7 @@ class UpdateQueue {
   Future<void> cancel(String id) => serial(() async {
     final group = jobs[id]?.group;
     if (group == null) {
-      if (id == 'core' && apkDigest != null) await discardApk();
+      if (id == 'core' && prepared != null) await discardApk();
       return;
     }
     final batch = jobs.values.where((job) => job.group == group).toList();
@@ -444,9 +580,10 @@ class UpdateQueue {
     }
     _dropGroup(group);
     for (final job in batch) {
-      for (final file in job.module.files) {
+      if (job.path != null) await delta.storage.clear();
+      for (final file in job.files) {
         if (jobs.values.any(
-          (other) => other.module.files.any((f) => f.sha256 == file.sha256),
+          (other) => other.files.any((f) => f.sha256 == file.sha256),
         ))
           continue;
         await downloads.cancel(file.sha256);
@@ -459,8 +596,8 @@ class UpdateQueue {
   });
 
   Future<void> discardApk() async {
-    apkDigest = null;
-    if (await store.apk.exists()) await store.apk.delete();
+    prepared = null;
+    await delta.storage.clear();
     await _save();
   }
 
@@ -483,5 +620,9 @@ class UpdateQueue {
 
   void stop() {
     _stopped = true;
+    for (final job in jobs.values) {
+      job.finish(false);
+    }
+    unawaited(delta.applier.cancel());
   }
 }

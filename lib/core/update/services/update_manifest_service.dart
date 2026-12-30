@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
+import 'package:kumaanime/core/auth/services/nova_session_key.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaApiBaseUrl;
 
@@ -20,7 +21,13 @@ class UpdateManifestService {
     Future<String?> Function()? authorize,
   }) : _client = client ?? http.Client(),
        _authorize = authorize ?? _internalToken;
+  static const _publicBase = String.fromEnvironment(
+    'NOVA_UPDATE_BASE_URL',
+    defaultValue: 'https://nova.axiomcreative.xyz/api',
+  );
   static Uri get origin =>
+      requireHttps(_publicBase.replaceFirst(RegExp(r'/+$'), ''));
+  static Uri get internalOrigin =>
       requireHttps(novaApiBaseUrl.replaceFirst(RegExp(r'/+$'), ''));
   final UpdateStore store;
   final http.Client _client;
@@ -54,7 +61,11 @@ class UpdateManifestService {
     if (channel != 'internal') return const {};
     final token = await _authorize();
     if (token == null) throw const UpdateFailure('unauthorized');
-    return {'Authorization': 'Bearer $token'};
+    return {
+      'Authorization': 'Bearer $token',
+      if (FirebaseBootstrap.initialized)
+        ...await NovaSessionKey.headers(FirebaseAuth.instance.currentUser),
+    };
   }
 
   Future<void> open() async {
@@ -80,14 +91,30 @@ class UpdateManifestService {
   Future<UpdateManifest> fetch(String channel) async {
     if (!updateChannels.contains(channel))
       throw const UpdateFailure('unauthorized');
-    final uri = requireHttps(
-      '${store.verifier.origin}/updates/manifest?channel=$channel',
-    );
-    final request = http.Request('GET', uri)
-      ..followRedirects = false
-      ..headers.addAll(await headers(channel));
     const timeout = Duration(seconds: 15);
-    final response = await _client.send(request).timeout(timeout);
+    final auth = await headers(channel);
+    Future<http.StreamedResponse> request(Uri base) {
+      final uri = requireHttps('$base/updates/manifest?channel=$channel');
+      return _client
+          .send(
+            http.Request('GET', uri)
+              ..followRedirects = false
+              ..headers.addAll(auth),
+          )
+          .timeout(timeout);
+    }
+
+    final base = store.verifier.originFor(channel);
+    var response = await request(base);
+    // During a gateway rollout only a missing public route may fall back to
+    // Task 18. Never retry a bad signature, rollback or authenticated request.
+    if (channel != 'internal' &&
+        response.statusCode == HttpStatus.notFound &&
+        base == origin &&
+        internalOrigin != base) {
+      await response.stream.listen(null).cancel();
+      response = await request(internalOrigin);
+    }
     if (response.statusCode != HttpStatus.ok ||
         (response.contentLength ?? 0) > UpdateVerifier.maxEnvelope) {
       await response.stream.listen(null).cancel();

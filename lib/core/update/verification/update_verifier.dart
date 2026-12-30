@@ -12,6 +12,7 @@ import '../models/update_state.dart';
 class UpdateVerifier {
   UpdateVerifier({
     required this.origin,
+    this.internalOrigin,
     String publicKey = const String.fromEnvironment(
       'NOVA_UPDATE_PUBLIC_KEY',
       defaultValue: 'VEAQyQbAki7Ok9N/qnyyoEXQQ/1r1lvLDU53V8pflKE=',
@@ -23,6 +24,9 @@ class UpdateVerifier {
 
   static const maxEnvelope = 4 << 20;
   final Uri origin;
+  final Uri? internalOrigin;
+  Uri originFor(String channel) =>
+      channel == 'internal' ? internalOrigin ?? origin : origin;
   final SimplePublicKey _key;
   final _algorithm = Ed25519();
 
@@ -44,7 +48,7 @@ class UpdateVerifier {
       return UpdateManifest.parseVerified(
         payload,
         channel,
-        origin,
+        originFor(channel),
         envelope,
         sha256.convert(bytes).toString(),
       );
@@ -57,13 +61,26 @@ class UpdateVerifier {
     }
   }
 
+  Future<void> verifyPatchSignature(DeltaPatch patch) async {
+    final hash = patch.file.sha256;
+    final bytes = Uint8List(32);
+    for (var i = 0; i < bytes.length; i++) {
+      bytes[i] = int.parse(hash.substring(2 * i, 2 * i + 2), radix: 16);
+    }
+    if (!await _algorithm.verify(
+      bytes,
+      signature: Signature(base64Decode(patch.signature), publicKey: _key),
+    ))
+      throw const UpdateFailure('verification');
+  }
+
+  static Future<String> digest(File file) => Isolate.run(
+    () async => (await sha256.bind(file.openRead()).single).toString(),
+  );
+
   static Future<bool> matches(File file, UpdateFile expected) async {
     if (!await file.exists() || await file.length() != expected.size)
       return false;
-    return Isolate.run(
-      () async =>
-          (await sha256.bind(file.openRead()).single).toString() ==
-          expected.sha256,
-    );
+    return await digest(file) == expected.sha256;
   }
 }
