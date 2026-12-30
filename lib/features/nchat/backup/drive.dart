@@ -178,9 +178,13 @@ class BackupDrive {
       body: body,
       contentType: contentType,
     );
-    final data = jsonDecode(utf8.decode(bytes));
-    if (data is! Map<String, dynamic>) throw invalidBackup;
-    return data;
+    try {
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is Map<String, dynamic>) return data;
+    } on FormatException {
+      throw const BackupFailure(BackupIssue.connection);
+    }
+    throw const BackupFailure(BackupIssue.connection);
   }
 
   Future<int?> available() async {
@@ -190,15 +194,22 @@ class BackupDrive {
       query: const {'fields': 'storageQuota'},
     );
     final quota = data['storageQuota'];
-    if (quota is! Map) throw invalidBackup;
-    if (quota['limit'] == null) return null;
-    final limit = int.parse(quota['limit'] as String);
-    final used = int.parse(quota['usage'] as String);
-    return used < limit ? limit - used : 0;
+    if (quota is Map) {
+      if (quota['limit'] == null) return null;
+      if (quota case {'limit': String capacity, 'usage': String usage}) {
+        final limit = int.tryParse(capacity);
+        final used = int.tryParse(usage);
+        if (limit != null && used != null && limit >= 0 && used >= 0) {
+          return used < limit ? limit - used : 0;
+        }
+      }
+    }
+    throw const BackupFailure(BackupIssue.connection);
   }
 
   Future<List<DriveFile>> list() async {
     final files = <DriveFile>[];
+    final tokens = <String>{};
     String? next;
     do {
       final page = await _json(
@@ -212,16 +223,22 @@ class BackupDrive {
           if (next != null) 'pageToken': next,
         },
       );
-      if (page['incompleteSearch'] == true)
+      final rows = page['files'];
+      final token = page['nextPageToken'];
+      if (page['incompleteSearch'] == true ||
+          rows is! List ||
+          token != null && (token is! String || !tokens.add(token))) {
         throw const BackupFailure(BackupIssue.connection);
-      for (final row in page['files'] as List) {
-        if (row is Map &&
-            row['name'] is String &&
-            (row['name'] as String).startsWith('$scope.')) {
+      }
+      for (final row in rows) {
+        if (row is! Map || row['name'] is! String) {
+          throw const BackupFailure(BackupIssue.connection);
+        }
+        if ((row['name'] as String).startsWith('$scope.')) {
           files.add(DriveFile.parse(row));
         }
       }
-      next = page['nextPageToken'] as String?;
+      next = token as String?;
     } while (next != null && next.isNotEmpty);
     return files;
   }

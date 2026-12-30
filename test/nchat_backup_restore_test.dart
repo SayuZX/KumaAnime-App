@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:battery_plus/battery_plus.dart';
@@ -85,6 +86,13 @@ void main() {
     expect(await index.older('one'), isEmpty);
     expect((await index.older('two')).single.id, 'm4');
     expect((await HistoryIndex('b', history).older('one')).single.id, 'm5');
+  });
+
+  test('an expired provider deadline requests a network retry, not a new key', () {
+    for (final language in ['id', 'en']) {
+      final loc = lookupAppLocalizations(Locale(language));
+      expect(backupFailureText(loc, TimeoutException('private')), loc.nbNetworkError);
+    }
   });
 
   test('backup projection does not copy signed URLs, arbitrary grants or hidden reply previews', () {

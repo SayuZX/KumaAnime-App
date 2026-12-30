@@ -19,6 +19,8 @@ class _DiskDrive {
   final errors = <Object>[];
   int uploads = 0, next = 0, quota = 100 * 1024 * 1024;
   bool rejectNext = false, corruptStage = false, revoked = false;
+  String? loseDeletion;
+  final replies = <(int, String)>[];
   File file(String id) => File('${root.path}/$id');
   int get heads => names.values.where((name) => name.endsWith('.v')).length;
   Future<Map<String, String>> meta(String id) async => {
@@ -41,6 +43,12 @@ class _DiskDrive {
           (bearer != 'Bearer local' && bearer != 'Bearer renewed')) {
         rejectNext = false;
         response.statusCode = 401;
+        return;
+      }
+      if (replies.isNotEmpty) {
+        final (status, body) = replies.removeAt(0);
+        response.statusCode = status;
+        response.write(body);
         return;
       }
       switch ((request.method, path)) {
@@ -89,7 +97,11 @@ class _DiskDrive {
           if (corruptStage && names[key]!.endsWith('.s'))
             await file(key).writeAsBytes([0]);
         case ('GET', _) when query['alt'] == 'media':
-          await response.addStream(file(id).openRead());
+          if (!names.containsKey(id)) {
+            response.statusCode = 404;
+          } else {
+            await response.addStream(file(id).openRead());
+          }
         case ('PATCH', _):
           expect(names[id], endsWith('.s'));
           final body = jsonDecode(await utf8.decoder.bind(request).join());
@@ -98,7 +110,7 @@ class _DiskDrive {
         case ('DELETE', _):
           await file(id).delete();
           names.remove(id);
-          response.statusCode = 204;
+          response.statusCode = id == loseDeletion ? 503 : 204;
         default:
           throw StateError('Unexpected request: ${request.method} $path');
       }
@@ -282,6 +294,7 @@ void main() {
       server.corruptStage = true;
       await expectLater(archive.commit(items), fails(BackupIssue.corrupt));
       expect(server.heads, 1);
+      expect(server.names.values.where((name) => name.endsWith('.s')), isEmpty);
       server.corruptStage = false;
       await archive.commit(items);
       final corrupted = server.file(changed.blocks.single.id);
@@ -301,6 +314,59 @@ void main() {
     },
   );
 
+  test('provider errors never delete a partial listing or invalidate consent', () async {
+    final archive = await BackupArchive.open(drive, key);
+    final page = await archive.storePage(['saved']);
+    await archive.commit([BackupItem(BackupKind.chat, 'room', '0', page)]);
+    final original = Map.of(server.names);
+    for (final (status, body, issue) in [
+      (403, '{"error":{"reason":"storageQuotaExceeded"}}', BackupIssue.quota),
+      (507, '', BackupIssue.quota),
+      (403, '{"error":{"reason":"userRateLimitExceeded"}}', BackupIssue.connection),
+      (429, '', BackupIssue.connection),
+      (503, 'temporary outage', BackupIssue.connection),
+      (200, '{"incompleteSearch":true,"files":[]}', BackupIssue.connection),
+      (200, '{"files":null}', BackupIssue.connection),
+      (200, '{"files":[{"id":"missing-name"}]}', BackupIssue.connection),
+      (200, 'gateway unavailable', BackupIssue.connection),
+    ]) {
+      server.replies.add((status, body));
+      await expectLater(BackupArchive.deleteAll(drive), fails(issue));
+      expect(server.names, original);
+    }
+    const repeated = (200, '{"files":[],"nextPageToken":"0"}');
+    server.replies.addAll([repeated, repeated]);
+    await expectLater(BackupArchive.deleteAll(drive), fails(BackupIssue.connection));
+    expect(server.names, original);
+    server.replies.add((200, '{"storageQuota":{"limit":"50","usage":null}}'));
+    await expectLater(drive.available(), fails(BackupIssue.connection));
+    expect(renewals, 0);
+    final restored = await BackupArchive.open(drive, key);
+    expect(await decodePage(await restored.bytes(restored.versions.single.items.single.file)), ['saved']);
+  });
+
+  test('lost delete acknowledgment cannot resurrect a missing block on retry', () async {
+    final archive = await BackupArchive.open(drive, key);
+    final shared = await archive.storePage(['unchanged']);
+    final old = await archive.storePage(['old']);
+    final first = await archive.commit([
+      BackupItem(BackupKind.chat, 'room', '0', shared),
+      BackupItem(BackupKind.chat, 'room', '1', old),
+    ]);
+    await archive.commit([BackupItem(BackupKind.chat, 'room', '0', shared)]);
+    server.loseDeletion = old.blocks.single.id;
+    await expectLater(archive.remove(first), fails(BackupIssue.connection));
+    expect(server.names.containsKey(server.loseDeletion), isFalse);
+    expect(await decodePage(await archive.bytes(shared)), ['unchanged']);
+    final replacement = await archive.storePage(['old']);
+    expect(replacement.blocks.single.id, isNot(server.loseDeletion));
+    await archive.commit([BackupItem(BackupKind.chat, 'room', '0', replacement)]);
+    final reopened = await BackupArchive.open(drive, key);
+    expect(reopened.damaged, 0);
+    expect(reopened.versions, hasLength(2));
+    expect(await decodePage(await reopened.bytes(replacement)), ['old']);
+  });
+
   test('interrupted multi-block upload resumes with validated orphan and rejects insufficient quota', () async {
     final source = File('${root.path}/video');
     final bytes = Uint8List(BackupKey.blockSize + 1000)..last = 43;
@@ -319,6 +385,16 @@ void main() {
     final target = File('${root.path}/complete');
     await resumed.download(file, target);
     expect(await fileChecksum(target), checksum(bytes));
+    bytes.last = 99;
+    await source.writeAsBytes(bytes);
+    final revision = await resumed.storeFile(source);
+    expect(server.uploads, 3, reason: 'only the edited tail needs a new block');
+    expect(revision.blocks.first.id, file.blocks.first.id);
+    expect(revision.blocks.last.id, isNot(file.blocks.last.id));
+    final changed = File('${root.path}/changed');
+    await resumed.download(revision, changed);
+    expect(await fileChecksum(changed), checksum(bytes));
+    expect(await fileChecksum(target), file.digest);
     server.quota = 8;
     final full = await BackupArchive.open(drive, key);
     await expectLater(full.storePage(['no room']), fails(BackupIssue.quota));

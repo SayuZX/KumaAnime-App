@@ -395,7 +395,15 @@ class BackupArchive {
     _files
       ..clear()
       ..addEntries(current.map((file) => MapEntry(file.id, file)));
-    final verified = await _read(stage);
+    final BackupVersion verified;
+    try {
+      verified = await _read(stage);
+    } on BackupFailure catch (error) {
+      // A corrupt stage can never commit, and would block reclamation
+      // on every later removal. Never delete after a possibly successful PATCH.
+      if (error.issue == BackupIssue.corrupt) await _delete(stage);
+      rethrow;
+    }
     final head = await drive.publish(stage);
     final version = BackupVersion(
       head,
@@ -409,11 +417,17 @@ class BackupArchive {
     return version;
   }
 
+  Future<void> _delete(DriveFile file) async {
+    await drive.delete(file);
+    _files.remove(file.id);
+    if (_byName[file.name]?.id == file.id) _byName.remove(file.name);
+    if (available != null) available = available! + file.size;
+  }
+
   Future<void> remove(BackupVersion version) async {
     if (!versions.contains(version)) throw invalidBackup;
-    await drive.delete(version.head);
+    await _delete(version.head);
     versions.remove(version);
-    _files.remove(version.head.id);
     if (damaged != 0) return;
     final current = await drive.list();
     final remaining = versions.map((v) => v.head.id).toSet();
@@ -424,15 +438,17 @@ class BackupArchive {
     ))
       return;
     final retained = versions.expand((v) => v.blocks).map((b) => b.id).toSet();
-    for (final id
-        in version.blocks.map((b) => b.id).toSet().difference(retained)) {
-      await drive.delete(_files.remove(id)!);
-    }
-    _known.removeWhere((_, block) => !retained.contains(block.id));
+    final obsolete = version.blocks.map((b) => b.id).toSet().difference(retained);
+    // A failed DELETE may already have reached Drive. Revalidate any orphan
+    // before reusing it, even if cleanup stops halfway through.
+    _known.removeWhere((_, block) => obsolete.contains(block.id));
     _contents.removeWhere(
-      (_, file) => file.blocks.any((block) => !retained.contains(block.id)),
+      (_, file) => file.blocks.any((block) => obsolete.contains(block.id)),
     );
-    _byName.removeWhere((_, file) => !_files.containsKey(file.id));
+    for (final id in obsolete) {
+      final file = _files[id];
+      if (file != null) await _delete(file);
+    }
   }
 
   static Future<void> deleteAll(BackupDrive drive) async {

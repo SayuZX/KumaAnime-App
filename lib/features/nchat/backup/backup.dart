@@ -47,7 +47,7 @@ String backupFailureText(AppLocalizations loc, Object error) => switch (error) {
   GoogleSignInException _ => loc.nbAuth,
   FileSystemException e when e.osError?.errorCode == 28 => loc.nbDeviceSpace,
   FormatException _ => loc.nbCorrupt,
-  SocketException _ || HttpException _ => loc.nbNetworkError,
+  SocketException _ || HttpException _ || TimeoutException _ => loc.nbNetworkError,
   _ => novaErrorText(loc, error, fallback: loc.nbUnavailable),
 };
 
