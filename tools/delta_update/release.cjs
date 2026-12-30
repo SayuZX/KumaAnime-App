@@ -45,7 +45,7 @@ function history(previous, limit) {
   const {releases, patches} = previous.delta;
   // Keep sequential routes even when only one new direct edge is requested.
   const versions = [...new Set(releases.map(item => item.version))].sort((a, b) => compare(b, a)).slice(0, Math.max(3, Number(limit)));
-  const retained = releases.filter(item => versions.includes(item.version));
+  const retained = releases.filter(item => versions.includes(item.version)).map(item => ({...item}));
   const known = new Set(retained.map(base));
   return {releases: retained, patches: patches.filter(item => known.has(item.sourceBase) && known.has(item.targetBase))};
 }
@@ -83,7 +83,10 @@ async function edge(source, target, entry, {object, options, signerSha256, appli
   try {
     const inputs = [], rebuilt = [], generated = [];
     for (const part of source.parts) inputs.push({name: part.name, file: await previousFile(part, options, work)});
-    await inspectSet(inputs, {architecture, version: source.version, versionCode: source.versionCode});
+    const installed = await inspectSet(inputs, {architecture, version: source.version, versionCode: source.versionCode});
+    source.updaterVersion = installed.updaterVersion;
+    // A legacy APK cannot acquire a decoder by applying its first patch.
+    if (!installed.updaterVersion) return [];
     for (const [i, input] of inputs.entries()) {
       const file = join(work, `${i}.patch`), output = join(work, `${i}.apk`);
       const {identity} = await generate(input.file, target.files[i].file, file);
@@ -130,7 +133,7 @@ async function packApk(spec, entry, previous, object, options) {
       const {sha256, size, url} = artifact;
       parts.push({name, sha256, size, url});
     }
-    const release = {version, versionCode: info.versionCode, parts};
+    const release = {version, versionCode: info.versionCode, updaterVersion: info.updaterVersion, parts};
     check(!bases.has(base(release)), 'Duplicate release base APK');
     bases.add(base(release));
     targets.set(layout(release), {...release, files});
@@ -142,12 +145,18 @@ async function packApk(spec, entry, previous, object, options) {
     if (!target) continue;
     check(compare(source.version, target.version) < 0 && source.versionCode < target.versionCode, 'APK release downgrade');
     const count = generated.get(target) ?? 0;
-    if (count >= Number(limit)) continue;
-    patches.push(...await edge(source, target, entry, {object, options, signerSha256, applicationId}));
+    if (source.updaterVersion === 0 || count >= Number(limit)) continue;
+    const added = await edge(source, target, entry, {object, options, signerSha256, applicationId});
+    if (!added.length) continue;
+    patches.push(...added);
     generated.set(target, count + 1);
   }
-  for (const {version, versionCode, parts} of targets.values()) releases.push({version, versionCode, parts});
-  entry.delta = {applicationId, signerSha256, releases, patches};
+  for (const {version, versionCode, updaterVersion, parts} of targets.values()) {
+    releases.push({version, versionCode, updaterVersion, parts});
+  }
+  const support = new Map(releases.map(release => [base(release), release.updaterVersion]));
+  entry.delta = {applicationId, signerSha256, releases,
+    patches: patches.filter(patch => support.get(patch.sourceBase) >= patch.minUpdaterVersion)};
 }
 
 module.exports = {packApk, history, inputSets, previousFile};
