@@ -301,6 +301,25 @@ void main() {
     expect(find.text(l.btnRetryGeneric), findsOneWidget);
   });
 
+  testWidgets('About and issue reporting open the exact public destinations outside Nova', (tester) async {
+    final package = PackageInfo(appName: 'Nova Test', packageName: 'test.nova', version: '2.1', buildNumber: '77');
+    await _show(tester, page: NChatAboutPage(package: package), size: const Size(420, 1100));
+    final loc = AppLocalizations.of(tester.element(find.byType(NChatAboutPage)));
+    final urls = <String>[];
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (call) async {
+      final args = call.arguments as Map;
+      expect(args['useWebView'], isFalse);
+      urls.add(args['url'] as String);
+      return true;
+    });
+    await _tap(tester, find.text(loc.ncWhatsNew));
+    await openHubEntry(tester.element(find.byType(NChatAboutPage)), hubCatalog(loc, package).entries['issues']!);
+    await tester.pumpAndSettle();
+    expect(urls, ['https://github.com/SayuZX/KumaAnime-App/releases', 'https://github.com/SayuZX/KumaAnime-App/issues']);
+    expect(find.text(loc.ncLinkInvalid), findsNothing);
+  });
+
   testWidgets('About reveals persisted developer tools only after seven taps and opens message logs', (tester) async {
     final package = PackageInfo(appName: 'Nova Test', packageName: 'test.nova', version: '2.1', buildNumber: '77');
     await _show(tester, page: NChatAboutPage(package: package), size: const Size(420, 1100));

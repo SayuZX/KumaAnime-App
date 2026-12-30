@@ -8,12 +8,16 @@ const {resolve} = require('node:path');
 // A browser can resume a first-run or consent screen before it owns window
 // focus. Only attest to Android's handoff, not to the destination rendering.
 function resumedBrowser(activities, user, handler) {
-  const pkg = handler.trim().split('\n').at(-1).split('/')[0];
-  if (!pkg || pkg === 'android' || pkg === 'app.kumaanime') return null;
-  const record = activities.split('\n').find(line => line.includes('topResumedActivity=') &&
-    line.includes(` u${user} ${pkg}/`));
-  if (!record) return null;
-  return /firstrun|consent/i.test(record) ? 'first-run' : 'resumed';
+  const component = handler.trim().split('\n').at(-1).trim();
+  const pkg = /^([\w.]+)\/[\w.$]+$/.exec(component)?.[1];
+  if (!pkg || pkg === 'android' || pkg === 'app.kumaanime' || /resolveractivity|chooseractivity/i.test(component)) return null;
+  for (const line of activities.split('\n')) {
+    const record = /\btopResumedActivity=ActivityRecord\{\S+\s+u(\d+)\s+([\w.]+)\/([\w.$]+)/.exec(line);
+    if (!record || record[1] !== String(user) || record[2] !== pkg) continue;
+    if (/resolveractivity|chooseractivity/i.test(record[3])) return null;
+    return /firstrun|consent|onboarding|tosactivity/i.test(record[3]) ? 'first-run' : 'resumed';
+  }
+  return null;
 }
 
 // Isolated Firebase Auth and Android profiles are required by the parent driver.
@@ -128,9 +132,10 @@ async function verifyPlatform({a,b,first,second,attach,until,db,adb,guard}) {
     const activities = (await adb(second,'shell','dumpsys','activity','activities')).toString();
     return resumedBrowser(activities,user,handler);
   },Boolean,40);
-  console.log('About → What’s new: browser handoff only, state:',state);
+  console.log('About → What’s new: browser handoff only; destination not verified:',state);
   await adb(second,'shell','am','start','--user',await guard(second),'-W','-n','app.kumaanime/.MainActivity');
   await Promise.all([phone.call('logout'),tablet.call('logout')]);
+  assert.notEqual(state, 'first-run', 'Browser setup requires user consent; release navigation not verified');
 }
 
 module.exports = {verifyPlatform,resumedBrowser};
