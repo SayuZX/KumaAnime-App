@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/badges/badges.dart';
+import 'package:kumaanime/features/badges/badges.dart' show NovaBadgeRow;
 import 'package:kumaanime/features/chat/bubbles.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/bubbles/rich_preview.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/nova_greeting_sticker.dart';
@@ -24,7 +24,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dar
     show mediaName, messageLinks;
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
-import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/features/nchat/widgets/anonymous_poll.dart';
 import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -289,7 +289,7 @@ class NChatBubble extends StatelessWidget {
         ? constraints.maxWidth
         : MediaQuery.sizeOf(context).width;
     final gutter = width < 300 ? AppSpacing.sm : AppSpacing.gutter(width);
-    final grouped = showSender && !mine && senderName.isNotEmpty;
+    final grouped = (showSender || roomSender != null) && !mine && senderName.isNotEmpty;
     final avatar = grouped && width >= 300;
     final look = NChatLook.of(context);
     final avatarSize = look.avatarSize;
@@ -368,6 +368,17 @@ class NChatBubble extends StatelessWidget {
             : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (_showSender && roomSender != null)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: avatarGutter, bottom: AppSpacing.xs),
+              child: ConstrainedBox(
+                constraints: bounds,
+                child: _senderTarget(TickerMode(
+                  enabled: look.animationIntensity > 0 && !NChatTokens.reduceMotion,
+                  child: _senderLabel(look),
+                )),
+              ),
+            ),
           row,
           if (!isMedia && staged != null && staged.serverId == null)
             MediaUploadIndicator(item: staged, room: conversationId, canRetry: canRetry),
@@ -403,7 +414,7 @@ class NChatBubble extends StatelessWidget {
       mine ? NChatTokens.onBubbleOut : NChatTokens.onBubbleIn;
 
   bool get _showSender =>
-      showSender && !mine && senderName.isNotEmpty && !joinedAbove;
+      showSender && senderName.isNotEmpty && !joinedAbove;
 
   Widget _senderTarget(Widget child, {String? label}) {
     final open = onProfile;
@@ -419,16 +430,12 @@ class NChatBubble extends StatelessWidget {
     );
   }
 
-  Color _nameColor(Color roleColor, String role) {
-    if (!_prefs.displayNameStyles) return AppTokens.text;
-    if (_prefs.roleColors != NChatRoleColorMode.inName || role.isEmpty)
-      return NChatTokens.accent;
-    final background = NChatTokens.bubbleIn.computeLuminance() + .05;
-    final foreground = roleColor.computeLuminance() + .05;
-    if (math.max(background, foreground) / math.min(background, foreground) >=
-        4.5)
-      return roleColor;
-    return Color.alphaBlend(AppTokens.text.withValues(alpha: .8), roleColor);
+  Color _nameColor(NChatLook look, Color roleColor, String role) {
+    return !_prefs.displayNameStyles
+        ? look.onSurface
+        : _prefs.roleColors == NChatRoleColorMode.inName && role.isNotEmpty
+        ? roleColor
+        : look.accent;
   }
 
   Color get _dim => mine
@@ -476,7 +483,7 @@ class NChatBubble extends StatelessWidget {
     final children = <Widget>[];
 
     final headerInset = !isMedia && (hasReply || isVoice || isFile);
-    if (_showSender) children.add(_senderLabel(inset: headerInset));
+    if (_showSender && roomSender == null) children.add(_plainSenderLabel());
     if (_comment case final caption?) children.add(caption);
     if (_forwarded && !message.deleted)
       children.add(_forwardedLabel(loc, inset: headerInset));
@@ -579,13 +586,54 @@ class NChatBubble extends StatelessWidget {
   bool get _forwarded =>
       forwarded || message.isForwarded || forwardedFrom.isNotEmpty;
 
-  Widget _senderLabel({bool inset = false}) {
-    final identity = roomSender;
-    final role = identity?.label ?? senderRole;
-    final badge = identity?.badge ?? '';
-    final roleColor = identity?.color == null
+  // Channel posts, support and the appearance editor use an attribution only;
+  // they have no room membership or live decoration to resolve.
+  Widget _plainSenderLabel() => _senderTarget(
+    Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: AppSpacing.xs,
+        children: [
+          Flexible(
+            flex: 3,
+            child: Text(
+              senderName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.caption.copyWith(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: senderRole.isNotEmpty && _prefs.displayNameStyles &&
+                        _prefs.roleColors == NChatRoleColorMode.inName
+                    ? nchatRoleColor(senderRole)
+                    : _foreground,
+              ),
+            ),
+          ),
+          if (message.senderId.isNotEmpty)
+            Flexible(flex: 2, child: NovaBadgeRow(uid: message.senderId, size: 16)),
+          if (senderRole.isNotEmpty && _prefs.displayNameStyles &&
+              _prefs.roleColors == NChatRoleColorMode.besideName)
+            Flexible(
+              flex: 2,
+              child: NChatRoleChip(
+                label: nchatRoleLabel(senderRole),
+                color: nchatRoleColor(senderRole),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _senderLabel(NChatLook look) {
+    final identity = roomSender!;
+    final role = identity.label;
+    final badge = identity.badge;
+    final roleColor = identity.color == null
         ? nchatRoleColor(role)
-        : Color(identity!.color!);
+        : Color(identity.color!);
     final styles = _prefs.displayNameStyles;
     final chip =
         styles &&
@@ -593,75 +641,20 @@ class NChatBubble extends StatelessWidget {
         (badge.isNotEmpty ||
             (role.isNotEmpty &&
                 _prefs.roleColors == NChatRoleColorMode.besideName));
-    final verified = identity?.card['verified'] == 'true';
-    final clanTag = identity?.card['clanTag'] ?? '';
-    final name = Text(
-      senderName,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: AppTypography.caption.copyWith(
-        fontSize: 13,
-        fontWeight: FontWeight.w700,
-        color: _nameColor(roleColor, role),
-      ),
-    );
-    return _senderTarget(
-      Padding(
-        padding: EdgeInsets.fromLTRB(
-          inset ? 6 : 0,
-          inset ? 2 : 0,
-          inset ? 6 : 0,
-          AppSpacing.xs,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              flex: 3,
-              child: styles && identity != null
-                  ? NovaNameplate(uid: message.senderId, child: name)
-                  : name,
-            ),
-            if (message.senderId.isNotEmpty)
-              Flexible(
-                flex: 2,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
-                  child: NovaBadgeRow(
-                    uid: message.senderId,
-                    verified: verified,
-                    size: 16,
-                  ),
-                ),
-              ),
-            if (clanTag.isNotEmpty)
-              Flexible(
-                flex: 2,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
-                  child: NChatClanTag(tag: clanTag),
-                ),
-              ),
-            if (chip) ...[
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(
-                flex: 2,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: NChatRoleChip(
-                    label: badge.isNotEmpty
-                        ? badge
-                        : identity != null
-                        ? role
-                        : nchatRoleLabel(role),
-                    color: roleColor,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    return MemberIdentity.chat(
+      uid: message.senderId,
+      name: senderName,
+      chatEntryId: message.id,
+      mine: mine,
+      verified: identity.card['verified'] == 'true',
+      clanTag: identity.card['clanTag'] ?? '',
+      color: _nameColor(look, roleColor, role),
+      clanRole: styles && _prefs.roleColors != NChatRoleColorMode.hidden
+          ? identity.clanRole
+          : null,
+      role: chip
+          ? NChatRoleChip(label: badge.isNotEmpty ? badge : role, color: roleColor)
+          : null,
     );
   }
 
@@ -739,7 +732,7 @@ class NChatBubble extends StatelessWidget {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_showSender) _senderLabel(),
+        if (_showSender && roomSender == null) _plainSenderLabel(),
         if (_comment case final caption?) caption,
         if (_forwarded) _forwardedLabel(loc),
         if (replyName.isNotEmpty || replyText.isNotEmpty) _replyBlock(),

@@ -292,6 +292,7 @@ class _InvitesState extends State<_Invites> {
                       .take(5))
                 NovaNameplate(
                   uid: match['uid'],
+                  inChat: false,
                   child: FluentTile(
                     leading: NChatSettingsPhoto(
                       url: match['avatar'] ?? '',
@@ -303,6 +304,7 @@ class _InvitesState extends State<_Invites> {
                     titleBuilder: (title) => NovaIdentityName(
                       uid: match['uid'],
                       verified: match['verified'] == 'true',
+                      clanTag: match['clanTag'] ?? '',
                       child: title,
                     ),
                     description: '@${match['username']}',

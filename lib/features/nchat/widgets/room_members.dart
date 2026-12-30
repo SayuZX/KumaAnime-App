@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/social/clanModels.dart' show ClanMemberRole;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/nchat/models/mention.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart'
@@ -32,12 +33,13 @@ extension RoomAccess on Conversation {
 /// The account badges come from the user card, never a sender-provided message.
 /// Room-level styling and permissions always follow the current membership.
 class RoomSender {
-  const RoomSender(this.card, this.label, this.badge, this.color);
+  const RoomSender(this.card, this.label, this.badge, this.color, {this.clanRole});
 
   final Map<String, String> card;
   final String label;
   final String badge;
   final int? color;
+  final ClanMemberRole? clanRole;
 
   factory RoomSender.resolve(
     Conversation room,
@@ -66,6 +68,9 @@ class RoomSender {
       label,
       role?['badge']?.toString().trim() ?? '',
       color,
+      clanRole: room.isClanChat && card['clanId'] == room.clanId
+          ? ClanMemberRole.tryParse(card['clanRole'])
+          : null,
     );
   }
 }

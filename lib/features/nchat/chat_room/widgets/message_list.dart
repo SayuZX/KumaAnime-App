@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/chat/controllers/conversation_layout.dart';
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart';
 import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
@@ -90,7 +91,8 @@ class NChatMessageList extends StatefulWidget {
   final List<PendingText> pending;
   final bool loading;
   final int? Function(String) indexOf;
-  final Widget Function(PendingText, List<ChatMessage>) pendingBuilder;
+  final Widget Function(PendingText, List<ChatMessage>, bool continuesSender)
+      pendingBuilder;
   final Widget Function(int, List<ChatMessage>) builder;
   final Object Function(int, ChatMessage) signature;
   final Set<String> removing;
@@ -185,13 +187,21 @@ class _MessageListState extends State<NChatMessageList> {
             if (album.isNotEmpty && album.first != item.message) {
               return SizedBox.shrink(key: ValueKey(item.message.id));
             }
+            final older = position + 1 < pending.length
+                ? pending[position + 1].message
+                : rows.firstOrNull;
             return NChatMessageAnimation(
               key: ValueKey(item.message.id),
               mine: true,
               enter: item.saving || item.message.type == MessageType.sticker &&
                   !item.failed && !item.waiting && item.serverId == null,
               removing: false,
-              child: widget.pendingBuilder(item, album),
+              child: widget.pendingBuilder(
+                item,
+                album,
+                older != null &&
+                    ConversationLayout.sameSenderRun(older, item.message, widget.unread),
+              ),
             );
           }
           if (index == rows.length) {

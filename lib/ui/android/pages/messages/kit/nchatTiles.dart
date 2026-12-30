@@ -364,7 +364,7 @@ class NChatInboxRow extends StatelessWidget {
             if (userId == null || !decorate)
               identity
             else
-              NovaNameplate(uid: userId, animate: false, child: identity),
+              NovaNameplate(uid: userId, inChat: false, child: identity),
             PositionedDirectional(
               start: gutter + avatarSize + AppSpacing.md,
               end: 0,

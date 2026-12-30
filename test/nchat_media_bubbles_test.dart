@@ -195,7 +195,7 @@ void main() {
           },
           signature: (_, m) => m,
           builder: (index, album) => bubble(rows[index], album),
-          pendingBuilder: (item, album) => bubble(item.message, album),
+          pendingBuilder: (item, album, _) => bubble(item.message, album),
         ),
       ));
     }

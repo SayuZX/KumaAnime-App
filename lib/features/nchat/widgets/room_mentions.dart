@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/models/mention.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -183,8 +184,7 @@ class _RoomMentionsState extends State<RoomMentions> {
                       itemCount: matches.length,
                       itemBuilder: (context, i) {
                         final member = matches[i];
-                        return Semantics(
-                          key: ValueKey(member.uid),
+                        final option = Semantics(
                           selected: i == _selected,
                           button: true,
                           child: InkWell(
@@ -204,7 +204,6 @@ class _RoomMentionsState extends State<RoomMentions> {
                                       name: member.name,
                                       userId: member.uid,
                                       size: 28,
-                                      inChat: true,
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
@@ -229,6 +228,12 @@ class _RoomMentionsState extends State<RoomMentions> {
                               ),
                             ),
                           ),
+                        );
+                        return NovaNameplate(
+                          key: ValueKey(member.uid),
+                          uid: member.uid,
+                          inChat: false,
+                          child: option,
                         );
                       },
                     ),

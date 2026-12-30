@@ -5,13 +5,16 @@ import 'package:intl/intl.dart';
 import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/social/clanModels.dart' show ClanMemberRole;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart';
 import 'package:kumaanime/features/nchat/moderation/space_actions.dart';
 import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidClanWidgets.dart' show clanRoleLabel;
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
@@ -165,32 +168,14 @@ class _NovaMemberTileState extends State<NovaMemberTile>
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: AppSpacing.xs,
       children: [
-        NovaIdentityName(
+        MemberLabel(
           uid: id,
+          name: name,
           verified: member['verified'] == 'true',
-          child: Text(
-            name,
-            style: colors.typography.bodyStrong,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
+          clanTag: clan,
+          subtitle: handle.isEmpty ? presence : '@$handle',
+          level: int.tryParse(member['level'] ?? '') ?? 0,
         ),
-        if (handle.isNotEmpty || clan.isNotEmpty || presence.isNotEmpty)
-          Wrap(
-            spacing: AppSpacing.itemTight,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (handle.isNotEmpty || presence.isNotEmpty)
-                Text(
-                  handle.isEmpty ? presence : '@$handle',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: colors.typography.bodySub,
-                ),
-              if (clan.isNotEmpty) NChatClanTag(tag: clan),
-            ],
-          ),
         if (widget.details case final details? when details.isNotEmpty)
           Text(details, style: colors.typography.bodySub),
       ],
@@ -239,6 +224,7 @@ class _NovaMemberTileState extends State<NovaMemberTile>
     );
     return NovaNameplate(
       uid: id,
+      inChat: false,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -261,7 +247,6 @@ class _NovaMemberTileState extends State<NovaMemberTile>
                     name: name,
                     userId: id,
                     online: widget.online == true,
-                    inChat: true,
                     decorationId: member['decoration'] ?? '',
                     frameId: member['frame'] ?? '',
                     size: 40,
@@ -615,7 +600,12 @@ class _SpaceMembersState extends State<SpaceMembers> {
           final uid = visible[index];
           final member = _cards[uid] ?? {'uid': uid};
           final role = spaceBaseRole(room, uid);
-          final rawTag = room.roleNames[uid] ?? '';
+          final clanRole = room.isClanChat && member['clanId'] == room.clanId
+              ? ClanMemberRole.tryParse(member['clanRole'])
+              : null;
+          final rawTag = clanRole != null && clanRole != ClanMemberRole.member
+              ? clanRoleLabel(loc, clanRole)
+              : room.roleNames[uid] ?? '';
           final tag = rawTag.toLowerCase() == role ? '' : rawTag;
           final custom = room.customRoles[room.memberRoles[uid]];
           final label = custom == null

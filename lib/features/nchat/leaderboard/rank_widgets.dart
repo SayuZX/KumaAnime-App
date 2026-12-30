@@ -3,6 +3,7 @@ import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaRankCard;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/badges/badges.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/progression/art/emblem.dart';
 import 'package:kumaanime/features/progression/progress_state.dart';
@@ -11,6 +12,12 @@ import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'rank_repository.dart';
+
+// Only player IDs resolve to a privacy-filtered decoration selection.
+Widget _playerPlate(RankEntry entry, bool user, Widget child) =>
+    user && entry.id.isNotEmpty
+    ? NovaNameplate(uid: entry.id, inChat: false, child: child)
+    : child;
 
 class _Movement extends StatelessWidget {
   const _Movement(this.change, this.format);
@@ -149,7 +156,10 @@ class RankPodium extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
-                                SizedBox(
+                                _playerPlate(
+                                  item,
+                                  user,
+                                  SizedBox(
                                     width: double.infinity,
                                     child: Text(
                                       item.name,
@@ -158,6 +168,7 @@ class RankPodium extends StatelessWidget {
                                       textAlign: TextAlign.center,
                                       style: colors.typography.bodyStrong,
                                     ),
+                                  ),
                                 ),
                                 if (user)
                                   NovaBadgeRow(
@@ -333,7 +344,7 @@ class NovaLeaderboardTile extends StatelessWidget {
     );
     return Material(
       color: entry.mine ? colors.accentSoft : colors.layer,
-      child: row,
+      child: _playerPlate(entry, user, row),
     );
   }
 }
@@ -419,12 +430,16 @@ class PersonalRank extends StatelessWidget {
           if (!compact && me.clanTag.isNotEmpty)
             Text('[${me.clanTag}]', style: colors.typography.caption),
           if (!compact)
-            Text(
+            _playerPlate(
+              me,
+              user,
+              Text(
                 me.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: colors.typography.bodyStrong,
               ),
+            ),
           if (!compact && user)
             NovaBadgeRow(uid: me.id, verified: me.verified, size: 24),
           Text(digits.format(me.value), style: colors.typography.bodyStrong),

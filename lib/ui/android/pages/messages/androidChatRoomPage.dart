@@ -3491,14 +3491,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         ? loc.roomMissingReply
         : message.replyPreview;
     final selected = _highlightId == message.id;
-    final sender = _group && !mine
-        ? RoomSender.resolve(
-            _conversation,
-            message.senderId,
-            _members[message.senderId] ?? const {},
-            loc,
-          )
-        : null;
+    final sender = _roomSender(message, loc);
     final enabled = interactive && !_selecting;
     final canInteract = enabled && !_muted;
     final mixed = album.length > index + 1;
@@ -3541,7 +3534,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       senderName: senderName,
       roomSender: sender,
       conversationId: widget.conversationId,
-      showSender: _group && !mine,
+      showSender: _group && !layout.continuesSender(index),
       mentions: _members.directory.value.byHandle,
       onProfile: enabled && _group ? _openSenderProfile : null,
       onLinkTap: enabled ? _openLink : null,
@@ -3604,10 +3597,19 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
   }
 
+  RoomSender? _roomSender(ChatMessage message, AppLocalizations loc) => _group
+      ? RoomSender.resolve(
+          _conversation,
+          message.senderId,
+          _members[message.senderId] ?? const {},
+          loc,
+        )
+      : null;
+
   String _senderLabelFor(ChatMessage message) {
-    if (message.senderId == _myUid) return SocialService.instance.nickname;
     final live = _members[message.senderId]?['nickname']?.trim() ?? '';
     if (live.isNotEmpty) return live;
+    if (message.senderId == _myUid) return SocialService.instance.nickname;
     final stored = message.extras['senderName']?.toString().trim() ?? '';
     if (stored.isNotEmpty) return stored;
     if (!_group && message.senderId == _peerUid) return _peerName;
@@ -4237,7 +4239,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
   }
 
-  Widget _pendingBubble(AppLocalizations loc, PendingText item, List<ChatMessage> album) {
+  Widget _pendingBubble(
+    AppLocalizations loc,
+    PendingText item,
+    List<ChatMessage> album,
+    bool continuesSender,
+  ) {
     final id = item.message.replyToId;
     final reply = _hiddenReply(id) || item.reply?.isExpired == true
         ? null
@@ -4259,6 +4266,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           album: album,
           canPlayVoice: false,
           mine: true,
+          showSender: _group && !continuesSender,
+          roomSender: _roomSender(item.message, loc),
+          senderName: _group ? _senderLabelFor(item.message) : '',
           delivery: album.length > 1 ? NChatDelivery.sending : _pendingStatus(item),
           replyName: reply == null ? '' : item.replyName,
           replyText: reply != null
@@ -4364,7 +4374,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       removing: _removing,
       unread: unread,
       indexOf: (id) => _timeline?.indexOf(id),
-      pendingBuilder: (item, album) => _pendingBubble(loc, item, album),
+      pendingBuilder: (item, album, continuesSender) =>
+          _pendingBubble(loc, item, album, continuesSender),
       signature: (index, last) {
         final m = all[index];
         final card = _members[m.senderId];
@@ -4380,6 +4391,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           _members.directory.value,
           card,
           _conversation.memberRoles[m.senderId],
+          _conversation.customRoles[_conversation.memberRoles[m.senderId]],
           _conversation.roleNames[m.senderId],
           _conversation.admins.contains(m.senderId),
           _conversation.ownerId == m.senderId,
@@ -4387,6 +4399,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           _quote(m.replyToId),
           _hiddenReply(m.replyToId),
           layout.showsDate(index),
+          layout.continuesSender(index),
           layout.joinedBelow(index),
           layout.joinedBelow(index + 1),
           m.id == unread,

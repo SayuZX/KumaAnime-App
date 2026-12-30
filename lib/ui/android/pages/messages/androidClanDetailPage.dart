@@ -11,6 +11,7 @@ import 'package:kumaanime/features/nchat/communities/space_board.dart';
 import 'package:kumaanime/features/nchat/moderation/space_activity.dart';
 import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
@@ -586,52 +587,28 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
   ) {
     final card = _cards[member.uid] ?? const <String, String>{};
     final username = card['username'] ?? '';
-    return NovaNameplate(
-      uid: member.uid,
-      child: FluentTile(
-        onTap: () => _memberSheet(clan, perms, member),
-        leading: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (rank != null) ...[
-              SizedBox(
-                width: 26,
-                child: Text(
-                  '#$rank',
-                  textAlign: TextAlign.center,
-                  style: context.appColors.typography.bodyStrong.copyWith(
-                    color: rank == 1
-                        ? context.appColors.warning
-                        : context.appColors.textSub,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-            ],
-            FluentAvatar(
-              avatar: card['avatar'] ?? '',
-              name: _nameOf(member.uid),
-              userId: member.uid,
-              inChat: true,
-              size: 40,
-              decorationId: card['decoration'] ?? '',
-              frameId: card['frame'] ?? '',
-            ),
-          ],
+    final name = _nameOf(member.uid);
+    return InkWell(
+      onTap: () => _memberSheet(clan, perms, member),
+      child: MemberIdentity.row(
+        uid: member.uid,
+        name: name,
+        avatar: FluentAvatar(
+          avatar: card['avatar'] ?? '',
+          name: name,
+          userId: member.uid,
+          size: AppSpacing.buttonHeight,
+          decorationId: card['decoration'] ?? '',
+          frameId: card['frame'] ?? '',
         ),
-        title: _nameOf(member.uid),
-        titleBuilder: (title) => NovaIdentityName(
-          uid: member.uid,
-          verified: card['verified'] == 'true',
-          size: rank == null ? 18 : 24,
-          child: title,
-        ),
-        description: rank != null
+        verified: card['verified'] == 'true',
+        clanTag: clan.tag,
+        rank: rank,
+        level: int.tryParse(card['level'] ?? '') ?? 0,
+        subtitle: rank != null || username.isEmpty
             ? loc.clanContribution(member.xp)
-            : (username.isNotEmpty
-                  ? '@$username'
-                  : loc.clanContribution(member.xp)),
-        trailing: rank != null ? null : ClanRolePill(role: member.role),
+            : '@$username',
+        role: rank == null ? ClanRolePill(role: member.role) : null,
       ),
     );
   }
@@ -662,18 +639,22 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
         }
         return _directory(requests.map((r) => r.uid), () => _group([
           for (final req in requests)
-            FluentTile(
+            NovaNameplate(
+              uid: req.uid,
+              inChat: false,
+              child: FluentTile(
               leading: FluentAvatar(
                 avatar: _cards[req.uid]?['avatar'] ?? '',
                 name: _nameOf(req.uid),
                 userId: req.uid,
-                inChat: true,
                 size: 40,
               ),
               title: _nameOf(req.uid),
-              titleBuilder: (title) => NovaNameplate(
+              titleBuilder: (title) => NovaIdentityName(
                 uid: req.uid,
-                child: NovaIdentityName(uid: req.uid, child: title),
+                verified: _cards[req.uid]?['verified'] == 'true',
+                clanTag: _cards[req.uid]?['clanTag'] ?? '',
+                child: title,
               ),
               description: req.createdAt == null
                   ? null
@@ -708,6 +689,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
         ]));
@@ -1151,33 +1133,33 @@ class _UserPickerState extends State<_UserPicker> {
               final clanTag = user['clanTag'] ?? '';
               final nick = user['nickname'] ?? '';
               final username = user['username'] ?? '';
-              return FluentTile(
-                leading: FluentAvatar(
-                  avatar: user['avatar'] ?? '',
-                  name: nick.isNotEmpty ? nick : username,
-                  userId: user['uid'],
-                  inChat: true,
-                  size: 40,
-                ),
-                title: nick.isNotEmpty ? nick : '@$username',
-                titleBuilder: (title) => NovaNameplate(
-                  uid: user['uid'],
-                  child: NovaIdentityName(
+              return NovaNameplate(
+                uid: user['uid'],
+                inChat: false,
+                child: FluentTile(
+                  leading: FluentAvatar(
+                    avatar: user['avatar'] ?? '',
+                    name: nick.isNotEmpty ? nick : username,
+                    userId: user['uid'],
+                    size: 40,
+                  ),
+                  title: nick.isNotEmpty ? nick : '@$username',
+                  titleBuilder: (title) => NovaIdentityName(
                     uid: user['uid'],
                     verified: user['verified'] == 'true',
                     child: title,
                   ),
+                  description: username.isNotEmpty ? '@$username' : null,
+                  enabled: clanTag.isEmpty,
+                  trailing: clanTag.isEmpty
+                      ? AppIcon(
+                          AppIcons.userAdd01,
+                          size: AppIconSize.md,
+                          color: context.appColors.accent,
+                        )
+                      : NChatClanTag(tag: clanTag),
+                  onTap: () => Navigator.of(context).pop(user),
                 ),
-                description: username.isNotEmpty ? '@$username' : null,
-                enabled: clanTag.isEmpty,
-                trailing: clanTag.isEmpty
-                    ? AppIcon(
-                        AppIcons.userAdd01,
-                        size: AppIconSize.md,
-                        color: context.appColors.accent,
-                      )
-                    : NChatClanTag(tag: clanTag),
-                onTap: () => Navigator.of(context).pop(user),
               );
             },
           ),

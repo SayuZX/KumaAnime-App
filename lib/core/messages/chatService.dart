@@ -20,7 +20,7 @@ import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
-import 'package:kumaanime/core/social/xpService.dart';
+import 'package:kumaanime/core/social/clanModels.dart' show UserLevel;
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/features/nchat/backup/restored_history.dart';
 import 'package:kumaanime/features/nchat/invitations/space_link.dart';
@@ -1348,7 +1348,7 @@ class ChatService {
     final profile = remember
         ? SocialService.instance.rememberUserProfile(docId, data) ?? UserProfile()
         : UserProfile.fromMap(data);
-    final xp = UserRead.integer(data, 'xp', -1);
+    final membership = UserLevel.fromMap(docId, profileData);
     return {
       'uid': docId,
       'nickname': profile.resolvedName.isEmpty ? docId : profile.resolvedName,
@@ -1364,11 +1364,10 @@ class ChatService {
       'onlineUntil': nchatOnlineUntil(profileData)?.toIso8601String() ?? '',
       'verified': verified ? 'true' : 'false',
       'founder': founder ? 'true' : 'false',
-      'level': (xp >= 0 ? XpService.instance.calculateLevel(xp) : UserRead.integer(data, 'level')).toString(),
-      'clanId': UserRead.str(data, 'clanId'),
-      'clanTag': UserRead.str(data, 'clanId').isEmpty
-          ? ''
-          : UserRead.str(data, 'clanTag'),
+      'level': membership.level.toString(),
+      'clanId': membership.clanId ?? '',
+      'clanTag': membership.clanTag,
+      if (membership.clanRole case final role?) 'clanRole': role.name,
     };
   }
 
