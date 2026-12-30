@@ -14,6 +14,8 @@ import '../models/manifest.dart';
 import '../models/update_state.dart';
 import '../models/version.dart';
 import '../repositories/update_history_repository.dart';
+import '../services/delta_update_service.dart';
+import '../services/update_path_resolver.dart';
 import '../services/module_update_service.dart';
 import '../services/update_manifest_service.dart';
 import '../storage/resource_assets.dart';
@@ -37,6 +39,25 @@ class UpdateController extends ChangeNotifier {
   UpdateManifestService? _service;
   UpdateManifest? _manifest;
   ModuleRelease? _app;
+  UpdatePath? _path;
+  bool _installing = false, _importing = false;
+  bool get canImportPatch =>
+      _ready && _apps.delta.independent && externalUpdate == null;
+  String? get externalUpdate {
+    if (!_ready) return null;
+    if (_apps.platform['distribution'] == 'play' && _app == null) return 'play';
+    if (_apps.delta.independent &&
+        ((_apps.delta.split && _app == null) ||
+            (_app?.distribution == 'apk' &&
+                _apps.newer(_app!) &&
+                _path == null)))
+      return 'website';
+    return null;
+  }
+
+  Future<void> openExternalUpdate() => _guard(() async {
+    if (externalUpdate != null) await _apps.external();
+  });
   UpdateQueue? _queue;
   UpdateHistoryRepository? _history;
   ResourceManager? _resources;
@@ -99,12 +120,11 @@ class UpdateController extends ChangeNotifier {
     final queue = _queue;
     final job = queue?.jobs[id];
     final fault = _errors[id] ?? job?.error;
+    final path = app ? job?.path ?? queue?.prepared ?? _path : null;
     var status = UpdateStatus.current;
     if (latest != null) {
       if (app && _apps.newer(latest)) {
-        status =
-            latest.distribution == 'apk' &&
-                queue?.apkDigest == latest.files.single.sha256
+        status = latest.distribution == 'apk' && queue?.prepared != null
             ? UpdateStatus.restartRequired
             : UpdateStatus.available;
       } else if (!app && !resources.compatible(latest)) {
@@ -113,7 +133,9 @@ class UpdateController extends ChangeNotifier {
         status = UpdateStatus.available;
       }
     }
-    if (job != null) {
+    if (app && _installing) {
+      status = UpdateStatus.installing;
+    } else if (job != null) {
       status = job.status;
     } else if (fault != null) {
       status = fault == 'incompatible'
@@ -137,15 +159,25 @@ class UpdateController extends ChangeNotifier {
       downloadSize: latest == null
           ? 0
           : app
-          ? latest.size
+          ? path?.downloadSize ?? (externalUpdate == null ? latest.size : 0)
           : _packs.delta(latest),
+      fullSize: path?.fullSize ?? 0,
+      patchCount: path?.steps.length ?? 0,
+      patchStage: job?.stage,
       bytesPerSecond: job?.rate ?? 0,
       remaining: job?.eta,
       progress: job?.progress ?? 0,
       status: status,
       error: fault,
       canRollback: !app && resources.canRollback(id),
-      checksums: entry?.checksums ?? const {},
+      checksums: path == null
+          ? entry?.checksums ?? const {}
+          : {
+              for (final part in path.artifacts)
+                (part.path == 'base' ? 'nova.apk' : part.path): part.sha256,
+              for (final patch in path.patches.values)
+                patch.file.path: patch.file.sha256,
+            },
       dependencies: entry?.dependencies ?? const {},
     );
   }
@@ -187,7 +219,10 @@ class UpdateController extends ChangeNotifier {
         Directory(
           '${(await getApplicationSupportDirectory()).path}/nova-updates',
         ),
-        UpdateVerifier(origin: UpdateManifestService.origin),
+        UpdateVerifier(
+          origin: UpdateManifestService.origin,
+          internalOrigin: UpdateManifestService.internalOrigin,
+        ),
       ),
     );
     final service = _service!;
@@ -226,12 +261,25 @@ class UpdateController extends ChangeNotifier {
       currentVersion,
       _app?.version == currentVersion ? _app!.notes : '',
     );
-    _queue = UpdateQueue(_downloads, service, resources, _history!, _changed);
-    await _queue!.restore(
-      _manifest,
-      _app != null && _apps.newer(_app!) ? _app : null,
-      preferences,
+    _queue = UpdateQueue(
+      _downloads,
+      service,
+      resources,
+      _history!,
+      _changed,
+      _apps.delta,
     );
+    await _queue!.restore(_manifest, _path, preferences);
+    if (_history!.unread?.id == 'core' &&
+        _history!.unread?.version == currentVersion) {
+      _queue!.completed.add('core');
+    }
+    if (_apps.delta.independent && Platform.isAndroid) {
+      final result = await DownloadManager.platformChannel.invokeMethod<String>(
+        'installResult',
+      );
+      if (result != null && _path != null) _errors['core'] = result;
+    }
     await _queue!.prune();
     _ready = true;
     if (identical(this, instance)) ResourceScope.current.value = resources;
@@ -253,10 +301,16 @@ class UpdateController extends ChangeNotifier {
       error = failure.code;
     }
     _app = _apps.select(_manifest);
+    _path = await _resolve(_app);
     final checks = await _service!.store.load('checks');
     lastChecked = _manifest == null
         ? null
         : DateTime.tryParse(checks[preferences.channel] ?? '');
+  }
+
+  Future<UpdatePath?> _resolve(ModuleRelease? app) async {
+    if (app == null || !_apps.newer(app)) return null;
+    return _apps.delta.select(app);
   }
 
   Future<void> _refreshAuthorization() async {
@@ -311,10 +365,13 @@ class UpdateController extends ChangeNotifier {
     final manifest = await service.fetch(channel);
     if (preferences.channel != channel || _disposed) return;
     final app = _apps.select(manifest);
+    final path = await _resolve(app);
+    if (preferences.channel != channel || _disposed) return;
     if (_manifest?.digest != manifest.digest)
       await _queue!.reconcile(manifest, app);
     _manifest = manifest;
     _app = app;
+    _path = path;
     final now = DateTime.now().toUtc();
     final checks = await service.store.load('checks');
     await service.store.save('checks', {
@@ -322,9 +379,9 @@ class UpdateController extends ChangeNotifier {
       channel: now.toIso8601String(),
     });
     lastChecked = now;
-    if (_queue!.apkDigest != null &&
-        (_app?.distribution != 'apk' ||
-            _queue!.apkDigest != _app!.files.single.sha256)) {
+    if (_queue!.prepared != null &&
+        (_queue!.prepared!.base != path?.base ||
+            _queue!.prepared!.module.fingerprint != app?.fingerprint)) {
       await _queue!.discardApk();
     }
     _changed();
@@ -358,7 +415,17 @@ class UpdateController extends ChangeNotifier {
   Future<void> update(String id) => _action(id, () async {
     final manifest = _manifest;
     if (manifest == null) throw const UpdateFailure('manifest');
-    if (_queue!.jobs.containsKey(id)) return _queue!.resume(id);
+    if (id == 'core' && (_installing || _importing)) return;
+    if (id == 'core' && externalUpdate != null) return _apps.external();
+    if (_queue!.jobs[id] case final job?) {
+      if (job.local &&
+          job.status == UpdateStatus.failed &&
+          job.error == 'verification') {
+        await _queue!.cancel(id);
+        throw const UpdateFailure('patch');
+      }
+      return _queue!.resume(id);
+    }
     if (id != 'core')
       return _queue!.enqueue(manifest, _packs.plan(manifest, [id]), id);
     final app = _app;
@@ -366,18 +433,107 @@ class UpdateController extends ChangeNotifier {
       throw const UpdateFailure('incompatible');
     _notify = false;
     await _service!.headers(manifest.channel);
-    if (app.distribution != 'apk' ||
-        _queue!.apkDigest == app.files.single.sha256) {
-      try {
-        await _apps.launch(app);
-      } on UpdateFailure catch (failure) {
-        if (failure.code == 'verification') await _queue!.discardApk();
-        rethrow;
-      }
+    if (app.distribution != 'apk' || _queue!.prepared != null) {
+      await _launch(app);
     } else {
-      await _queue!.enqueue(manifest, [app], id);
+      await _queue!.enqueue(manifest, [app], id, path: _path);
     }
   });
+
+  Future<void> _launch(ModuleRelease app) async {
+    if (_installing || _disposed || _app?.fingerprint != app.fingerprint)
+      return;
+    _installing = app.distribution == 'apk';
+    _changed();
+    try {
+      await _apps.launch(app, _queue!.prepared);
+    } on Object catch (failure) {
+      if (updateError(failure) == 'verification') await _queue!.discardApk();
+      rethrow;
+    } finally {
+      _installing = false;
+      _changed();
+    }
+  }
+
+  Future<void> _restart({required bool full}) => _action('core', () async {
+    final path = _queue!.jobs['core']?.path ?? _queue!.prepared ?? _path;
+    final manifest = _manifest;
+    if (_installing ||
+        _importing ||
+        path == null ||
+        manifest == null ||
+        (!full && !path.incremental)) {
+      throw const UpdateFailure('incompatible');
+    }
+    await _queue!.cancel('core');
+    if (manifest != _manifest) throw const UpdateFailure('manifest');
+    await _queue!.enqueue(
+      manifest,
+      [path.module],
+      'core',
+      path: full ? path.full : path,
+    );
+  });
+
+  Future<void> downloadFullApk() => _restart(full: true);
+  Future<void> redownloadPatch() => _restart(full: false);
+
+  Future<LocalPatchInfo?> pickLocalPatch() async {
+    if (_importing || !canImportPatch || _installing) return null;
+    LocalPatchInfo? info;
+    _importing = true;
+    try {
+      if (_path == null) await check();
+      await _guard(() async {
+        final app = _app;
+        if (app == null ||
+            app.distribution != 'apk' ||
+            _path == null ||
+            _queue!.jobs.containsKey('core') ||
+            _queue!.prepared != null) {
+          throw const UpdateFailure('incompatible');
+        }
+        error = null;
+        await _service!.headers(preferences.channel);
+        info = await _apps.delta.pick(app);
+      });
+      return info;
+    } finally {
+      _importing = false;
+      _changed();
+    }
+  }
+
+  Future<void> discardLocalPatch() => _guard(_apps.delta.discard);
+
+  Future<void> installLocalPatch(LocalPatchInfo info) =>
+      _action('core', () async {
+        final manifest = _manifest;
+        if (_installing ||
+            !canImportPatch ||
+            manifest == null ||
+            _queue!.jobs.containsKey('core') ||
+            _queue!.prepared != null) {
+          await _apps.delta.discard();
+          throw const UpdateFailure('incompatible');
+        }
+        final ready = Completer<bool>();
+        final path = await _apps.delta.confirm(info, _app);
+        await _queue!.enqueue(
+          manifest,
+          [path.module],
+          'core',
+          path: path,
+          local: ready,
+        );
+        if (await ready.future &&
+            identical(_queue!.prepared, path) &&
+            !_disposed) {
+          await _service!.headers(manifest.channel);
+          await _launch(path.module);
+        }
+      });
 
   Future<void> updateAll() async {
     for (final item in modules) {
@@ -436,8 +592,13 @@ class UpdateController extends ChangeNotifier {
   });
 
   Future<void> clearCache() => _guard(() async {
-    if (!_ready || _queue!.jobs.isNotEmpty)
+    if (!_ready ||
+        _installing ||
+        _importing ||
+        _queue!.jobs.values.any((job) => job.module.id != 'core' || job.active))
       throw const UpdateFailure('incompatible');
+    await _queue!.cancel('core');
+    _errors.remove('core');
     await _queue!.prune(clear: true, discardPackage: true);
     await refreshStorage();
   });
@@ -456,12 +617,15 @@ class UpdateController extends ChangeNotifier {
       throw const UpdateFailure('unauthorized');
     }
     if (changedChannel) {
+      if (_installing) throw const UpdateFailure('incompatible');
+      await _apps.delta.discard();
       for (final id in _queue!.jobs.keys.toList()) {
         await _queue!.cancel(id);
       }
       await _queue!.discardApk();
       _manifest = null;
       _app = null;
+      _path = null;
       _queue!.completed.clear();
       _notify = false;
     }
@@ -496,6 +660,7 @@ class UpdateController extends ChangeNotifier {
     _changes?.cancel();
     _account?.cancel();
     _queue?.stop();
+    if (_ready) unawaited(_apps.delta.discard());
     if (identical(this, instance)) ResourceScope.current.value = null;
     _resources?.dispose();
     _service?.close();

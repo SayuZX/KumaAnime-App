@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'version.dart';
 
+part 'delta.dart';
+
 const updateChannels = {'stable', 'beta', 'nightly', 'internal'};
 const moduleIds = {
   'core',
@@ -158,6 +160,11 @@ class ModuleRelease {
         ? (data['size'] ?? 0) as int
         : files.fold<int>(0, (total, f) => total + f.size);
     _require(size >= 0);
+    final deltaData = data['delta'];
+    _require(deltaData == null || (id == 'core' && distribution == 'apk'));
+    delta = deltaData == null
+        ? null
+        : DeltaCatalog._(deltaData as Map, this, channel, origin);
     if (id != 'core') {
       _require(
         !critical &&
@@ -222,6 +229,7 @@ class ModuleRelease {
   final Map<String, String> dependencies;
   late final List<UpdateFile> files;
   late final int size;
+  late final DeltaCatalog? delta;
   late final checksums = Map<String, String>.unmodifiable({
     for (final file in files) file.path: file.sha256,
   });
@@ -234,6 +242,7 @@ class ModuleRelease {
             dependencies,
             minAppVersion,
             maxAppVersion,
+            if (delta != null) delta!.identity,
           ]),
         ),
       )

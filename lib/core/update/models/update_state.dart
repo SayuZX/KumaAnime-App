@@ -25,6 +25,9 @@ class ModuleState {
     this.required = false,
     this.installedSize = 0,
     this.downloadSize = 0,
+    this.fullSize = 0,
+    this.patchCount = 0,
+    this.patchStage,
     this.progress = 0,
     this.bytesPerSecond = 0,
     this.remaining,
@@ -45,7 +48,8 @@ class ModuleState {
       error;
   final DateTime? releaseDate;
   final bool required, canRollback;
-  final int installedSize, downloadSize;
+  final int installedSize, downloadSize, fullSize, patchCount;
+  final String? patchStage;
   final double progress, bytesPerSecond;
   final Duration? remaining;
   final UpdateStatus status;

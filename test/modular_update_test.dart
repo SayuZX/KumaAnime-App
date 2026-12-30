@@ -106,7 +106,9 @@ class _Device extends DownloadManager {
   final data = <String, List<int>>{};
   String? corrupt;
   String? launched;
+  String? rejection;
   bool online = true, wifi = true, onPower = true;
+  bool hasSplits = false;
   int free = 1 << 30;
   void provide(String body) {
     final bytes = utf8.encode(body);
@@ -129,6 +131,8 @@ class _Device extends DownloadManager {
     'distribution': 'apk',
     'architecture': 'arm64-v8a',
     'buildNumber': '261229012',
+    'packageName': 'app.kumaanime',
+    'hasSplits': hasSplits.toString(),
   };
   @override
   Future<void> download({
@@ -149,7 +153,13 @@ class _Device extends DownloadManager {
   }
 
   @override
-  Future<void> installApk(File file, String expectedBuild) async {
+  Future<void> installApk(
+    File file,
+    String expectedBuild, {
+    required String version,
+    required List<Map<String, Object>> parts,
+  }) async {
+    if (rejection case final reason?) throw UpdateFailure(reason);
     launched = '$expectedBuild:${await file.readAsString()}';
   }
 }
@@ -537,6 +547,78 @@ void main() {
     expect(controller.resources.installed, isEmpty);
     expect(state('music').status, UpdateStatus.available);
   });
+
+  for (final failure in ['cancelled', 'install']) {
+    test(
+      'installer $failure keeps verified bytes, not a false success, across a reboot',
+      () async {
+        wire = await signed([core()]);
+        await controller.check();
+        await controller.update('core');
+        await settle(
+          controller,
+          () => controller.core.status == UpdateStatus.restartRequired,
+        );
+        device.rejection = failure;
+        await controller.update('core');
+        expect(controller.core.error, failure);
+        expect(controller.core.status, UpdateStatus.failed);
+        expect(
+          controller.history.where((r) => r.status == UpdateStatus.success),
+          isEmpty,
+        );
+        controller.dispose();
+        controller = open();
+        await controller.initialize();
+        expect(controller.core.status, UpdateStatus.restartRequired);
+        expect(await store.apk.readAsString(), 'package bytes');
+        device.rejection = null;
+        await controller.update('core');
+        expect(device.requests, hasLength(1));
+        expect(device.launched, '261229022:package bytes');
+        expect(controller.whatsNew, isNull);
+      },
+    );
+  }
+
+  test(
+    'unsupported Android split installs never receive a lone replacement base',
+    () async {
+      device.hasSplits = true;
+      wire = await signed([core()]);
+      await controller.check();
+      expect(controller.externalUpdate, 'website');
+      expect(controller.canImportPatch, isFalse);
+      expect(controller.core.downloadSize, 0);
+      expect(device.requests, isEmpty);
+    },
+  );
+
+  test(
+    'a stale interrupted patch is not silently converted to a full download',
+    () async {
+      wire = await signed([core()]);
+      await controller.check();
+      controller.dispose();
+      await store.save('queue', {
+        'channel': 'stable',
+        'jobs': {
+          'core': {
+            'group': 'core',
+            'version': next,
+            'files': ['0' * 64],
+          },
+        },
+      });
+      await File('${store.apk.parent.path}/aborted.tmp')
+          .writeAsString('not an APK');
+      controller = open();
+      await controller.initialize();
+      expect(controller.core.status, UpdateStatus.available);
+      expect(device.requests, isEmpty);
+      expect(await store.apk.parent.list().toList(), isEmpty);
+    },
+  );
 
   test('notification cooldown, APK recheck, successful platform transition and unread history', () async {
     wire = await signed([core()]);
