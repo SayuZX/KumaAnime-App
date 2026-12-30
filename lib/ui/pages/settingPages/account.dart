@@ -70,7 +70,7 @@ class _AccountSettingState extends State<AccountSetting> {
                     const SizedBox(height: AppSpacing.md),
                     const AppSurface(child: AvatarDecorationTile()),
                     if (social.memberUid case final owner?)
-                      ProfileProgress(owner: owner, uid: owner, name: social.nickname),
+                      ProfileProgress(repository: ProgressionRepository(owner), uid: owner, name: social.nickname),
                   ],
                 );
               },

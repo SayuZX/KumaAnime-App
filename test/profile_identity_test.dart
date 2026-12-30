@@ -14,6 +14,7 @@ import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/wraithAvatarDecoration.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/progression_fixture.dart';
 import 'nova_capture.dart';
 
 class _ProfileFixture extends ProfileRepository {
@@ -25,6 +26,8 @@ class _ProfileFixture extends ProfileRepository {
   final String viewer;
   @override
   bool get current => true;
+  @override
+  TestProgressRepository? progression;
   final reads = <String>[];
 
   @override
@@ -314,6 +317,17 @@ void main() {
     String art(String path) =>
         'data:image/webp;base64,${base64Encode(File(path).readAsBytesSync())}';
     final repo = _ProfileFixture(owner: true);
+    final progression = TestProgressRepository(repo.viewer);
+    addTearDown(progression.updates.close);
+    progression.data = {
+      ...progressData(uid: repo.uid),
+      'xp': 157,
+      'level': 1,
+      'levelStartXp': 100,
+      'nextLevelXp': 400,
+      'rank': 1,
+    };
+    repo.progression = progression;
     final actions = <ProfileCommand>[];
     final owner = <String, dynamic>{
       ..._visitor,
@@ -347,7 +361,9 @@ void main() {
       BoxFit.cover,
     );
     expect(avatar.center.dy, closeTo(cover.bottom, 4));
-    expect(find.text('157 / 400 XP'), findsOneWidget);
+    expect(find.text('Level 1  ·  157 XP'), findsOneWidget);
+    expect(find.text('243 XP to level 2'), findsOneWidget);
+    expect(find.text('Silver'), findsOneWidget);
     expect(find.text('The Paper Sky'), findsOneWidget);
     expect(find.text('Mutual friends'), findsNothing);
     expect(find.byType(NChatVerifiedBadge), findsOneWidget);
