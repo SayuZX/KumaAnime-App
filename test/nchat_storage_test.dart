@@ -6,6 +6,7 @@ import 'dart:typed_data' show Uint8List;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -682,6 +683,50 @@ void main() {
     expect(roomForKey('chat_cache_dm:alex2', 'alex'), isNull);
     expect(roomForKey('chatDrafts:alex', 'alex'), isNull);
     expect(roomForKey('chat_cache_:alex', 'alex'), isNull);
+  });
+
+  test('background roaming and reconnect bytes persist per account and reset selectively', () async {
+    final root = await Directory.systemTemp.createTemp('nova-meter-');
+    Hive.init(root.path);
+    final name = HiveBox.kumaanime.boxName;
+    var box = await Hive.openBox(name);
+    final usage = NChatUsage.instance;
+    addTearDown(() async {
+      usage.allowBackgroundSync = true;
+      usage.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      WidgetsBinding.instance.removeObserver(usage);
+      await box.close();
+      await root.delete(recursive: true);
+    });
+    usage.start();
+    await usage.refreshNetwork();
+    usage.allowBackgroundSync = false;
+    usage.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(usage.syncPaused.value, isTrue);
+    usage.network = NChatNetwork.roaming;
+    usage.transfer('travel', kind: TrafficKind.media, down: 513);
+    usage.transfer('home', kind: TrafficKind.messages, up: frameBytes('界'));
+    usage.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await usage.refreshNetwork();
+    expect(usage.syncPaused.value, isFalse);
+    expect(usage.network, NChatNetwork.unknown);
+    usage.network = NChatNetwork.wifi;
+    usage.transfer('travel', kind: TrafficKind.media, up: 1027, down: 1);
+    usage.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await box.flush();
+    await box.close();
+    box = await Hive.openBox(name);
+    Map<String, int> persisted(String uid) => TrafficLedger(
+      box.get(NChatUsage.key(uid)) as Map?,
+    ).totals(DateTime.now());
+    expect(persisted('travel'), {
+      'roaming': 513, 'wifi': 1028, 'background': 513,
+      'media': 1541, 'up': 1027, 'down': 514,
+    });
+    await usage.reset('travel');
+    expect(persisted('travel'), isEmpty);
+    expect(usage.totals('travel'), isEmpty);
+    expect(persisted('home')['messages'], 3);
   });
 
   test('calendar totals persist; account totals survive the 30-day window', () {

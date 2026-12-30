@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart'
     show InternalUserInfo;
@@ -8,9 +9,11 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:image/image.dart' as image;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -19,6 +22,12 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
+import 'package:kumaanime/features/nchat/media/preparation.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/settings/repositories/settings_repository.dart';
+import 'package:kumaanime/features/nchat/settings/storage/data_page.dart';
+import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
@@ -33,6 +42,8 @@ class _CachePaths extends PathProviderPlatform {
   final String path;
   @override
   Future<String?> getTemporaryPath() async => path;
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
 }
 
 class _CacheOwner extends MockFirebaseApp {
@@ -142,6 +153,113 @@ void main() {
     PathProviderPlatform.instance = paths;
     await Hive.close();
     await root.delete(recursive: true);
+  });
+
+  testWidgets('data controls persist and gate actual media across network changes', (tester) async {
+    final prefs = NChatSettings.instance;
+    final usage = NChatUsage.instance;
+    final downloads = NChatDownloads.instance;
+    final box = await Hive.openBox('data-controls', bytes: Uint8List(0));
+    final previousNetwork = usage.network;
+    usage.syncPaused.value = true;
+    addTearDown(() async {
+      prefs.detach();
+      await NovaStore.instance.close();
+      await box.close();
+      usage.syncPaused.value = false;
+      usage.network = previousNetwork;
+    });
+    const uid = 'reader';
+    await box.put('nchat_settings_v1:$uid', {
+      'version': 1,
+      // The widget clock and disk mtimes differ; this test must not expire
+      // the previews shared with the gallery scenarios.
+      'device': {'account': {'autoCleanup': false}},
+      'records': {
+        'account': const SettingsRecord(1, {'autoMobile': true}).encode(),
+        'room_travel': const SettingsRecord(1, {'autoRoaming': true}).encode(),
+      },
+    });
+    prefs.attach(box, uid);
+    final loc = lookupAppLocalizations(const Locale('en'));
+    await tester.pumpWidget(_app(const NChatDataPage()));
+    await tester.pumpAndSettle();
+    Future<void> tap(String text) async {
+      final target = find.text(text);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    final message = ChatMessage(
+      id: 'incoming', senderId: 'peer', type: MessageType.image,
+      mediaUrl: mediaReference('a' * 32), extras: const {'fileSize': 1024},
+    );
+    final incoming = (await tester.runAsync(() async {
+      final task = downloads.task('travel', message);
+      await task.cached;
+      return task;
+    }))!;
+    usage.network = NChatNetwork.unknown;
+    expect(incoming.autoReceiveAllowed, isFalse);
+    usage.network = NChatNetwork.mobile;
+    expect(incoming.autoReceiveAllowed, isTrue);
+    usage.network = NChatNetwork.roaming;
+    expect(incoming.autoReceiveAllowed, isTrue);
+    final other = (await tester.runAsync(() async {
+      final task = downloads.task('home', message);
+      await task.cached;
+      return task;
+    }))!;
+    expect(other.autoReceiveAllowed, isFalse);
+    usage.network = NChatNetwork.cellular;
+    expect(incoming.autoReceiveAllowed, isTrue);
+    expect(other.autoReceiveAllowed, isFalse);
+    await tap(loc.nstoreSaver);
+    expect(incoming.autoReceiveAllowed, isFalse);
+    expect(downloads.thumbnailWidth('travel'), 240);
+    usage.network = NChatNetwork.wifi;
+    expect(incoming.autoReceiveAllowed, isTrue);
+    await tap(loc.nstoreLowBandwidth);
+    expect(incoming.autoReceiveAllowed, isFalse);
+    expect(downloads.thumbnailWidth('travel'), 160);
+    await tap(loc.nstoreImageQuality);
+    await tap(loc.ncmHd);
+    await tap(loc.nstoreMetadata);
+    await tester.pumpWidget(const SizedBox.shrink());
+    prefs.detach();
+    await tester.pump();
+    prefs.attach(box, uid);
+    expect(incoming.autoReceiveAllowed, isFalse);
+    expect(downloads.thumbnailWidth('travel'), 160);
+    await tester.runAsync(() async {
+      final frame = image.Image(width: 80, height: 1330);
+      frame.exif.imageIfd.make = 'Private camera';
+      final original = image.encodeJpg(frame);
+      final source = await File('${root.path}/photo.jpg').writeAsBytes(original);
+      final metadata = <String, dynamic>{};
+      final prepared = await MediaPreparation.prepare(
+        source, Directory('${root.path}/staging'),
+        const ChatMessage(id: 'outgoing', senderId: uid, type: MessageType.image),
+        original: false, room: 'travel', metadata: metadata, active: () => true,
+      );
+      final bytes = await prepared.readAsBytes();
+      expect(metadata['mediaQuality'], 'hd');
+      expect(metadata['fileSize'], bytes.length);
+      final encoded = image.decodeJpg(bytes)!;
+      expect(encoded.height, frame.height);
+      expect(encoded.exif.imageIfd.make, isNull);
+      expect(await source.readAsBytes(), original);
+    });
+    await prefs.update({'lowBandwidth': false, 'dataSaver': false});
+    expect(incoming.autoReceiveAllowed, isTrue);
+    await tester.runAsync(() async {
+      await downloads.holdOriginal(uid, 'a' * 32);
+      expect(incoming.autoReceiveAllowed, isFalse);
+      expect(await incoming.resumePending(direct: false), isNull);
+    });
+    prefs.detach();
+    await tester.pump();
   });
 
   testWidgets('cached visual messages share a single clipped surface with the clock or caption', (tester) async {

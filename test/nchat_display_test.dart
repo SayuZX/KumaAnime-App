@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:kumaanime/core/app/emojiFontService.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/data/types.dart';
@@ -11,14 +14,27 @@ import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/conversation.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/settings/pages/chat_settings_page.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatAccessibilityPage.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
 import 'package:provider/provider.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatFontScope.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRemoteSticker.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:lottie/lottie.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _FontPaths extends PathProviderPlatform {
+  _FontPaths(this.path);
+  final String path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+}
 
 void main() {
   setUp(() {
@@ -26,6 +42,100 @@ void main() {
     appTheme = AppColors.light;
   });
   tearDown(() => currentUserSettings = null);
+
+  test('emoji font survives source removal and rejects a failed replacement', () async {
+    final root = await Directory.systemTemp.createTemp('nova-font-');
+    final previous = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _FontPaths(root.path);
+    Hive.init(root.path);
+    final service = EmojiFontService.instance;
+    addTearDown(() async {
+      PathProviderPlatform.instance = previous;
+      await Hive.close();
+      await root.delete(recursive: true);
+    });
+    final data = await rootBundle.load('lib/assets/fonts/NotoSans-Regular.ttf');
+    final bytes = Uint8List.sublistView(data);
+    final source = await File('${root.path}/source.ttf').writeAsBytes(bytes);
+    await service.import(source.path, label: 'Noto');
+    await source.delete();
+    await Hive.close();
+    await service.load();
+    final box = Hive.box(HiveBox.kumaanime.boxName);
+    final copy = File(box.get('emoji_font_path') as String);
+    expect(await copy.readAsBytes(), bytes);
+    expect(AppTokens.emojiFallback, [EmojiFontService.familyName]);
+    final empty = await File('${root.path}/empty.otf').create();
+    await expectLater(service.import(empty.path), throwsFormatException);
+    expect(service.displayName.value, 'Noto');
+    expect(box.get('emoji_font_path'), copy.path);
+    await service.clear();
+    expect(AppTokens.emojiFallback, isEmpty);
+    expect(await copy.exists(), isFalse);
+    expect(box.containsKey('emoji_font_path'), isFalse);
+    expect(box.containsKey('emoji_font_name'), isFalse);
+  });
+
+  testWidgets('cached TGS follows live behavior settings and reduced motion', (tester) async {
+    final dir = (await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('nova-tgs-');
+      await File('${dir.path}/local.tgs').writeAsBytes(gzip.encode(utf8.encode(
+        '{"v":"5.7.4","fr":24,"ip":0,"op":24,"w":64,"h":64,"layers":[]}',
+      )));
+      return dir;
+    }))!;
+    final box = await Hive.openBox(HiveBox.kumaanime.boxName, bytes: Uint8List(0));
+    final settings = NChatSettings.instance..attach(box, null);
+    addTearDown(() async {
+      settings.detach();
+      await box.close();
+      await dir.delete(recursive: true);
+    });
+    await box.put('sticker_local_cache', {'sample': '${dir.path}/local.tgs'});
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      theme: AppTheme.build(appTheme),
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const NChatFontScope(child: Column(children: [
+        NChatRemoteSticker(reference: 'tg:sample', size: 64),
+        Expanded(child: NChatBehaviorPage()),
+      ])),
+    ));
+    final animation = find.byType(LottieBuilder);
+    for (var i = 0; i < 20 && animation.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => File('${dir.path}/local.tgs').readAsBytes());
+      await tester.pump();
+    }
+    bool? playing() => tester.widget<LottieBuilder>(animation).animate;
+    expect(playing(), isTrue);
+    final loc = lookupAppLocalizations(const Locale('en'));
+    final toggle = find.text(loc.nsAnimateStickers);
+    await tester.ensureVisible(toggle);
+    await tester.pump();
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(playing(), isFalse);
+    settings.detach();
+    settings.attach(box, null);
+    await tester.pump();
+    expect(playing(), isFalse);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(playing(), isTrue);
+    final display = NChatPrefsService.instance;
+    await display.save(display.prefs.copyWith(reduceChatMotion: true));
+    await tester.pump();
+    expect(playing(), isFalse);
+    expect(settings.flag('animateStickers'), isTrue);
+    await display.save(const NChatDisplayPrefs());
+    await tester.pump();
+    expect(playing(), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('chat display changes preserve drafts and survive closing Hive', (
     tester,
