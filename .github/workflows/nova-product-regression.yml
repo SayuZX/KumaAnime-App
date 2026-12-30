@@ -17,6 +17,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify binaural PCM output and bypass without a device
+        run: |
+          c++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread native/spatial/spatial.cpp native/spatial/pcm_test.cpp -o "$RUNNER_TEMP/nova-pcm"
+          "$RUNNER_TEMP/nova-pcm"
       - name: Check credential handling, environment selection and metadata gates
         run: node --test tool/updates/music.test.cjs
       - name: Reject retired providers in runtime code, dependency graphs or tests
@@ -67,6 +71,10 @@ jobs:
           flutter gen-l10n
           flutter analyze --no-pub --no-fatal-infos lib test/registration test/music integration_test/nova_music_device_test.dart
           flutter test --no-pub --timeout=60s test/registration test/registration_*_test.dart test/{auth_provider,session_page,nchat_vps,nchat_account,nchat_notification,nchat_backup_restore,nchat_call_routes}_test.dart test/music test/{music,audio_session_manager,nova_world_focus,home_feed,request_catalog}_test.dart
+      - name: Exercise spatial settings, interruption handling and World audio
+        run: |
+          flutter test --no-pub --timeout=60s test/spatial_audio_test.dart test/spatial_settings_test.dart test/audio_fx_test.dart test/audio_fx_platform_test.dart test/video_seek_test.dart test/player_audio_selection_test.dart
+          (cd game_engine && node_modules/.bin/tsx --test test/spatial.test.ts)
       - name: Build the registered Android test identity and probe YouTube metadata
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
