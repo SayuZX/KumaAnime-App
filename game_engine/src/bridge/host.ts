@@ -29,12 +29,15 @@ type Boot = {
   reduced: boolean;
   saver: boolean;
   highQuality?: boolean;
+  spatial?: number[];
 };
 type Input =
   | Boot
   | { type: 'viewport'; insets: Record<'top' | 'right' | 'bottom' | 'left', number> }
   | { type: 'online'; online: Partial<Online> }
   | { type: 'pause' | 'resume' | 'back' }
+  | { type: 'spatial'; values: number[] }
+  | { type: 'disposeAudio' }
   | { type: 'status'; message: string };
 type Output =
   | { type: 'ready' | 'loaded' | 'sync' | 'clan' }

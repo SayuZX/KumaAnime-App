@@ -68,6 +68,7 @@ async function boot(b: Boot) {
   }
   stage('Menyiapkan perjalanan…', 72);
   game = new Game(b, settings, display, scene, world.value, actors.value);
+  game.sound.configureSpatial(b.spatial);
   stage('Menyiapkan pencahayaan…', 86);
   if (!(await game.start(() => stage('Menyalakan lentera…', 96)))) return;
   if (native) return;
@@ -85,7 +86,11 @@ try {
         game?.dispose();
         failure(error);
       }),
-    (m) => game?.receive(m),
+    (m) => {
+      if (m.type === 'spatial') game?.sound.configureSpatial(m.values);
+      else if (m.type === 'disposeAudio') game?.sound.dispose();
+      else game?.receive(m);
+    },
   );
 } catch (error) {
   failure(error);

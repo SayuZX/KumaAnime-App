@@ -2,6 +2,7 @@ import type { Effect, Settings } from '../core/model';
 import type { Region } from '../world/atlas';
 import type { Surface } from '../player/movement/gait';
 import { contacts } from '../world/data';
+import { SpatialOutput } from './spatial';
 
 const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
 const melody = [
@@ -9,6 +10,11 @@ const melody = [
 ];
 export class Soundscape {
   private audio?: AudioContext;
+  private output?: SpatialOutput;
+  private spatial?: readonly number[];
+  private paused = false;
+  private unlocked = false;
+  private disposed = false;
   private music?: GainNode;
   private effects?: GainNode;
   private step = 0;
@@ -16,20 +22,49 @@ export class Soundscape {
   private noise?: AudioBuffer;
   private foot = 1;
   constructor(private settings: Settings) {}
+  configureSpatial(values?: readonly number[]) {
+    this.spatial = values;
+    this.output?.configure(values);
+  }
   enable() {
+    if (this.disposed || this.paused) return;
+    this.unlocked = true;
     if (!this.settings.sound && !this.settings.music) return;
     if (!this.audio && 'AudioContext' in window) {
-      const a = (this.audio = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }));
+      let a: AudioContext;
+      try {
+        a = new window.AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
+      } catch {
+        // The WebView can refuse a new audio device during an interruption.
+        return;
+      }
+      this.audio = a;
       this.music = a.createGain();
       this.effects = a.createGain();
-      this.music.connect(a.destination);
-      this.effects.connect(a.destination);
+      try {
+        this.output = new SpatialOutput(a);
+        this.output.configure(this.spatial);
+      } catch {
+        this.output?.dispose();
+        this.output = undefined;
+      }
+      const bus = this.output?.input ?? a.destination;
+      this.music.connect(bus);
+      this.effects.connect(bus);
       this.volume();
     }
-    if (this.audio?.state === 'suspended') void this.audio.resume();
+    const a = this.audio;
+    if (a && a.state !== 'running' && a.state !== 'closed') void a.resume().catch(() => {});
   }
   volume() {
-    if (!this.audio) return;
+    if (!this.audio) {
+      if (this.unlocked) this.enable();
+      return;
+    }
+    if (!this.settings.sound && !this.settings.music) {
+      this.closeAudio();
+      return;
+    }
     this.music!.gain.setTargetAtTime(this.settings.music ? 0.34 : 0, this.audio.currentTime, 0.12);
     this.effects!.gain.setTargetAtTime(this.settings.sound ? 0.45 : 0, this.audio.currentTime, 0.03);
   }
@@ -142,12 +177,33 @@ export class Soundscape {
     this.next = at + (battle ? 0.29 : night ? 0.76 : 0.56);
   }
   pause() {
-    if (this.audio?.state === 'running') void this.audio.suspend();
+    this.paused = true;
+    const a = this.audio;
+    if (a && a.state !== 'closed') {
+      void a.suspend().then(() => {
+        // A quick return may arrive before suspend finishes on the audio thread.
+        if (!this.paused && this.audio === a) this.enable();
+      }, () => {
+        if (this.paused && this.audio === a) this.closeAudio();
+      });
+    }
   }
   resume() {
-    if (this.audio) this.enable();
+    this.paused = false;
+    if (this.unlocked) this.enable();
+  }
+  private closeAudio() {
+    this.output?.dispose();
+    this.output = undefined;
+    void this.audio?.close().catch(() => {});
+    this.audio = undefined;
+    this.music = undefined;
+    this.effects = undefined;
+    this.noise = undefined;
+    this.next = 0;
   }
   dispose() {
-    void this.audio?.close();
+    this.disposed = true;
+    this.closeAudio();
   }
 }

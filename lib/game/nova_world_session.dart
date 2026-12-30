@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
+import 'package:kumaanime/core/audio/spatial/spatial_audio.dart';
 import 'package:kumaanime/core/services/nova_world_cloud.dart';
 import 'package:kumaanime/core/services/nova_world_store.dart';
 import 'package:kumaanime/core/social/socialService.dart';
@@ -96,6 +98,8 @@ class NovaWorldSession extends ChangeNotifier {
   final Future<void> Function() openGuild;
   final String locale;
   AudioLease? _audio;
+  SpatialAudioService? _spatial;
+  List<double>? _sentSpatial;
   bool _audioBusy = false;
   bool get audioBusy => _audioBusy;
   bool _interrupted = false;
@@ -164,8 +168,33 @@ class NovaWorldSession extends ChangeNotifier {
 
   bool _current(int generation) => !_disposed && generation == _generation;
 
+  Future<void> _initSpatial(int generation) async {
+    final service = SpatialAudioService.instance;
+    try {
+      await service.init();
+    } on Exception {
+      // Optional audio preferences must never block loading the world.
+      return;
+    }
+    if (!_current(generation)) return;
+    _spatial = service..addListener(_syncSpatial);
+    _syncSpatial();
+  }
+
+  void _syncSpatial() {
+    if (!_foreground || _phase != WorldPhase.playing || _spatial == null) return;
+    final values = _spatial!.settings.values;
+    if (listEquals(_sentSpatial, values)) return;
+    _sentSpatial = values;
+    unawaited(_deliver({'type': 'spatial', 'values': values}, optional: true));
+  }
+
   void _stopGame() {
     _flush();
+    _spatial?.removeListener(_syncSpatial);
+    _spatial = null;
+    _sentSpatial = null;
+    unawaited(_deliver({'type': 'disposeAudio'}, optional: true));
     unawaited(_audio?.release(resume: !_logoutOnExit));
     _audio = null;
     _interrupted = false;
@@ -239,6 +268,7 @@ class NovaWorldSession extends ChangeNotifier {
       return;
     }
     _audio = audio;
+    unawaited(_initSpatial(generation));
     try {
       if (_store == null) {
         final db = await NovaWorldStore.open(_owner);
@@ -347,8 +377,10 @@ class NovaWorldSession extends ChangeNotifier {
         if (!_current(generation)) return;
       }
       if (!_current(generation)) return;
+      _sentSpatial = _spatial?.settings.values;
       _send({
         'type': 'boot',
+        if (_sentSpatial != null) 'spatial': _sentSpatial,
         'locale': locale,
         'save': _bootSave,
         'online': _online,
@@ -371,9 +403,12 @@ class NovaWorldSession extends ChangeNotifier {
 
   void _send(Map<String, dynamic> data) => unawaited(_deliver(data));
 
-  Future<void> _deliver(Map<String, dynamic> data) async {
+  Future<void> _deliver(
+    Map<String, dynamic> data, {
+    bool optional = false,
+  }) async {
     final controller = _view;
-    if (controller == null || !_ready || _disposed) return;
+    if (controller == null || !_ready || (_disposed && !optional)) return;
     final generation = _generation;
     // JSON.parse preserves object keys as data rather than JavaScript syntax.
     final json = jsonEncode(jsonEncode(data));
@@ -382,7 +417,7 @@ class NovaWorldSession extends ChangeNotifier {
         'window.Nova.receive(JSON.parse($json));void 0;',
       );
     } on PlatformException {
-      if (_current(generation) && _phase != WorldPhase.saving) {
+      if (!optional && _current(generation) && _phase != WorldPhase.saving) {
         _fail('Permainan berhenti merespons. Buka kembali jurnal terakhir.');
       }
     }
@@ -462,6 +497,7 @@ class NovaWorldSession extends ChangeNotifier {
         _boot = null;
         _presence?.setActive(_foreground);
         _show(WorldPhase.playing, '');
+        _syncSpatial();
         _sendViewport();
         if (!_foreground) _send({'type': 'pause'});
         if (_cloud != null) {
@@ -695,7 +731,10 @@ class NovaWorldSession extends ChangeNotifier {
     if (_phase != WorldPhase.playing) return;
     if (!active) _flush();
     _presence?.setActive(active);
-    if (active) _sendViewport();
+    if (active) {
+      _syncSpatial();
+      _sendViewport();
+    }
     if (!_inGuild) {
       final generation = _generation;
       await _deliver({'type': active ? 'resume' : 'pause'});
