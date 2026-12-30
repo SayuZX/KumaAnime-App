@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -87,7 +86,8 @@ class DeviceProtection extends ChangeNotifier {
   bool get ready => !_loading && !_failed;
   bool get failed => _failed;
   bool get prompting => _prompting;
-  bool get supported => Platform.isAndroid || Platform.isIOS;
+  bool get _android => defaultTargetPlatform == TargetPlatform.android;
+  bool get supported => _android || defaultTargetPlatform == TargetPlatform.iOS;
   bool _sensitive = false;
   bool get obscured =>
       _background && (policy.recents || protected || _sensitive);
@@ -96,11 +96,11 @@ class DeviceProtection extends ChangeNotifier {
     if (_sensitive) throw StateError('sensitive_view_active');
     _sensitive = true;
     try {
-      if (Platform.isAndroid && !_secureActive) await _secure(true);
+      if (_android && !_secureActive) await _secure(true);
       return await action();
     } finally {
       _sensitive = false;
-      if (Platform.isAndroid && _secureActive && !policy.recents)
+      if (_android && _secureActive && !policy.recents)
         await _secure(false);
     }
   }
@@ -123,7 +123,7 @@ class DeviceProtection extends ChangeNotifier {
         if (generation != _generation) return;
         _policy = LockPolicy.decode(raw);
       }
-      if (Platform.isAndroid && _secureActive != (policy.recents || _sensitive))
+      if (_android && _secureActive != (policy.recents || _sensitive))
         await _secure(policy.recents || _sensitive);
     } on Exception {
       if (generation == _generation) _failed = uid != null;
@@ -147,7 +147,7 @@ class DeviceProtection extends ChangeNotifier {
     if (_uid != uid || !ready || !supported)
       throw const FormatException('account_changed');
     final generation = _generation;
-    final changed = Platform.isAndroid && policy.recents != next.recents;
+    final changed = _android && !_sensitive && policy.recents != next.recents;
     if (changed) await _secure(next.recents);
     try {
       await _storage.write(key: 'nchat.protection.$uid', value: next.encode());
@@ -162,17 +162,22 @@ class DeviceProtection extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _chatGeneration = 0;
+
   Future<bool> verify(
     String reason, {
     bool unlock = false,
     bool chat = false,
   }) async {
-    if (_prompting || _uid == null || !supported) return false;
+    if (_prompting || _uid == null || !ready || !supported) return false;
     final generation = _generation;
+    final chatGeneration = _chatGeneration;
     _prompting = true;
     notifyListeners();
     try {
-      if (!await _auth.isDeviceSupported()) return false;
+      if (!await _auth.isDeviceSupported() || generation != _generation) {
+        return false;
+      }
       final ok = await _auth.authenticate(
         localizedReason: reason,
         persistAcrossBackgrounding: false,
@@ -180,6 +185,7 @@ class DeviceProtection extends ChangeNotifier {
       if (generation != _generation || !ok) return false;
       if (unlock) {
         if (chat) {
+          if (chatGeneration != _chatGeneration) return false;
           _chatOpen = true;
         } else {
           _appOpen = true;
@@ -196,6 +202,7 @@ class DeviceProtection extends ChangeNotifier {
   }
 
   void closeChat() {
+    _chatGeneration++;
     if (!policy.chat || !_chatOpen) return;
     _chatOpen = false;
     Future.microtask(notifyListeners);

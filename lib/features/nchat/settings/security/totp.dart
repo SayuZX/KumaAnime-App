@@ -162,7 +162,9 @@ class _AuthenticatorPromptState<T extends Object>
         },
       );
     } on PlatformException {
-      if (mounted) setState(() => _error = loc.nsAuthenticatorUnavailable);
+      if (!mounted) return;
+      _code.clear();
+      setState(() => _error = loc.nsAuthenticatorUnavailable);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -193,12 +195,16 @@ class _AuthenticatorPromptState<T extends Object>
                               textDirection: TextDirection.ltr,
                               textAlign: TextAlign.center,
                             )
-                          : RepaintBoundary(
-                              child: QrImageView(
-                                data: uri,
-                                size: 186,
-                                backgroundColor: AppColors.light.background,
-                                semanticsLabel: loc.nsAuthenticator,
+                          : SizedBox.square(
+                              dimension: 186,
+                              child: RepaintBoundary(
+                                child: Center(
+                                  child: QrImageView(
+                                    data: uri,
+                                    backgroundColor: AppColors.light.background,
+                                    semanticsLabel: loc.nsAuthenticator,
+                                  ),
+                                ),
                               ),
                             ),
                     ),
