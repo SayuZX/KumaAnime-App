@@ -20,7 +20,6 @@ const rewards = db.collection('watch_rewards');
 const batchSize = 20;
 const xpAwarded = 5;
 const orbsAwarded = 5;
-const select = 'SELECT rowid AS rowid, doc_id AS id, uid, created_at AS createdAt FROM watch_rewards';
 
 // The exporter can atomically replace the file. Never pin an old inode or hold a
 // billing read transaction while committing a reward. The last processed row is
@@ -28,6 +27,8 @@ const select = 'SELECT rowid AS rowid, doc_id AS id, uid, created_at AS createdA
 function readPage(path, cursor) {
   const source = new DatabaseSync(path, {readOnly: true});
   try {
+    const evidence = source.prepare("SELECT 1 FROM pragma_table_info('watch_rewards') WHERE name='kind'").get();
+    const select = `SELECT rowid AS rowid, doc_id AS id, uid, created_at AS createdAt${evidence ? ', kind' : ''} FROM watch_rewards`;
     if (!cursor) return source.prepare(`${select} ORDER BY rowid DESC LIMIT 1`).all();
     const anchored = cursor.rowid > 0;
     const rows = source.prepare(`${select} WHERE rowid >= ? ORDER BY rowid LIMIT ?`)
@@ -42,7 +43,7 @@ function readPage(path, cursor) {
   }
 }
 
-async function project(tx, {rowid, id, uid, createdAt}) {
+async function project(tx, {rowid, id, uid, createdAt, kind}) {
   if (!/^[0-9a-f]{64}$/.test(id) || !Number.isSafeInteger(createdAt) || createdAt > Date.now()) {
     throw Error('invalid_watch_projection');
   }
@@ -70,8 +71,9 @@ async function project(tx, {rowid, id, uid, createdAt}) {
   const guild = await guildFor(tx, uid, asString(user.get('clanId')));
   const xp = asNonNegInt(user.get('xp')) + xpAwarded;
   const settledAt = Date.now();
-  recordProgress(tx, uid, 'watch', settledAt, {xp: xpAwarded});
-  tx.create(reward, {id, uid, xpAwarded, orbsAwarded, source: 'nova_billing',
+  const watchKind = kind === 'anime' || kind === 'movie' ? kind : null;
+  recordProgress(tx, uid, 'watch', settledAt, {xp: xpAwarded, watchKind});
+  tx.create(reward, {id, uid, xpAwarded, orbsAwarded, source: 'nova_billing', watchKind,
     completedAt: Timestamp.fromMillis(createdAt), awardedAt: FieldValue.serverTimestamp()});
   applyLedger(tx, wallet, {uid, entryId, kind: 'watch_reward', amount: orbsAwarded, lockedDelta: 0,
     eventId: null, refType: 'watch_reward', refId: id, actorUid: uid});
