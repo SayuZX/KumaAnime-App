@@ -65,7 +65,8 @@ extension BillingWords on AppLocalizations {
         'Unable to save the invoice securely. Check device storage before retrying.'),
       'unauthenticated' || 'account_required' || 'sign_in_required' => monErrAccountRequired,
       'permission-denied' || 'feature_disabled' => monErrNotAvailable,
-      'resource-exhausted' || 'too_many_attempts' || 'checkout_rate_limited' || 'billing_rate_limited' => monErrTooManyAttempts,
+      'resource-exhausted' || 'too_many_attempts' || 'checkout_rate_limited' || 'billing_rate_limited' ||
+      'rate_limited' => grThrottled,
       'method_unavailable' || 'payment_method_unavailable' || 'distribution_not_allowed' ||
       'gateway_unavailable' => subGatewayMissing,
       'unknown_tier' => subUnavailable,
@@ -81,12 +82,19 @@ extension BillingWords on AppLocalizations {
   }
 }
 
-String billingReason(Object error) => error is MonetizationException
-    ? (error.code == 'unauthenticated' || error.reason.isEmpty ? error.code : error.reason)
-    : '';
+String billingReason(Object error) {
+  if (error is! MonetizationException) return '';
+  if (error.code == 'permission-denied' && error.reason == 'distribution_not_allowed') {
+    return error.reason;
+  }
+  return switch (error.code) {
+    'unauthenticated' || 'permission-denied' || 'resource-exhausted' || 'not-found' => error.code,
+    _ => error.reason.isEmpty ? error.code : error.reason,
+  };
+}
 
 bool accountUnavailable(Object error) => const {
-  'unauthenticated', 'account_required', 'sign_in_required', 'permission-denied',
+  'unauthenticated', 'account_required', 'sign_in_required', 'permission-denied', 'feature_disabled',
 }.contains(billingReason(error));
 
 bool canCheckout(SubscriptionCatalog catalog) =>

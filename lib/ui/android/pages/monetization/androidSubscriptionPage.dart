@@ -54,18 +54,21 @@ class _AndroidSubscriptionPageState extends State<AndroidSubscriptionPage>
 
   void _watch() {
     _subscription?.cancel();
-    _subscription = _service.watchState().listen(_accept, onError: (Object error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error;
-        if (accountUnavailable(error)) {
-          _generation++;
-          _state = null;
-          _expanded.value = false;
-          _selected = null;
-          _working = false;
-        }
-      });
+    _subscription = _service.watchState().listen(_accept, onError: _failed);
+  }
+
+  void _failed(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _error = error;
+      if (accountUnavailable(error)) {
+        _subscription?.cancel();
+        _generation++;
+        _state = null;
+        _expanded.value = false;
+        _selected = null;
+        _working = false;
+      }
     });
   }
 
@@ -94,9 +97,7 @@ class _AndroidSubscriptionPageState extends State<AndroidSubscriptionPage>
         ));
       }
     } on Exception catch (error) {
-      if (mounted && generation == _generation) {
-        AppNotification.error(loc.paymentError(error));
-      }
+      if (generation == _generation) _failed(error);
     } finally {
       if (mounted && generation == _generation) setState(() => _working = false);
     }

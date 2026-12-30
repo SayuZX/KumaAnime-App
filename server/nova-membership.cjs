@@ -33,6 +33,7 @@ async function applyGrant(uid, grant) {
     if (old.get('avatarDecorationGrants')) next.avatarDecorationGrants = old.get('avatarDecorationGrants');
     if (!isDeepStrictEqual(old.data(), next)) tx.set(entitlement, next);
     if (account.exists && (account.get('subscriberRole') !== (active?.subscriberRole ?? null) ||
+        account.get('supporterTier') !== (active?.entitlement ?? null) ||
         !isDeepStrictEqual(account.get('subscriptionBadgeIds'), active?.badgeIds ?? []) ||
         !isDeepStrictEqual(account.get('subscriptionFeatureIds'), active?.featureIds ?? []) ||
         account.get('subscriptionActiveUntil')?.toMillis?.() !== (active?.activeUntil ?? undefined) ||

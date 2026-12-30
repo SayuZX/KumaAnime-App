@@ -51,6 +51,9 @@ test('only committed reward receipts leave WAL; gaps and old readers survive ref
   billing.exec(`UPDATE entitlements SET data_json='{"tierId":"gold"}',updated_at=2`);
   projection.update();
   assert.deepEqual(grants(open()), {tierId:'gold', next:null});
+  billing.exec(`UPDATE entitlements SET data_json='{"tierId":null}', updated_at=2`);
+  projection.update();
+  assert.deepEqual(grants(open()), {tierId:null, next:null});
   assert.deepEqual(grants(first), {tierId:'silver', next:{tierId:'gold'}});
   assert.equal(first.prepare(query).all().length, 1);
 });

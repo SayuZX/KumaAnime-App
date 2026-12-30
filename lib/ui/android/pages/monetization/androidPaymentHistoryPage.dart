@@ -40,9 +40,10 @@ class _AndroidPaymentHistoryPageState extends State<AndroidPaymentHistoryPage> {
     _load();
   }
 
-  void _clear() {
+  void _clear([Object? error]) {
     setState(() {
       _signedOut = true;
+      _error = error;
       _rows.clear();
     });
   }
@@ -68,7 +69,7 @@ class _AndroidPaymentHistoryPageState extends State<AndroidPaymentHistoryPage> {
     } on Exception catch (error) {
       if (!mounted) return;
       if (accountUnavailable(error)) {
-        _clear();
+        _clear(error);
       } else {
         _error = error;
         _refreshFailed = !more;
@@ -90,7 +91,7 @@ class _AndroidPaymentHistoryPageState extends State<AndroidPaymentHistoryPage> {
         if (!mounted || _signedOut) return;
         _opening = false;
         if (accountUnavailable(error)) {
-          _clear();
+          _clear(error);
         } else {
           AppNotification.error(AppLocalizations.of(context).paymentError(error));
         }
@@ -128,7 +129,8 @@ class _AndroidPaymentHistoryPageState extends State<AndroidPaymentHistoryPage> {
         padding: const EdgeInsets.only(top: 8, bottom: 32),
         itemCount: _rows.length + 1,
         itemBuilder: (context, index) {
-          if (_signedOut) return BillingNotice(loc.monErrAccountRequired, error: true);
+          if (_signedOut) return BillingNotice(
+              _error == null ? loc.monErrAccountRequired : loc.paymentError(_error!), error: true);
           if (index < _rows.length) {
             final tx = _rows[index];
             final row = _HistoryRow(key: ValueKey(tx.id), tx: tx, open: () => _open(tx));

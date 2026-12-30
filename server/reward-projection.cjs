@@ -1,6 +1,7 @@
 'use strict';
 
 const {DatabaseSync} = require('node:sqlite');
+const {createHash} = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {renameSync, rmSync, chmodSync} = require('node:fs');
 const {join} = require('node:path');
@@ -16,14 +17,27 @@ function projectRewards(source, directory) {
   const lastReward = db.prepare('SELECT max(rowid) AS last FROM watch_rewards');
   const rows = db.prepare('SELECT rowid, doc_id, uid, created_at FROM watch_rewards ORDER BY rowid');
   const members = db.prepare('SELECT uid, data_json, updated_at FROM entitlements ORDER BY uid');
-  const revisionOfGrants = db.prepare('SELECT max(updated_at) AS latest, count(*) AS total FROM entitlements');
-  let lastVersion, lastRow, lastGrant, lastCount;
+  // Two commits can share a millisecond; max(updated_at) also misses rollbacks.
+  function grantRevision() {
+    const digest = createHash('sha256');
+    for (const row of members.iterate()) {
+      digest.update(row.uid).update('\0').update(row.data_json).update('\0');
+    }
+    return digest.digest('hex');
+  }
+  let lastVersion, lastRow, lastGrant;
   function update() {
     const version = revision.get().data_version;
     if (lastVersion === version) return;
+    db.exec('BEGIN');
+    try {
+      refresh(version);
+    } finally { db.exec('ROLLBACK'); }
+  }
+  function refresh(version) {
     const high = lastReward.get().last;
-    const {latest, total} = revisionOfGrants.get();
-    if (high === lastRow && latest === lastGrant && total === lastCount) {
+    const grants = grantRevision();
+    if (high === lastRow && grants === lastGrant) {
       lastVersion = version;
       return;
     }
@@ -50,8 +64,7 @@ function projectRewards(source, directory) {
     chmodSync(tmp, 0o640);
     renameSync(tmp, final);
     lastRow = high;
-    lastGrant = latest;
-    lastCount = total;
+    lastGrant = grants;
     lastVersion = version;
   }
   return {update, close: () => db.close()};

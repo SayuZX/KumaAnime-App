@@ -31,7 +31,10 @@ class _SubscriptionCheckoutPageState extends State<SubscriptionCheckoutPage> {
   @override
   void initState() {
     super.initState();
-    _account = widget.service.accountChanges.listen((_) => setState(() => _signedOut = true));
+    _account = widget.service.accountChanges.listen((_) => setState(() {
+      _signedOut = true;
+      _message = null;
+    }));
   }
 
   @override
@@ -68,13 +71,15 @@ class _SubscriptionCheckoutPageState extends State<SubscriptionCheckoutPage> {
     } on Exception catch (error) {
       if (!mounted || _signedOut) return;
       if (accountUnavailable(error)) {
-        setState(() => _signedOut = true);
+        setState(() {
+          _signedOut = true;
+          _message = loc.paymentError(error);
+        });
         return;
       }
       _stale = const {'price_changed', 'gateway_changed', 'payment_in_progress',
         'method_unavailable', 'payment_method_unavailable', 'distribution_not_allowed',
-        'unknown_tier', 'plan_change_unavailable', 'gateway_unavailable',
-        'feature_disabled'}.contains(billingReason(error));
+        'unknown_tier', 'plan_change_unavailable', 'gateway_unavailable'}.contains(billingReason(error));
       _showNotice(_stale ? loc.paymentError(error)
           : '${loc.paymentError(error)} ${loc.billing('Coba lagi dengan metode yang sama agar tidak membuat tagihan ganda.', 'Retry with the same method to avoid a duplicate invoice.')}');
     } finally {
@@ -87,7 +92,7 @@ class _SubscriptionCheckoutPageState extends State<SubscriptionCheckoutPage> {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     if (_signedOut) return BillingFrame(title: loc.subCheckoutTitle,
-        child: BillingNotice(loc.monErrAccountRequired, error: true));
+        child: BillingNotice(_message ?? loc.monErrAccountRequired, error: true));
     final tier = widget.tier;
     final member = widget.entitlement;
     final available = canCheckout(widget.catalog);

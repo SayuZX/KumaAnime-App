@@ -37,10 +37,11 @@ class _PaymentInvoicePageState extends State<PaymentInvoicePage> with WidgetsBin
     _listen();
   }
 
-  void _clear() {
+  void _clear([Object? error]) {
     _watch?.cancel();
     setState(() {
       _signedOut = true;
+      _error = error;
       _invoice = null;
     });
   }
@@ -60,10 +61,11 @@ class _PaymentInvoicePageState extends State<PaymentInvoicePage> with WidgetsBin
     }, onError: (Object error) {
       if (!mounted) return;
       if (accountUnavailable(error)) {
-        _clear();
+        _clear(error);
         return;
       }
       setState(() {
+        if (billingReason(error) == 'not-found') _invoice = null;
         _error = error;
         _checking = false;
       });
@@ -102,7 +104,8 @@ class _PaymentInvoicePageState extends State<PaymentInvoicePage> with WidgetsBin
     final refresh = _cooldown == null && !_checking ? _refresh : null;
     if (snapshot == null) {
       return BillingFrame(title: loc.subInvoice,
-        child: _signedOut ? BillingNotice(loc.monErrAccountRequired, error: true)
+        child: _signedOut ? BillingNotice(
+            _error == null ? loc.monErrAccountRequired : loc.paymentError(_error!), error: true)
           : _error == null || _checking ? const MonoLoading(rows: 3, rowHeight: 120)
           : BillingNotice(loc.paymentError(_error!), error: true, retry: refresh));
     }
@@ -168,7 +171,7 @@ class _PaymentInvoicePageState extends State<PaymentInvoicePage> with WidgetsBin
           ),
         )),
         if (_error != null) BillingNotice(loc.paymentError(_error!), error: true),
-        if (actionable && status == PaymentStatus.pending) ...[
+        if (actionable && status == PaymentStatus.pending && _error == null) ...[
           const SizedBox(height: AppSpacing.md),
           PaymentInstructions(snapshot: snapshot, onElapsed: _refresh),
         ],

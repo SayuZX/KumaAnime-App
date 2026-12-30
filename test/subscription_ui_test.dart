@@ -66,6 +66,7 @@ class _Service implements SubscriptionService {
   final ledger = <String?, PaymentPage>{};
   Exception? checkoutError;
   Exception? stateError;
+  Exception? historyError;
   Completer<void>? checkoutPending;
   Completer<void>? statePending;
   PaymentTransaction transaction = _transaction();
@@ -105,6 +106,7 @@ class _Service implements SubscriptionService {
   @override
   Future<PaymentPage> history({String? after}) async {
     pages.add(after);
+    if (historyError != null) throw historyError!;
     return ledger[after] ?? const PaymentPage(transactions: [], hasMore: false);
   }
 
@@ -364,6 +366,21 @@ void main() {
     expect(find.text('Waiting for payment'), findsOneWidget);
   });
 
+  testWidgets('history keeps receipts offline but erases them when access is revoked', (tester) async {
+    final service = _Service();
+    service.ledger[null] = PaymentPage(transactions: [_transaction()], hasMore: false);
+    await _show(tester, service, home: AndroidPaymentHistoryPage(service: service));
+    service.historyError = const MonetizationException('unavailable', 'network_unavailable');
+    await _tap(tester, find.byTooltip('Refresh'));
+    expect(find.text('Waiting for payment'), findsOneWidget);
+    service.historyError = const MonetizationException('permission-denied', 'not_allowed');
+    await _tap(tester, find.text('Retry'));
+    expect(find.text('Waiting for payment'), findsNothing);
+    expect(find.text('Nova Plus'), findsNothing);
+    expect(find.byTooltip('Refresh'), findsNothing);
+    expect(find.text("This isn't available for your account yet."), findsOneWidget);
+  });
+
   testWidgets('loading, safe failure, unavailable methods and account restore', (tester) async {
     final service = _Service()
       ..statePending = Completer<void>()
@@ -382,6 +399,98 @@ void main() {
     expect(service.restores, 1);
     expect(find.textContaining('Active until'), findsOneWidget);
     expect(service.orders, isEmpty);
+  });
+
+  testWidgets('leaving checkout before confirmation does not create an invoice', (tester) async {
+    final service = _Service();
+    await _show(tester, service);
+    await _tap(tester, find.text('Continue'));
+    expect(find.text('One payment. No automatic renewal.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Choose plan'), findsOneWidget);
+    expect(service.orders, isEmpty);
+    expect(find.text('Open invoice'), findsNothing);
+    await _shot(tester, 'checkout-abandoned');
+  });
+
+  testWidgets('a denied restore clears the old plan and history until fresh access', (tester) async {
+    final service = _Service()..member = _member(scheduled: true);
+    await _show(tester, service);
+    await _tap(tester, find.text('Plan details'));
+    expect(find.text('No daily episode limit'), findsOneWidget);
+    service.stateError = const MonetizationException('permission-denied', 'account_blocked');
+    await _tap(tester, find.text('Restore membership'));
+    expect(find.text("This isn't available for your account yet."), findsOneWidget);
+    expect(find.textContaining('Active until'), findsNothing);
+    expect(find.textContaining('Nova Max starts'), findsNothing);
+    expect(find.text('No daily episode limit'), findsNothing);
+    expect(find.byTooltip('Transaction history'), findsNothing);
+    await _shot(tester, 'restore-denied');
+    service.stateError = null;
+    service.member = Entitlement.none;
+    await _tap(tester, find.text('Retry'));
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Extend plan'), findsNothing);
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('a stale payment code disappears on throttle and cancellation', (tester) async {
+    final service = _Service();
+    await _show(tester, service, home: PaymentInvoicePage(
+        service: service, transactionId: 'inv-1', allowPayment: true));
+    expect(find.byType(QrImageView), findsOneWidget);
+    service._invoices.addError(const MonetizationException('resource-exhausted', 'rate_limited'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('Too many requests. Wait a moment and try again.'), findsOneWidget);
+    service.emit(_transaction());
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsOneWidget);
+    service.emit(_transaction(status: PaymentStatus.cancelled));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelled'), findsOneWidget);
+    expect(find.text('Choose another plan'), findsOneWidget);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('refunded receipts never offer a second payment', (tester) async {
+    final service = _Service()..transaction = _transaction(status: PaymentStatus.refunded);
+    await _show(tester, service, home: PaymentInvoicePage(
+        service: service, transactionId: 'inv-1', allowPayment: true));
+    expect(find.text('This payment was refunded.'), findsOneWidget);
+    expect(find.text('Choose another plan'), findsNothing);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('loss of invoice access removes the code, reference and payment action', (tester) async {
+    final service = _Service();
+    await _show(tester, service, home: PaymentInvoicePage(
+        service: service, transactionId: 'inv-1', allowPayment: true));
+    expect(find.byType(QrImageView), findsOneWidget);
+    service._invoices.addError(const MonetizationException('permission-denied', 'not_allowed'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('inv-1'), findsNothing);
+    expect(find.text('Check status'), findsNothing);
+    expect(find.text("This isn't available for your account yet."), findsOneWidget);
+  });
+
+  testWidgets('checkout distinguishes disabled billing from a signed-out account', (tester) async {
+    final service = _Service()
+      ..checkoutError = const MonetizationException('permission-denied', 'feature_disabled');
+    await _show(tester, service);
+    await _tap(tester, find.text('Continue'));
+    await _tap(tester, find.text('Create invoice'));
+    expect(find.text("This isn't available for your account yet."), findsOneWidget);
+    expect(find.text('Create invoice'), findsNothing);
+    expect(find.text('Sign in with an account first.'), findsNothing);
+    service._account.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in with an account first.'), findsOneWidget);
+    expect(find.text("This isn't available for your account yet."), findsNothing);
   });
 
   testWidgets('legacy receipts and donations never expose QR or payment actions', (tester) async {
