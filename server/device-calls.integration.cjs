@@ -79,7 +79,7 @@ async function attach(serial, index) {
     post: await login(index),
     async next() {
       // An idle peer is not late while the other device is being tested.
-      const timer = setTimeout(() => socket.destroy(), 45000);
+      const timer = setTimeout(() => socket.destroy(), 88000);
       const line = await lines.next().finally(() => clearTimeout(timer));
       assert.ok(!line.done, `${serial} disconnected while awaiting response`);
       const data = JSON.parse(line.value);
@@ -165,7 +165,7 @@ async function call(video) {
   const details = await Promise.race([
     Promise.all([link(0), link(1)]),
     new Promise((_, reject) => {
-      limit = setTimeout(() => reject(new Error('RTC handshake timed out; local candidate counts: ' + candidates.join('/'))), 35000);
+      limit = setTimeout(() => reject(new Error('RTC media and camera cycle timed out; local candidate counts: ' + candidates.join('/'))), 86000);
     }),
   ]).finally(() => clearTimeout(limit));
   for (const peer of details) {
@@ -175,11 +175,16 @@ async function call(video) {
   }
   const first = peers[0];
   adb(first.serial, 'shell', 'input', 'keyevent', 'KEYCODE_HOME');
-  first.send({action: 'background'});
+  first.send({action: 'background', video: video && details[0].pip});
   const background = await read(0, 'background');
   assert.equal(background.connected, true);
   assert.equal(background.visible, true);
+  if (video && details[0].pip) assert.equal(background.pip, true);
   adb(first.serial, 'shell', 'am', 'start', '--user', first.owner, '-W', '-n', 'app.kumaanime/.MainActivity');
+  if (video && details[0].pip) {
+    first.send({action: 'restored'});
+    assert.equal((await read(0, 'fullscreen')).connected, true);
+  }
   await write(0, {status: 'ended', endedAt: now, endedBy: a});
   assert.equal((await get(1)).status, 'ended');
   await Promise.all(

@@ -27,11 +27,33 @@ Future<bool> _waitForNotification(int id, bool visible) async {
   return false;
 }
 
+Future<void> _waitForPip(bool expected) async {
+  final transitioned = Completer<void>();
+  void changed() {
+    if (CallNative.inPip.value == expected && !transitioned.isCompleted) {
+      transitioned.complete();
+    }
+  }
+
+  CallNative.inPip.addListener(changed);
+  try {
+    changed();
+    await transitioned.future.timeout(const Duration(seconds: 30));
+    await WidgetsBinding.instance.endOfFrame.timeout(
+      const Duration(seconds: 10),
+    );
+  } finally {
+    CallNative.inPip.removeListener(changed);
+  }
+}
+
 /// Run through server/device-calls.integration.cjs with two QA profiles.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final videoView = ValueNotifier<RTCVideoRenderer?>(null);
   runApp(
     MaterialApp(
+      debugShowCheckedModeBanner: false,
       theme: AppTheme.build(AppColors.dark),
       locale: const Locale('id'),
       supportedLocales: AppLocalizations.supportedLocales,
@@ -39,7 +61,15 @@ Future<void> main() async {
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
-      home: const NChatVoiceVideoPage(),
+      home: ValueListenableBuilder(
+        valueListenable: videoView,
+        builder: (_, renderer, _) => renderer == null
+            ? const NChatVoiceVideoPage()
+            : RTCVideoView(
+                renderer,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              ),
+      ),
     ),
   );
   await WidgetsBinding.instance.endOfFrame;
@@ -58,6 +88,10 @@ Future<void> main() async {
   RemoteIceQueue? ice;
   Future<void> release() async {
     ice?.close();
+    if (videoView.value != null) {
+      await CallNative.autoPip(false);
+      videoView.value = null;
+    }
     await engine?.dispose();
     engine = null;
     await nativeCall?.stop();
@@ -122,6 +156,7 @@ Future<void> main() async {
           };
           // A shared emulator LAN must not request Remote Config or external STUN.
           await call.init(video: video, iceServers: const []);
+          if (video) videoView.value = call.remoteRenderer;
           call.monitor(data['id'] as String);
           if (data['caller']) {
             final offer = await call.createOffer();
@@ -151,13 +186,17 @@ Future<void> main() async {
           final call = engine!;
           if (!call.connected) throw StateError('not_connected');
           final deadline = DateTime.now().add(const Duration(seconds: 18));
-          while (call.stats.up == 0 || call.stats.down == 0 ||
+          while (call.stats.up == 0 ||
+              call.stats.down == 0 ||
               data['video'] == true && call.remoteRenderer.videoWidth == 0) {
-            if (DateTime.now().isAfter(deadline)) throw StateError('no_remote_media');
+            if (DateTime.now().isAfter(deadline))
+              throw StateError('no_remote_media');
             await Future<void>.delayed(const Duration(milliseconds: 150));
           }
           final upload = call.stats.up, download = call.stats.down;
-          final width = data['video'] == true ? call.remoteRenderer.videoWidth : 0;
+          final width = data['video'] == true
+              ? call.remoteRenderer.videoWidth
+              : 0;
           engine!.setMicMuted(true);
           engine!.setMicMuted(false);
           await engine!.selectOutput('speaker');
@@ -169,6 +208,7 @@ Future<void> main() async {
             if (!engine!.cameraOff) throw StateError('camera_not_released');
             await engine!.setCameraOff(false);
             if (engine!.cameraOff) throw StateError('camera_not_restored');
+            await CallNative.autoPip(true);
           }
           send({
             'event': 'checked',
@@ -179,20 +219,31 @@ Future<void> main() async {
             'pip': await CallNative.supportsPip,
           });
         case 'background':
+          if (data['video'] == true) await _waitForPip(true);
           final before = engine!.stats.sampleCount;
           final deadline = DateTime.now().add(const Duration(seconds: 10));
-          while (engine!.stats.sampleCount < before + 2 || engine!.stats.down == 0 || engine!.stats.up == 0) {
-            if (DateTime.now().isAfter(deadline)) throw StateError('no_background_media');
+          while (engine!.stats.sampleCount < before + 2 ||
+              engine!.stats.down == 0 ||
+              engine!.stats.up == 0) {
+            if (DateTime.now().isAfter(deadline))
+              throw StateError('no_background_media');
             await Future<void>.delayed(const Duration(milliseconds: 150));
           }
           send({
             'event': 'background',
+            'pip': CallNative.inPip.value,
             'connected': engine!.connected,
             'visible': await _waitForNotification(9314, true),
           });
+        case 'restored':
+          await _waitForPip(false);
+          send({'event': 'fullscreen', 'connected': engine!.connected});
         case 'end':
           await release();
-          send({'event': 'ended', 'cleared': await _waitForNotification(9314, false)});
+          send({
+            'event': 'ended',
+            'cleared': await _waitForNotification(9314, false),
+          });
         case 'notify':
           final id = data['id'] as String;
           await native.pushMessageNotification(
