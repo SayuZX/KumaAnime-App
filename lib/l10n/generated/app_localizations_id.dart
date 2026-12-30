@@ -10,6 +10,457 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
+  String get ntNativeCaptureBlocked =>
+      'Hentikan berbagi atau perekaman layar untuk melihat halaman ini.';
+
+  @override
+  String get ntRoomAudioWarning =>
+      'Audio aplikasi lain juga bisa ikut dibagikan. Membisukan mikrofon atau audio masuk juga membisukan audio yang dibagikan.';
+
+  @override
+  String get ntRoomAppleCapture =>
+      'Hanya aplikasi Nova yang dibagikan. Video yang dilindungi tetap tersembunyi.';
+
+  @override
+  String get ntRoomAndroidCapture =>
+      'Pilih seluruh layar atau satu aplikasi di dialog sistem, jika didukung.';
+
+  @override
+  String get ntRoomFullHd => 'Full HD';
+
+  @override
+  String get ntRoomUltra => 'Ultra';
+
+  @override
+  String get ntRoomEffects =>
+      'Gunakan efek video dan mikrofon perangkat untuk mengubah pengaturan ini.';
+
+  @override
+  String get ntEntryTitle => 'Nova Together';
+
+  @override
+  String get ntEntryWatch => 'Watch Together';
+
+  @override
+  String get ntEntryParty => 'Jadwalkan nonton bareng';
+
+  @override
+  String get ntEntryMovie => 'Pilih tontonan';
+
+  @override
+  String get ntEntryPicked => 'Tontonan dipilih · ketuk untuk mengganti';
+
+  @override
+  String get ntEntryLock => 'Perlu Nova Premium';
+
+  @override
+  String get ntEntryPolicy =>
+      'Pembuat dan peserta ruang harus punya Nova Premium aktif. Panggilan suara dan video pribadi tetap gratis.';
+
+  @override
+  String get ntEntryManage => 'Lihat paket dan kelola Premium';
+
+  @override
+  String get ntEntryRefresh => 'Periksa akses lagi';
+
+  @override
+  String get ntEntryBenefit =>
+      'Ruang suara, video grup, berbagi layar, dan Watch Together';
+
+  @override
+  String get ntEntryWatchPreview =>
+      'Pilih episode dan tonton bersama secara sinkron. Ikuti voting untuk tontonan berikutnya.';
+
+  @override
+  String get ntEntryCallsPreview =>
+      'Ngobrol di kanal klan atau nyalakan video di ruang privat.';
+
+  @override
+  String get ntEntrySharePreview =>
+      'Bagikan layar dan pilih kualitas yang sesuai dengan koneksimu.';
+
+  @override
+  String get ntEntryRoom => 'Buat ruang';
+
+  @override
+  String get ntEntryPrivate => 'Ruang privat';
+
+  @override
+  String get ntEntryPrivateHint =>
+      'Hanya anggota chat yang diundang yang bisa bergabung, meski punya tautannya.';
+
+  @override
+  String get ntEntryMembers =>
+      'Semua anggota Premium di chat ini bisa bergabung.';
+
+  @override
+  String get ntEntryLimit => 'Batas peserta, termasuk kamu';
+
+  @override
+  String get ntEntryOver => 'Kurangi undangan atau naikkan batas peserta.';
+
+  @override
+  String get ntEntryAdded =>
+      'Akses diberikan. Bagikan tautan ruang kepada anggota yang diundang.';
+
+  @override
+  String get ntEntryFull => 'Kuota undangan sudah penuh.';
+
+  @override
+  String get ntEntryWallpaper => 'Latar ruang';
+
+  @override
+  String get ntEntryDefault => 'Bawaan';
+
+  @override
+  String get ntEntryAurora => 'Aurora';
+
+  @override
+  String get ntEntrySunset => 'Senja';
+
+  @override
+  String get ntEntryOcean => 'Samudra';
+
+  @override
+  String get ntEntryLive => 'Berlangsung';
+
+  @override
+  String get ntEntryOpen => 'Terbuka';
+
+  @override
+  String get ntEntryReturn => 'Kembali ke ruang';
+
+  @override
+  String get ntEntryFailed => 'Tautan ruang gagal dikirim. Coba lagi.';
+
+  @override
+  String get ntEntryPartyHint =>
+      'Pilih tontonan sekarang atau mulai Watch Together setelah bergabung.';
+
+  @override
+  String get ntEntryAccess => 'Anggota yang diundang';
+
+  @override
+  String get ntNativeRoom => 'Panggilan ruang';
+
+  @override
+  String get ntNativeMicOn => 'Mikrofon aktif';
+
+  @override
+  String get ntRtcSharePremium => 'Berbagi layar memerlukan Nova Premium.';
+
+  @override
+  String get ntRoomGrid => 'Tampilan kisi';
+
+  @override
+  String get ntRoomSpeaker => 'Pembicara aktif';
+
+  @override
+  String get ntRoomFullscreen => 'Layar penuh';
+
+  @override
+  String get ntRoomExitFullscreen => 'Keluar dari layar penuh';
+
+  @override
+  String get ntRoomPin => 'Sematkan untuk saya';
+
+  @override
+  String get ntRoomUnpin => 'Lepas sematan';
+
+  @override
+  String get ntRoomNext => 'Peserta berikutnya';
+
+  @override
+  String get ntRoomPrevious => 'Peserta sebelumnya';
+
+  @override
+  String get ntRoomDeafen => 'Bisukan audio masuk';
+
+  @override
+  String get ntRoomListen => 'Aktifkan audio masuk';
+
+  @override
+  String get ntRoomDeafened => 'Audio masuk dibisukan';
+
+  @override
+  String get ntRoomSensitivity => 'Sensitivitas mikrofon';
+
+  @override
+  String get ntRoomIsolation => 'Isolasi suara';
+
+  @override
+  String get ntRoomVolume => 'Volume peserta';
+
+  @override
+  String get ntRoomSettings => 'Kontrol ruang';
+
+  @override
+  String get ntRoomBlur => 'Buramkan latar belakang';
+
+  @override
+  String get ntRoomTransfer => 'Jadikan host';
+
+  @override
+  String get ntRoomTransferConfirm =>
+      'Serahkan kendali host ke peserta ini? Kamu tidak akan menjadi host lagi.';
+
+  @override
+  String get ntRoomKick => 'Keluarkan dari ruang';
+
+  @override
+  String get ntRoomKickConfirm =>
+      'Keluarkan peserta ini dari ruang yang sedang aktif?';
+
+  @override
+  String get ntRoomQuality => 'Kualitas berbagi layar';
+
+  @override
+  String get ntRoomAudio => 'Sertakan audio perangkat';
+
+  @override
+  String get ntRoomAudioHint =>
+      'Hanya audio dari aplikasi yang mengizinkan perekaman yang akan terdengar.';
+
+  @override
+  String get ntRoomPrivacy =>
+      'Peserta ruang bisa melihat apa yang kamu bagikan, termasuk notifikasi. Sembunyikan konten pribadi terlebih dahulu.';
+
+  @override
+  String get ntRoomPause => 'Jeda berbagi layar';
+
+  @override
+  String get ntRoomResume => 'Lanjutkan berbagi layar';
+
+  @override
+  String get ntRoomPaused => 'Berbagi layar dijeda';
+
+  @override
+  String get ntRoomUnavailable =>
+      'Berbagi layar tidak tersedia di perangkat ini atau saat perlindungan privasi aktif.';
+
+  @override
+  String get ntRoomWatch => 'Nonton Bareng';
+
+  @override
+  String get ntRoomWatchLive => 'Gabung Nonton Bareng';
+
+  @override
+  String get ntRoomWallpaper => 'Latar saya';
+
+  @override
+  String get ntRoomDefault => 'Bawaan ruang';
+
+  @override
+  String get ntRoomSunset => 'Senja';
+
+  @override
+  String get ntRoomAurora => 'Aurora';
+
+  @override
+  String get ntRoomOcean => 'Samudra';
+
+  @override
+  String get ntRoomPrivate => 'Ruang privat';
+
+  @override
+  String get ntRoomShareFailed =>
+      'Berbagi layar belum dimulai. Izinkan perekaman layar dan coba lagi.';
+
+  @override
+  String get ntRoomPreview => 'Pratinjau mengambang';
+
+  @override
+  String get ntRoomHold => 'Tahan untuk bicara';
+
+  @override
+  String get ntRoomTalking => 'Lepas untuk membisukan';
+
+  @override
+  String get ntRoomHint =>
+      'Ketuk untuk menyematkan. Ketuk dua kali untuk layar penuh.';
+
+  @override
+  String get ntRoomChat => 'Obrolan ruang';
+
+  @override
+  String get ntRoomHidePreview => 'Sembunyikan pratinjau';
+
+  @override
+  String get ntRoomShowPreview => 'Tampilkan pratinjau';
+
+  @override
+  String get ntWatchTitle => 'Watch Together';
+
+  @override
+  String get ntWatchCatalog => 'Katalog';
+
+  @override
+  String get ntWatchQueue => 'Antrean';
+
+  @override
+  String get ntWatchHistory => 'Riwayat';
+
+  @override
+  String get ntWatchRoom => 'Sedang ditonton';
+
+  @override
+  String get ntWatchStart => 'Tonton sekarang';
+
+  @override
+  String get ntWatchJoin => 'Ikut menonton';
+
+  @override
+  String get ntWatchReturn => 'Kembali ke panggilan';
+
+  @override
+  String get ntWatchReady => 'Siap';
+
+  @override
+  String get ntWatchWaiting => 'Menunggu host';
+
+  @override
+  String get ntWatchWaitingMember => 'Belum siap';
+
+  @override
+  String get ntWatchBuffering => 'Memuat video';
+
+  @override
+  String get ntWatchCountdown => 'Mulai dalam 3 detik';
+
+  @override
+  String get ntWatchEnqueue => 'Tambahkan ke antrean';
+
+  @override
+  String get ntWatchVote => 'Pilih';
+
+  @override
+  String get ntWatchUnvote => 'Batalkan pilihan';
+
+  @override
+  String get ntWatchEmptyQueue =>
+      'Tambahkan judul dari katalog. Pilihan terbanyak diputar lebih dulu.';
+
+  @override
+  String get ntWatchEmptyHistory =>
+      'Judul yang ditonton di ruang ini akan muncul di sini.';
+
+  @override
+  String get ntWatchNoSelection =>
+      'Pilih judul untuk ditonton bersama di ruang ini.';
+
+  @override
+  String get ntWatchNoHostChoice =>
+      'Usulkan judul dari katalog atau pilih dari antrean.';
+
+  @override
+  String get ntWatchError =>
+      'Pemutaran gagal diperbarui. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get ntWatchChanged =>
+      'Pemutaran sudah berubah. Coba lagi dari posisi terbaru.';
+
+  @override
+  String get ntWatchNoUnits =>
+      'Belum ada episode yang dapat diputar untuk judul ini.';
+
+  @override
+  String get ntWatchEnd => 'Akhiri untuk semua';
+
+  @override
+  String get ntWatchAdvance => 'Putar antrean berikutnya';
+
+  @override
+  String get ntWatchSearch => 'Cari film, drama, dan anime';
+
+  @override
+  String get ntWatchDrama => 'Drama';
+
+  @override
+  String get ntWatchDucking => 'Kecilkan volume media saat ada yang bicara';
+
+  @override
+  String get ntWatchVolume => 'Volume media';
+
+  @override
+  String get ntWatchCinema => 'Mode bioskop';
+
+  @override
+  String get ntWatchExitCinema => 'Tampilkan kontrol ruang';
+
+  @override
+  String get ntWatchBubbles => 'Tampilkan peserta';
+
+  @override
+  String get ntWatchEnlarge => 'Perbesar tampilan peserta';
+
+  @override
+  String get ntWatchShrink => 'Perkecil tampilan peserta';
+
+  @override
+  String get ntWatchHide => 'Sembunyikan peserta';
+
+  @override
+  String get ntWatchSync => 'Sinkronkan dengan ruang';
+
+  @override
+  String get ntWatchAuto => 'Putar berikutnya secara otomatis';
+
+  @override
+  String get ntWatchOptions => 'Pengaturan pemutaran';
+
+  @override
+  String get ntWatchRewind => 'Mundur 10 detik';
+
+  @override
+  String get ntWatchForward => 'Maju 10 detik';
+
+  @override
+  String get ntWatchRestricted => 'Host dan co-host mengendalikan pemutaran.';
+
+  @override
+  String get ntWatchSelections => 'Judul pilihan';
+
+  @override
+  String get ntWatchLocal => 'Hanya di perangkatmu';
+
+  @override
+  String get ntWatchChat => 'Obrolan ruang';
+
+  @override
+  String get ntWatchOpenChat => 'Buka percakapan';
+
+  @override
+  String get ntWatchLoading => 'Menyinkronkan pemutaran…';
+
+  @override
+  String get ntWatchPlay => 'Putar';
+
+  @override
+  String get ntWatchPause => 'Jeda';
+
+  @override
+  String get ntWatchPrevious => 'Episode sebelumnya';
+
+  @override
+  String get ntWatchNext => 'Episode berikutnya';
+
+  @override
+  String get ntWatchFullscreen => 'Layar penuh';
+
+  @override
+  String get ntWatchExitFullscreen => 'Keluar dari layar penuh';
+
+  @override
+  String get ntWatchMore => 'Muat lagi';
+
+  @override
+  String get ntWatchClose => 'Tutup';
+
+  @override
+  String get ntWatchControls => 'Kontrol pemutaran';
+
+  @override
   String get musicCatalogConnect =>
       'Hubungkan kembali akun YouTube dan izinkan Nova melihat playlist kamu.';
 
