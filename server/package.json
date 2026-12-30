@@ -3,8 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "type": "commonjs",
-  "engines": {"node": ">=22.13"},
+  "engines": {
+    "node": ">=22.13"
+  },
   "dependencies": {
+    "google-auth-library": "10.9.1",
     "ipaddr.js": "2.5.0",
     "nodemailer": "11.4.1"
   },

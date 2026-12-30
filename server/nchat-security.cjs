@@ -8,6 +8,7 @@ const {db, auth} = sdk('./lib/src/core/firebase.js');
 const {deliverPush, targetsFor} = sdk('./lib/src/notifications/messageNotifications.js');
 const {FieldValue, allow, valid, fail, text, uidKey, pick} = require('./nova-access-common.cjs');
 const {removeDevice} = require('./nchat-notifications.cjs');
+const {notifyAccount} = require('./registration-mail.cjs');
 
 // Firebase auth_time survives token rotation but is only precise to a second.
 // Keep the installation proof private, distinct from public handles and FCM IDs.
@@ -20,6 +21,10 @@ const inactiveMs = 30 * 86400_000;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const publicFields = ['handle', 'model', 'name', 'platform', 'version', 'os', 'lastActive', 'trusted', 'signedIn'];
+
+function sessionState(data) {
+  return {through: 0, except: 0, alerts: true, revoked: [], retired: [], rows: [], activity: [], ...data};
+}
 
 function bindSession(claims, header) {
   if (header !== undefined && !/^[\w-]{43}=$/.test(header)) fail('unauthenticated', 'invalid_session');
@@ -51,7 +56,15 @@ function assertAllowed(state, token) {
 async function checkNChatSession(claims, socket) {
   const {uid} = claims;
   if (claims.firebase.sign_in_provider === 'anonymous') return;
-  assertAllowed((await security(uid).get()).data(), claims);
+  const state = (await security(uid).get()).data();
+  assertAllowed(state, claims);
+  if (claims.firebase.sign_in_provider === 'google.com') {
+    const subjects = claims.firebase.identities?.['google.com'];
+    if (!Array.isArray(subjects) || subjects.length !== 1 || typeof subjects[0] !== 'string' ||
+        !state?.googleSubject || state.googleSubject !== digest(subjects[0])) {
+      fail('unauthenticated', 'invalid_session');
+    }
+  }
   if (!socket || socket.destroyed) return;
   let clients = connections.get(uid);
   if (!clients) connections.set(uid, clients = new Map());
@@ -201,6 +214,7 @@ async function finishAccountDeletion(ref) {
     const tokens = await tx.get(db.collection('nchat_push_owners').where('uid', '==', uid));
     for (const doc of handles.docs) tx.delete(doc.ref);
     for (const doc of tokens.docs) tx.delete(doc.ref);
+    tx.delete(db.doc(`account_recovery/account_${uid}`));
     tx.set(ref, {deleted: true});
   });
 }
@@ -212,6 +226,46 @@ async function recoverAccountDeletions() {
 
 function requireVerified(current, now) {
   if (!(current?.verifiedUntil >= now)) fail('failed-precondition', 'reauth_required');
+}
+
+// Ordinary device-management proofs are not sufficient to add or remove credentials.
+async function consumeReauthentication(token) {
+  const ref = security(token.uid);
+  await db.runTransaction(async tx => {
+    const state = (await tx.get(ref)).data();
+    const current = assertAllowed(state, token);
+    const now = nowSeconds();
+    if (!token.sessionKey || !(current?.credentialsUntil >= now) || token.auth_time < now - recentSeconds ||
+        token.auth_time > now + 30) fail('failed-precondition', 'reauth_required');
+    delete current.credentialsUntil;
+    delete current.verifiedUntil;
+    tx.update(ref, {rows: state.rows});
+  });
+}
+
+async function revokeAccountSessions(uid, event, at = Date.now()) {
+  const ref = security(uid);
+  const through = Math.floor(at / 1000);
+  await db.runTransaction(async tx => {
+    const state = sessionState((await tx.get(ref)).data());
+    if (state.deleted || state.deleting || state.revokedAt >= at) return;
+    state.revokedAt = at;
+    state.through = Math.max(state.through, through);
+    state.except = 0;
+    state.revoked = state.revoked.filter(time => time > state.through);
+    const removed = state.rows.filter(row => row.time <= through || row.lastActive <= at);
+    state.rows = state.rows.filter(row => row.time > through && row.lastActive > at);
+    for (const row of removed) {
+      if (!state.rows.some(other => other.key === row.key)) retire(state, row);
+      if (row.push && !state.rows.some(other => other.push === row.push)) {
+        await removeDevice(tx, db.doc(`users/${uid}/devices/${row.push}`));
+      }
+    }
+    state.activity.unshift({event, device: 'Nova', at});
+    state.activity.length = Math.min(historyLimit, state.activity.length);
+    tx.set(ref, state);
+  });
+  disconnect(uid, other => other.auth_time <= through);
 }
 
 async function run({auth: {uid, token}, data}) {
@@ -234,8 +288,9 @@ async function run({auth: {uid, token}, data}) {
   }
   const ref = security(uid);
   const removed = [];
+  let newDevice = false;
   const result = await db.runTransaction(async tx => {
-    const state = {through: 0, except: 0, alerts: true, revoked: [], retired: [], rows: [], activity: [], ...(await tx.get(ref)).data()};
+    const state = sessionState((await tx.get(ref)).data());
     let current = assertAllowed(state, token);
     let challenge;
     if (sensitive) requireVerified(current, now);
@@ -265,6 +320,8 @@ async function run({auth: {uid, token}, data}) {
           delete legacy.proof;
           delete legacy.until;
           delete legacy.verifiedUntil;
+          delete legacy.credentialsAfter;
+          delete legacy.credentialsUntil;
           current = legacy;
         }
       }
@@ -278,6 +335,9 @@ async function run({auth: {uid, token}, data}) {
         const name = data.deviceName == null ? '' : field(data.deviceName, 48);
         current = {handle: randomUUID(), time, key: token.sessionKey ?? null,
           signedIn: time * 1000, name, trusted: false, ...details};
+        newDevice = state.alerts && state.rows.length > 0 && !state.rows.some(row => row.key === current.key) &&
+          !(state.notifiedAt > Date.now() - 60_000);
+        if (newDevice) state.notifiedAt = Date.now();
         queueLogin(tx, ref, state, current);
         record(state, current, 'login');
         state.rows.push(current);
@@ -295,6 +355,11 @@ async function run({auth: {uid, token}, data}) {
       const proof = digest(data.proof);
       const old = state.rows.find(row => row.proof === proof && row.until >= now);
       allow(old && (!current || old === current) && (old.key ?? null) === (token.sessionKey ?? null));
+      if (old.credentialsAfter !== undefined) {
+        if (time <= old.credentialsAfter) fail('failed-precondition', 'reauth_required');
+        old.credentialsUntil = now + recentSeconds;
+        delete old.credentialsAfter;
+      }
       delete old.proof;
       delete old.until;
       old.verifiedUntil = now + recentSeconds;
@@ -307,6 +372,12 @@ async function run({auth: {uid, token}, data}) {
     } else {
       if (!current) fail('failed-precondition', 'register_required');
       if (action === 'begin') {
+        delete current.credentialsAfter;
+        delete current.credentialsUntil;
+        if (data.credentials === true) {
+          if (!token.sessionKey) fail('failed-precondition', 'reauth_required');
+          current.credentialsAfter = Math.max(nowSeconds(), time);
+        }
         challenge = randomUUID();
         current.proof = digest(challenge);
         current.until = now + recentSeconds;
@@ -347,13 +418,18 @@ async function run({auth: {uid, token}, data}) {
       }
     }
     tx.set(ref, state);
-    if (challenge) return {proof: challenge};
+    if (challenge) return {proof: challenge, ...(data.credentials === true && {
+      retryAfterMs: Math.max(0, (current.credentialsAfter + 1) * 1000 - Date.now() + 50),
+    })};
     return action === 'leave' ? {} : visible(state, current);
   });
+  if (newDevice && token.email_verified === true && token.email) {
+    void notifyAccount(token.email, 'newDevice', data.locale === 'id' ? 'id' : 'en');
+  }
   if (action === 'others') disconnect(uid, other => other.auth_time !== time || other.sessionKey !== token.sessionKey);
   else if (removed.length) disconnect(uid, other => removed.some(row => sameSession(row, other)));
   return result;
 }
 
 module.exports = {nchatSecurity: {run}, bindSession, checkNChatSession, sessionView, sessionRevoked,
-  devicePolicy, dispatchLogin, recoverAccountDeletions};
+  devicePolicy, dispatchLogin, recoverAccountDeletions, consumeReauthentication, revokeAccountSessions, sessionState};

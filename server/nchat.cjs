@@ -31,6 +31,8 @@ const {mountMedia} = require('./media/index.cjs');
 const {mountUpdates} = require('./updates.cjs');
 const {mountIntegrations} = require('./nova-integrations.cjs');
 const {mountRegistration} = require('./registration.cjs');
+const {mountRecovery} = require('./recovery.cjs');
+const {mountGoogle} = require('./google-auth.cjs');
 const novaContent = require('./content_engine/index.cjs').contentService(db);
 
 const routes = {nchatSpace, nchatMessage, nchatBoard, nchatGuild, nchatClan, worldSync, worldPresence,
@@ -116,7 +118,10 @@ function gateway({mode}) {
   api.get('/health', (req, res) => res.json({ok: true, service: 'nova-nchat', mode, database: 'sqlite', protocol: 2}));
   if (mode === 'active') mountUpdates(api, authenticate);
   if (mode === 'active') mountIntegrations(api, {express, authenticate, allow});
-  const stopRegistration = mode === 'active' ? mountRegistration(api, {express, authenticate, allow, db, auth}) : null;
+  const identity = {express, authenticate, allow, db, auth};
+  const stopRegistration = mode === 'active' ? mountRegistration(api, identity) : null;
+  const stopRecovery = mode === 'active' ? mountRecovery(api, identity) : null;
+  if (mode === 'active') mountGoogle(api, identity);
   const media = mountMedia({api, express, db, mode, authenticate, requireSignedIn, allow});
   const parse = express.json({limit: '128kb', inflate: false});
   const large = express.json({limit: '640kb', inflate: false});
@@ -170,7 +175,7 @@ function gateway({mode}) {
   });
   const server = createServer({requestTimeout: 30000, headersTimeout: 10000}, api);
   const stopLive = mountLive(server, db, authenticate, failure, allow, mode);
-  server.once('close', () => { clearInterval(gc); stopRegistration?.(); stopLive(); media.close(); });
+  server.once('close', () => { clearInterval(gc); stopRegistration?.(); stopRecovery?.(); stopLive(); media.close(); });
   return {server, stopLive};
 }
 

@@ -29,6 +29,7 @@ LoadCredential=registration.json:/etc/nova-nchat/registration.json
 Environment=NOVA_NCHAT_OUTBOX=1
 Environment=NOVA_REWARD_PROJECTION=/run/nova-nchat-rewards/rewards.sqlite
 EnvironmentFile=/etc/nova-nchat/rollout
+EnvironmentFile=-/etc/nova-nchat/auth
 EnvironmentFile=-/etc/nova/updates.env
 LoadCredential=integrations.json:/etc/nova/integrations.json
 Environment=NOVA_INTEGRATIONS=1

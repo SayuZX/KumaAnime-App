@@ -61,7 +61,7 @@ jobs:
           npm --prefix server ci --ignore-scripts
           npm --prefix functions run build
           printf '%s\n' '{"emulators":{"auth":{"host":"127.0.0.1","port":9199},"ui":{"enabled":false}}}' > build-auth.json
-          npx --yes firebase-tools@16.0.1 emulators:exec --only auth --project demo-nova-nchat --config build-auth.json 'GCLOUD_PROJECT=demo-nova-nchat node --test server/registration*.test.cjs server/nchat.test.cjs server/nova-access.test.cjs server/nchat-settings.test.cjs server/nchat-notifications.test.cjs server/social-profile.test.cjs'
+          npx --yes firebase-tools@16.0.1 emulators:exec --only auth --project demo-nova-nchat --config build-auth.json 'GCLOUD_PROJECT=demo-nova-nchat node --test server/registration*.test.cjs server/recovery*.test.cjs server/google-auth.test.cjs server/auth-contract.test.cjs server/nchat-security.test.cjs server/nchat.test.cjs server/nova-access.test.cjs server/nchat-settings.test.cjs server/nchat-notifications.test.cjs server/social-profile.test.cjs'
       - name: Resolve pinned packages and exercise the two product flows
         run: |
           npm --prefix game_engine ci

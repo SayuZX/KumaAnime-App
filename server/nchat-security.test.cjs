@@ -12,7 +12,7 @@ const dir = mkdtempSync(join(tmpdir(), 'nchat-security-'));
 process.env.NOVA_DATABASE = join(dir, 'test.sqlite');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {db} = sdk('./lib/src/core/firebase.js');
-const {nchatSecurity, checkNChatSession, devicePolicy, bindSession} = require('./nchat-security.cjs');
+const {nchatSecurity, checkNChatSession, devicePolicy, bindSession, revokeAccountSessions} = require('./nchat-security.cjs');
 const {readData} = require('./nova-access.cjs');
 const now = Math.floor(Date.now() / 1000);
 const claims = (uid, time) => ({uid, auth_time: time, firebase: {sign_in_provider: 'password'}});
@@ -131,6 +131,20 @@ test('same-second logins are separate; neither a refreshed nor an unbound token 
   await checkNChatSession(first);
   await assert.rejects(checkNChatSession(second), {code:'unauthenticated'});
   await assert.rejects(checkNChatSession(relogin), {code:'unauthenticated'});
+});
+
+test('replaying an interrupted password reset cannot disconnect a newer sign-in or duplicate its audit event', async () => {
+  const token = device('restarted', now - 10, 'w');
+  await register(token);
+  const at = Date.now();
+  await revokeAccountSessions(token.uid, 'password_reset', at);
+  await assert.rejects(checkNChatSession(token), {message: 'session_revoked'});
+  const fresh = device(token.uid, Math.floor(at / 1000) + 1, 'q');
+  await register(fresh);
+  await revokeAccountSessions(token.uid, 'password_reset', at);
+  const current = await register(fresh);
+  assert.equal(current.rows.length, 1);
+  assert.deepEqual(current.activity.map(e => e.event), ['login', 'password_reset', 'login']);
 });
 
 test('an expired installation is not renewable and its push registration is removed on the next activity', async () => {
