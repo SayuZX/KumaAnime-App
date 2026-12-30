@@ -74,7 +74,11 @@ systemctl reload nginx
 systemctl start "$service.service"
 test -s /var/lib/nova-site/releases.json
 systemctl enable --now "$service.timer"
-for path in / /id/ /releases.json /img/share.jpg; do
+paths=(/ /id/ /releases.json /img/share.jpg)
+if [[ ${1:-} != rollback ]]; then
+    paths+=(/verify-email /reset-password /.well-known/assetlinks.json /.well-known/apple-app-site-association)
+fi
+for path in "${paths[@]}"; do
     curl --resolve "$host:443:127.0.0.1" --max-time 12 --silent --show-error --fail --head "https://$host$path" >/dev/null
 done
 if [[ -n $previous && $previous != "$target" ]]; then switch_link "$previous" previous; fi

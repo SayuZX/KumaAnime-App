@@ -8,6 +8,8 @@ import {NovaFeatureShowcase} from './components/features.mjs';
 import {NovaDownloadCenter, NovaReleaseNotes} from './components/releases.mjs';
 import {article, pages} from './components/pages.mjs';
 import {origin, seo} from './components/seo.mjs';
+import {accountPage} from './components/account.mjs';
+import {accountPaths, writeAssociations} from './components/links.mjs';
 
 const site = import.meta.dirname;
 const dist = join(site, 'dist');
@@ -15,6 +17,7 @@ const icons = await readFile(join(site, 'components/icons.svg'), 'utf8');
 const addresses = [];
 const assets = new Map();
 for (const name of ['tokens.css', 'site.css', 'splash.css', 'hero.css', 'device.css', 'showcase.css', 'features.css', 'releases.css', 'responsive.css',
+  'account.css', 'account.js',
   'motion.js', 'glass.js', 'update-files.js', 'player3d.js', 'features.js', 'splash.js', 'screens.js']) {
   const bytes = await readFile(join(site,'public/assets',name));
   const version = createHash('sha256').update(bytes).digest('hex').slice(0,12);
@@ -53,6 +56,9 @@ function documentFor(lang, page, info) {
 }
 
 await cp(join(site,'public'), dist, {recursive:true});
+await writeAssociations(dist);
+const account = accountPage(assets);
+for (const path of accountPaths) await writeFile(join(dist, path), account);
 for (const [name, dependency] of [['player.js', 'screens.js'], ['releases.js', 'update-files.js']]) {
   const source = await readFile(join(site, 'public/assets', name), 'utf8');
   const versioned = source.replace(`'./${dependency}'`, `'${assets.get(dependency)}'`);

@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {resolve, join} from 'node:path';
 import {chromium} from 'playwright';
 import {apk, fixture, floor, version} from './signed-release.mjs';
+import {accountChecks} from './account.mjs';
 
 const output = resolve(process.env.CAPTURES || '.visual','motion');
 const base = process.env.SITE_URL || 'http://127.0.0.1:4180/';
@@ -290,6 +291,7 @@ async function patches() {
 
 try {
   const checks = {reference:()=>motion(true),nova:()=>motion(false),phone,recovery,patches};
+  checks.account = () => accountChecks(browser,base);
   for (const key of process.env.CHECKS?.split(',') ?? Object.keys(checks)) await checks[key]();
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }
