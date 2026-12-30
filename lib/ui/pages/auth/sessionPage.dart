@@ -1,16 +1,15 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
-import 'package:kumaanime/core/auth/services/password_policy.dart';
-import 'package:kumaanime/core/auth/services/username_policy.dart';
-import 'package:kumaanime/core/monetization/referralService.dart';
-import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/ui/android/pages/auth/widgets/passwordStrengthMeter.dart';
-import 'package:kumaanime/ui/android/pages/auth/widgets/usernameField.dart';
-import 'package:kumaanime/ui/android/pages/monetization/monetizationWidgets.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/settings/security/protection.dart';
+import 'package:kumaanime/features/registration/account.dart';
+import 'package:kumaanime/features/registration/components.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatFontScope.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 Future<bool> confirmSignOut(BuildContext context, AuthProvider auth) async {
@@ -36,10 +35,23 @@ Future<bool> confirmSignOut(BuildContext context, AuthProvider auth) async {
   }
 }
 
-enum _Mode { login, register, reset }
+enum _Mode { login, reset, welcome, account, activate }
 
 class SessionPage extends StatefulWidget {
-  const SessionPage({super.key});
+  const SessionPage({
+    super.key,
+    this.fromChat = false,
+    this.startRegistration = false,
+    this.resumeUid,
+    this.heroTag,
+  });
+
+  /// A caller already hosting AndroidMessagesPage must regain control rather
+  /// than receiving another copy of the inbox on top of its own workspace.
+  final bool fromChat, startRegistration;
+  final String? resumeUid;
+  final Object? heroTag;
+
   @override
   State<SessionPage> createState() => _SessionPageState();
 }
@@ -47,51 +59,60 @@ class SessionPage extends StatefulWidget {
 class _SessionPageState extends State<SessionPage> {
   final _identifier = TextEditingController();
   final _password = TextEditingController();
-  final _confirm = TextEditingController();
-  final _name = TextEditingController();
-  final _username = TextEditingController();
-  final _referral = TextEditingController();
   final _scroll = ScrollController();
-  _Mode _mode = _Mode.login;
+  late _Mode _mode = widget.startRegistration || widget.resumeUid != null
+      ? _Mode.account
+      : _Mode.login;
   String? _error;
   bool _submitting = false;
-  bool _available = false;
   bool _sent = false;
+  bool _justLinked = false;
+  bool _existing = false;
+  bool _activating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (context.read<AuthProvider?>()?.isLoggedIn == true &&
+        widget.resumeUid == null) {
+      _mode = _Mode.activate;
+    }
+  }
 
   @override
   void dispose() {
-    for (final field in [
-      _identifier,
-      _password,
-      _confirm,
-      _name,
-      _username,
-      _referral,
-    ]) {
-      field.dispose();
-    }
+    _identifier.dispose();
+    _password.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   void _switch(_Mode target) {
+    if (target == _Mode.account) _activating = true;
     FocusScope.of(context).unfocus();
-    _scroll.jumpTo(0);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     _password.clear();
-    _confirm.clear();
-    _username.clear();
     if (target != _Mode.login && !_identifier.text.contains('@'))
       _identifier.clear();
     setState(() {
       _mode = target;
       _error = null;
-      _available = _sent = false;
+      _sent = false;
+      _existing = false;
     });
-    if (target == _Mode.register) {
-      ReferralService.instance.pendingCode().then((code) {
-        if (mounted && code != null && _referral.text.isEmpty)
-          _referral.text = code;
-      });
+  }
+
+  void _close(bool signedIn) {
+    if (ModalRoute.isCurrentOf(context) == true)
+      Navigator.pop(context, signedIn);
+  }
+
+  void _registered() {
+    if (widget.fromChat) {
+      _close(true);
+    } else {
+      _justLinked = true;
+      _switch(_Mode.activate);
     }
   }
 
@@ -101,12 +122,6 @@ class _SessionPageState extends State<SessionPage> {
     'wrong-password' ||
     'username-not-found' ||
     'invalid-credential' => loc.loginErrorWrongPassword,
-    'email-already-in-use' ||
-    'credential-already-in-use' => loc.loginErrorEmailInUse,
-    'weak-password' => loc.loginErrorWeakPassword,
-    'invalid-username' => loc.loginErrorUsernameInvalid,
-    'invalid-display-name' => loc.epDisplayNameInvalid,
-    'username-already-in-use' => loc.loginErrorUsernameTaken,
     'too-many-requests' => loc.loginErrorTooMany,
     'unsupported-second-factor' => loc.nsAuthenticatorUnavailable,
     'cancelled-second-factor' => loc.nsAuthenticatorCancelled,
@@ -115,53 +130,33 @@ class _SessionPageState extends State<SessionPage> {
     _ => loc.loginErrorGeneric,
   };
 
-  String? _validate(AppLocalizations loc) {
-    final id = _identifier.text.trim();
-    if (id.isEmpty || (_mode != _Mode.reset && _password.text.isEmpty))
-      return loc.loginErrorEmptyFields;
-    if (_mode != _Mode.login &&
-        (!id.contains('@') || id.startsWith('@') || id.endsWith('@')))
-      return loc.loginErrorInvalidEmail;
-    if (_mode != _Mode.register) return null;
-    if (_name.text.trim().isEmpty || _username.text.trim().isEmpty)
-      return loc.loginErrorEmptyFields;
-    if (!DisplayNamePolicy.validate(_name.text).ok)
-      return loc.epDisplayNameInvalid;
-    if (!_available) return loc.loginErrorUsernameInvalid;
-    if (!PasswordPolicy.evaluate(_password.text).meetsMinimum)
-      return loc.loginErrorWeakPassword;
-    if (_password.text != _confirm.text) return loc.loginErrorPasswordMismatch;
-    if (_referral.text.trim().isNotEmpty &&
-        ReferralService.normalizeCode(_referral.text) == null) {
-      return MonoStatus.reasonText(loc, 'invalid_code');
-    }
-    return null;
-  }
-
   Future<void> _submit(AuthProvider auth) async {
     if (_submitting || auth.isBusy || auth.isRestoring) return;
+    if (auth.isLoggedIn) {
+      _close(true);
+      return;
+    }
     final loc = AppLocalizations.of(context);
     FocusScope.of(context).unfocus();
-    final error = _validate(loc);
+    final id = _identifier.text.trim();
+    final reset = _mode == _Mode.reset;
+    String? error;
+    if (id.isEmpty || (!reset && _password.text.isEmpty)) {
+      error = loc.loginErrorEmptyFields;
+    } else if (reset && (id.indexOf('@') <= 0 || id.endsWith('@'))) {
+      error = loc.loginErrorInvalidEmail;
+    }
     setState(() {
       _error = error;
       _submitting = error == null;
     });
     if (error != null) return;
-    final id = _identifier.text.trim();
     try {
-      final ok = switch (_mode) {
-        _Mode.login => await auth.signInWithEmailPassword(id, _password.text),
-        _Mode.register => await auth.registerWithEmailPassword(
-          id,
-          _password.text,
-          _name.text.trim(),
-          username: UsernamePolicy.normalize(_username.text),
-        ),
-        _Mode.reset => await auth.sendPasswordReset(id),
-      };
+      final ok = reset
+          ? await auth.sendPasswordReset(id)
+          : await auth.signInWithEmailPassword(id, _password.text);
       if (!mounted) return;
-      if (_mode == _Mode.reset && (ok || auth.errorCode == 'user-not-found')) {
+      if (reset && (ok || auth.errorCode == 'user-not-found')) {
         setState(() => _sent = true);
         return;
       }
@@ -170,22 +165,11 @@ class _SessionPageState extends State<SessionPage> {
         return;
       }
       TextInput.finishAutofillContext();
-      if (_mode == _Mode.register && _referral.text.trim().isNotEmpty) {
-        try {
-          final result = await ReferralService.instance.claim(
-            _referral.text.trim(),
-          );
-          if (result.accepted) {
-            AppNotification.success(loc.orbsClaimAccepted);
-          } else {
-            AppNotification.warning(MonoStatus.reasonText(loc, result.reason));
-          }
-        } on Exception catch (e) {
-          AppNotification.warning(MonoStatus.error(loc, e));
-        }
+      if (_activating && !widget.fromChat) {
+        _switch(_Mode.activate);
+      } else {
+        _close(true);
       }
-      if (mounted && ModalRoute.isCurrentOf(context) == true)
-        Navigator.pop(context, true);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -193,31 +177,75 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appColors;
     final auth = context.watch<AuthProvider?>();
     final loc = AppLocalizations.of(context);
-    final login = _mode == _Mode.login;
-    final register = _mode == _Mode.register;
+    if (_mode == _Mode.activate) {
+      void leave() => _close(auth?.isLoggedIn == true);
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) leave();
+        },
+        child: Scaffold(
+          body: NChatLockGate(
+            child: NChatFontScope(
+              child: AndroidMessagesPage(
+                justLinked: _justLinked || _activating,
+                onBack: leave,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (_mode == _Mode.welcome) {
+      return NChatWelcome(
+        onBack: () => _switch(_Mode.login),
+        onStart: () =>
+            _switch(auth?.isLoggedIn == true ? _Mode.activate : _Mode.account),
+        onLogin: () => _switch(_Mode.login),
+        extra: TextButton(
+          onPressed: () => _close(false),
+          child: Text(loc.authLinkContinue),
+        ),
+      );
+    }
+    if (_mode == _Mode.account && auth != null) {
+      return RegistrationAccount(
+        auth: auth,
+        initialEmail: _identifier.text,
+        linkedUid: widget.resumeUid,
+        heroTag: widget.heroTag,
+        onBack: () {
+          if (widget.fromChat || auth.isLoggedIn) {
+            _close(auth.isLoggedIn);
+          } else {
+            _switch(_Mode.welcome);
+          }
+        },
+        onLogin: (email) {
+          _identifier.text = email;
+          _switch(_Mode.login);
+        },
+        onExisting: (email) {
+          _identifier.text = email;
+          _switch(_Mode.login);
+          _existing = true;
+        },
+        onComplete: _registered,
+      );
+    }
+    final palette = context.appColors;
     final reset = _mode == _Mode.reset;
     final busy =
         _submitting || (auth?.isBusy ?? false) || (auth?.isRestoring ?? false);
-    final title = login
-        ? loc.loginWelcomeTitle
-        : register
-        ? loc.registerTitle
-        : loc.loginForgotPassword;
-    final hint = login
-        ? loc.loginWelcomeSubtitle
-        : register
-        ? loc.registerSubtitle
-        : loc.loginResetEnterEmail;
     final submit = auth == null || busy ? null : () => _submit(auth);
     return PopScope(
       canPop: !_submitting,
       child: Scaffold(
         appBar: AppBar(
           leading: CloseButton(
-            onPressed: () => Navigator.maybePop(context, false),
+            onPressed: _submitting ? null : () => _close(false),
           ),
           title: const Text(appName),
           centerTitle: true,
@@ -236,68 +264,57 @@ class _SessionPageState extends State<SessionPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (login)
+                      if (!reset)
                         const Align(
-                          alignment: Alignment.centerLeft,
+                          alignment: AlignmentDirectional.centerStart,
                           child: Padding(
                             padding: EdgeInsets.only(bottom: AppSpacing.md),
                             child: NovaMark(size: 56),
                           ),
                         ),
-                      AnimatedSwitcher(
-                        duration: AppAnimations.normal,
+                      AppSwap(
                         child: Align(
                           key: ValueKey(_mode),
-                          alignment: Alignment.centerLeft,
-                          child: Text(title, style: palette.typography.display),
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            reset
+                                ? loc.loginForgotPassword
+                                : loc.loginWelcomeTitle,
+                            style: palette.typography.display,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: AppSpacing.sm),
                       Text(
                         auth == null
                             ? loc.stateAuthErrorBody
                             : _sent
                             ? loc.loginResetSent
-                            : hint,
+                            : reset
+                            ? loc.loginResetEnterEmail
+                            : _existing
+                            ? loc.nrAlreadyLinked
+                            : loc.loginWelcomeSubtitle,
                         style: palette.typography.bodySub,
                       ),
                       if (auth != null && !_sent) ...[
-                        if (register) ...[
-                          const SizedBox(height: 20),
-                          AppTextField(
-                            controller: _name,
-                            enabled: !busy,
-                            label: loc.loginDisplayNameLabel,
-                            hint: loc.loginDisplayNameHint,
-                            maxLength: DisplayNamePolicy.maxLength,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.nickname],
-                          ),
-                          const SizedBox(height: 12),
-                          UsernameAvailabilityField(
-                            controller: _username,
-                            enabled: !busy,
-                            exceptUid: auth.user?.uid,
-                            onValidityChanged: (valid) => _available = valid,
-                          ),
-                        ],
-                        const SizedBox(height: 20),
+                        const SizedBox(height: AppSpacing.xxl),
                         AppTextField(
                           key: ValueKey('identifier-$_mode'),
                           controller: _identifier,
-                          label: login
-                              ? loc.loginIdentifierLabel
-                              : loc.loginEmailLabel,
-                          hint: login
-                              ? loc.loginIdentifierHint
-                              : loc.loginEmailHint,
+                          label: reset
+                              ? loc.loginEmailLabel
+                              : loc.loginIdentifierLabel,
+                          hint: reset
+                              ? loc.loginEmailHint
+                              : loc.loginIdentifierHint,
                           enabled: !busy,
                           prefixIcon: Icons.alternate_email_rounded,
                           keyboardType: TextInputType.emailAddress,
                           autofillHints: [
-                            login
-                                ? AutofillHints.username
-                                : AutofillHints.email,
+                            reset
+                                ? AutofillHints.email
+                                : AutofillHints.username,
                           ],
                           textInputAction: reset
                               ? TextInputAction.done
@@ -305,7 +322,7 @@ class _SessionPageState extends State<SessionPage> {
                           onSubmitted: reset ? (_) => submit?.call() : null,
                         ),
                         if (!reset) ...[
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.md),
                           AppTextField(
                             key: ValueKey('password-$_mode'),
                             controller: _password,
@@ -314,44 +331,12 @@ class _SessionPageState extends State<SessionPage> {
                             label: loc.loginPasswordLabel,
                             hint: loc.loginPasswordHint,
                             prefixIcon: Icons.lock_outline_rounded,
-                            autofillHints: [
-                              register
-                                  ? AutofillHints.newPassword
-                                  : AutofillHints.password,
-                            ],
-                            textInputAction: register
-                                ? TextInputAction.next
-                                : TextInputAction.done,
-                            onSubmitted: login ? (_) => submit?.call() : null,
-                          ),
-                        ],
-                        if (register) ...[
-                          ValueListenableBuilder(
-                            valueListenable: _password,
-                            builder: (_, value, __) =>
-                                PasswordStrengthMeter(password: value.text),
-                          ),
-                          const SizedBox(height: 12),
-                          AppTextField(
-                            controller: _confirm,
-                            enabled: !busy,
-                            obscure: true,
-                            label: loc.loginConfirmPasswordLabel,
-                            hint: loc.loginConfirmPasswordHint,
-                            textInputAction: TextInputAction.next,
-                          ),
-                          const SizedBox(height: 12),
-                          AppTextField(
-                            controller: _referral,
-                            enabled: !busy,
-                            label: loc.registerReferralLabel,
-                            hint: loc.registerReferralHint,
+                            autofillHints: const [AutofillHints.password],
+                            textInputAction: TextInputAction.done,
                             onSubmitted: (_) => submit?.call(),
                           ),
-                        ],
-                        if (login)
                           Align(
-                            alignment: Alignment.centerRight,
+                            alignment: AlignmentDirectional.centerEnd,
                             child: TextButton(
                               onPressed: busy
                                   ? null
@@ -359,26 +344,11 @@ class _SessionPageState extends State<SessionPage> {
                               child: Text(loc.loginForgotPassword),
                             ),
                           ),
-                        if (_error != null)
-                          Semantics(
-                            liveRegion: true,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Text(
-                                _error!,
-                                style: palette.typography.bodySub.copyWith(
-                                  color: palette.danger,
-                                ),
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 16),
+                        ],
+                        NChatRegistrationError(_error),
+                        const SizedBox(height: AppSpacing.lg),
                         AppButton.primary(
-                          label: login
-                              ? loc.loginSubmit
-                              : register
-                              ? loc.registerSubmit
-                              : loc.sessionSendReset,
+                          label: reset ? loc.sessionSendReset : loc.loginSubmit,
                           loading: busy,
                           onPressed: submit,
                           expand: true,
@@ -389,16 +359,14 @@ class _SessionPageState extends State<SessionPage> {
                           onPressed: busy
                               ? null
                               : () => _switch(
-                                  login ? _Mode.register : _Mode.login,
+                                  reset ? _Mode.login : _Mode.welcome,
                                 ),
                           child: Text(
-                            login ? loc.loginToRegister : loc.loginToLogin,
+                            reset ? loc.loginToLogin : loc.loginToRegister,
                           ),
                         ),
                       TextButton(
-                        onPressed: _submitting
-                            ? null
-                            : () => Navigator.maybePop(context, false),
+                        onPressed: _submitting ? null : () => _close(false),
                         child: Text(loc.authLinkContinue),
                       ),
                     ],

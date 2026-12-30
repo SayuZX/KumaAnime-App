@@ -67,7 +67,9 @@ class AndroidShellState extends State<AndroidShell> {
   void refreshNChatNav() {
     if (!mounted) return;
     _watchUnread();
-    setState(() {});
+    setState(() {
+      if (!_nchatReady) _nchatTab = _nchatTabMessages;
+    });
   }
 
   void select(AndroidTab tab) {

@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:hive/hive.dart' show HiveError;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../backup/backup.dart';
+import '../backup/restore_offer.dart';
 import '../chat_room/services/room_delivery.dart';
 import '../settings/security/device_protection.dart';
 import '../settings/security/protection.dart';
@@ -22,6 +25,7 @@ final class MediaSession {
   String? _owner;
   int _epoch = 0;
   bool _showing = false;
+  RestoreOffer _offer = RestoreOffer();
   bool _current(String owner) =>
       owner == _owner &&
       owner == storageOwner &&
@@ -31,6 +35,7 @@ final class MediaSession {
     _epoch++;
     _owner = null;
     _navigation = null;
+    _offer = RestoreOffer();
     MediaSync.instance.bind(null);
   }
 
@@ -41,6 +46,7 @@ final class MediaSession {
       return;
     }
     if (_current(owner)) return;
+    if (_owner != null) _offer = RestoreOffer();
     _owner = owner;
     _navigation = navigation;
     final epoch = ++_epoch;
@@ -54,28 +60,62 @@ final class MediaSession {
 
   Future<void> _restore(String owner, int epoch, Future<void> revealed) async {
     await revealed;
-    if (epoch != _epoch ||
-        !_current(owner) ||
-        !await ChatBackup.instance.shouldOfferRestore(owner))
-      return;
-    final nav = _navigation?.currentState;
-    if (epoch != _epoch ||
-        !_current(owner) ||
-        _showing ||
-        nav == null ||
-        !nav.mounted)
-      return;
-    _showing = true;
+    if (epoch != _epoch || !_current(owner)) return;
     try {
-      await nav.push<void>(
-        MaterialPageRoute(
-          builder: (_) =>
-              const NChatLockGate(child: ChatBackupPage(restore: true)),
-        ),
-      );
-    } finally {
-      _showing = false;
+      if (await NChatService.instance.requiresSetup(owner)) return;
+    } on Exception {
+      // Never put a restore route over an unresolved registration checkpoint.
+      return;
+    } on HiveError {
+      return;
     }
+    final nav = _navigation?.currentState;
+    if (epoch == _epoch && _current(owner) && nav != null && nav.mounted) {
+      await _offerRestore(
+        owner,
+        nav,
+        () => epoch == _epoch && _current(owner) && !_showing,
+      );
+    }
+  }
+
+  Future<void> registrationRestore(BuildContext context, String owner) {
+    final nav = Navigator.of(context);
+    return _offerRestore(
+      owner,
+      nav,
+      () =>
+          context.mounted &&
+          owner == storageOwner &&
+          owner == ChatService.instance.uid &&
+          ModalRoute.of(context)?.isCurrent != false,
+    );
+  }
+
+  Future<void> _offerRestore(
+    String owner,
+    NavigatorState nav,
+    bool Function() valid,
+  ) {
+    final offer = _offer;
+    return offer.offer(
+      current: () => identical(_offer, offer) && valid() && nav.mounted,
+      available: () => ChatBackup.instance.shouldOfferRestore(owner),
+      present: () async {
+        _showing = true;
+        try {
+          await nav.push<void>(
+            MaterialPageRoute(
+              builder: (_) => NChatLockGate(
+                child: ChatBackupPage(restore: true, owner: owner),
+              ),
+            ),
+          );
+        } finally {
+          _showing = false;
+        }
+      },
+    );
   }
 
   Future<bool> _resend(String owner, String room, MediaEntry item) async {

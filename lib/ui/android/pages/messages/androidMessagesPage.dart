@@ -1,50 +1,44 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/auth/services/roleGate.dart';
-import 'package:kumaanime/core/messages/chatPolicyService.dart';
-import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
-import 'package:kumaanime/core/messages/nchatService.dart';
-import 'package:kumaanime/core/messages/telegramStickerService.dart';
 import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/chat/inbox.dart';
+import 'package:kumaanime/features/registration/access.dart';
+import 'package:kumaanime/features/registration/checkpoint.dart';
+import 'package:kumaanime/features/registration/components.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidArchivedChatsPage.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatOnboarding.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidPolicyPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatActivity.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatInbox.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/shell/androidShell.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
+import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/ui/pages/messages/messageWidgets/chatCommon.dart';
-import 'package:kumaanime/features/chat/inbox.dart';
-
-enum _MessagesState {
-  checking,
-  error,
-  unsupported,
-  guest,
-  locked,
-  policy,
-  onboarding,
-  ready,
-}
+import 'package:material_ui/material_ui.dart';
 
 class AndroidMessagesPage extends StatefulWidget {
-  const AndroidMessagesPage({super.key, this.workspaceBuilder, this.onBack});
+  const AndroidMessagesPage({
+    super.key,
+    this.workspaceBuilder,
+    this.onBack,
+    this.justLinked = false,
+    this.access = const ChatRegistrationAccess(),
+  });
+  final ChatRegistrationAccess access;
+  final bool justLinked;
 
   final Widget Function(BuildContext context, String uid)? workspaceBuilder;
   final VoidCallback? onBack;
@@ -55,130 +49,149 @@ class AndroidMessagesPage extends StatefulWidget {
 
 class _AndroidMessagesPageState extends State<AndroidMessagesPage>
     with AutomaticKeepAliveClientMixin {
-  _MessagesState _state = _MessagesState.checking;
-  StreamSubscription<User?>? _authSub;
+  ChatEntry _state = ChatEntry.checking;
+  StreamSubscription<String?>? _authSub;
   String? _authedUid;
   int _evaluation = 0;
   bool _openingSupport = false;
+  bool _openingSession = false;
+  bool _finishing = false;
+  bool _wasVisible = false;
+  final _heroTag = Object();
+  late bool _welcomed = widget.justLinked;
+  RegistrationStage _stage = RegistrationStage.profile;
+  StreamSubscription<String>? _registrationSub;
   @override
   bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    if (FirebaseBootstrap.supportsMobile) {
-      _authedUid = _activeUid(FirebaseAuth.instance.currentUser);
-      _authSub = FirebaseAuth.instance.userChanges().listen(_onAuthChanged);
+    if (widget.access.supported) {
+      _authedUid = widget.access.uid;
+      _authSub = widget.access.sessions.listen(_onAuthChanged);
+      _registrationSub = widget.access.completions.listen((uid) {
+        if (!mounted ||
+            _authedUid != uid ||
+            _openingSession ||
+            _finishing ||
+            _state == ChatEntry.ready)
+          return;
+        _evaluate();
+      });
     }
     _evaluate();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false;
+    if (!_wasVisible &&
+        visible &&
+        !_openingSession &&
+        !_finishing &&
+        (_state == ChatEntry.linking ||
+            _state == ChatEntry.welcome ||
+            _state == ChatEntry.policy)) {
+      _evaluate();
+    }
+    _wasVisible = visible;
+  }
+
+  @override
   void dispose() {
     _authSub?.cancel();
+    _registrationSub?.cancel();
     super.dispose();
   }
 
-  String? _activeUid(User? user) =>
-      user == null || user.isAnonymous ? null : user.uid;
-
-  void _onAuthChanged(User? user) {
-    final uid = _activeUid(user);
+  void _onAuthChanged(String? uid) {
     if (!mounted || uid == _authedUid) return;
     _authedUid = uid;
-    NChatService.instance.reset();
-    RoleGate.instance.invalidate();
-    setState(() => _state = _MessagesState.checking);
+    _welcomed = false;
+    _finishing = false;
+    _evaluation++;
+    widget.access.reset();
+    setState(() => _state = ChatEntry.checking);
     AndroidShell.of(context)?.refreshNChatNav();
-    _evaluate();
+    if (!_openingSession) _evaluate();
   }
 
   Future<void> _evaluate() async {
     final evaluation = ++_evaluation;
     final uid = _authedUid;
     bool current() =>
-        mounted &&
-        evaluation == _evaluation &&
-        uid == _activeUid(FirebaseAuth.instance.currentUser);
-    if (!FirebaseBootstrap.supportsMobile) {
-      setState(() => _state = _MessagesState.unsupported);
+        mounted && evaluation == _evaluation && uid == widget.access.uid;
+    if (!widget.access.supported) {
+      setState(() => _state = ChatEntry.unsupported);
       return;
     }
     if (uid == null) {
-      setState(() => _state = _MessagesState.guest);
+      setState(() => _state = ChatEntry.guest);
       return;
     }
     try {
-      final social = SocialService.instance;
-      if (!social.isOnline || social.uid != uid) await social.init();
+      final destination = await widget.access.evaluate(
+        uid,
+        welcomed: _welcomed,
+        active: current,
+      );
       if (!current()) return;
-      if (!social.isOnline || social.uid != uid) {
-        setState(() => _state = _MessagesState.error);
-        return;
-      }
-      final allowed = await RoleGate.instance.canUsePrivateChat();
-      if (!current()) return;
-      if (!allowed) {
-        setState(() => _state = _MessagesState.locked);
-        return;
-      }
-      final accepted = await ChatPolicyService.instance.isAccepted();
-      if (!current()) return;
-      if (!accepted) {
-        setState(() => _state = _MessagesState.policy);
-        return;
-      }
-      await NChatService.instance.load();
-      if (!current()) return;
-      if (!NChatService.instance.isOnboarded) {
-        setState(() => _state = _MessagesState.onboarding);
-        return;
-      }
-      final account = NChatAccountService.instance;
-      await Future.wait([
-        ChatService.instance.loadPrefs(),
-        if (!account.isLoadedFor(uid)) account.load(),
-      ]);
-      if (!current()) return;
-      if (social.uid != uid) {
-        setState(() => _state = _MessagesState.error);
-        return;
-      }
-      setState(() => _state = _MessagesState.ready);
-      AndroidShell.of(context)?.refreshNChatNav();
-      TelegramStickerService.instance.restoreFromCloudOnce();
+      setState(() {
+        _stage = destination.stage ?? RegistrationStage.profile;
+        _state = destination.entry;
+      });
+      if (_state == ChatEntry.ready)
+        AndroidShell.of(context)?.refreshNChatNav();
     } catch (error) {
-      Logs.messages.log('messages initialization failed: $error');
-      if (current()) setState(() => _state = _MessagesState.error);
+      Logs.messages.log('messages initialization failed: ${error.runtimeType}');
+      if (current()) setState(() => _state = ChatEntry.error);
+    } finally {
+      if (current()) _finishing = false;
     }
   }
 
   Future<void> _recheckRole() async {
-    if (_state == _MessagesState.checking) return;
-    setState(() => _state = _MessagesState.checking);
-    RoleGate.instance.invalidate();
+    if (_state == ChatEntry.checking) return;
+    setState(() => _state = ChatEntry.checking);
+    widget.access.reset();
     await _evaluate();
   }
 
-  Future<void> _openSignIn() async {
-    final signedIn = await AndroidRoutes.push<bool>(
-      context,
-      const SessionPage(),
-    );
-    if (signedIn != true || !mounted) return;
-    final user = FirebaseAuth.instance.currentUser;
-    if (_activeUid(user) != _authedUid) {
-      _onAuthChanged(user);
-      return;
+  void _leave() {
+    if (widget.onBack != null) {
+      widget.onBack!();
+    } else {
+      AndroidShell.of(context)?.select(AndroidTab.home);
     }
-    if (_authedUid == null) return;
-    // Linking an anonymous account can publish the auth event before its profile is saved.
-    final evaluation = ++_evaluation;
-    setState(() => _state = _MessagesState.checking);
-    await SocialService.instance.init();
-    if (!mounted || evaluation != _evaluation) return;
-    NChatService.instance.reset();
-    RoleGate.instance.invalidate();
+  }
+
+  Future<void> _openSession({bool register = false, String? resumeUid}) async {
+    if (_openingSession) return;
+    _openingSession = true;
+    try {
+      await AndroidRoutes.push<bool>(
+        context,
+        SessionPage(
+          fromChat: true,
+          startRegistration: register,
+          resumeUid: resumeUid,
+          heroTag: _heroTag,
+        ),
+      );
+    } finally {
+      _openingSession = false;
+    }
+    if (!mounted) return;
+    final uid = widget.access.uid;
+    if (uid == null && _authedUid == null && _state == ChatEntry.guest) return;
+    _authedUid = uid;
+    _welcomed = true;
+    setState(() => _state = ChatEntry.checking);
+    widget.access.reset();
     await _evaluate();
   }
 
@@ -237,9 +250,13 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
     super.build(context);
     final loc = AppLocalizations.of(context);
     final page = _page(loc);
+    if (_state == ChatEntry.ready) return AppEntrance(child: page);
     if (widget.onBack == null ||
-        _state == _MessagesState.ready ||
-        _state == _MessagesState.policy) {
+        _state == ChatEntry.guest ||
+        _state == ChatEntry.welcome ||
+        _state == ChatEntry.linking ||
+        _state == ChatEntry.onboarding ||
+        _state == ChatEntry.policy) {
       return page;
     }
     return Scaffold(
@@ -251,22 +268,58 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
 
   Widget _page(AppLocalizations loc) {
     switch (_state) {
-      case _MessagesState.checking:
+      case ChatEntry.checking:
         return const SafeArea(
           child: SingleChildScrollView(child: NChatInboxSkeleton()),
         );
-      case _MessagesState.unsupported:
+      case ChatEntry.unsupported:
         return AndroidStateView(
           kind: AndroidStateKind.error,
           scrollable: true,
           title: loc.msgUnsupportedTitle,
           body: loc.msgUnsupportedBody,
         );
-      case _MessagesState.guest:
-        return _guestView(loc);
-      case _MessagesState.error:
-      case _MessagesState.locked:
-        final locked = _state == _MessagesState.locked;
+      case ChatEntry.guest:
+        return NChatWelcome(
+          heroTag: _heroTag,
+          onStart: () => _openSession(register: true),
+          onLogin: _openSession,
+          onBack: widget.onBack,
+          extra: AppButton.subtle(
+            label: loc.supportChatOpen,
+            icon: AppIcons.customerSupport,
+            loading: _openingSupport,
+            expand: true,
+            onPressed: _openingSupport ? null : _openSupport,
+          ),
+        );
+      case ChatEntry.welcome:
+        return NChatWelcome(
+          accountName: widget.access.profile.resolvedName,
+          onBack: _leave,
+          onStart: () {
+            _welcomed = true;
+            setState(() => _state = ChatEntry.policy);
+          },
+        );
+      case ChatEntry.linking:
+        return NChatOnboardingScaffold(
+          step: 3,
+          onBack: _leave,
+          child: NChatRegistrationStep(
+            child: NChatRegistrationHeader(
+              title: loc.nrFinishVerification,
+              description: loc.nrVerifyLater,
+            ),
+            actions: NChatRegistrationButton(
+              label: loc.nrResume,
+              onPressed: () => _openSession(resumeUid: _authedUid),
+            ),
+          ),
+        );
+      case ChatEntry.error:
+      case ChatEntry.locked:
+        final locked = _state == ChatEntry.locked;
         return SafeArea(
           child: ListView(
             children: [
@@ -280,16 +333,27 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
             ],
           ),
         );
-      case _MessagesState.policy:
-        return AndroidPolicyPage(
-          onAccepted: _evaluate,
-          onBack:
-              widget.onBack ??
-              () => AndroidShell.of(context)?.select(AndroidTab.home),
+      case ChatEntry.policy:
+        return AndroidPolicyPage(onAccepted: _evaluate, onBack: _leave);
+      case ChatEntry.onboarding:
+        return AndroidNChatOnboarding(
+          key: ValueKey((_authedUid, _stage)),
+          uid: _authedUid!,
+          initial: _stage,
+          advance: (uid, stage) async {
+            if (stage == RegistrationStage.complete) _finishing = true;
+            try {
+              await widget.access.advance(uid, stage);
+            } on Exception {
+              _finishing = false;
+              rethrow;
+            }
+          },
+          summary: () => widget.access.profile,
+          onBack: _leave,
+          onComplete: _evaluate,
         );
-      case _MessagesState.onboarding:
-        return AndroidNChatOnboarding(onComplete: _evaluate);
-      case _MessagesState.ready:
+      case ChatEntry.ready:
         final builder = widget.workspaceBuilder;
         if (builder != null) {
           return KeyedSubtree(
@@ -305,62 +369,6 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
           support: _supportEntry(loc, compact: true),
         );
     }
-  }
-
-  Widget _guestView(AppLocalizations loc) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.xs,
-          AppSpacing.lg,
-          AppSpacing.xxxl,
-        ),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.onBack == null) ...[
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      loc.ncTabChats,
-                      style: context.appColors.typography.display,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xxl),
-                ],
-                Text(loc.supportChatTitle, style: AppTypography.title),
-                const SizedBox(height: AppSpacing.sm),
-                Text(loc.supportChatGuestBody, style: AppTypography.bodySub),
-                const SizedBox(height: AppSpacing.xl),
-                AppButton.primary(
-                  label: loc.supportChatOpen,
-                  icon: AppIcons.customerSupport,
-                  loading: _openingSupport,
-                  expand: true,
-                  onPressed: _openingSupport ? null : _openSupport,
-                ),
-                const SizedBox(height: AppSpacing.xxxl),
-                Text(loc.msgGuestTitle, style: AppTypography.subtitle),
-                const SizedBox(height: AppSpacing.sm),
-                Text(loc.msgGuestBody, style: AppTypography.bodySub),
-                const SizedBox(height: AppSpacing.xl),
-                AppButton.secondary(
-                  label: loc.watchQuotaLogin,
-                  icon: AppIcons.login03,
-                  expand: true,
-                  onPressed: _openSignIn,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

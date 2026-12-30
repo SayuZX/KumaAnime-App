@@ -104,7 +104,9 @@ class ChatBackup extends ChangeNotifier {
       final result = await MediaGateway(owner)
           .call('backupHint')
           .timeout(const Duration(seconds: 5));
-      return owner == storageOwner && result['available'] == true;
+      return owner == storageOwner &&
+          result['available'] == true &&
+          box.get(_dismissed(owner)) != true;
     } on Exception {
       return false;
     } on HiveError {
@@ -114,7 +116,11 @@ class ChatBackup extends ChangeNotifier {
 
   Future<void> skip(String owner) async {
     if (owner != storageOwner) throw accountChanged;
-    await (await appBox()).put(_dismissed(owner), true);
+    try {
+      await (await appBox()).put(_dismissed(owner), true);
+    } on HiveError {
+      throw const BackupFailure(BackupIssue.storage);
+    }
   }
 
   Future<void> _hint(String owner, Box box, bool available) async {

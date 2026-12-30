@@ -241,6 +241,38 @@ class NChatSettings extends ChangeNotifier {
     return false;
   }
 
+  /// A registration checkpoint requires a confirmed account revision, not
+  /// just an optimistic local edit that may later be rejected or rolled back.
+  Future<SettingsRecord?> registrationPrivacy(
+    String uid,
+    SettingsDelta changes,
+  ) async {
+    const scope = 'account';
+    final generation = _generation;
+    bool current() => generation == _generation && uid == _owner && loaded;
+    bool invalid(MapEntry<String, dynamic> e) =>
+        PreferenceSchema.device.contains(e.key) ||
+        !PreferenceSchema.accepts(e.key, e.value, false);
+    if (!current() ||
+        changes.deviceBefore.isNotEmpty ||
+        changes.seed.entries.any(invalid) ||
+        changes.patch.entries.any(invalid)) {
+      return null;
+    }
+    if (_pending.containsKey(scope) && !await _send(scope)) return null;
+    if (!current() || _pending.containsKey(scope)) return null;
+    final result = await _repository.commit(uid, scope, changes);
+    if (!current()) return null;
+    if (result.revision >= (_records[scope]?.revision ?? 0)) {
+      _records[scope] = result;
+      final changed = _resolve(scope);
+      if (changed.isNotEmpty) _notify(changed);
+      if (!await _persist()) return null;
+    }
+    if (!current() || _pending.containsKey(scope)) return null;
+    return _records[scope];
+  }
+
   Future<bool> migrate(SettingsMap patch, {String? room}) async {
     final scope = _scope(room);
     final seed = {

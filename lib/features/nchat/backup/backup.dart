@@ -52,8 +52,9 @@ String backupFailureText(AppLocalizations loc, Object error) => switch (error) {
 };
 
 class ChatBackupPage extends StatefulWidget {
-  const ChatBackupPage({super.key, this.restore = false});
+  const ChatBackupPage({super.key, this.restore = false, this.owner});
   final bool restore;
+  final String? owner;
 
   @override
   State<ChatBackupPage> createState() => _ChatBackupPageState();
@@ -61,7 +62,7 @@ class ChatBackupPage extends StatefulWidget {
 
 class _ChatBackupPageState extends State<ChatBackupPage> {
   final _service = ChatBackup.instance;
-  final _owner = storageOwner;
+  late final _owner = widget.owner ?? storageOwner;
   AppLocalizations get loc => AppLocalizations.of(context);
   bool get _active =>
       mounted &&
@@ -73,7 +74,10 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
   void initState() {
     super.initState();
     final uid = _owner;
-    if (uid != null && BackupAccount.supported && !_service.busy) {
+    if (uid != null &&
+        uid == storageOwner &&
+        BackupAccount.supported &&
+        !_service.busy) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && storageOwner == uid) _service.refresh(uid);
       });
@@ -302,19 +306,40 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
                 ),
               if (restore)
                 UsageSection(l.nbRestoreTitle, [
-                  NChatSettingsAction(
-                    label: l.nbLater,
-                    onTap: () => Navigator.maybePop(context),
-                  ),
-                  if (!busy)
+                  if (_service.progress.value.stage == BackupStage.restored &&
+                      !busy)
                     NChatSettingsAction(
-                      label: l.nbSkip,
-                      onTap: () async {
-                        await _service.skip(uid);
-                        if (context.mounted) Navigator.maybePop(context);
-                      },
+                      label: l.cbContinue,
+                      onTap: () => Navigator.maybePop(context),
+                    )
+                  else ...[
+                    NChatSettingsAction(
+                      label: l.nbLater,
+                      onTap: () => Navigator.maybePop(context),
                     ),
+                    if (!busy)
+                      NChatSettingsAction(
+                        label: l.nbSkip,
+                        onTap: () async {
+                          try {
+                            await _service.skip(uid);
+                          } on Exception catch (error) {
+                            if (_active)
+                              AppNotification.error(
+                                backupFailureText(l, error),
+                              );
+                          }
+                          if (context.mounted) Navigator.maybePop(context);
+                        },
+                      ),
+                  ],
                 ]),
+              if (restore &&
+                  _service.progress.value.stage != BackupStage.restored)
+                Text(
+                  l.setupRestoreLater,
+                  style: context.appColors.typography.bodySub,
+                ),
               if (account != null) ...[
                 UsageSection(l.nbAccount, [
                   if (_service.estimate case final size? when !restore)
@@ -334,30 +359,32 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
                     icon: AppIcons.userSwitch,
                     onTap: busy ? null : () => _service.connect(uid),
                   ),
-                  NChatSettingsAction(
-                    label: l.nbDisconnect,
-                    destructive: true,
-                    onTap: busy ? null : _disconnect,
-                  ),
+                  if (!restore)
+                    NChatSettingsAction(
+                      label: l.nbDisconnect,
+                      destructive: true,
+                      onTap: busy ? null : _disconnect,
+                    ),
                 ], note: l.nbIntro),
                 if (!restore && unlocked)
                   BackupOptions(
                     policy: _service.policy,
                     onChanged: busy ? null : _configure,
                   ),
-                UsageSection(l.nbEncryption, [
-                  NChatSettingsAction(
-                    icon: AppIcons.lock,
-                    label: !unlocked
-                        ? l.nbUnlock
-                        : _service.hasKey
-                        ? l.nbShow
-                        : l.nbKey,
-                    onTap: busy
-                        ? null
-                        : () => _key(show: unlocked && _service.hasKey),
-                  ),
-                ], note: l.nbProtected),
+                if (!restore)
+                  UsageSection(l.nbEncryption, [
+                    NChatSettingsAction(
+                      icon: AppIcons.lock,
+                      label: !unlocked
+                          ? l.nbUnlock
+                          : _service.hasKey
+                          ? l.nbShow
+                          : l.nbKey,
+                      onTap: busy
+                          ? null
+                          : () => _key(show: unlocked && _service.hasKey),
+                    ),
+                  ], note: l.nbProtected),
                 if (unlocked && latest != null)
                   UsageSection(l.nbHistory, [
                     for (final version in _service.history)
@@ -367,9 +394,9 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
                         onTap: busy ? null : () => _details(version),
                       ),
                   ]),
-                if (_service.hasData)
+                if (!restore && _service.hasData)
                   UsageSection(l.nbManage, [
-                    if (latest != null && !restore && unlocked)
+                    if (latest != null && unlocked)
                       NChatSettingsAction(
                         label: l.nbRestore,
                         icon: AppIcons.download01,
@@ -397,7 +424,7 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
         builder: (sheet) => _VersionDetails(
           version: version,
           onRestore: _service.pending ? null : () => Navigator.pop(sheet, true),
-          onDelete: () => Navigator.pop(sheet, false),
+          onDelete: widget.restore ? null : () => Navigator.pop(sheet, false),
         ),
       ),
     );

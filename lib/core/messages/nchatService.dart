@@ -1,11 +1,16 @@
-import 'package:kumaanime/core/database/nova_store.dart';
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/auth/repositories/user_repository.dart';
-import 'package:kumaanime/core/auth/services/username_policy.dart';
+import 'package:kumaanime/core/database/nova_store.dart';
+import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userIdentity.dart';
+import 'package:kumaanime/features/nchat/settings/security/session_client.dart';
+import 'package:kumaanime/features/registration/checkpoint.dart';
+import 'package:kumaanime/features/registration/verification.dart';
 
 class NChatChannel {
   final String id;
@@ -85,14 +90,18 @@ class NChatService {
   };
   static const String _officialChannelId = 'official';
 
-  bool _loaded = false;
+  static const _checkpoints = RegistrationCheckpoints();
+  final _completed = StreamController<String>.broadcast();
+  Stream<String> get completed => _completed.stream;
+  int _revision = 0;
   String? _loadedUid;
-  bool _isOnboarded = false;
+  bool _ready = false;
   bool _isVerified = false;
   String _nchatId = '';
 
   NovaStore get _db => NovaStore.instance;
   String? get uid {
+    if (!FirebaseBootstrap.initialized) return null;
     final user = FirebaseAuth.instance.currentUser;
     return user == null || user.isAnonymous ? null : user.uid;
   }
@@ -101,88 +110,77 @@ class NChatService {
       FirebaseBootstrap.supportsMobile &&
       SocialService.instance.isOnline &&
       uid != null;
-  bool get isOnboarded => _isOnboarded;
-  bool get isVerified => _isVerified;
-  String get nchatId => _nchatId;
+  bool get isOnboarded => _loadedUid == uid && _ready;
+  bool get isVerified => _loadedUid == uid && _isVerified;
+  String get nchatId => _loadedUid == uid ? _nchatId : '';
 
-  Future<void> load({bool force = false}) async {
-    final currentUid = uid;
-    if (currentUid == null) {
-      reset();
-      return;
-    }
-    if (!force && _loaded && _loadedUid == currentUid) return;
-    _loaded = true;
-    _loadedUid = currentUid;
+  Future<bool> requiresSetup(String owner) async {
+    if (owner != uid) return true;
+    final data = await _checkpoints.read(owner);
+    return owner != uid || !RegistrationStatus.fromProfile(data).done;
+  }
 
-    final profile = SocialService.instance.profile;
-    var handle = profile.username.trim();
-    var role = profile.role;
-    var status = profile.status;
-    if (handle.isEmpty && FirebaseBootstrap.supportsMobile) {
-      try {
-        final snapshot = await _db.collection('users').doc(currentUid).get();
-        final data = snapshot.data() ?? const <String, dynamic>{};
-        handle = (data['username'] ?? data['nchatId'] ?? '').toString().trim();
-        role = (data['role'] ?? role).toString();
-        status = (data['status'] ?? status).toString();
-      } catch (error) {
-        Logs.messages.log('[NCHAT] remote identity load failed: $error');
-      }
+  Future<RegistrationStatus> load(String owner) async {
+    final revision = _revision;
+    final data = await _checkpoints.read(owner);
+    if (uid != owner) throw const RegistrationFailure('account-changed');
+    final state = RegistrationStatus.fromProfile(data);
+    if (revision == _revision) {
+      if (!state.done || _loadedUid != owner) _ready = false;
+      _loadedUid = owner;
+      _isVerified = UserIdentity.isVerifiedRole(
+        (data['role'] ?? '').toString(),
+        status: (data['status'] ?? '').toString(),
+      );
+      _nchatId = state.handle.isEmpty ? owner : state.handle;
     }
-    if (uid != currentUid || _loadedUid != currentUid) return;
-    _isOnboarded = handle.isNotEmpty;
-    _isVerified = UserIdentity.isVerifiedRole(role, status: status);
-    _nchatId = handle.isNotEmpty ? handle : currentUid;
+    return state;
   }
 
   void reset() {
-    _loaded = false;
+    _revision++;
     _loadedUid = null;
-    _isOnboarded = false;
+    _ready = false;
     _isVerified = false;
     _nchatId = '';
   }
 
-  Future<bool> isUsernameAvailable(String username) async {
-    final handle = UsernamePolicy.normalize(username);
-    final check = UsernamePolicy.validateFormat(handle);
-    if (!check.ok || uid == null || !available) return false;
-    try {
-      return !(await UserRepository().isUsernameTaken(handle, exceptUid: uid));
-    } catch (err) {
-      Logs.messages.log('[NCHAT] username check failed: $err');
-      return false;
+  void _checkOwner(String owner) {
+    if (owner != uid || SocialService.instance.memberUid != owner) {
+      throw const RegistrationFailure('account-changed');
     }
   }
 
-  Future<bool> completeRegistration({
-    required String username,
-    required String displayName,
-    required String avatar,
-  }) async {
-    final currentUid = uid;
-    if (currentUid == null || !available) return false;
-    final handle = UsernamePolicy.normalize(username);
-    final check = UsernamePolicy.validateFormat(handle);
-    if (!check.ok) return false;
+  void inboxReady(String owner, RegistrationStatus status) {
+    _checkOwner(owner);
+    if (_loadedUid == owner && status.done) _ready = true;
+  }
 
-    final users = UserRepository();
-    if (!await users.reserveUsername(handle, currentUid)) return false;
-    final profile = SocialService.instance.profile.copy()
-      ..username = handle
-      ..nickname = displayName.trim()
-      ..avatar = avatar.trim();
-    final saved = await SocialService.instance.saveUserProfile(
-      profile,
-      usernameChanged: true,
-    );
-    if (!saved) await users.releaseUsername(handle, currentUid);
-    if (saved) {
-      _isOnboarded = true;
-      _nchatId = handle;
+  Future<void> initializeInbox(String owner) async {
+    _checkOwner(owner);
+    final account = NChatAccountService.instance;
+    await Future.wait([
+      ChatService.instance.loadPrefs(),
+      if (!account.isLoadedFor(owner)) account.load(),
+    ]);
+    _checkOwner(owner);
+  }
+
+  Future<void> advance(String owner, RegistrationStage stage) async {
+    _checkOwner(owner);
+    if (stage == RegistrationStage.welcome) {
+      await initializeInbox(owner);
+      await NChatSessionClient.instance.register(owner);
+      _checkOwner(owner);
+      await ChatService.instance.fetchConversations();
+      _checkOwner(owner);
     }
-    return saved;
+    await _checkpoints.advance(owner, stage);
+    _checkOwner(owner);
+    if (stage == RegistrationStage.complete) {
+      _revision++;
+      _completed.add(owner);
+    }
   }
 
   Stream<NChatChannel?> watchOfficialChannel() {

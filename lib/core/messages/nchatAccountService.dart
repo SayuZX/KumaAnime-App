@@ -68,7 +68,7 @@ class NChatAccountPrefs {
   factory NChatAccountPrefs.fromMap(Map<dynamic, dynamic> map) {
     return NChatAccountPrefs(
       presence: NChatPresenceCodec.decode(map['presence']?.toString()),
-      showLastSeen: map['showLastSeen'] != false,
+      showLastSeen: (map['showLastSeen'] ?? map['showOnline']) != false,
       sendReadReceipts: map['sendReadReceipts'] != false,
       showOnline: map['showOnline'] != false,
       messagePreview: map['messagePreview'] != false,
@@ -129,8 +129,16 @@ class NChatAccountService {
       }
     }
     if (generation != _loadGeneration || uid != _uid) return;
-    if (source != null)
-      await _settings.migrate(NChatAccountPrefs.fromMap(source).toMap());
+    if (source != null) {
+      final legacy = source;
+      final seed = NChatAccountPrefs.fromMap(legacy).toMap()
+        ..removeWhere(
+          (key, _) =>
+              !legacy.containsKey(key) &&
+              !(key == 'showLastSeen' && legacy['showOnline'] == false),
+        );
+      await _settings.migrate(seed);
+    }
     if (generation != _loadGeneration || uid != _uid) return;
     _loadedUid = uid;
     _loaded = true;

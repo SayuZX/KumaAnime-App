@@ -1,366 +1,267 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:kumaanime/core/ui/notifications/app_notification.dart';
-import 'package:kumaanime/core/ui/ui.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:kumaanime/core/messages/mediaUploadService.dart';
+import 'package:flutter/services.dart';
+import 'package:hive/hive.dart' show HiveError;
 import 'package:kumaanime/core/messages/nchatService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/registration/checkpoint.dart';
+import 'package:kumaanime/features/registration/components.dart';
+import 'package:kumaanime/features/registration/privacy_setup.dart';
+import 'package:kumaanime/features/registration/profile.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/core/auth/services/username_policy.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
-
-enum _NChatStep { loading, welcome, register }
+import 'package:material_ui/material_ui.dart';
 
 class AndroidNChatOnboarding extends StatefulWidget {
-  final VoidCallback onComplete;
-
-  const AndroidNChatOnboarding({super.key, required this.onComplete});
+  const AndroidNChatOnboarding({
+    super.key,
+    required this.uid,
+    required this.initial,
+    required this.onBack,
+    required this.onComplete,
+    this.advance,
+    this.restore = offerRegistrationRestore,
+    this.summary,
+  });
+  final String uid;
+  final RegistrationStage initial;
+  final VoidCallback onBack, onComplete;
+  final Future<void> Function(String, RegistrationStage)? advance;
+  final Future<void> Function(BuildContext, String) restore;
+  final UserProfile Function()? summary;
 
   @override
   State<AndroidNChatOnboarding> createState() => _AndroidNChatOnboardingState();
 }
 
 class _AndroidNChatOnboardingState extends State<AndroidNChatOnboarding> {
-  _NChatStep _step = _NChatStep.loading;
-  late final TextEditingController _usernameCtrl;
-  late final TextEditingController _nameCtrl;
-  String _avatar = '';
+  late RegistrationStage _step = widget.initial;
+  RegistrationStage? _failed;
   bool _saving = false;
-  bool _uploading = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final p = SocialService.instance.profile;
-    _usernameCtrl = TextEditingController(text: p.username);
-    _nameCtrl = TextEditingController(text: SocialService.instance.nickname);
-    _avatar = p.avatarUrl;
-    _startLoading();
-  }
-
-  @override
-  void dispose() {
-    _usernameCtrl.dispose();
-    _nameCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickPhoto() async {
-    final loc = AppLocalizations.of(context);
-    try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 100,
+  Future<void> _advance(RegistrationStage next) async {
+    if (_saving || !mounted) return;
+    setState(() {
+      _saving = true;
+      _failed = null;
+    });
+    Future<void> persist(RegistrationStage stage) async {
+      await (widget.advance ?? NChatService.instance.advance)(
+        widget.uid,
+        stage,
       );
-      if (picked == null || !mounted) return;
-      setState(() => _uploading = true);
-      final result = await MediaUploadService.uploadAvatar(picked.path);
       if (!mounted) return;
-      setState(() {
-        _uploading = false;
-        if (result.ok) _avatar = result.url!;
-      });
-      if (!result.ok) {
-        AppNotification.error("${loc.epImageFailed} — ${result.summary}");
+      setState(() => _step = stage);
+    }
+
+    var target = next;
+    try {
+      await persist(next);
+      if (!mounted) return;
+      if (next == RegistrationStage.restore) {
+        if (!_visible) return;
+        await widget.restore(context, widget.uid);
+        if (!mounted || !_visible) return;
+        target = RegistrationStage.permissions;
+        await persist(target);
       }
-    } catch (e) {
-      if (mounted) setState(() => _uploading = false);
-      AppNotification.error(loc.epImagePickFailed('$e'));
+      if (!mounted) return;
+      if (_step == RegistrationStage.welcome) HapticFeedback.lightImpact();
+      if (_step == RegistrationStage.complete) widget.onComplete();
+    } on Exception {
+      _failed = target;
+    } on HiveError {
+      _failed = target;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  Future<void> _startLoading() async {
-    await NChatService.instance.load(force: true);
-    if (!mounted) return;
-    if (NChatService.instance.isOnboarded) {
-      widget.onComplete();
-      return;
-    }
-    setState(() => _step = _NChatStep.welcome);
-  }
-
-  Future<void> _finish() async {
-    final loc = AppLocalizations.of(context);
-    final username = UsernamePolicy.normalize(_usernameCtrl.text);
-    if (username.isEmpty) {
-      AppNotification.warning(loc.nchatUsernameRequired);
-      return;
-    }
-    final check = UsernamePolicy.validateFormat(username);
-    if (!check.ok) {
-      AppNotification.warning(
-        check.issue == UsernameIssue.reserved
-            ? loc.usernameReserved
-            : check.issue == UsernameIssue.inappropriate
-            ? loc.usernameInappropriate
-            : loc.nchatUsernameInvalid,
-      );
-      return;
-    }
-    setState(() => _saving = true);
-    final free = await NChatService.instance.isUsernameAvailable(username);
-    if (!mounted) return;
-    if (!free) {
-      setState(() => _saving = false);
-      AppNotification.warning(loc.nchatUsernameTaken);
-      return;
-    }
-    final ok = await NChatService.instance.completeRegistration(
-      username: username,
-      displayName: _nameCtrl.text.trim(),
-      avatar: _avatar,
-    );
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (ok) {
-      widget.onComplete();
-    } else {
-      AppNotification.error(loc.nchatRegisterFailed);
-    }
-  }
+  bool get _visible =>
+      TickerMode.valuesOf(context).enabled &&
+      ModalRoute.isCurrentOf(context) != false;
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    return AppSwap(
-      child: KeyedSubtree(
-        key: ValueKey(_step),
-        child: switch (_step) {
-          _NChatStep.loading => _loadingView(loc),
-          _NChatStep.welcome => _welcomeView(loc),
-          _NChatStep.register => _registerView(loc),
-        },
+    final failed = _failed;
+    final stage = switch (_step) {
+      RegistrationStage.profile => 4,
+      RegistrationStage.privacy => 5,
+      RegistrationStage.restore => 6,
+      RegistrationStage.permissions => 7,
+      RegistrationStage.welcome || RegistrationStage.complete => 8,
+      RegistrationStage.linking => throw StateError('email_not_confirmed'),
+    };
+    final content = switch (_step) {
+      RegistrationStage.profile => NChatProfileSetup(
+        uid: widget.uid,
+        onContinue: () => _advance(RegistrationStage.privacy),
       ),
-    );
-  }
-
-  Widget _loadingView(AppLocalizations loc) {
-    return Scaffold(
-      backgroundColor: AppTokens.background,
-      body: Center(
+      RegistrationStage.privacy => NChatPrivacySelector(
+        uid: widget.uid,
+        onContinue: () => _advance(RegistrationStage.restore),
+      ),
+      RegistrationStage.restore => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NChatRegistrationHeader(
+            title: loc.nbRestoreTitle,
+            description: loc.nbIntro,
+          ),
+          const SizedBox(height: AppSpacing.xxxl),
+          NChatRegistrationButton(
+            label: _saving ? loc.nbChecking : loc.nrResume,
+            loading: _saving,
+            onPressed: () => _advance(RegistrationStage.restore),
+          ),
+          if (!_saving)
+            TextButton(
+              onPressed: () => _advance(RegistrationStage.permissions),
+              child: Text(loc.nbLater),
+            ),
+        ],
+      ),
+      RegistrationStage.permissions => NChatPermissionStep(
+        onContinue: () => _advance(RegistrationStage.welcome),
+      ),
+      RegistrationStage.welcome || RegistrationStage.complete => _Success(
+        profile: widget.summary?.call() ?? SocialService.instance.profile,
+        uid: widget.uid,
+        onFinish: () => _advance(RegistrationStage.complete),
+        saving: _saving || _step == RegistrationStage.complete,
+      ),
+      RegistrationStage.linking => throw StateError('email_not_confirmed'),
+    };
+    return NChatOnboardingScaffold(
+      step: stage,
+      onBack: widget.onBack,
+      child: NChatRegistrationStep(
+        key: ValueKey(stage),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppLoading(color: NChatTokens.accent, size: 52),
-            const SizedBox(height: AppSpacing.xl),
-            Text(loc.nchatLoading, style: AppTypography.bodySub),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _welcomeView(AppLocalizations loc) {
-    return Scaffold(
-      backgroundColor: AppTokens.background,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: AppSpacing.cardInsets,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      AppSurface(
-                        color: AppTokens.accentSoft,
-                        border: false,
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: AppIcon(
-                          AppIcons.message02,
-                          size: AppIconSize.lg,
-                          color: AppTokens.accent,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Text(
-                          loc.nchatWelcomeTitle,
-                          style: AppTypography.title,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(loc.nchatWelcomeBody, style: AppTypography.bodySub),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppSurface(
-                    shadowLevel: 1,
-                    border: false,
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Column(
-                      children: [
-                        _WelcomeBenefit(
-                          icon: AppIcons.bubbleChat,
-                          label: loc.accountGuestBenefitChat,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        _WelcomeBenefit(
-                          icon: AppIcons.cloudSavingDone01,
-                          label: loc.accountGuestBenefitSync,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        _WelcomeBenefit(
-                          icon: AppIcons.fileAdd,
-                          label: loc.accountGuestBenefitRequests,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppButton.primary(
-                    label: loc.nchatGetStarted,
-                    icon: Directionality.of(context) == TextDirection.rtl
-                        ? AppIcons.arrowLeft01
-                        : AppIcons.arrowRight01,
-                    expand: true,
-                    onPressed: () =>
-                        setState(() => _step = _NChatStep.register),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _registerView(AppLocalizations loc) {
-    return Scaffold(
-      backgroundColor: AppTokens.background,
-      appBar: FluentAppBar(
-        title: loc.nchatRegisterTitle,
-        showBack: false,
-        leading: AppIconButton(
-          icon: AppIcons.arrowLeft01,
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => setState(() => _step = _NChatStep.welcome),
-        ),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.fromLTRB(
-              16,
-              8,
-              16,
-              NovaResponsive.shellBottomClearance(context),
-            ),
-            children: [
-              Text(loc.nchatRegisterBody, style: AppTypography.bodySub),
-              const SizedBox(height: AppSpacing.xl),
-              Center(
-                child: Column(
-                  children: [
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _nameCtrl,
-                      builder: (_, value, __) => FluentAvatar(
-                        avatar: _avatar,
-                        name: value.text.isEmpty ? 'N' : value.text,
-                        userId: SocialService.instance.uid,
-                        draftPhoto: true,
-                        onProfile: true,
-                        decorationId:
-                            SocialService.instance.profile.avatarDecorationId,
-                        frameId: SocialService.instance.profile.avatarFrameId,
-                        size: 76,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    AppButton.secondary(
-                      label: loc.nchatUploadPhoto,
-                      icon: AppIcons.image02,
-                      loading: _uploading,
-                      onPressed: _uploading ? null : _pickPhoto,
-                    ),
-                  ],
+            if (failed == null) ...[
+              IgnorePointer(ignoring: _saving, child: content),
+              if (_saving && stage != 6 && stage != 8)
+                const Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.md),
+                  child: Center(child: AppLoading()),
                 ),
+            ] else ...[
+              NChatRegistrationError(
+                failed == RegistrationStage.welcome
+                    ? loc.nrSyncFailed
+                    : loc.nrSaveFailed,
               ),
-              const SizedBox(height: AppSpacing.xl),
-              AppTextField(
-                controller: _usernameCtrl,
-                label: loc.nchatUsername,
-                hint: loc.nchatUsernameHint,
-                prefixIcon: AppIcons.mailAtSign01,
-                maxLength: 20,
+              const SizedBox(height: AppSpacing.lg),
+              NChatRegistrationButton(
+                label: loc.retry,
+                onPressed: () => _advance(failed),
               ),
-              const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: _nameCtrl,
-                label: loc.nchatDisplayName,
-                hint: loc.nchatDisplayName,
-                prefixIcon: AppIcons.userCircle,
-                maxLength: 24,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AppSurface(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Row(
-                  children: [
-                    AppIcon(
-                      AppIcons.idea01,
-                      size: AppIconSize.inline,
-                      color: NChatTokens.accent,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        loc.nchatIdNote,
-                        style: AppTypography.caption,
-                      ),
-                    ),
-                  ],
+              if (_step == RegistrationStage.restore)
+                TextButton(
+                  onPressed: () => _advance(RegistrationStage.permissions),
+                  child: Text(loc.nbLater),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-              AppButton.primary(
-                label: loc.nchatFinish,
-                icon: AppIcons.tick02,
-                expand: true,
-                loading: _saving,
-                onPressed: _saving || _uploading ? null : _finish,
-              ),
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _WelcomeBenefit extends StatelessWidget {
-  final Object icon;
-  final String label;
-
-  const _WelcomeBenefit({required this.icon, required this.label});
+class _Success extends StatelessWidget {
+  const _Success({
+    required this.uid,
+    required this.profile,
+    required this.onFinish,
+    required this.saving,
+  });
+  final String uid;
+  final UserProfile profile;
+  final VoidCallback onFinish;
+  final bool saving;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appColors;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final loc = AppLocalizations.of(context);
+    final colors = context.appColors;
+    final name = profile.resolvedName;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 38,
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: palette.layer,
-            borderRadius: BorderRadius.circular(10),
+        Center(
+          child: Stack(
+            alignment: AlignmentDirectional.bottomEnd,
+            children: [
+              FluentAvatar(
+                avatar: profile.avatar,
+                name: name,
+                userId: uid,
+                onProfile: true,
+                frameId: profile.avatarFrameId,
+                decorationId: profile.avatarDecorationId,
+                size: 108,
+              ),
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: AppAnimations.disabled(context)
+                    ? Duration.zero
+                    : AppAnimations.normal,
+                curve: AppAnimations.enter,
+                builder: (_, value, child) =>
+                    Transform.scale(scale: value, child: child),
+                child: CircleAvatar(
+                  radius: 19,
+                  backgroundColor: colors.accent,
+                  child: AppIcon(
+                    AppIcons.tick02,
+                    size: AppIconSize.action,
+                    color: colors.onAccent,
+                  ),
+                ),
+              ),
+            ],
           ),
-          child: AppIcon(icon, size: AppIconSize.md, color: palette.accent),
         ),
-        const SizedBox(width: 13),
-        Expanded(
+        const SizedBox(height: AppSpacing.xxxl),
+        Semantics(
+          liveRegion: true,
+          header: true,
           child: Text(
-            label,
-            style: palette.typography.body.copyWith(height: 1.35),
+            loc.nrReady(name),
+            textAlign: TextAlign.center,
+            style: colors.typography.display,
           ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          '@${profile.username}',
+          textAlign: TextAlign.center,
+          style: colors.typography.subtitle.copyWith(color: colors.accent),
+        ),
+        if (profile.bio.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            profile.bio,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: colors.typography.body,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.xxxl),
+        Text(
+          loc.nrReadyHint,
+          textAlign: TextAlign.center,
+          style: colors.typography.bodySub,
+        ),
+        const SizedBox(height: AppSpacing.largeGap),
+        NChatRegistrationButton(
+          label: loc.nrGoToChats,
+          loading: saving,
+          onPressed: saving ? null : onFinish,
         ),
       ],
     );

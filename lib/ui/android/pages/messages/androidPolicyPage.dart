@@ -225,9 +225,12 @@ class _AndroidPolicyPageState extends State<AndroidPolicyPage> {
                         color: palette.textSub,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        loc.chatpScrollHint,
-                        style: palette.typography.caption,
+                      Flexible(
+                        child: Text(
+                          loc.chatpScrollHint,
+                          textAlign: TextAlign.center,
+                          style: palette.typography.caption,
+                        ),
                       ),
                     ],
                   ),
