@@ -20,4 +20,6 @@ cp site/public/assets/update-files.js "$stage/site/public/assets/"
 cp -R site/releases "$stage/site/"
 cp -R site/deploy "$stage/"
 cp -R site/dist/{assets,img,licenses,id,privacy,terms,support,index.html,404.html,site.webmanifest,sitemap.xml,robots.txt,source.zip} "$stage/dist/"
+# A private checkout may use umask 077. nginx and nova-site need read-only access.
+chmod -R a+rX,go-w "$stage"/{dist,site}
 COPYFILE_DISABLE=1 tar -C "$stage" --exclude=.DS_Store -czf - dist site deploy | remote "set -eu; sudo -n mkdir -p $base/releases; sudo -n mkdir -m755 $target; sudo -n tar --no-same-owner -xzf - -C $target; sudo -n bash $target/deploy/activate.sh releases/$tag"
