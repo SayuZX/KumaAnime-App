@@ -10,7 +10,7 @@ const {allow, canChat, fail, FieldValue, list, only, text, uidKey, valid} = requ
 const {catalog} = require('./progression-catalog.cjs');
 const {dailyXp, configure, rewards} = require('./progression-rewards.cjs');
 const {notify, badgeActivity} = require('./progression-activity.cjs');
-const {settings, metrics, collection, badgeRows} = require('./badge-service.cjs');
+const {settings, metrics, collection, badgeRows, collectedBadgeIds} = require('./badge-service.cjs');
 const {mediaAction} = require('./badge-media.cjs');
 const {xpPolicy, rewardXp} = require('./badge-rank.cjs');
 const {count, totals, increment, progress, unlock, view, history} = require('./progression-state.cjs');
@@ -186,6 +186,10 @@ async function run(tx, uid, input, verified) {
   }
   ctx.page = await history(tx, root, undefined, receipt);
   const result = view(ctx);
+  if (input.rankVersion === 2) {
+    source.all.xp = count(user.xp);
+    result.badges = await collectedBadgeIds(tx, uid, account, prepared, source);
+  }
   if (account.fresh?.length) {
     delete account.fresh;
     changed = true;

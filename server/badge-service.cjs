@@ -64,6 +64,10 @@ function migrate(account, prepared) {
   account.equipped = (account.pinned ?? []).map(id => legacy[id]).filter(id => id && inventory[id]).slice(0,5);
 }
 
+function earned(badge, ledger, value) {
+  return value >= badge.target || (!badge.revocable && !!ledger[badge.id]);
+}
+
 function inventoryFor(ctx) {
   const {account, prepared, source, admin, now} = ctx;
   migrate(account, prepared);
@@ -72,8 +76,9 @@ function inventoryFor(ctx) {
   const rows = prepared.badges.map(badge => {
     const {id, target, rarity, hidden, limited, exclusive, seasonal, requirement, eventId, group} = badge;
     const value = progress(badge, source);
-    if (badge.revocable && value < target) delete ledger[id];
-    if (!ledger[id] && value >= target) {
+    if (!earned(badge, ledger, value)) {
+      if (badge.revocable) delete ledger[id];
+    } else if (!ledger[id]) {
       const event = account.eventBadges?.[id];
       const origin = event ? 'event' : group === 'rank' ? 'rank' : group === 'profile' ? 'profile' : 'achievement';
       ledger[id] = {at:event?.at ?? now, source:origin};
@@ -89,6 +94,20 @@ function inventoryFor(ctx) {
   account.badgeFresh = [...fresh].filter(id => owned.has(id));
   account.equipped = (account.equipped ?? []).filter(id => owned.has(id));
   return rows;
+}
+
+async function collectedBadgeIds(tx, uid, account, prepared, source) {
+  const admin = (await tx.get(grants.doc(uid))).get('badges') ?? {};
+  // Legacy migration on this read must not consume the collection's first unlocks.
+  if (!account.badgeInventory) {
+    account = {...account};
+    migrate(account, prepared);
+  }
+  const ids = [];
+  for (const badge of prepared.badges) {
+    if (admin[badge.id] || earned(badge, account.badgeInventory, progress(badge, source))) ids.push(badge.id);
+  }
+  return ids;
 }
 
 function mission(item, ctx) {
@@ -221,4 +240,4 @@ async function badgeRows(tx, viewer, uids, now) {
   return {rows};
 }
 
-module.exports = {settings, metrics, collection, badgeRows};
+module.exports = {settings, metrics, collection, badgeRows, collectedBadgeIds};
