@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/profile/nova_banner_art.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -162,6 +163,7 @@ class NovaProfileBanner extends StatelessWidget {
     required this.label,
     required this.accent,
     required this.tint,
+    this.fallback,
     this.focalPoint = Alignment.center,
     this.heroTag,
     this.onTap,
@@ -171,6 +173,7 @@ class NovaProfileBanner extends StatelessWidget {
   final ImageProvider? image;
   final String label;
   final Color accent, tint;
+  final Widget? fallback;
   final Alignment focalPoint;
   final Object? heroTag;
   final VoidCallback? onTap;
@@ -201,22 +204,11 @@ class NovaProfileBanner extends StatelessWidget {
               ],
             ),
           ),
-          child: provider == null
-              ? null
-              : Image(
-                  image: ResizeImage.resizeIfNeeded(
-                    (MediaQuery.devicePixelRatioOf(context) * width)
-                        .ceil()
-                        .clamp(1, 2048),
-                    null,
-                    provider,
-                  ),
-                  fit: BoxFit.cover,
-                  alignment: focalPoint,
-                  excludeFromSemantics: true,
-                  errorBuilder: (_, _, _) =>
-                      const Center(child: AppIcon(AppIcons.imageNotFound01)),
-                ),
+          child: NovaBannerArt(
+            image: provider,
+            alignment: focalPoint,
+            fallback: fallback,
+          ),
         ),
       );
       final art = animate && heroTag != null && provider != null
@@ -279,16 +271,10 @@ class NovaProfileAvatar extends StatelessWidget {
     button: onTap != null,
     child: GestureDetector(
       onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: context.appColors.background,
-          boxShadow: AppTokens.shadow(2),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xs),
-          child: child,
-        ),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xs),
+        child: child,
       ),
     ),
   );

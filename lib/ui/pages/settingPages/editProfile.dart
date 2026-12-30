@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
-import 'package:image_picker/image_picker.dart';
 import 'package:kumaanime/core/app/featureFlags.dart';
 import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
@@ -10,6 +9,7 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/features/profile/profile.dart';
 import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/logic/cosmetics.dart' as legacy;
@@ -18,6 +18,7 @@ import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'profileBannerEditor.dart';
 import 'profileEditorPreview.dart';
 import 'profileImage.dart';
 
@@ -63,11 +64,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final _focus = <TextEditingController, FocusNode>{};
   late UserProfile _original, _draft;
   String? _uid;
-  ProfileImage? _photo, _banner;
+  ProfileImage? _photo;
   late _Section _section = widget._initial;
   bool _loading = true, _failed = false, _dirty = false, _busy = false;
   bool _picking = false, _rename = false, _uploadCancelled = false;
-  ProfileImage? _uploading;
   String? _takenHandle;
   Object? _loadError;
   int _linkCount = 1;
@@ -172,7 +172,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
     setState(() {
       _draft = profile;
-      _photo = _banner = null;
+      _photo = null;
       _selections.clear();
       _selectionBase.clear();
       _removedConnections.clear();
@@ -201,7 +201,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
         a.customStatus != b.customStatus ||
         a.pronouns != b.pronouns ||
         a.avatar != b.avatar ||
-        a.banner != b.banner ||
         a.country != b.country ||
         a.showStatus != b.showStatus ||
         a.shareActivity != b.shareActivity ||
@@ -249,13 +248,37 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
   }
 
-  Future<void> _editImage(bool banner) async {
+  Future<void> _editBanner() async {
     FocusScope.of(context).unfocus();
     final loc = AppLocalizations.of(context);
-    final current = banner ? _draft.banner : _draft.avatar;
+    final saved = await AppBottomSheet.show<UserProfile>(
+      context,
+      title: loc.epChangeBanner,
+      isDismissible: false,
+      child: ProfileBannerEditor(
+        uid: _uid!,
+        original: _original,
+        draft: _draft,
+      ),
+    );
+    if (!_current || saved == null) return;
+    for (final profile in [_original, _draft]) {
+      profile.banner = saved.banner;
+      profile.bannerSeed = saved.bannerSeed;
+    }
+    _refresh();
+    _scrollToPreview(context);
+    AppNotification.success(loc.epSaved);
+  }
+
+  Future<void> _editPhoto() async {
+    FocusScope.of(context).unfocus();
+    final loc = AppLocalizations.of(context);
+    final current = _draft.avatar;
+    final google = _social.googlePhotoUrl;
     final selection = await AppBottomSheet.show<String>(
       context,
-      title: banner ? loc.epChangeBanner : loc.epAvatar,
+      title: loc.epAvatar,
       child: Builder(
         builder: (sheet) {
           void choose(String value) => Navigator.pop(sheet, value);
@@ -263,55 +286,60 @@ class _EditProfilePageState extends State<EditProfilePage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               AppSheetOption(
-                label: banner ? loc.epChangeBanner : loc.epUploadAvatar,
+                label: loc.epUploadAvatar,
                 icon: AppIcons.image01,
                 selected: false,
                 onTap: () => choose('upload'),
               ),
-              if (current.isNotEmpty)
+              if (google.isNotEmpty)
                 AppSheetOption(
-                  label: loc.friendsRemove,
-                  icon: AppIcons.delete02,
-                  selected: false,
-                  onTap: () => choose(''),
+                  label: loc.useGooglePhoto,
+                  icon: AppIcons.userCircle,
+                  selected: current == google,
+                  onTap: () => choose(google),
                 ),
-              if (!banner)
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    for (final emoji in const [
-                      '😺',
-                      '🦊',
-                      '🐼',
-                      '🐯',
-                      '🐧',
-                      '🐨',
-                      '🦁',
-                      '🐸',
-                      '🐙',
-                      '👾',
-                      '🍥',
-                      '⭐',
-                    ])
-                      AppPressable(
-                        selected: current == emoji,
-                        shape: const CircleBorder(),
-                        selectedBorderColor: context.appColors.accent,
-                        onTap: () => choose(emoji),
-                        child: SizedBox.square(
-                          dimension: AppSpacing.touchTarget,
-                          child: Center(
-                            child: Text(
-                              emoji,
-                              textScaler: TextScaler.noScaling,
-                              style: const TextStyle(fontSize: 22),
-                            ),
+              AppSheetOption(
+                label: loc.restoreDefaultAvatar,
+                trailing: const NovaDefaultAvatar(size: AppSpacing.largeGap),
+                selected: current.isEmpty,
+                onTap: () => choose(''),
+              ),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final emoji in const [
+                    '😺',
+                    '🦊',
+                    '🐼',
+                    '🐯',
+                    '🐧',
+                    '🐨',
+                    '🦁',
+                    '🐸',
+                    '🐙',
+                    '👾',
+                    '🍥',
+                    '⭐',
+                  ])
+                    AppPressable(
+                      selected: current == emoji,
+                      shape: const CircleBorder(),
+                      selectedBorderColor: context.appColors.accent,
+                      onTap: () => choose(emoji),
+                      child: SizedBox.square(
+                        dimension: AppSpacing.touchTarget,
+                        child: Center(
+                          child: Text(
+                            emoji,
+                            textScaler: TextScaler.noScaling,
+                            style: const TextStyle(fontSize: 22),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
+              ),
             ],
           );
         },
@@ -322,13 +350,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     if (selection == 'upload') {
       setState(() => _picking = _busy = true);
       try {
-        final file = await ImagePicker().pickImage(source: ImageSource.gallery);
-        if (!_current || file == null) return;
-        image = await Navigator.of(context).push<ProfileImage>(
-          MaterialPageRoute(
-            builder: (_) => ProfileCropPage(file: file, banner: banner),
-          ),
-        );
+        image = await ProfileImage.pick(context, banner: false);
         if (!_current || image == null) return;
       } on Exception {
         if (mounted) AppNotification.error(loc.epImageFailed);
@@ -337,13 +359,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         if (mounted) setState(() => _picking = _busy = false);
       }
     }
-    if (banner) {
-      _banner = image;
-      _draft.banner = image?.preview ?? selection;
-    } else {
-      _photo = image;
-      _draft.avatar = image?.preview ?? selection;
-    }
+    _photo = image;
+    _draft.avatar = image?.preview ?? selection;
     _refresh();
   }
 
@@ -376,29 +393,16 @@ class _EditProfilePageState extends State<EditProfilePage> {
   void _cancelUpload() {
     if (_uploadCancelled) return;
     _uploadCancelled = true;
-    _uploading?.cancelUpload();
+    _photo?.cancelUpload();
   }
 
   Future<void> _upload(UserProfile profile) async {
-    if (!_social.isOnline || (_photo == null && _banner == null)) return;
-    final files = [?_photo, ?_banner];
-    final total = files.fold(0, (sum, file) => sum + file.bytes.length);
-    var done = 0;
-    for (final file in files) {
-      if (!_current || _uploadCancelled) return;
-      _uploading = file;
-      _progress.value = done / total;
-      final url = await file.upload(_uid!, (fraction) {
-        if (_current)
-          _progress.value = (done + fraction * file.bytes.length) / total;
-      });
-      done += file.bytes.length;
-      if (file.banner) {
-        profile.banner = url;
-      } else {
-        profile.avatar = url;
-      }
-    }
+    final photo = _photo;
+    if (!_social.isOnline || photo == null) return;
+    _progress.value = 0;
+    profile.avatar = await photo.upload(_uid!, (fraction) {
+      if (_current) _progress.value = fraction;
+    });
     if (mounted) _progress.value = null;
   }
 
@@ -468,20 +472,26 @@ class _EditProfilePageState extends State<EditProfilePage> {
             ProfileSaveFailure.conflict => loc.spStale,
             ProfileSaveFailure.locked => loc.epApplyFailed,
             FormatException(message: 'account_changed') => loc.ahSignInAgain,
-            final error? => novaErrorText(loc, error, fallback: loc.epSaveFailed),
+            final error? => novaErrorText(
+              loc,
+              error,
+              fallback: loc.epSaveFailed,
+            ),
             null => loc.epSaveFailed,
           });
         }
         return;
       }
-      final removed = [
-        if (profile.avatar.isEmpty && _original.avatar.isNotEmpty && _original.avatar != profile.banner)
-          ProfileImage.removeOwned(_uid!, _original.avatar, banner: false),
-        if (profile.banner.isEmpty && _original.banner.isNotEmpty && _original.banner != profile.avatar)
-          ProfileImage.removeOwned(_uid!, _original.banner, banner: true),
-      ];
       try {
-        if (removed.isNotEmpty) await Future.wait(removed);
+        if (_original.avatar.isNotEmpty &&
+            _original.avatar != profile.avatar &&
+            _original.avatar != _social.profile.banner) {
+          await ProfileImage.removeOwned(
+            _uid!,
+            _original.avatar,
+            banner: false,
+          );
+        }
         if (_current) AppNotification.success(loc.epSaved);
       } on Exception {
         if (_current) AppNotification.warning(loc.nsMediaChangeFailed);
@@ -492,7 +502,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
         AppNotification.error(novaErrorText(loc, error, fallback: failure));
       }
     } finally {
-      _uploading = null;
       if (mounted) {
         _progress.value = null;
         setState(() => _busy = false);
@@ -532,12 +541,19 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          conflict ? loc.epChangesConflict : switch (_loadError) {
-                            FormatException(message: 'profile_missing') => loc.spUnavailable,
-                            StateError() => loc.epChangesConflict,
-                            final error? => novaErrorText(loc, error, fallback: loc.epLoadFailed),
-                            null => loc.epLoadFailed,
-                          },
+                          conflict
+                              ? loc.epChangesConflict
+                              : switch (_loadError) {
+                                  FormatException(message: 'profile_missing') =>
+                                    loc.spUnavailable,
+                                  StateError() => loc.epChangesConflict,
+                                  final error? => novaErrorText(
+                                    loc,
+                                    error,
+                                    fallback: loc.epLoadFailed,
+                                  ),
+                                  null => loc.epLoadFailed,
+                                },
                           textAlign: TextAlign.center,
                         ),
                         if (!conflict)
@@ -563,7 +579,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         ),
                       ),
                     ),
-                    SafeArea(top: false, bottom: false, child: _saveBar(context, loc)),
+                    SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: _saveBar(context, loc),
+                    ),
                   ],
                 ),
         ),
@@ -592,8 +612,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         profile: _draft,
         selection: _selected,
         avatarTag: widget.avatarTag,
-        onPhoto: () => _editImage(false),
-        onBanner: () => _editImage(true),
+        onPhoto: _editPhoto,
+        onBanner: _editBanner,
       ),
     );
     final editor = Column(
@@ -630,7 +650,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ValueListenableBuilder<int>(
           valueListenable: _preview,
           builder: (context, _, _) => NovaCollapsingAppBar(
-            title: _draft.resolvedName.isEmpty ? loc.epTitle : _draft.resolvedName,
+            title: _draft.resolvedName.isEmpty
+                ? loc.epTitle
+                : _draft.resolvedName,
             expandedTitle: loc.epTitle,
             actions: [
               if (_dirty)
@@ -654,7 +676,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
             bottom: false,
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: NovaResponsive.mediumWidth),
+                constraints: const BoxConstraints(
+                  maxWidth: NovaResponsive.mediumWidth,
+                ),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     vertical: AppSpacing.sm,

@@ -45,6 +45,7 @@ class UserProfile {
   String username;
   String avatarUrl;
   String bannerUrl;
+  int bannerSeed;
   String bio;
   String customStatus;
   bool showStatus;
@@ -76,6 +77,7 @@ class UserProfile {
     this.username = '',
     this.avatarUrl = '',
     this.bannerUrl = '',
+    this.bannerSeed = 0,
     this.bio = '',
     this.customStatus = '',
     this.showStatus = true,
@@ -179,6 +181,7 @@ class UserProfile {
       UserFields.badge: badge,
       UserFields.badges: badges,
       UserFields.bannerUrl: bannerUrl,
+      UserFields.bannerSeed: bannerUrl.isEmpty ? bannerSeed : 0,
       UserFields.bio: bio,
       UserFields.countryCode: countryCode,
       UserFields.customStatus: customStatus,
@@ -237,7 +240,15 @@ class UserProfile {
   Map<String, dynamic> publicChangesSince(UserProfile original) {
     final prior = original.toEditableMap();
     final changes = toEditableMap();
+    final coverChanged =
+        bannerUrl != original.bannerUrl ||
+        changes[UserFields.bannerSeed] != prior[UserFields.bannerSeed];
     changes.removeWhere((key, value) {
+      // Compare and write the pair atomically. A simultaneous photo upload
+      // must conflict with a regenerated banner on a different device.
+      if (key == UserFields.bannerSeed || key == UserFields.bannerUrl) {
+        return !coverChanged;
+      }
       final old = prior[key];
       if (value is List && old is List) return listEquals(value, old);
       if (value is Map && old is Map) return mapEquals(value, old);
@@ -294,6 +305,10 @@ class UserProfile {
       nickname: nick,
       username: UserRead.str(m, UserFields.username),
       avatarUrl: avatar,
+      bannerSeed: switch (m[UserFields.bannerSeed]) {
+        final int seed when seed > 0 && seed <= 0x7fffffff => seed,
+        _ => 0,
+      },
       bannerUrl: UserRead.str(
         m,
         m.containsKey(UserFields.bannerUrl)

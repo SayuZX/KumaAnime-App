@@ -5,6 +5,7 @@ export 'actions.dart'
         novaProfileLink,
         profileUidFromLink;
 export 'board.dart' show ProfileBoard;
+export '../../profile/profile.dart';
 export 'header.dart';
 export 'overview.dart' show ProfileActivity, ProfileBio, profileDate;
 export 'repository.dart' show ProfileTab, ProfileRepository;

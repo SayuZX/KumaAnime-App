@@ -32,6 +32,7 @@ class UserSchema {
       UserFields.badge: badge,
       UserFields.badges: badges ?? const [UserDefaults.badgeMember],
       UserFields.bannerUrl: bannerUrl,
+      UserFields.bannerSeed: 0,
       UserFields.bio: '',
       UserFields.countryCode: '',
       UserFields.customStatus: '',

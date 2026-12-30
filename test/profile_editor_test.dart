@@ -62,6 +62,7 @@ void main() {
             key: boundary,
             child: MaterialApp(
               key: UniqueKey(),
+              debugShowCheckedModeBanner: false,
               theme: AppTheme.build(dark ? AppColors.dark : AppColors.light),
               locale: const Locale('en'),
               supportedLocales: AppLocalizations.supportedLocales,
@@ -82,6 +83,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         if (capture.isNotEmpty) {
+          for (final element in find.byType(Image).evaluate()) {
+            final image = (element.widget as Image).image;
+            await tester.runAsync(() => precacheImage(image, element));
+          }
+          await tester.pumpAndSettle();
           await tester.runAsync(() async {
             final frame =
                 await (boundary.currentContext!.findRenderObject()
