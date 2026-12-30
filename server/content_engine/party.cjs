@@ -3,6 +3,7 @@
 const {randomUUID} = require('node:crypto');
 const {allow, valid, integer, text, segment, canChat} = require('../nova-access-common.cjs');
 const {participant} = require('../nova-access-reads.cjs');
+const {requirePremium} = require('../together-access.cjs');
 const {standingBlocks} = require('../../functions/lib/src/nchat/standing.js');
 
 // One live clock per host. Publishing another invitation invalidates the previous
@@ -10,12 +11,19 @@ const {standingBlocks} = require('../../functions/lib/src/nchat/standing.js');
 const lifetime = 8 * 60 * 60 * 1000;
 const heartbeatGrace = 90_000;
 
-async function roomAccess(ctx, roomId, host) {
+function validMedia({contentId, unitId}) {
+  return text(contentId, 512) && /^[a-z0-9_-]{1,48}:[\w.~-]+(?::[\w.~-]+)*$/.test(contentId) &&
+    text(unitId, 512) && /^[\w.~-]+(?::[\w.~-]+)*$/.test(unitId);
+}
+
+async function roomAccess(ctx, roomId, host, now) {
   const room = await ctx.data(`chats/${roomId}`);
-  allow(participant(room, ctx.uid) && participant(room, host) && room.kind !== 'support');
+  allow(['group', 'community'].includes(room?.kind) && participant(room, ctx.uid) && participant(room, host) &&
+    !(await ctx.get(`chats/${roomId}/bans/${ctx.uid}`)).exists);
   if (host !== ctx.uid) {
     const profile = await ctx.data(`users/${host}`);
-    allow(canChat(profile) && !standingBlocks(profile, 'watch') &&
+    await requirePremium({...ctx, uid: host}, now);
+    allow(canChat(profile) && !standingBlocks(profile, 'watch') && !(await ctx.get(`chats/${roomId}/bans/${host}`)).exists &&
       !(await ctx.get(`users/${host}/blocks/${ctx.uid}`)).exists &&
       !(await ctx.get(`users/${ctx.uid}/blocks/${host}`)).exists);
   }
@@ -26,11 +34,11 @@ async function handleParty(ctx, data) {
   await ctx.requireFeature('watch');
   const {uid, db, tx} = ctx;
   const now = Date.now();
+  await requirePremium(ctx, now);
   const doc = host => db.doc(`content_parties/${host}`);
   if (data.action === 'partyCreate') {
-    valid(segment(data.roomId) && text(data.contentId, 512) && /^[a-z0-9_-]{1,48}:(?!\/\/)[^\\\s\x00-\x1f]+$/u.test(data.contentId) &&
-      text(data.unitId, 512) && data.unitId.trim() && !/[\r\n\t]/.test(data.unitId));
-    await roomAccess(ctx, data.roomId, uid);
+    valid(segment(data.roomId) && validMedia(data));
+    await roomAccess(ctx, data.roomId, uid, now);
     ctx.charge('partyCreate', 6);
     const partyId = `${uid}.${randomUUID()}`;
     tx.set(doc(uid), {partyId, roomId: data.roomId, contentId: data.contentId, unitId: data.unitId,
@@ -51,7 +59,8 @@ async function handleParty(ctx, data) {
     tx.delete(ref);
     return {ended: true};
   }
-  await roomAccess(ctx, state.roomId, ref.id);
+  await roomAccess(ctx, state.roomId, ref.id, now);
+  valid(validMedia(state));
   if (updating) {
     valid(integer(data.position, 0, lifetime) && typeof data.playing === 'boolean');
     tx.update(ref, {position: data.position, playing: data.playing, updated: now,
@@ -63,4 +72,4 @@ async function handleParty(ctx, data) {
     position: position + (playing ? Math.max(0, now - updated) : 0)};
 }
 
-module.exports = {handleParty};
+module.exports = {handleParty, validMedia};

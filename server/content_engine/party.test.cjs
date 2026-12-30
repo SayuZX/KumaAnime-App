@@ -18,6 +18,7 @@ async function setup(t) {
   });
   for (const uid of ['host', 'guest', 'other']) {
     await db.doc(`users/${uid}`).set({uid, anonymous: false, role: 'member'});
+    await db.doc(`entitlements/${uid}`).set({tierId: 'premium', lifetime: true});
   }
   await db.doc('chats/club').set({kind: 'group', participants: ['host', 'guest']});
   const run = (uid, action, data) => db.runTransaction(async tx => {
@@ -46,6 +47,28 @@ test('a paused party propagates seeks exactly and a replacement retires the prev
   assert.deepEqual(await run('guest', 'partyState', next), {ended: true});
 });
 
+test('a valid invitation cannot bypass Premium for the creator or the watcher', async t => {
+  const {db, run, create} = await setup(t);
+  const premium = {code: 'permission-denied', message: 'premium_required'};
+  await db.doc('entitlements/host').delete();
+  await assert.rejects(create(), premium);
+  await db.doc('entitlements/host').set({tierId: 'premium', lifetime: true});
+  const invite = await create();
+  await db.doc('entitlements/guest').set({tierId: 'premium', activeUntil: Date.now() - 1});
+  await assert.rejects(run('guest', 'partyState', invite), premium);
+  await db.doc('entitlements/guest').set({tierId: 'premium', lifetime: true});
+  await db.doc('entitlements/host').delete();
+  await assert.rejects(run('guest', 'partyState', invite), premium);
+  await assert.rejects(run('host', 'partyUpdate', {...invite, position: 20, playing: true}), premium);
+});
+
+test('legacy clocks cannot relay playback links or start in a personal call', async t => {
+  const {db, run, create} = await setup(t);
+  await assert.rejects(run('host', 'partyCreate', {roomId: 'club', contentId: 'commonsfilm:22',
+    unitId: 'https://example.invalid/clip.mp4'}), {code: 'invalid-argument'});
+  await db.doc('chats/club').update({kind: 'direct'});
+  await assert.rejects(create(), {code: 'permission-denied'});
+});
 test('an expired heartbeat cannot be revived by a late host update', async t => {
   const {db, run, create} = await setup(t);
   const invite = await create();

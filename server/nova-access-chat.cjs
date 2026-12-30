@@ -7,6 +7,7 @@ const {participant, supportAccess, callAccess} = require('./nova-access-reads.cj
 const {mayAccess: mayMessage} = require('./nchat-privacy.cjs');
 const {isNovaGreeting} = require('../functions/lib/src/nchat/greetings.js');
 const {directPulse} = require('./progression-activity.cjs');
+const {requirePremium} = require('./together-access.cjs');
 const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 async function checkPeer(ctx, peer) {
@@ -350,6 +351,7 @@ async function callWrite(ctx, write) {
       if (exact(data, [camera]) || exact(data, [muted]) || exact(data, [sharing])) {
         allow(exact(data, [muted]) ? bool(data[muted]) :
           before.type === 'video' && (bool(data[camera]) || (!ringing && bool(data[sharing]))));
+        if (data[sharing] === true) await requirePremium(ctx, Date.now());
         ctx.charge('callMedia', 90);
         return;
       }
