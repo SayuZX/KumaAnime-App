@@ -25,6 +25,7 @@ import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/about.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/history.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/router.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/settings/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatFoldersPage.dart';
@@ -326,7 +327,8 @@ void main() {
     final l = AppLocalizations.of(tester.element(find.byType(NChatAboutPage)));
     expect(find.text('${l.ncAppVersion} 2.1 (77)'), findsOneWidget);
     await _tap(tester, find.text(l.ncCommunityGuidelines));
-    expect(find.text(l.chatpSec7Title), findsOneWidget);
+    expect(find.byType(NovaPolicyReader), findsOneWidget);
+    expect(find.text('Respect boundaries'), findsWidgets);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     String? link;
@@ -565,7 +567,7 @@ void main() {
       expect(find.text('No settings match your search'), findsOneWidget);
       repo.publish(guest: false);
       await tester.pumpAndSettle();
-      expect(find.text('Privacy & Security'), findsOneWidget);
+      expect(find.text(const PolicyText(false).center), findsOneWidget);
       await _search(tester, '');
       expect(find.text('Alya'), findsOneWidget);
       expect(find.text('@alya'), findsOneWidget);

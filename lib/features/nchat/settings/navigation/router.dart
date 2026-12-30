@@ -14,6 +14,7 @@ import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/backup/backup.dart';
 import 'package:kumaanime/features/nchat/notifications/notification_center.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/settings/sections/language.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/account/androidFriendsPage.dart';
@@ -113,6 +114,7 @@ Future<void> openHubEntry(
     'login' => const SessionPage(),
     'edit' => const EditProfilePage(),
     'privacy' => const NChatPrivacyPage(),
+    'policies' => const NovaPolicyCenter(),
     'security' => const NChatSecurityPage(),
     'devices' => const NChatDevicesPage(),
     'appearance' => NChatAppearancePage(

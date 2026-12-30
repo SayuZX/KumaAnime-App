@@ -8,7 +8,7 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
-import 'package:kumaanime/features/nchat/settings/navigation/about.dart';
+import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/setting_anchor.dart';
@@ -231,7 +231,7 @@ class _AndroidNChatAccessibilityPageState
                 title: loc.ncRoleColors,
                 footer: loc.ncRoleColorsHelp,
                 action: TextButton(
-                  onPressed: () => showCommunityGuidelines(context),
+                  onPressed: () => openNovaPolicy(context, 'guidelines'),
                   child: Text(loc.ncLearnMore),
                 ),
                 children: _roleColors(loc),

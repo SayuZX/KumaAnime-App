@@ -17,7 +17,6 @@ import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'about.dart';
 import 'catalog.dart';
 import 'components.dart';
 
@@ -558,7 +557,6 @@ class _StandingState extends State<_Standing> {
                   Text(l.ncStandingBody, style: type.bodySub),
                   if (standing != NChatStanding.allGood) ...[
                     const SizedBox(height: AppSpacing.sm),
-                    Text(l.chatpSec4Body, style: type.bodySub),
                   ],
                 ],
               ),
@@ -568,16 +566,10 @@ class _StandingState extends State<_Standing> {
         _AccountTile(
           icon: AppIcons.file01,
           title: l.ncTermsOfService,
-          onTap: () => AppBottomSheet.show<void>(
-            context,
-            title: l.ncTermsOfService,
-            child: Text(l.aiTermsBody, style: type.bodySub),
-          ),
         ),
         _AccountTile(
           icon: AppIcons.shieldUser,
           title: l.ncCommunityGuidelines,
-          onTap: () => showCommunityGuidelines(context),
         ),
       ],
     );
