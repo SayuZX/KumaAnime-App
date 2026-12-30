@@ -51,7 +51,8 @@ def excluded(path):
             name.endswith(('.apk', '.symbols', '.kuma', '.jks', '.keystore', '.pem', '.p12', '.ed25519',
                            '.ed25519-private', '.key')) or
             '/.kuma/' in asset or '/assets/config/' in asset or
-            ('/assets/img/' in asset and '/assets/img/profile_decorations/' not in asset))
+            ('/assets/img/' in asset and '/assets/img/profile_decorations/' not in asset and
+             not re.search(r'/assets/img/(?:bunny|greetings)/[a-z0-9_-]+\.webp$', asset)))
 
 
 def world_document(folder):
