@@ -268,8 +268,9 @@ class SubscriptionService {
 
   Future<SubscriptionState> restore() async {
     final uid = billingUid;
-    await callNovaFunction('subscriptionSyncAccess');
+    final sync = await callNovaFunction('subscriptionSyncAccess', const {'reconcile': true});
     requireBillingUid(uid);
+    if (sync['uid'] != uid || sync['active'] is! bool) throw _invalidResponse;
     // Don't return a state request started before the membership sync.
     final previous = _states[uid];
     if (previous != null) {
