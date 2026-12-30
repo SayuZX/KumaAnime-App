@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/messages/gifService.dart';
 import 'package:kumaanime/core/messages/stickerCatalogService.dart';
 import 'package:kumaanime/core/messages/stickerService.dart';
@@ -20,7 +23,11 @@ class AndroidAttachmentSheet extends StatefulWidget {
     super.key,
     required this.onResult,
     required this.onEmojiPicked,
+    this.telegram,
+    this.catalog,
   });
+  final TelegramStickerService? telegram;
+  final StickerCatalogService? catalog;
   final void Function(MessageType type, String url)? onResult;
   final ValueChanged<String> onEmojiPicked;
 
@@ -37,6 +44,12 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
 
   int _gifRequest = 0;
   bool _packsRequested = false;
+  bool _fetching = false;
+  bool _restoreFailed = false;
+  TelegramStickerService get _telegram =>
+      widget.telegram ?? TelegramStickerService.instance;
+  StickerCatalogService get _catalog =>
+      widget.catalog ?? StickerCatalogService.instance;
 
   @override
   void initState() {
@@ -56,19 +69,30 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
     }
     if (tab != _AttachTab.packs || _packsRequested) return;
     _packsRequested = true;
-    TelegramStickerService.instance.load().then((_) {
-      if (mounted) setState(() {});
-    });
-    TelegramStickerService.instance.refreshPlan().then((_) {
-      if (mounted) setState(() {});
-    });
     _loadCatalog();
   }
 
   Future<void> _loadCatalog({bool force = false}) async {
+    if (_fetching) return;
+    setState(() => _fetching = true);
+    final service = _telegram;
+    final remote = service.restoreFromCloud();
+    await _catalog.load(force: force);
     if (mounted) setState(() {});
-    await StickerCatalogService.instance.load(force: force);
-    if (mounted) setState(() {});
+    final restored = await remote;
+    if (!mounted) return;
+    setState(() {
+      _fetching = false;
+      _restoreFailed = !restored && service.owner != null;
+    });
+  }
+
+  void _importPack(AppLocalizations loc) {
+    AppBottomSheet.show<void>(
+      context,
+      title: loc.msgStickerPackImport,
+      child: _ImportStickerPack(service: _telegram, owner: _telegram.owner),
+    );
   }
 
   @override
@@ -121,7 +145,11 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
           child: Column(
             children: [
               const SizedBox(height: AppSpacing.sm),
-              Expanded(child: widget.onResult == null ? _stickerTab(loc) : _activeTab(loc)),
+              Expanded(
+                child: widget.onResult == null
+                    ? _stickerTab(loc)
+                    : _activeTab(loc),
+              ),
               if (widget.onResult != null) _tabStrip(loc),
             ],
           ),
@@ -274,54 +302,95 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
     );
   }
 
-  Widget _packTab(AppLocalizations loc) {
-    final catalog = StickerCatalogService.instance;
-
-    if (catalog.loading && !catalog.loaded) {
-      return Center(
-        child: SizedBox(
-          width: 22,
-          height: 22,
-          child: AppLoading(color: AppTokens.textSub),
-        ),
+  Widget _packTab(AppLocalizations loc) => ListenableBuilder(
+    listenable: _telegram,
+    builder: (context, _) {
+      final owner = _telegram.owner;
+      final empty =
+          _catalog.packs.isEmpty &&
+          _catalog.recents.isEmpty &&
+          _telegram.packs.isEmpty;
+      final failed = _catalog.error != null || _restoreFailed;
+      final status = _fetching || _telegram.busy
+          ? const SizedBox.square(
+              dimension: kMinInteractiveDimension,
+              child: Center(child: AppLoading(size: 20)),
+            )
+          : failed
+          ? AppIconButton(
+              tooltip: loc.retry,
+              icon: AppIcons.refresh,
+              onPressed: () => _loadCatalog(force: true),
+            )
+          : null;
+      void create() => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const TelegramStickerCreatePage()),
       );
-    }
-
-    final packs = catalog.packs;
-    if (packs.isEmpty && catalog.recents.isEmpty) {
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                catalog.error == null
-                    ? loc.msgStickerPackEmpty
-                    : loc.msgStickerPackFailed,
-                textAlign: TextAlign.center,
-                style: AppTypography.bodySub,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AppButton.secondary(
-                label: loc.retry,
-                icon: AppIcons.refresh,
-                onPressed: () => _loadCatalog(force: true),
-              ),
-            ],
+      if (empty) {
+        return Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!_fetching)
+                  Text(
+                    failed
+                        ? loc.msgStickerPackLoadFailed
+                        : loc.msgStickerPackEmpty,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.bodySub,
+                  ),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AppButton.secondary(
+                      label: loc.msgStickerPackImport,
+                      icon: AppIcons.fileImport,
+                      onPressed: _telegram.busy ? null : () => _importPack(loc),
+                    ),
+                    AppButton.text(
+                      label: loc.msgStickerCreatePack,
+                      icon: AppIcons.add01,
+                      onPressed: create,
+                    ),
+                    if (status != null) status,
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
+        );
+      }
+      return _StickerPackGrid(
+        key: ValueKey(owner),
+        catalog: _catalog,
+        telegram: _telegram,
+        actions: [
+          if (status != null) status,
+          AppIconButton(
+            tooltip: loc.msgStickerCreatePack,
+            icon: AppIcons.add01,
+            onPressed: create,
+          ),
+          AppIconButton(
+            tooltip: loc.msgStickerPackImport,
+            icon: AppIcons.fileImport,
+            color: AppTokens.accent,
+            onPressed: _telegram.busy ? null : () => _importPack(loc),
+          ),
+        ],
+        onRecentsCleared: () => setState(() {}),
+        onPickSticker: (sticker) {
+          if (owner != _telegram.owner || widget.onResult == null) return;
+          unawaited(_catalog.addRecent(sticker));
+          widget.onResult!(MessageType.sticker, sticker.url);
+        },
       );
-    }
-
-    return _StickerPackGrid(
-      catalog: catalog,
-      onPickSticker: (sticker) {
-        StickerCatalogService.instance.addRecent(sticker);
-        widget.onResult?.call(MessageType.sticker, sticker.url);
-      },
-    );
-  }
+    },
+  );
 
   Widget _gifTab(AppLocalizations loc) {
     if (_gifsDisabled && _gifs.isEmpty) {
@@ -417,8 +486,98 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
   }
 }
 
+class _ImportStickerPack extends StatefulWidget {
+  const _ImportStickerPack({required this.service, required this.owner});
+  final TelegramStickerService service;
+  final String? owner;
+
+  @override
+  State<_ImportStickerPack> createState() => _ImportStickerPackState();
+}
+
+class _ImportStickerPackState extends State<_ImportStickerPack> {
+  final _input = TextEditingController();
+  bool _busy = false;
+  StickerPackError? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final error = widget.service.owner == widget.owner
+        ? await widget.service.importPack(_input.text)
+        : StickerPackError.changedAccount;
+    if (!mounted) return;
+    if (error == null) {
+      if (ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppTextField(
+          controller: _input,
+          hint: loc.msgStickerPackHint,
+          autofocus: true,
+          enabled: !_busy,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          errorText: switch (_error) {
+            null => null,
+            StickerPackError.invalidName => loc.msgStickerPackInvalid,
+            StickerPackError.unavailable => loc.msgStickerPackDisabled,
+            StickerPackError.changedAccount => loc.novaAccessDenied,
+            StickerPackError.limit => loc.msgStickerPackLimit(
+              TelegramStickerService.freePackLimit,
+            ),
+            StickerPackError.failed => loc.msgStickerPackFailed,
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppButton.primary(
+          label: loc.msgStickerPackImport,
+          loading: _busy,
+          expand: true,
+          onPressed: _busy ? null : _submit,
+        ),
+      ],
+    );
+  }
+}
+
 class _StickerPackGrid extends StatefulWidget {
-  const _StickerPackGrid({required this.catalog, required this.onPickSticker});
+  const _StickerPackGrid({
+    super.key,
+    required this.catalog,
+    required this.telegram,
+    required this.onPickSticker,
+    required this.onRecentsCleared,
+    required this.actions,
+  });
+  final List<Widget> actions;
+  final VoidCallback onRecentsCleared;
+  final TelegramStickerService telegram;
 
   final StickerCatalogService catalog;
   final ValueChanged<CatalogSticker> onPickSticker;
@@ -432,15 +591,17 @@ class _StickerSection {
     required this.title,
     required this.stickers,
     this.isRecents = false,
+    this.packName,
     this.thumb,
   });
 
   final String title;
   final List<CatalogSticker> stickers;
   final bool isRecents;
+  final String? packName;
   final CatalogSticker? thumb;
 
-  int get cellCount => stickers.length + (isRecents ? 1 : 0);
+  int get cellCount => stickers.length;
 }
 
 /// Telegram's sticker panel: an evenly divided grid of bare stickers under
@@ -475,11 +636,19 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
   }
 
   List<_StickerSection> _sections(AppLocalizations loc) => [
-    _StickerSection(
-      title: loc.msgStickerRecentlyUsed,
-      stickers: widget.catalog.recents,
-      isRecents: true,
-    ),
+    if (widget.catalog.recents case final recent when recent.isNotEmpty)
+      _StickerSection(
+        title: loc.msgStickerRecentlyUsed,
+        stickers: recent,
+        isRecents: true,
+      ),
+    for (final pack in widget.telegram.packs)
+      _StickerSection(
+        title: pack.title,
+        packName: pack.name,
+        stickers: pack.stickers,
+        thumb: pack.stickers.first,
+      ),
     for (final pack in widget.catalog.packs)
       _StickerSection(
         title: pack.title,
@@ -547,22 +716,38 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
     if (mounted) _jumping = false;
   }
 
-  void _openCreate() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const TelegramStickerCreatePage()),
+  Future<void> _remove(AppLocalizations loc, _StickerSection section) async {
+    final service = widget.telegram;
+    final owner = service.owner;
+    final ok = await AppDialog.confirm(
+      context,
+      title: loc.msgStickerPackRemove(section.title),
+      confirmLabel: loc.friendsRemove,
+      danger: true,
     );
+    if (!ok || !mounted || owner != service.owner) return;
+    final error = await service.removePack(section.packName!);
+    if (!mounted || service.owner != owner) return;
+    if (error != null) AppNotification.error(loc.nchatAccountSaveFailed);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _confirmClearRecents(AppLocalizations loc) async {
+    final owner = widget.telegram.owner;
     final ok = await AppDialog.confirm(
       context,
       title: loc.msgStickerClearRecentsTitle,
       confirmLabel: loc.msgStickerClear,
       danger: true,
     );
-    if (!ok) return;
-    await widget.catalog.clearRecents();
-    if (mounted) setState(() {});
+    if (!ok || !mounted || owner != widget.telegram.owner) return;
+    final cleared = await widget.catalog.clearRecents();
+    if (!mounted || owner != widget.telegram.owner) return;
+    if (!cleared) {
+      AppNotification.error(loc.nchatAccountSaveFailed);
+      return;
+    }
+    widget.onRecentsCleared();
   }
 
   @override
@@ -576,15 +761,27 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
         final columns = (gridWidth / _minCell).floor().clamp(_minColumns, 12);
         final cell = gridWidth / columns;
         _starts = _layoutStarts(sections, columns, cell);
-
+        final inline = box.maxHeight < _tabExtent + _headerH + cell;
+        if (inline) {
+          for (var i = 0; i < _starts.length; i++) {
+            _starts[i] += _tabExtent;
+          }
+        }
+        final bar = Row(
+          children: [
+            Expanded(child: _tabStrip(sections)),
+            ...widget.actions,
+          ],
+        );
         return Column(
           children: [
-            _tabStrip(sections),
+            if (!inline) bar,
             Expanded(
               child: CustomScrollView(
                 controller: _scroll,
                 physics: const ClampingScrollPhysics(),
                 slivers: [
+                  if (inline) SliverToBoxAdapter(child: bar),
                   for (final section in sections) ...[
                     SliverToBoxAdapter(child: _header(loc, section)),
                     SliverPadding(
@@ -600,15 +797,9 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
                           mainAxisExtent: cell,
                         ),
                         delegate: SliverChildBuilderDelegate((context, i) {
-                          if (section.isRecents && i == 0) {
-                            return _CreateStickerCell(
-                              label: loc.msgStickerCreatePack,
-                              onTap: _openCreate,
-                            );
-                          }
-                          final sticker =
-                              section.stickers[section.isRecents ? i - 1 : i];
+                          final sticker = section.stickers[i];
                           return _StickerCell(
+                            telegram: widget.telegram,
                             sticker: sticker,
                             size: cell,
                             onTap: () => widget.onPickSticker(sticker),
@@ -650,6 +841,18 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
                 ),
               ),
             ),
+            if (section.packName != null)
+              IconButton(
+                tooltip: loc.nfwdRemove(section.title),
+                onPressed: widget.telegram.busy
+                    ? null
+                    : () => _remove(loc, section),
+                icon: AppIcon(
+                  AppIcons.delete02,
+                  size: AppIconSize.inline,
+                  color: AppTokens.textSub,
+                ),
+              ),
             if (canClear)
               IconButton(
                 visualDensity: VisualDensity.compact,
@@ -698,6 +901,7 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
             );
           } else {
             glyph = NChatRemoteSticker(
+              telegram: widget.telegram,
               reference: thumb.previewUrl,
               formatHint: thumb.previewIsStatic ? 'static' : thumb.format,
               size: 30,
@@ -734,11 +938,13 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
 
 class _StickerCell extends StatelessWidget {
   const _StickerCell({
+    required this.telegram,
     required this.sticker,
     required this.size,
     required this.onTap,
   });
 
+  final TelegramStickerService telegram;
   final CatalogSticker sticker;
   final double size;
   final VoidCallback onTap;
@@ -748,85 +954,19 @@ class _StickerCell extends StatelessWidget {
     final inset = size * 0.07;
     return AppPressable(
       onTap: onTap,
+      semanticsLabel: sticker.emoji.isEmpty
+          ? AppLocalizations.of(context).msgTabStickers
+          : sticker.emoji,
       pressedScale: 0.94,
       color: context.appColors.sheet,
       borderRadius: BorderRadius.circular(AppRadius.md),
       padding: EdgeInsets.all(inset),
       child: NChatRemoteSticker(
+        telegram: telegram,
         reference: sticker.previewUrl,
         formatHint: sticker.previewIsStatic ? 'static' : sticker.format,
         size: size - inset * 2,
         animate: false,
-      ),
-    );
-  }
-}
-
-class _CreateStickerCell extends StatelessWidget {
-  const _CreateStickerCell({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.appColors;
-    return Padding(
-      padding: const EdgeInsets.all(5),
-      child: Material(
-        color: palette.layer,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    AppIcon(
-                      AppIcons.smile,
-                      size: AppIconSize.lg,
-                      color: palette.textSub,
-                    ),
-                    Positioned(
-                      right: -5,
-                      top: -5,
-                      child: Container(
-                        width: 14,
-                        height: 14,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: palette.layer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: AppIcon(
-                          AppIcons.add01,
-                          size: AppIconSize.tiny,
-                          color: palette.textSub,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: palette.typography.caption.copyWith(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

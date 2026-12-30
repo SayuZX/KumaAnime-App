@@ -18041,8 +18041,26 @@ abstract class AppLocalizations {
   /// No description provided for @msgStickerPackDisabled.
   ///
   /// In en, this message translates to:
-  /// **'Sticker packs need TELEGRAM_BOT_TOKEN to be set at build time.'**
+  /// **'Telegram stickers are unavailable right now.'**
   String get msgStickerPackDisabled;
+
+  /// No description provided for @msgStickerPackInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a pack name or a t.me/addstickers link.'**
+  String get msgStickerPackInvalid;
+
+  /// No description provided for @msgStickerPackRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove “{title}” from your sticker packs?'**
+  String msgStickerPackRemove(String title);
+
+  /// No description provided for @msgStickerPackLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load sticker packs.'**
+  String get msgStickerPackLoadFailed;
 
   /// No description provided for @msgStickerPackLimit.
   ///

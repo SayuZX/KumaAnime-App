@@ -1,8 +1,8 @@
 import 'package:kumaanime/core/database/nova_store.dart';
-import 'package:hive/hive.dart';
+import 'package:kumaanime/core/data/hive.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/core/social/socialService.dart';
 
 class CatalogSticker {
   final String fileUniqueId;
@@ -22,22 +22,22 @@ class CatalogSticker {
   });
 
   factory CatalogSticker.fromMap(Map<String, dynamic> map) => CatalogSticker(
-        fileUniqueId: (map['fileUniqueId'] ?? '').toString(),
-        emoji: (map['emoji'] ?? '').toString(),
-        format: (map['format'] ?? 'static').toString(),
-        url: (map['url'] ?? '').toString(),
-        thumbUrl: (map['thumbUrl'] ?? '').toString(),
-        order: (map['order'] is num) ? (map['order'] as num).toInt() : 0,
-      );
+    fileUniqueId: (map['fileUniqueId'] ?? '').toString(),
+    emoji: (map['emoji'] ?? '').toString(),
+    format: (map['format'] ?? 'static').toString(),
+    url: (map['url'] ?? '').toString(),
+    thumbUrl: (map['thumbUrl'] ?? '').toString(),
+    order: (map['order'] is num) ? (map['order'] as num).toInt() : 0,
+  );
 
   Map<String, dynamic> toMap() => {
-        'fileUniqueId': fileUniqueId,
-        'emoji': emoji,
-        'format': format,
-        'url': url,
-        'thumbUrl': thumbUrl,
-        'order': order,
-      };
+    'fileUniqueId': fileUniqueId,
+    'emoji': emoji,
+    'format': format,
+    'url': url,
+    'thumbUrl': thumbUrl,
+    'order': order,
+  };
 
   bool get renderable => url.isNotEmpty;
 
@@ -62,12 +62,13 @@ class CatalogPack {
 
   factory CatalogPack.fromMap(Map<String, dynamic> map) {
     final raw = (map['stickers'] as List?) ?? const [];
-    final items = raw
-        .whereType<Map>()
-        .map((e) => CatalogSticker.fromMap(Map<String, dynamic>.from(e)))
-        .where((s) => s.renderable)
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final items =
+        raw
+            .whereType<Map>()
+            .map((e) => CatalogSticker.fromMap(Map<String, dynamic>.from(e)))
+            .where((s) => s.renderable)
+            .toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     return CatalogPack(
       name: (map['name'] ?? '').toString(),
       title: (map['title'] ?? '').toString(),
@@ -78,9 +79,20 @@ class CatalogPack {
 }
 
 class StickerCatalogService {
-  StickerCatalogService._();
+  StickerCatalogService({
+    required String? Function() memberUid,
+    NovaStore? store,
+  }) : _memberUid = memberUid,
+       _store = store;
 
-  static final StickerCatalogService instance = StickerCatalogService._();
+  static final instance = StickerCatalogService(
+    memberUid: () => SocialService.instance.memberUid,
+    store: FirebaseBootstrap.supportsMobile ? NovaStore.instance : null,
+  );
+  final String? Function() _memberUid;
+  final NovaStore? _store;
+  String? _recentOwner;
+  Future<void>? _reading;
 
   static const String collection = 'stickerCatalog';
   static const String _recentsKey = 'sticker_catalog_recents';
@@ -88,45 +100,68 @@ class StickerCatalogService {
 
   List<CatalogPack> _packs = [];
   bool _loaded = false;
-  bool _loading = false;
   String? _error;
   List<CatalogSticker> _recents = [];
 
   List<CatalogPack> get packs => List.unmodifiable(_packs);
-  bool get loaded => _loaded;
-  bool get loading => _loading;
   String? get error => _error;
-  List<CatalogSticker> get recents => List.unmodifiable(_recents);
-
-  Future<Box> _box() async {
-    final name = HiveBox.kumaanime.boxName;
-    return Hive.isBoxOpen(name) ? Hive.box(name) : await Hive.openBox(name);
-  }
+  List<CatalogSticker> get recents =>
+      _recentOwner == _memberUid() ? List.unmodifiable(_recents) : const [];
 
   Future<void> _loadRecents() async {
-    final box = await _box();
-    final raw = (box.get(_recentsKey) as List?) ?? const [];
-    _recents = raw
-        .whereType<Map>()
-        .map((e) => CatalogSticker.fromMap(Map<String, dynamic>.from(e)))
-        .where((s) => s.renderable)
-        .toList();
+    final uid = _memberUid();
+    if (_recentOwner == uid) return;
+    _recentOwner = uid;
+    _recents = [];
+    if (uid == null) return;
+    try {
+      final raw = (await appBox()).get('$_recentsKey:$uid');
+      if (_recentOwner != uid ||
+          uid != _memberUid() ||
+          raw is! List ||
+          _recents.isNotEmpty)
+        return;
+      _recents = raw
+          .whereType<Map>()
+          .map((e) => CatalogSticker.fromMap(Map<String, dynamic>.from(e)))
+          .where((s) => s.renderable)
+          .take(_recentsCap)
+          .toList();
+    } catch (error) {
+      Logs.messages.log('Sticker history unavailable: ${error.runtimeType}');
+    }
   }
 
   Future<void> addRecent(CatalogSticker sticker) async {
+    final uid = _memberUid();
+    if (uid == null || uid != _recentOwner) return;
     _recents.removeWhere((s) => s.url == sticker.url);
     _recents.insert(0, sticker);
-    if (_recents.length > _recentsCap) {
-      _recents = _recents.sublist(0, _recentsCap);
+    if (_recents.length > _recentsCap) _recents.removeLast();
+    try {
+      final box = await appBox();
+      if (uid != _recentOwner || uid != _memberUid()) return;
+      await box.put(
+        '$_recentsKey:$uid',
+        _recents.map((s) => s.toMap()).toList(),
+      );
+    } catch (error) {
+      Logs.messages.log('Sticker history not saved: ${error.runtimeType}');
     }
-    final box = await _box();
-    await box.put(_recentsKey, _recents.map((s) => s.toMap()).toList());
   }
 
-  Future<void> clearRecents() async {
-    _recents = [];
-    final box = await _box();
-    await box.delete(_recentsKey);
+  Future<bool> clearRecents() async {
+    final uid = _memberUid();
+    if (uid == null || uid != _recentOwner) return false;
+    try {
+      await (await appBox()).delete('$_recentsKey:$uid');
+      if (uid != _recentOwner || uid != _memberUid()) return false;
+      _recents = [];
+      return true;
+    } catch (error) {
+      Logs.messages.log('Sticker history not cleared: ${error.runtimeType}');
+      return false;
+    }
   }
 
   static final Map<String, String> _formatByUrl = {};
@@ -143,23 +178,34 @@ class StickerCatalogService {
   }
 
   Future<void> load({bool force = false}) async {
-    if (_loading) return;
-    if (_loaded && !force) return;
     await _loadRecents();
-    if (!FirebaseBootstrap.supportsMobile) {
+    if (_reading != null) return _reading!;
+    if (_loaded && !force) return;
+    _reading = _loadCatalog();
+    try {
+      await _reading;
+    } finally {
+      _reading = null;
+    }
+  }
+
+  Future<void> _loadCatalog() async {
+    final store = _store;
+    if (store == null) {
       _loaded = true;
       return;
     }
-    _loading = true;
     _error = null;
     try {
-      final snap =
-          await NovaStore.instance.collection(collection).get();
-      _packs = snap.docs
-          .map((doc) => CatalogPack.fromMap(doc.data()))
-          .where((p) => p.name.isNotEmpty && p.stickers.isNotEmpty)
-          .toList()
-        ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      final snap = await store.collection(collection).get();
+      _packs =
+          snap.docs
+              .map((doc) => CatalogPack.fromMap(doc.data()))
+              .where((p) => p.name.isNotEmpty && p.stickers.isNotEmpty)
+              .toList()
+            ..sort(
+              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+            );
       for (final pack in _packs) {
         for (final sticker in pack.stickers) {
           _formatByUrl[sticker.url] = sticker.format;
@@ -167,10 +213,8 @@ class StickerCatalogService {
       }
       _loaded = true;
     } catch (err) {
-      _error = err.toString();
-      Logs.messages.log('sticker catalog load failed: $err');
-    } finally {
-      _loading = false;
+      _error = 'unavailable';
+      Logs.messages.log('Sticker catalog unavailable: ${err.runtimeType}');
     }
   }
 }

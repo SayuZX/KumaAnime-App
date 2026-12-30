@@ -3185,7 +3185,11 @@
   "msgStickerPackHint": "Pack name or t.me/addstickers/… link",
   "msgStickerPackEmpty": "No packs yet. Import one with its Telegram link.",
   "msgStickerPackFailed": "Could not import that pack",
-  "msgStickerPackDisabled": "Sticker packs need TELEGRAM_BOT_TOKEN to be set at build time.",
+  "msgStickerPackDisabled": "Telegram stickers are unavailable right now.",
+  "msgStickerPackInvalid": "Enter a pack name or a t.me/addstickers link.",
+  "msgStickerPackRemove": "Remove “{title}” from your sticker packs?",
+  "@msgStickerPackRemove": {"placeholders":{"title":{"type":"String"}}},
+  "msgStickerPackLoadFailed": "Couldn’t load sticker packs.",
   "msgStickerPackLimit": "Free accounts can keep up to {limit} sticker packs. Remove one or subscribe to add more.",
   "@msgStickerPackLimit": {
     "placeholders": { "limit": { "type": "int" } }

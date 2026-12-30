@@ -9836,25 +9836,36 @@ class AppLocalizationsId extends AppLocalizations {
   String get msgShowKeyboard => 'Tampilkan papan ketik';
 
   @override
-  String get msgStickerPackImport => 'Impor pack';
+  String get msgStickerPackImport => 'Impor paket';
 
   @override
-  String get msgStickerPackHint => 'Nama pack atau tautan t.me/addstickers/…';
+  String get msgStickerPackHint => 'Nama paket atau tautan t.me/addstickers/…';
 
   @override
   String get msgStickerPackEmpty =>
-      'Belum ada pack. Impor lewat tautan Telegram-nya.';
+      'Belum ada paket. Impor lewat tautan Telegram.';
 
   @override
-  String get msgStickerPackFailed => 'Pack itu gagal diimpor';
+  String get msgStickerPackFailed => 'Paket stiker gagal diimpor. Coba lagi.';
 
   @override
-  String get msgStickerPackDisabled =>
-      'Sticker pack butuh TELEGRAM_BOT_TOKEN diisi saat build.';
+  String get msgStickerPackDisabled => 'Stiker Telegram sedang tidak tersedia.';
+
+  @override
+  String get msgStickerPackInvalid =>
+      'Masukkan nama paket atau tautan t.me/addstickers.';
+
+  @override
+  String msgStickerPackRemove(String title) {
+    return 'Hapus “$title” dari paket stiker Anda?';
+  }
+
+  @override
+  String get msgStickerPackLoadFailed => 'Paket stiker gagal dimuat.';
 
   @override
   String msgStickerPackLimit(int limit) {
-    return 'Akun gratis maksimal $limit sticker pack. Hapus salah satu atau berlangganan untuk menambah.';
+    return 'Akun gratis dapat menyimpan hingga $limit paket stiker. Hapus satu paket atau berlangganan untuk menambah lagi.';
   }
 
   @override

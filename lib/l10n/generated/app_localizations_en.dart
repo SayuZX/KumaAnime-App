@@ -9936,7 +9936,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get msgStickerPackDisabled =>
-      'Sticker packs need TELEGRAM_BOT_TOKEN to be set at build time.';
+      'Telegram stickers are unavailable right now.';
+
+  @override
+  String get msgStickerPackInvalid =>
+      'Enter a pack name or a t.me/addstickers link.';
+
+  @override
+  String msgStickerPackRemove(String title) {
+    return 'Remove “$title” from your sticker packs?';
+  }
+
+  @override
+  String get msgStickerPackLoadFailed => 'Couldn’t load sticker packs.';
 
   @override
   String msgStickerPackLimit(int limit) {

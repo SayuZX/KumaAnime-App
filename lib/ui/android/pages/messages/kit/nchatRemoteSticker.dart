@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -20,10 +19,12 @@ class NChatRemoteSticker extends StatefulWidget {
     required this.reference,
     this.size = 140,
     this.formatHint,
+    this.telegram,
     this.animate = true,
   });
 
   final String reference;
+  final TelegramStickerService? telegram;
   final double size;
 
   /// Grid tiles pass false: a picker showing a whole pack should not run every
@@ -62,15 +63,20 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
   String? _url;
   String? _localPath;
   bool _failed = false;
-  bool _decoderBusy = false;
-  bool _holdsDecoder = false;
+  int _generation = 0;
   VideoPlayerController? _video;
-  static final _silent = VideoPlayerOptions(mixWithOthers: true, preventsDisplaySleepDuringVideoPlayback: false);
+  static final _silent = VideoPlayerOptions(
+    mixWithOthers: true,
+    preventsDisplaySleepDuringVideoPlayback: false,
+  );
   Uint8List? _tgsJson;
   final _settings = NChatSettings.instance;
   bool _motionDisabled = false;
-  bool get _animate => widget.animate && !_motionDisabled &&
-      !NChatTokens.reduceMotion && _settings.flag('animateStickers');
+  bool get _animate =>
+      widget.animate &&
+      !_motionDisabled &&
+      !NChatTokens.reduceMotion &&
+      _settings.flag('animateStickers');
 
   void _updatePlayback() {
     final video = _video;
@@ -91,196 +97,137 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
     _updatePlayback();
   }
 
-  void _releaseDecoder() {
-    if (!_holdsDecoder) return;
-    _holdsDecoder = false;
-    _StickerDecoderBudget.release();
-  }
-
-  String get _fileId => widget.reference.startsWith(TelegramStickerService.urlPrefix)
-      ? widget.reference.substring(TelegramStickerService.urlPrefix.length)
-      : widget.reference;
-
   @override
   void initState() {
     super.initState();
     _settings.changes('animateStickers').addListener(_preferenceChanged);
-    unawaited(
-      TelegramStickerService.instance.rememberSticker(widget.reference),
-    );
     _resolve();
   }
 
   @override
   void didUpdateWidget(covariant NChatRemoteSticker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.reference != widget.reference) {
-      _video?.dispose();
-      // Recycling this tile for another sticker must hand the decoder slot back,
-      // otherwise scrolling slowly drains the budget until nothing can play.
-      _releaseDecoder();
-      _video = null;
+    if (oldWidget.reference != widget.reference ||
+        oldWidget.formatHint != widget.formatHint ||
+        oldWidget.telegram != widget.telegram) {
+      _releaseVideo();
       _tgsJson = null;
       _url = null;
       _localPath = null;
       _failed = false;
-      _decoderBusy = false;
       _resolve();
     } else if (widget.animate != oldWidget.animate) {
       _updatePlayback();
     }
   }
 
+  void _releaseVideo() {
+    final video = _video;
+    if (video == null) return;
+    _video = null;
+    unawaited(video.dispose().whenComplete(_StickerDecoderBudget.release));
+  }
+
   @override
   void dispose() {
     _settings.changes('animateStickers').removeListener(_preferenceChanged);
-    _video?.dispose();
-    _releaseDecoder();
+    _releaseVideo();
     super.dispose();
   }
 
-  bool get _isDirectUrl =>
-      widget.reference.startsWith('http://') ||
-      widget.reference.startsWith('https://');
-
-  Future<void> _resolveDirect() async {
-    final url = widget.reference;
-    final hint = widget.formatHint ?? 'static';
-    if (!mounted) return;
-    setState(() => _url = url);
-
-    if (hint == 'video') {
-      if (!_StickerDecoderBudget.tryAcquire()) {
-        if (mounted) setState(() => _decoderBusy = true);
-        return;
-      }
-      _holdsDecoder = true;
-      final controller = VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: _silent);
-      try {
-        await controller.initialize();
-        await controller.setVolume(0);
-        await controller.setLooping(true);
-        if (mounted && _animate) await controller.play();
-        if (!mounted) {
-          await controller.dispose();
-          _releaseDecoder();
-          return;
-        }
-        setState(() => _video = controller);
-      } catch (_) {
-        await controller.dispose();
-        _releaseDecoder();
-        if (mounted) setState(() => _decoderBusy = true);
-      }
-      return;
-    }
-
-    if (hint == 'animated') {
-      try {
-        final response = await http.get(Uri.parse(url));
-        if (response.statusCode < 200 || response.statusCode > 299) {
-          throw StateError('lottie ${response.statusCode}');
-        }
-        // The importer already gunzipped TGS into plain Lottie JSON, so these
-        // bytes must be handed to Lottie as-is rather than decompressed again.
-        if (mounted) setState(() => _tgsJson = response.bodyBytes);
-      } catch (_) {
-        if (mounted) setState(() => _failed = true);
-      }
-    }
-  }
-
   Future<void> _resolve() async {
-    if (_isDirectUrl) {
-      await _resolveDirect();
-      return;
-    }
-    final fileId = _fileId;
-    final cachedPath =
-        fileId.isEmpty ? null : await StickerCacheService.instance.localPathFor(fileId);
-    if (!mounted) return;
-    if (cachedPath != null) {
-      await _loadLocal(cachedPath);
-      return;
-    }
-
-    final url = await TelegramStickerService.instance.resolve(widget.reference);
-    if (!mounted) return;
-    setState(() {
-      _url = url;
-      _failed = url == null;
-    });
-    if (url == null) return;
-    final normalizedUrl = url.toLowerCase().split('?').first;
-    if (normalizedUrl.endsWith('.webm')) {
-      final controller = VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: _silent);
-      try {
-        await controller.initialize();
-        await controller.setVolume(0);
-        await controller.setLooping(true);
-        if (mounted && _animate) await controller.play();
-        if (!mounted) {
-          await controller.dispose();
+    final generation = ++_generation;
+    final reference = widget.reference;
+    bool current() => mounted && generation == _generation;
+    try {
+      final direct =
+          reference.startsWith('https://') || reference.startsWith('http://');
+      String? path;
+      var format = widget.formatHint ?? 'static';
+      if (!direct) {
+        final id = reference.startsWith(TelegramStickerService.urlPrefix)
+            ? reference.substring(TelegramStickerService.urlPrefix.length)
+            : reference;
+        path = await StickerCacheService.instance.ensureCached(
+          id,
+          widget.telegram ?? TelegramStickerService.instance,
+        );
+        if (!current()) return;
+        if (path == null) {
+          setState(() => _failed = true);
           return;
         }
-        setState(() => _video = controller);
-      } catch (_) {
-        await controller.dispose();
-        if (mounted) setState(() => _failed = true);
+        format = switch (path.toLowerCase().split('.').last) {
+          'webm' => 'video',
+          'tgs' => 'animated',
+          _ => 'static',
+        };
       }
-    } else if (normalizedUrl.endsWith('.tgs')) {
-      try {
-        final response = await http.get(Uri.parse(url));
-        if (response.statusCode < 200 || response.statusCode > 299) {
-          throw StateError('tgs ${response.statusCode}');
-        }
-        final decoded = GZipDecoder().decodeBytes(response.bodyBytes);
-        if (mounted) setState(() => _tgsJson = Uint8List.fromList(decoded));
-      } catch (_) {
-        if (mounted) setState(() => _failed = true);
-      }
-    }
-  }
-
-  Future<void> _loadLocal(String path) async {
-    final lower = path.toLowerCase();
-    if (lower.endsWith('.webm')) {
-      final controller = VideoPlayerController.file(File(path), videoPlayerOptions: _silent);
-      try {
-        await controller.initialize();
-        await controller.setVolume(0);
-        await controller.setLooping(true);
-        if (mounted && _animate) await controller.play();
-        if (!mounted) {
-          await controller.dispose();
+      if (format == 'video') {
+        if (!_StickerDecoderBudget.tryAcquire()) {
+          setState(() => _failed = true);
           return;
         }
-        setState(() {
-          _localPath = path;
-          _video = controller;
-        });
-      } catch (_) {
-        await controller.dispose();
-        if (mounted) setState(() => _failed = true);
-      }
-      return;
-    }
-    if (lower.endsWith('.tgs')) {
-      try {
-        final bytes = await File(path).readAsBytes();
-        final decoded = GZipDecoder().decodeBytes(bytes);
-        if (mounted) {
-          setState(() {
-            _localPath = path;
-            _tgsJson = Uint8List.fromList(decoded);
-          });
+        VideoPlayerController? pending;
+        try {
+          final video = pending = path == null
+              ? VideoPlayerController.networkUrl(
+                  Uri.parse(reference),
+                  videoPlayerOptions: _silent,
+                )
+              : VideoPlayerController.file(
+                  File(path),
+                  videoPlayerOptions: _silent,
+                );
+          await video.initialize().timeout(const Duration(seconds: 20));
+          if (!current()) return;
+          await video.setVolume(0);
+          await video.setLooping(true);
+          if (!current()) return;
+          setState(() => _video = video);
+          pending = null;
+          _updatePlayback();
+        } finally {
+          if (pending != null || !current() || _video == null) {
+            try {
+              await pending?.dispose();
+            } finally {
+              _StickerDecoderBudget.release();
+            }
+          }
         }
-      } catch (_) {
-        if (mounted) setState(() => _failed = true);
+      } else if (format == 'animated') {
+        Uint8List bytes;
+        if (path == null) {
+          final response = await http
+              .get(Uri.parse(reference))
+              .timeout(const Duration(seconds: 20));
+          if (response.statusCode != 200)
+            throw const FormatException('lottie_download');
+          bytes = response.bodyBytes;
+        } else {
+          bytes = await File(path).readAsBytes();
+        }
+        if (!current()) return;
+        if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+          final output = BytesBuilder(copy: false);
+          await for (final chunk in gzip.decoder.bind(Stream.value(bytes))) {
+            if (!current()) return;
+            if (output.length + chunk.length > 4 * 1024 * 1024)
+              throw const FormatException('tgs_size');
+            output.add(chunk);
+          }
+          bytes = output.takeBytes();
+        }
+        if (current()) setState(() => _tgsJson = bytes);
+      } else if (path != null) {
+        setState(() => _localPath = path);
+      } else {
+        setState(() => _url = reference);
       }
-      return;
+    } catch (_) {
+      if (current()) setState(() => _failed = true);
     }
-    setState(() => _localPath = path);
   }
 
   @override
@@ -291,21 +238,6 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
         width: widget.size,
         height: widget.size,
         child: AppIcon(
-          AppIcons.stickyNote01,
-          size: widget.size * 0.45,
-          color: palette.textSub,
-        ),
-      );
-    }
-    if (_decoderBusy) {
-      // No decoder was available. Show the still frame rather than an endless
-      // spinner: a paused sticker reads better than one that never appears.
-      return CachedNetworkImage(
-        imageUrl: widget.reference,
-        width: widget.size,
-        height: widget.size,
-        fit: BoxFit.contain,
-        errorWidget: (_, __, ___) => AppIcon(
           AppIcons.stickyNote01,
           size: widget.size * 0.45,
           color: palette.textSub,
@@ -338,6 +270,11 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
         // on one screen cost more frame time than the picker can afford.
         repeat: _animate,
         animate: _animate,
+        errorBuilder: (_, __, ___) => AppIcon(
+          AppIcons.stickyNote01,
+          size: widget.size * 0.45,
+          color: palette.textSub,
+        ),
       );
     }
     final localPath = _localPath;
@@ -367,19 +304,6 @@ class _NChatRemoteStickerState extends State<NChatRemoteSticker> {
               strokeWidth: 2,
               color: NChatTokens.accent,
             ),
-          ),
-        ),
-      );
-    }
-    final normalizedUrl = url.toLowerCase().split('?').first;
-    if (normalizedUrl.endsWith('.webm') || normalizedUrl.endsWith('.tgs')) {
-      return SizedBox(
-        width: widget.size,
-        height: widget.size,
-        child: Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: NChatTokens.accent,
           ),
         ),
       );
