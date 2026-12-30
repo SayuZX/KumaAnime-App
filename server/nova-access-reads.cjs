@@ -171,6 +171,7 @@ async function grant(ctx, keys, query = {}) {
     case 'users/private':
       allow(id === uid && item === 'profile');
       return {get: true, project: project(['customStatus', 'socialLinks', 'note'])};
+    case 'nchat_locations': return require('./nchat-location.cjs').locationGrant(ctx, id);
     case 'chats': {
       const chat = await ctx.chat();
       const staff = await ctx.staff();
