@@ -114,6 +114,13 @@ test('plain and HTML parts preserve leading zeros, one-use expiry, help and the 
     assert.match(html, /Nova/);
     assert.match(html, /NCHAT/);
     assert.doesNotMatch(html, /<script|<form|<iframe|\?code=/i);
+    assert.doesNotMatch(html, /display:\s*none|mso-hide:|visibility:\s*hidden|mailto:/i);
+    assert.match(html, />nova\.axiomcreative\.xyz<\/p>/);
+    assert.equal(html.split(verificationToken).length, 2);
+    assert.equal(text.split(verificationToken).length, 2);
+    const support = `https://nova.axiomcreative.xyz/${lang === 'id' ? 'id/' : ''}support/`;
+    assert.ok(text.includes(support) && html.includes(`href="${support}"`));
+    assert.doesNotMatch(text + html, /undefined|null/);
   }
   assert.throws(() => registrationEmail('<b>x</b>', 'id'), /invalid_registration_message/);
   assert.throws(() => registrationEmail('123456', 'en', '<script>'), /invalid_mail_token/);
@@ -130,6 +137,10 @@ test('localized Nova account messages include matching text actions, no tracking
       const link = html.match(/<a href="(https:[^"]+)"/)[1];
       assert.ok(text.includes(link));
       assert.equal(new URL(link).search, '');
+      const destinations = [...html.matchAll(/<a href="([^"]+)"/g)].map(m => m[1]);
+      assert.deepEqual(destinations, [...new Set(destinations)]);
+      assert.ok(destinations.every(href => text.includes(href)));
+      assert.ok(html.includes(`>${new URL(link).hostname}</p>`));
       if (kind === 'reset') {
         assert.equal(link, `https://nova.axiomcreative.xyz/reset-password#token=${verificationToken}`);
         assert.match(text, locale === 'id' ? /15 menit/ : /15 minutes/);

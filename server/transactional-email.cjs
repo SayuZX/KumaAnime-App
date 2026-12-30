@@ -1,12 +1,12 @@
 'use strict';
 
 const origin = 'https://nova.axiomcreative.xyz';
-const contact = 'pixelraihan77@gmail.com';
 const resetMinutes = 15;
 const copy = {
   en: {
     home: `${origin}/`, greeting: 'Hello,', team: 'The Nova team', help: 'Get help', open: 'Open Nova',
-    footer: 'Nova will never ask for your password or verification code. Please do not reply to this email.',
+    footer: 'Nova will never ask you to send your password or verification code by email.',
+    support: 'Contact Nova support',
     unexpected: 'If you did not make this change, secure your sign-in methods and review Connected Devices in Nova now.',
     ignored: 'If you did not request this, ignore this email. Do not share this link with anyone.',
     welcome: ['Welcome to Nova', 'Your account is ready. Use the same sign-in for your library, Music, NChat and the Nova community.'],
@@ -22,7 +22,8 @@ const copy = {
   },
   id: {
     home: `${origin}/id/`, greeting: 'Halo,', team: 'Tim Nova', help: 'Dapatkan bantuan', open: 'Buka Nova',
-    footer: 'Nova tidak akan pernah meminta kata sandi atau kode verifikasi Anda. Mohon untuk tidak membalas email ini.',
+    footer: 'Nova tidak pernah meminta Anda mengirimkan kata sandi atau kode verifikasi lewat email.',
+    support: 'Hubungi tim Nova',
     unexpected: 'Jika bukan Anda yang melakukan perubahan ini, segera amankan metode masuk Anda dan periksa Perangkat Terhubung di Nova.',
     ignored: 'Jika Anda tidak memintanya, abaikan email ini. Jangan bagikan tautan ini kepada siapa pun.',
     welcome: ['Selamat datang di Nova', 'Akun Anda sudah siap. Gunakan satu akun untuk mengakses koleksi, Music, NChat, dan komunitas Nova.'],
@@ -47,8 +48,10 @@ function actionLink(path, token) {
 function renderEmail(locale, {subject, intro, code, url, action, expiry, warning}) {
   const t = copy[locale];
   const faq = `${t.home}#faq`;
-  const text = [subject, t.greeting, intro, code, `${action}: ${url}`, expiry, warning, t.team, t.footer,
-    `FAQ: ${faq}\n${contact}`].filter(Boolean).join('\n\n');
+  const support = `${t.home}support/`;
+  const destination = url && new URL(url).hostname;
+  const text = [subject, t.greeting, intro, code, expiry, url && `${action}: ${url}`, warning, t.team, t.footer,
+    url !== faq && `FAQ: ${faq}`, `${t.support}: ${support}`].filter(Boolean).join('\n\n');
   const html = `<!doctype html>
 <html lang="${locale}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -61,7 +64,6 @@ function renderEmail(locale, {subject, intro, code, url, action, expiry, warning
   .note,.note a{color:#d3d8df!important}.brand{color:#afb6ff!important}.otp{background:#30355e!important;color:#eef0ff!important}
 }</style></head>
 <body class="bg" style="margin:0;padding:0;background:#f0f3f6;-webkit-text-size-adjust:100%;text-size-adjust:100%">
-<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${expiry || intro}</div>
 <table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f0f3f6">
 <tr><td align="center" style="padding:20px 12px 28px">
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
@@ -75,16 +77,17 @@ function renderEmail(locale, {subject, intro, code, url, action, expiry, warning
 <h1 style="margin:24px 0 16px;font-size:23px;line-height:30px">${subject}</h1>
 <p style="margin:0 0 12px">${t.greeting}</p><p style="margin:0 0 20px">${intro}</p>
 ${code ? `<p class="otp" dir="ltr" style="margin:0 0 16px;text-align:center;border-radius:30px;color:#464dad;background:#eef0ff;padding:12px 0;font:bold 28px/36px Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;user-select:all">${code}</p>` : ''}
-<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:0 auto"><tr>
+${expiry ? `<p class="note" style="margin:0 0 20px;text-align:center;font-size:14px;line-height:20px;color:#34383d">${expiry}</p>` : ''}
+${url ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:0 auto"><tr>
 <td align="center" bgcolor="#5159bf" style="border-radius:24px;mso-padding-alt:12px 22px"><a href="${url}" style="display:inline-block;padding:12px 22px;color:#fff;font:bold 16px/22px Arial,Helvetica,sans-serif;text-decoration:none">${action}</a></td>
 </tr></table>
-${expiry ? `<p class="note" style="margin:16px 0 0;text-align:center;font-size:14px;line-height:20px;color:#34383d">${expiry}</p>` : ''}
+<p class="note" style="margin:8px 0 0;text-align:center;font-size:13px;line-height:20px;color:#34383d">${destination}</p>` : ''}
 ${warning ? `<p style="margin:20px 0 0">${warning}</p>` : ''}
 <p style="margin:20px 0 0">${t.team}</p></td></tr>
 <tr><td class="note" align="center" style="padding:20px 16px 0;font:13px/19px Arial,Helvetica,sans-serif;color:#34383d">
 <p style="margin:0 0 10px">${t.footer}</p>
-<a href="${faq}" style="color:#34383d;text-decoration:underline">FAQ</a> &middot;
-<a href="mailto:${contact}" style="color:#34383d;text-decoration:underline;overflow-wrap:anywhere">${contact}</a>
+${url !== faq ? `<a href="${faq}" style="color:#34383d;text-decoration:underline">FAQ</a> &middot;` : ''}
+<a href="${support}" style="color:#34383d;text-decoration:underline">${t.support}</a>
 </td></tr></table><!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`;
   return {subject, text, html};
