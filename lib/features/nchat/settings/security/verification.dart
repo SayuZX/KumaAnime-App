@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:kumaanime/core/auth/services/nova_auth_api.dart';
 import 'package:kumaanime/core/auth/services/password_policy.dart';
@@ -75,10 +77,37 @@ class _VerifyIdentityState extends State<_VerifyIdentity> {
   final _next = TextEditingController();
   final _confirm = TextEditingController();
   bool _busy = false;
+  bool _changingPassword = false;
+  bool _ended = false;
   String? _error;
+  late final StreamSubscription<User?> _account;
+
+  @override
+  void initState() {
+    super.initState();
+    _account = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (!mounted || (user?.uid == widget.uid && user?.isAnonymous == false)) return;
+      // A successful password change revokes this installation too.
+      if (_changingPassword && user == null) return;
+      _finish(false);
+    });
+  }
+
+  void _finish(bool accepted) {
+    if (_ended || !mounted) return;
+    _ended = true;
+    final route = ModalRoute.of<bool>(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      route.navigator!.pop(accepted);
+    } else {
+      route.navigator!.removeRoute(route, accepted);
+    }
+  }
 
   @override
   void dispose() {
+    _account.cancel();
     _current.dispose();
     _next.dispose();
     _confirm.dispose();
@@ -86,7 +115,11 @@ class _VerifyIdentityState extends State<_VerifyIdentity> {
   }
 
   Future<void> _verify() async {
-    if (_busy) return;
+    if (_busy || _ended) return;
+    if (NChatSessionClient.instance.owner != widget.uid) {
+      _finish(false);
+      return;
+    }
     final loc = AppLocalizations.of(context);
     final validation = switch (widget.change) {
       _ when _needsPassword && _current.text.isEmpty => loc.loginErrorEmptyFields,
@@ -108,19 +141,26 @@ class _VerifyIdentityState extends State<_VerifyIdentity> {
     try {
       final client = NChatSessionClient.instance;
       await client.reauthenticate(widget.uid, _current.text, (resolver) async {
-        if (!mounted || client.owner != widget.uid) return null;
+        if (!mounted || _ended || client.owner != widget.uid) return null;
         return resolveAuthenticator(context, resolver);
       }, credentials: widget.credentials);
-      if (!mounted || client.owner != widget.uid) return;
+      if (!mounted || _ended || client.owner != widget.uid) return;
       if (widget.change) {
+        _changingPassword = true;
         await NovaAuthApi.changePassword(client.user!, _next.text);
-        if (!mounted) return;
+        if (!mounted || _ended) return;
       }
-      Navigator.of(context).pop(true);
+      _finish(client.owner == widget.uid || (widget.change && client.owner == null));
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = securityError(loc, error));
+      if (!mounted || _ended) return;
+      if (NChatSessionClient.instance.owner != widget.uid) {
+        _finish(false);
+        return;
+      }
+      setState(() => _error = securityError(loc, error));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _changingPassword = false;
+      if (mounted && !_ended) setState(() => _busy = false);
     }
   }
 

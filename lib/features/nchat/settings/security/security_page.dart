@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,7 +9,7 @@ import 'package:kumaanime/core/auth/services/nova_auth_api.dart';
 import 'package:kumaanime/core/auth/services/session_tokens.dart';
 import 'package:kumaanime/features/registration/email_verification.dart';
 import 'package:firebase_auth/firebase_auth.dart'
-    show TotpMultiFactorInfo, FirebaseAuthException;
+    show FirebaseAuth, User, TotpMultiFactorInfo, FirebaseAuthException;
 import 'package:kumaanime/core/monetization/remoteFlags.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -40,6 +41,26 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
   late final _uid = _client.owner;
   bool _busy = false;
   late Future<bool> _enrolled = _hasAuthenticator();
+  StreamSubscription<User?>? _account;
+  bool _ended = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_uid == null) return;
+    _account = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (!mounted || (user?.uid == _uid && user?.isAnonymous == false)) return;
+      setState(() => _ended = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _account?.cancel();
+    super.dispose();
+  }
+
+  bool get _current => mounted && !_ended && _uid != null && _uid == _client.owner;
   Future<bool> _hasAuthenticator() async {
     final user = _client.user;
     if (user == null || !_guard.supported) return false;
@@ -64,18 +85,8 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
     if (adding && !current.emailVerified)
       throw FirebaseAuthException(code: 'unverified-email');
     final title = adding ? loc.nsAuthenticatorAdd : loc.ncRemoveAuthenticator;
-    final factorId = factors.length <= 1
-        ? factors.firstOrNull?.uid
-        : await AppBottomSheet.choose<String>(
-            context,
-            title: title,
-            selected: factors.first.uid,
-            choices: {
-              for (final (i, f) in factors.indexed)
-                f.uid: f.displayName ?? '${loc.nsAuthenticator} ${i + 1}',
-            },
-          );
-    if (!mounted || _client.owner != uid || (!adding && factorId == null))
+    final factorId = await chooseAuthenticator(context, factors, title);
+    if (!mounted || !_current || (!adding && factorId == null))
       return;
     if (!await AppDialog.confirm(
           context,
@@ -97,25 +108,28 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
     } else {
       await _client.user!.multiFactor.unenroll(factorUid: factorId!);
     }
-    if (!mounted || _client.owner != uid) return;
+    if (!_current) return;
     setState(() => _enrolled = _hasAuthenticator());
+    final token = await SessionTokens.read(_client.user!, refresh: true);
+    if (!_current) return;
+    if (token == null || token.isEmpty) throw FirebaseAuthException(code: 'user-token-expired');
+    await _client.refresh();
+    if (!_current) return;
     AppNotification.success(
       adding ? loc.nsAuthenticatorEnabled : loc.nsAuthenticatorRemoved,
     );
-    await _client.user!.getIdToken(true);
-    await _client.refresh();
   }
 
   Future<void> _run(
     Future<void> Function(String, AppLocalizations) task,
   ) async {
-    if (_busy || _uid == null || _uid != _client.owner) return;
+    if (_busy || !_current) return;
     final loc = AppLocalizations.of(context);
     setState(() => _busy = true);
     try {
-      await task(_uid, loc);
+      await task(_uid!, loc);
     } on Exception catch (e) {
-      if (mounted) AppNotification.error(securityError(loc, e));
+      if (_current) AppNotification.error(securityError(loc, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -296,7 +310,7 @@ class _NChatSecurityPageState extends State<NChatSecurityPage> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final user = _client.user;
-    if (user == null || _uid != user.uid)
+    if (_ended || user == null || _uid != user.uid)
       return HubScaffold(
         title: loc.ncSecurity,
         children: [Text(loc.ahSignInAgain)],
