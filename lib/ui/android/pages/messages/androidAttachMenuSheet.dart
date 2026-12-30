@@ -8,6 +8,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/messages/deviceMediaService.dart';
+import 'package:kumaanime/features/nchat/location/location_copy.dart';
 import 'package:kumaanime/core/messages/mediaUploadService.dart' show ChatMediaKind;
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_review.dart' show MediaSelection;
 import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
@@ -20,7 +21,10 @@ import 'package:video_player/video_player.dart';
 enum NChatAttachAction {
   camera,
   gallery,
+  video,
   file,
+  audio,
+  contact,
   location,
   catalog,
   poll,
@@ -510,13 +514,13 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
       _AttachEntry(
         action: NChatAttachAction.gallery,
         icon: AppIcons.image01,
-        label: loc.ncAttachGallery,
+        label: loc.ncmPhotos,
         highlight: true,
       ),
       _AttachEntry(
-        action: NChatAttachAction.file,
-        icon: AppIcons.file01,
-        label: loc.ncAttachFile,
+        action: NChatAttachAction.camera,
+        icon: AppIcons.camera01,
+        label: loc.ncAttachCamera,
       ),
       _AttachEntry(
         action: NChatAttachAction.location,
@@ -528,6 +532,26 @@ class _AndroidAttachMenuSheetState extends State<AndroidAttachMenuSheet>
         icon: AppIcons.news01,
         label: loc.ncAttachCatalog,
         starred: true,
+      ),
+      _AttachEntry(
+        action: NChatAttachAction.video,
+        icon: AppIcons.video01,
+        label: loc.spVideo,
+      ),
+      _AttachEntry(
+        action: NChatAttachAction.file,
+        icon: AppIcons.file01,
+        label: loc.ncmDocs,
+      ),
+      _AttachEntry(
+        action: NChatAttachAction.audio,
+        icon: AppIcons.audioWave01,
+        label: loc.ncmAudio,
+      ),
+      _AttachEntry(
+        action: NChatAttachAction.contact,
+        icon: AppIcons.userCircle,
+        label: loc.locationContact,
       ),
       _AttachEntry(
         action: NChatAttachAction.poll,
@@ -603,7 +627,9 @@ class _AttachButton extends StatelessWidget {
       NChatAttachAction.file || NChatAttachAction.poll => palette.sky,
       NChatAttachAction.location || NChatAttachAction.checklist => palette.iris,
       NChatAttachAction.catalog => palette.peach,
-      NChatAttachAction.camera => palette.text,
+      NChatAttachAction.camera || NChatAttachAction.video => palette.text,
+      NChatAttachAction.audio => palette.peach,
+      NChatAttachAction.contact => palette.sky,
     };
     return Semantics(
       button: true,

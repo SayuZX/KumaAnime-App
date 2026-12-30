@@ -87,6 +87,9 @@ bool canForwardMessage(ChatMessage message, String uid) =>
     !message.isHiddenFor(uid) &&
     message.expiresAt == null &&
     message.extras['noForward'] != true &&
+    !(message.extras['location'] is Map &&
+        (message.extras['location']['session'] != null ||
+            message.extras['location']['ended'] == true)) &&
     !_temporaryMedia(message.mediaUrl) &&
     !(message.extras['share'] is Map &&
         (message.extras['share']['source'] == 'novaParty' ||

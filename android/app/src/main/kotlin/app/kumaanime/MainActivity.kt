@@ -402,6 +402,8 @@ class MainActivity: FlutterFragmentActivity() {
                 result.success(false)
             }
         }
+        nchatLocation?.close()
+        nchatLocation = NChatLocation(this, flutterEngine.dartExecutor.binaryMessenger)
         novaWorld?.dispose()
         novaWorld = NovaWorldChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
             if (pipAutoEnter) updatePipAutoEnter(false)
@@ -668,6 +670,8 @@ class MainActivity: FlutterFragmentActivity() {
         musicChannel = null
         voiceNoteAudio?.dispose()
         voiceNoteAudio = null
+        nchatLocation?.close()
+        nchatLocation = null
         readerBridge?.dispose()
         readerBridge = null
         updates?.dispose()
@@ -675,6 +679,7 @@ class MainActivity: FlutterFragmentActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    private var nchatLocation: NChatLocation? = null
     private var nchatDevice: NChatDevice? = null
 
     override fun onDestroy() {

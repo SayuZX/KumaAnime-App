@@ -48,6 +48,7 @@ import 'package:kumaanime/features/nchat/chat_room/widgets/message_list.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart'
     show NChatVoiceQueue;
 import 'package:kumaanime/features/nchat/forward/forward.dart';
+import 'package:kumaanime/features/nchat/forward/forward_models.dart' show canForwardMessage;
 import 'package:kumaanime/features/nchat/home/nchat_home.dart'
     show SavedMessages;
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
@@ -88,7 +89,7 @@ import 'package:kumaanime/ui/android/pages/messages/androidChecklistComposerPage
 import 'package:kumaanime/ui/android/pages/messages/androidClanDetailPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanInvitePage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidCommunitySettingsPage.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidLocationPickerPage.dart';
+import 'package:kumaanime/features/nchat/location/location.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidPinnedMessagesPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidPollComposerPage.dart';
@@ -1955,8 +1956,17 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       case NChatAttachAction.gallery:
         await _pickFromSystemGallery();
         break;
+      case NChatAttachAction.video:
+        await _pickFromSystemGallery(video: true);
+        break;
       case NChatAttachAction.file:
         await _pickDocument();
+        break;
+      case NChatAttachAction.audio:
+        await _pickDocument(audio: true);
+        break;
+      case NChatAttachAction.contact:
+        await _pickCatalogShare(kind: NChatShareKind.profile);
         break;
       case NChatAttachAction.location:
         await _pickLocation();
@@ -2018,11 +2028,14 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     return release;
   }
 
-  Future<void> _pickFromSystemGallery() async {
+  Future<void> _pickFromSystemGallery({bool video = false}) async {
     final loc = AppLocalizations.of(context);
     try {
       if (!await NChatPermissionSheet.choosePhotos(context) || !_canPost) return;
-      final picked = await ImagePicker().pickMultipleMedia(requestFullMetadata: false);
+      final picker = ImagePicker();
+      final picked = video
+          ? [if (await picker.pickVideo(source: ImageSource.gallery) case final file?) file]
+          : await picker.pickMultipleMedia(requestFullMetadata: false);
       if (picked.isEmpty || !mounted) return;
       await _reviewMedia([
         for (final file in picked)
@@ -2040,10 +2053,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     return videos.contains(ext) ? ChatMediaKind.video : ChatMediaKind.image;
   }
 
-  Future<void> _pickDocument() async {
+  Future<void> _pickDocument({bool audio = false}) async {
     final loc = AppLocalizations.of(context);
     try {
-      final file = await FilePicker.pickFile();
+      final file = await FilePicker.pickFile(type: audio ? FileType.audio : FileType.any);
       final path = file?.path;
       if (file == null || path == null || !_canPost) return;
       final size = await File(path).length();
@@ -2063,7 +2076,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       if (!confirmed || !_canPost) return;
       final extension = file.name.split('.').last.toLowerCase();
       final type =
-          const {
+          audio || const {
             'm4a',
             'mp3',
             'wav',
@@ -2114,25 +2127,33 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
 
   Future<void> _pickLocation() async {
     final loc = AppLocalizations.of(context);
-    final picked = await AndroidLocationPickerPage.open(context);
-    if (picked == null || !_canPost) return;
+    final recipients = _conversation.participants.where((uid) => uid.isNotEmpty && uid != _myUid).toList();
+    final selected = await NChatLocationPicker.open(
+      context,
+      owner: _myUid,
+      room: widget.conversationId,
+      audience: _group ? loc.locationGroup(_conversation.name, recipients.length) : _peerName,
+      recipients: _conversation.kind == 'channel' ? const [] : recipients,
+    );
+    if (selected == null || !_canPost) return;
     try {
-      await _sendRich(
-        NChatAttachSubtype.location,
-        picked.name.trim().isEmpty ? picked.coordinateLabel : picked.name,
-        picked.toMap(),
-      );
-      _jumpToBottom();
-    } catch (err) {
-      Logs.messages.log('send location failed: $err');
+      if (selected.pin case final picked?) {
+        await _sendRich(
+          NChatAttachSubtype.location,
+          picked.name.trim().isEmpty ? loc.ncPreviewLocation : picked.name,
+          picked.toMap(),
+        );
+      }
+      if (_current) _jumpToBottom();
+    } on Exception {
       AppNotification.error(loc.msgSendFailed);
     }
   }
 
-  Future<void> _pickCatalogShare() async {
+  Future<void> _pickCatalogShare({NChatShareKind? kind}) async {
     final loc = AppLocalizations.of(context);
     try {
-      final picked = await NChatAttachmentMenu.choose(context);
+      final picked = await NChatAttachmentMenu.choose(context, kind: kind);
       if (picked == null || !_canPost) return;
       await _sendRich(NChatAttachSubtype.share, '', picked.toMap());
       _jumpToBottom();
@@ -2215,21 +2236,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       return;
     }
     switch (nchatAttachSubtypeOf(message)) {
-      case NChatAttachSubtype.location:
-        final data = nchatLocationOf(message);
-        if (data == null) return;
-        final geo = Uri.parse(data.geoUri);
-        if (await canLaunchUrl(geo)) {
-          await launchUrl(geo, mode: LaunchMode.externalApplication);
-          return;
-        }
-        final web = Uri.parse(data.webUri);
-        if (await canLaunchUrl(web)) {
-          await launchUrl(web, mode: LaunchMode.externalApplication);
-          return;
-        }
-        AppNotification.warning(loc.ncLocationNoMaps);
-        break;
       case NChatAttachSubtype.share:
         final share = nchatShareOf(message);
         if (share == null || !mounted) return;
@@ -2780,10 +2786,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final attach = nchatAttachSubtypeOf(message);
     final plainText = message.type == MessageType.text && attach.isEmpty;
     final canCopy = plainText && !message.deleted;
-    final canForward =
-        !message.deleted &&
-        message.expiresAt == null &&
-        nchatSubtypeOf(message) != NChatSubtype.event;
+    final canForward = canForwardMessage(message, _myUid);
     final saved = SavedMessages.contains(widget.conversationId, message.id);
     final poll = nchatPollOf(message);
     final myReactions = <String>{};
@@ -4142,7 +4145,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   }
 
   Widget _buildSelectionHeader(AppLocalizations loc) {
-    List<ChatMessage> picked() => [
+    final picked = [
       for (final id in _selected)
         if (_timeline?.find(id) case final row?) row,
     ];
@@ -4152,11 +4155,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       showAvatar: false,
       onBack: _exitSelection,
       actions: [
-        _HeaderAction(
-          icon: AppIcons.share01,
-          label: loc.ncForward,
-          onTap: () => _forwardMessages(picked()),
-        ),
+        if (picked.isNotEmpty && picked.every((message) => canForwardMessage(message, _myUid)))
+          _HeaderAction(
+            icon: AppIcons.share01,
+            label: loc.ncForward,
+            onTap: () => _forwardMessages(picked),
+          ),
         _HeaderAction(
           icon: AppIcons.copy01,
           label: loc.ncCopy,
@@ -4420,7 +4424,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             expand: true,
             icon: AppIcons.share01,
             label: loc.ncForward,
-            onPressed: _selected.isEmpty
+            onPressed: _selected.isEmpty || _selected.any((id) {
+              final message = _timeline?.find(id);
+              return message == null || !canForwardMessage(message, _myUid);
+            })
                 ? null
                 : () => _forwardMessages(
                     _allMessages()

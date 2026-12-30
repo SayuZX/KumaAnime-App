@@ -1,317 +1,423 @@
-import 'dart:math' as math;
+import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/attachmentModels.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/location/live_location_service.dart';
+import 'package:kumaanime/features/nchat/location/location_confirmation.dart';
+import 'package:kumaanime/features/nchat/location/location_copy.dart';
+import 'package:kumaanime/features/nchat/location/location_map.dart';
+import 'package:kumaanime/features/nchat/location/location_repository.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatMiniMap.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
+import 'package:material_ui/material_ui.dart';
 
-/// Location slot of the attach menu. Drops a pin on the device position and
-/// lets the sender drag the map before committing the point.
-class AndroidLocationPickerPage extends StatefulWidget {
-  const AndroidLocationPickerPage({super.key});
+/// A successful live share is already published atomically by the service.
+/// A one-time pin goes through the room's normal rich attachment outbox.
+typedef LocationSelection = ({NChatLocationData? pin});
 
-  static Future<NChatLocationData?> open(BuildContext context) {
-    return Navigator.of(context).push<NChatLocationData>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => const AndroidLocationPickerPage(),
-      ),
-    );
-  }
+class NChatLocationPicker extends StatefulWidget {
+  const NChatLocationPicker({
+    super.key,
+    required this.owner,
+    required this.room,
+    required this.audience,
+    required this.recipients,
+    this.service,
+  });
+
+  final String owner, room, audience;
+  final List<String> recipients;
+  final NChatLiveLocationService? service;
+
+  static Future<LocationSelection?> open(
+    BuildContext context, {
+    required String owner,
+    required String room,
+    required String audience,
+    required List<String> recipients,
+  }) => NChatRoutes.push<LocationSelection>(
+    context,
+    NChatLocationPicker(
+      owner: owner,
+      room: room,
+      audience: audience,
+      recipients: recipients,
+    ),
+    fullscreenDialog: true,
+  );
 
   @override
-  State<AndroidLocationPickerPage> createState() =>
-      _AndroidLocationPickerPageState();
+  State<NChatLocationPicker> createState() => _NChatLocationPickerState();
 }
 
-class _AndroidLocationPickerPageState extends State<AndroidLocationPickerPage> {
-  static const int _zoom = 16;
-  static const double _tile = 256;
-
-  double? _lat;
-  double? _lng;
-  double _accuracy = 0;
-  bool _loading = true;
-  bool _moved = false;
-  String? _error;
+class _NChatLocationPickerState extends State<NChatLocationPicker> {
+  late final _service = widget.service ?? NChatLiveLocationService.instance;
+  NChatLocations get _locations => _service.repository;
+  final _search = TextEditingController();
+  final _focus = FocusNode();
+  NChatLocationData? _current, _manual;
+  List<NChatLocationData>? _results;
+  bool? _dark;
+  bool _locating = false, _searching = false, _sharing = false;
+  LocationIssue? _issue;
+  String? _searchError;
+  int _generation = 0;
+  int _selection = 0;
 
   @override
   void initState() {
     super.initState();
-    _locate();
+    if (_locations.supported) unawaited(_locate(request: false));
   }
 
-  Future<void> _locate() async {
+  @override
+  void dispose() {
+    _search.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<NChatLocationData?> _locate({bool request = true}) async {
+    if (_locating) return null;
     setState(() {
-      _loading = true;
-      _error = null;
+      _locating = true;
+      _issue = null;
     });
     try {
-      final serviceOn = await Geolocator.isLocationServiceEnabled();
-      if (!mounted) return;
-      if (!serviceOn) {
-        setState(() {
-          _loading = false;
-          _error = AppLocalizations.of(context).ncLocationDisabled;
-        });
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (!mounted) return;
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        setState(() {
-          _loading = false;
-          _error = AppLocalizations.of(context).ncLocationDenied;
-        });
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
-      if (!mounted) return;
+      final point = (await _locations.locate(request: request)).point;
+      if (!mounted) return null;
       setState(() {
-        _lat = position.latitude;
-        _lng = position.longitude;
-        _accuracy = position.accuracy;
-        _moved = false;
-        _loading = false;
+        _current = point;
+        if (request) _manual = null;
       });
-    } catch (err) {
-      Logs.messages.log('location pick failed: $err');
-      if (!mounted) return;
+      return point;
+    } on Exception catch (error) {
+      if (!mounted) return null;
       setState(() {
-        _loading = false;
-        _error = AppLocalizations.of(context).ncLocationFailed;
+        _current = null;
+        _issue = !request && error == LocationIssue.denied
+            ? null
+            : error is LocationIssue
+            ? error
+            : LocationIssue.failed;
       });
+      return null;
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
   }
 
-  /// Converts a drag in logical pixels back into a latitude/longitude shift at
-  /// the current zoom, so the pin stays under the centre of the viewport.
-  void _pan(Offset delta) {
-    final lat = _lat;
-    final lng = _lng;
-    if (lat == null || lng == null) return;
-    final span = math.pow(2, _zoom).toDouble() * _tile;
-    final x = (lng + 180.0) / 360.0 * span - delta.dx;
-    final radians = lat * math.pi / 180.0;
-    final y = (1.0 -
-                math.log(math.tan(radians) + 1 / math.cos(radians)) / math.pi) /
-            2.0 *
-            span -
-        delta.dy;
-    final nextLng = (x / span) * 360.0 - 180.0;
-    final n = math.pi - 2.0 * math.pi * (y / span);
-    final nextLat =
-        180.0 / math.pi * math.atan(0.5 * (math.exp(n) - math.exp(-n)));
+  void _clearSearch() {
+    _generation++;
+    _focus.unfocus();
+    _search.clear();
     setState(() {
-      _lat = nextLat.clamp(-85.0, 85.0);
-      _lng = ((nextLng + 180) % 360) - 180;
-      _moved = true;
+      _results = null;
+      _searching = false;
+      _searchError = null;
     });
   }
 
-  void _send() {
-    final lat = _lat;
-    final lng = _lng;
-    if (lat == null || lng == null) return;
-    Navigator.of(context).pop(
-      NChatLocationData(latitude: lat, longitude: lng),
+  Future<void> _find(String input, {NChatLocationData? near}) async {
+    final query = input.trim();
+    if (query.isEmpty && near == null) return _clearSearch();
+    _focus.unfocus();
+    final revision = ++_generation;
+    final loc = AppLocalizations.of(context);
+    setState(() {
+      _results = null;
+      _searchError = null;
+      _searching = true;
+    });
+    try {
+      final places = await _locations.places(query, loc.localeName, near: near);
+      if (!mounted || revision != _generation) return;
+      setState(() {
+        _results = places;
+        if (places.isEmpty) _searchError = loc.ncNoResults;
+      });
+    } on Exception {
+      if (mounted && revision == _generation)
+        setState(() => _searchError = loc.locationSearchFailed);
+    } finally {
+      if (mounted && revision == _generation)
+        setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _send({bool manual = false}) async {
+    final loc = AppLocalizations.of(context);
+    final point = manual ? _manual : await _locate();
+    if (!mounted || point == null) return;
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.ncLocationSend,
+      body:
+          '${loc.locationTo(widget.audience)}\n${point.coordinateLabel}\n${loc.liveOneTime}',
+      confirmLabel: loc.roomSend,
+      cancelLabel: loc.ncCancel,
     );
+    if (confirmed && mounted)
+      Navigator.pop<LocationSelection>(context, (pin: point));
+  }
+
+  Future<void> _live() async {
+    final loc = AppLocalizations.of(context);
+    final minutes = await confirmLiveLocation(context, widget.audience);
+    if (!mounted || minutes == null) return;
+    setState(() {
+      _sharing = true;
+      _issue = null;
+    });
+    try {
+      await _locations.check(request: true);
+      if (!mounted) return;
+      await _service.start(
+        owner: widget.owner,
+        room: widget.room,
+        label: widget.audience,
+        recipients: widget.recipients,
+        minutes: minutes,
+        loc: loc,
+      );
+      if (mounted) Navigator.pop<LocationSelection>(context, (pin: null));
+    } on Exception catch (error) {
+      if (mounted)
+        setState(
+          () => _issue = error is LocationIssue ? error : LocationIssue.failed,
+        );
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appColors;
+    final colors = context.appColors;
     final loc = AppLocalizations.of(context);
-    final lat = _lat;
-    final lng = _lng;
-    final ready = lat != null && lng != null;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: FluentAppBar(title: loc.ncLocationTitle),
-      body: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: ready
-                      ? GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onPanUpdate: (d) => _pan(d.delta),
-                          child: NChatMiniMap(
-                            latitude: lat,
-                            longitude: lng,
-                            zoom: _zoom,
+    final results = _searching || _results != null || _searchError != null;
+    return PopScope(
+      canPop: !_sharing,
+      child: Scaffold(
+        backgroundColor: colors.background,
+        appBar: FluentAppBar(
+          title: loc.ncLocationTitle,
+          subtitle: loc.locationTo(widget.audience),
+          actions: [
+            AppIconButton(
+              icon: AppIcons.layers01,
+              tooltip: loc.locationTheme,
+              onPressed: () =>
+                  setState(() => _dark = !(_dark ?? colors.isDark)),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: AbsorbPointer(
+            absorbing: _sharing,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final landscape =
+                    box.maxWidth >= 600 || box.maxWidth > box.maxHeight * 1.3;
+                final map = NChatLocationMap(
+                  key: ValueKey(_selection),
+                  point: _manual ?? _current,
+                  current: _manual == null ? null : _current,
+                  dark: _dark,
+                  onRecenter: _locations.supported ? _locate : null,
+                  onPin: (pin) {
+                    _focus.unfocus();
+                    setState(() => _manual = pin);
+                  },
+                );
+                final content = ListView(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.sm,
+                        horizontal: AppSpacing.md,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: AppSearchField(
+                              hint: loc.locationSearch,
+                              controller: _search,
+                              focusNode: _focus,
+                              margin: EdgeInsets.zero,
+                              onSubmitted: _find,
+                              debounce: Duration.zero,
+                              onChanged: (value) {
+                                if (value.isEmpty) _clearSearch();
+                              },
+                            ),
                           ),
-                        )
-                      : ColoredBox(
-                          color: palette.layerAlt,
-                          child: Center(
-                            child: _loading
-                                ? AppLoading(color: NChatTokens.accent)
-                                : _errorBody(loc),
-                          ),
-                        ),
-                ),
-                if (ready)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: AppSpacing.md,
-                    child: Center(child: _hintChip(loc.ncLocationDragHint)),
-                  ),
-                if (ready)
-                  Positioned(
-                    right: AppSpacing.lg,
-                    bottom: AppSpacing.lg,
-                    child: Material(
-                      color: palette.sheet,
-                      shape: const CircleBorder(),
-                      elevation: 3,
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _loading ? null : _locate,
-                        child: SizedBox(
-                          width: 46,
-                          height: 46,
-                          child: AppIcon(
-                            AppIcons.gpsSignal01,
-                            size: AppIconSize.md,
-                            color: NChatTokens.accent,
-                          ),
-                        ),
+                          if (results)
+                            AppIconButton(
+                              icon: AppIcons.cancel01,
+                              tooltip: loc.ncCancel,
+                              onPressed: _clearSearch,
+                            ),
+                        ],
                       ),
                     ),
-                  ),
-              ],
+                    if (!landscape && !results)
+                      SizedBox(
+                        height: (box.maxHeight * .45).clamp(220, 480),
+                        child: map,
+                      ),
+                    if (results) ...[
+                      if (_searching) const Center(child: AppLoading()),
+                      if (_searchError case final error?)
+                        Padding(
+                          padding: AppSpacing.cardInsets,
+                          child: Text(error, style: colors.typography.body),
+                        ),
+                      for (final place
+                          in _results ?? const <NChatLocationData>[])
+                        ListTile(
+                          leading: AppIcon(
+                            AppIcons.location01,
+                            color: colors.accent,
+                          ),
+                          title: Text(
+                            place.name.isEmpty
+                                ? place.coordinateLabel
+                                : place.name,
+                          ),
+                          subtitle: place.address.isEmpty && place.name.isEmpty
+                              ? null
+                              : Text(
+                                  place.address.isEmpty
+                                      ? place.coordinateLabel
+                                      : place.address,
+                                ),
+                          onTap: () {
+                            _clearSearch();
+                            setState(() {
+                              _manual = place;
+                              _selection++;
+                            });
+                          },
+                        ),
+                    ] else
+                      ..._actions(loc),
+                  ],
+                );
+                if (!landscape) return content;
+                return Row(
+                  children: [
+                    Expanded(child: map),
+                    Expanded(child: content),
+                  ],
+                );
+              },
             ),
           ),
-          if (ready) _sendCard(loc, lat, lng),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _hintChip(String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: AppTokens.sheet.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(NChatTokens.pillRadius),
-        border: Border.all(color: AppTokens.stroke),
-      ),
-      child: Text(label, style: AppTypography.caption),
-    );
-  }
-
-  Widget _errorBody(AppLocalizations loc) {
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppIcon(
-            AppIcons.locationOffline01,
-            size: AppIconSize.illustration,
-            color: AppTokens.textSub,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            _error ?? loc.ncLocationFailed,
-            textAlign: TextAlign.center,
-            style: AppTypography.bodySub,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppButton.secondary(
-            label: loc.retry,
-            icon: AppIcons.refresh,
-            onPressed: _locate,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sendCard(AppLocalizations loc, double lat, double lng) {
-    final data = NChatLocationData(latitude: lat, longitude: lng);
-    final subtitle = _moved || _accuracy <= 0
-        ? data.coordinateLabel
-        : '${data.coordinateLabel} · ${loc.ncLocationAccuracy(_accuracy.round().toString())}';
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.lg,
-        MediaQuery.paddingOf(context).bottom + AppSpacing.md,
-      ),
-      decoration: BoxDecoration(
-        color: AppTokens.background,
-        border: Border(top: BorderSide(color: AppTokens.stroke)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+  List<Widget> _actions(AppLocalizations loc) {
+    final colors = context.appColors;
+    final here = _current;
+    final selected = _manual ?? here;
+    final issue = _issue;
+    final settings =
+        issue == LocationIssue.disabled ||
+        issue == LocationIssue.settings ||
+        issue == LocationIssue.notifications;
+    final busy = _locating || _sharing;
+    return [
+      if (issue != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: NChatTokens.accentSoft,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+              Text(switch (issue) {
+                LocationIssue.disabled => loc.ncLocationDisabled,
+                LocationIssue.denied ||
+                LocationIssue.settings => loc.ncLocationDenied,
+                LocationIssue.notifications => loc.liveNotifications,
+                LocationIssue.busy => loc.liveBusy,
+                LocationIssue.audience => loc.liveChanged,
+                LocationIssue.failed => loc.liveFailed,
+              }, style: colors.typography.bodySub),
+              if (settings)
+                AppButton.text(
+                  label: loc.stateOpenSettings,
+                  onPressed: issue == LocationIssue.disabled
+                      ? Geolocator.openLocationSettings
+                      : Geolocator.openAppSettings,
                 ),
-                child: AppIcon(
-                  AppIcons.location01,
-                  size: AppIconSize.md,
-                  color: NChatTokens.accent,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _moved ? loc.ncLocationTitle : loc.ncLocationCurrent,
-                      style: AppTypography.bodyStrong,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.caption,
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          AppButton.primary(
-            label: loc.ncLocationSend,
-            icon: AppIcons.sent,
-            expand: true,
-            onPressed: _send,
+        ),
+      if (_manual case final point?)
+        ListTile(
+          leading: AppIcon(AppIcons.location01, color: colors.accent),
+          title: Text(loc.locationPin, style: colors.typography.bodyStrong),
+          subtitle: Text(
+            point.name.isEmpty
+                ? point.coordinateLabel
+                : '${point.name} · ${point.coordinateLabel}',
           ),
-        ],
-      ),
-    );
+          onTap: () => _send(manual: true),
+        ),
+      if (_locations.supported)
+        ListTile(
+          leading: _locating
+              ? const AppLoading(size: AppIconSize.md)
+              : AppIcon(AppIcons.gpsSignal01, color: colors.accent),
+          title: Text(loc.locationCurrent, style: colors.typography.bodyStrong),
+          subtitle: here == null
+              ? null
+              : Text(
+                  '${here.coordinateLabel} · ${loc.ncLocationAccuracy(here.accuracy!.round().toString())}',
+                ),
+          onTap: busy ? null : _send,
+        ),
+      if (_locations.supported && widget.recipients.isNotEmpty)
+        ListTile(
+          leading: _sharing
+              ? const AppLoading(size: AppIconSize.md)
+              : AppIcon(AppIcons.clock01, color: colors.success),
+          title: Text(loc.liveAction, style: colors.typography.bodyStrong),
+          subtitle: Text([15, 60, 480].map(loc.liveMinutes).join(' · ')),
+          onTap: busy ? null : _live,
+        ),
+      if (_manual == null)
+        ListTile(
+          leading: const AppIcon(AppIcons.location01),
+          title: Text(loc.locationManual),
+          subtitle: Text(loc.ncLocationDragHint),
+          onTap: () {
+            if (here != null) {
+              setState(
+                () => _manual = NChatLocationData(
+                  latitude: here.latitude,
+                  longitude: here.longitude,
+                ),
+              );
+            } else {
+              _focus.requestFocus();
+            }
+          },
+        ),
+      if (selected != null && _locations.supported)
+        ListTile(
+          leading: const AppIcon(AppIcons.search01),
+          title: Text(loc.locationNearby),
+          onTap: () => _find('', near: selected),
+        ),
+    ];
   }
 }

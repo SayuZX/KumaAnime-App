@@ -10,9 +10,9 @@ import 'package:material_ui/material_ui.dart';
 class NChatAttachmentMenu extends StatelessWidget {
   const NChatAttachmentMenu({super.key});
 
-  static Future<NChatShareData?> choose(BuildContext context) async {
+  static Future<NChatShareData?> choose(BuildContext context, {NChatShareKind? kind}) async {
     final loc = AppLocalizations.of(context);
-    final choice = await AppBottomSheet.show<NChatShareKind>(
+    final choice = kind ?? await AppBottomSheet.show<NChatShareKind>(
       context,
       title: loc.roomShare,
       child: const NChatAttachmentMenu(),

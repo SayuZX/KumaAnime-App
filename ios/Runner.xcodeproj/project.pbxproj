@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4E4C4F430000000000000001 /* NChatLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E4C4F430000000000000002 /* NChatLocation.swift */; };
 		4E5653500000000000000001 /* SpatialAudioChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000002 /* SpatialAudioChannel.swift */; };
 		4E5653500000000000000003 /* NovaSpatialPreview.mm in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000004 /* NovaSpatialPreview.mm */; settings = {COMPILER_FLAGS = "-std=c++17"; }; };
 		4E5653500000000000000005 /* spatial.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000006 /* spatial.cpp */; settings = {COMPILER_FLAGS = "-std=c++17 -O3"; }; };
@@ -43,6 +44,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		4E4C4F430000000000000002 /* NChatLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatLocation.swift; sourceTree = "<group>"; };
 		4E5653500000000000000002 /* SpatialAudioChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialAudioChannel.swift; sourceTree = "<group>"; };
 		4E5653500000000000000004 /* NovaSpatialPreview.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = NovaSpatialPreview.mm; sourceTree = "<group>"; };
 		4E5653500000000000000006 /* spatial.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = spatial.cpp; path = ../native/spatial/spatial.cpp; sourceTree = SOURCE_ROOT; };
@@ -134,6 +136,7 @@
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
+				4E4C4F430000000000000002 /* NChatLocation.swift */,
 				4E5653500000000000000008 /* SpatialAudio */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -289,6 +292,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				4E4C4F430000000000000001 /* NChatLocation.swift in Sources */,
 				4E5653500000000000000001 /* SpatialAudioChannel.swift in Sources */,
 				4E5653500000000000000003 /* NovaSpatialPreview.mm in Sources */,
 				4E5653500000000000000005 /* spatial.cpp in Sources */,

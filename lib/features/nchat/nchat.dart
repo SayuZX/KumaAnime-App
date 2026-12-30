@@ -33,6 +33,7 @@ export 'groups/space_media.dart';
 export 'invitations/invite_inbox.dart';
 export 'invitations/space_invites.dart';
 export 'invitations/space_link.dart';
+export 'location/location.dart';
 export 'invitations/space_landing.dart';
 export 'members/space_members.dart';
 export 'members/space_roles.dart';

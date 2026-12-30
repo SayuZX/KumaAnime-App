@@ -21,11 +21,11 @@ List<String> _asStringList(dynamic raw) {
   return const [];
 }
 
-double _asDouble(dynamic raw) {
-  if (raw is num) return raw.toDouble();
-  if (raw is String) return double.tryParse(raw) ?? 0;
-  return 0;
-}
+double? _asDouble(dynamic raw) => switch (raw) {
+  num value => value.toDouble(),
+  String value => double.tryParse(value),
+  _ => null,
+};
 
 int _asInt(dynamic raw) {
   if (raw is num) return raw.toInt();
@@ -49,10 +49,12 @@ class NChatLocationData {
     required this.longitude,
     this.name = '',
     this.address = '',
+    this.accuracy,
   });
 
   final double latitude;
   final double longitude;
+  final double? accuracy;
   final String name;
   final String address;
 
@@ -60,7 +62,8 @@ class NChatLocationData {
       latitude >= -90 &&
       latitude <= 90 &&
       longitude >= -180 &&
-      longitude <= 180;
+      longitude <= 180 &&
+      (accuracy == null || (accuracy! >= 0 && accuracy! <= 100000));
 
   String get coordinateLabel =>
       '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
@@ -74,6 +77,7 @@ class NChatLocationData {
   Map<String, dynamic> toMap() => {
     'lat': latitude,
     'lng': longitude,
+    if (accuracy != null) 'accuracy': accuracy,
     if (name.isNotEmpty) 'name': name,
     if (address.isNotEmpty) 'address': address,
   };
@@ -81,10 +85,13 @@ class NChatLocationData {
   static NChatLocationData? fromRaw(dynamic raw) {
     final map = _asMap(raw);
     if (map.isEmpty) return null;
-    if (map['lat'] == null || map['lng'] == null) return null;
+    final lat = _asDouble(map['lat']);
+    final lng = _asDouble(map['lng']);
+    if (lat == null || lng == null) return null;
     final data = NChatLocationData(
-      latitude: _asDouble(map['lat']),
-      longitude: _asDouble(map['lng']),
+      latitude: lat,
+      longitude: lng,
+      accuracy: _asDouble(map['accuracy']),
       name: _asString(map['name']),
       address: _asString(map['address']),
     );
