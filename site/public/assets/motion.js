@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only | Adapted for Nova, 2026. See /licenses/NOTICE.txt.
+// Existing app versions and bookmarks still use the former landing-page anchors.
+if (location.pathname === '/' || location.pathname === '/id/') {
+  const target = new Map([['#download', 'download'], ['#everywhere', 'download'],
+    ['#whats-new', 'updates'], ['#incremental', 'updates#incremental']]).get(location.hash);
+  if (target) location.replace(location.pathname + target);
+}
 const nav = document.getElementById('nav');
 function onScroll() { nav.classList.toggle('scrolled', scrollY > 8); }
 addEventListener('scroll', onScroll, {passive: true});

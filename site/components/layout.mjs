@@ -1,5 +1,6 @@
 export const repository = 'https://github.com/SayuZX/KumaAnime-App';
 export const home = lang => lang === 'id' ? '/id/' : '/';
+export const route = (lang, page) => home(lang) + page;
 export const locale = lang => (english, indonesian) => lang === 'id' ? indonesian : english;
 export const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -13,14 +14,15 @@ export function NovaSplashScreen(script) {
 function NovaGlassNavigation(lang, page) {
   const t = locale(lang);
   const path = page ? home(lang) : '';
-  const links = [ ['features', t('Features', 'Fitur')], ['download', t('Download', 'Unduh')], ['explore', t('Explore', 'Jelajahi')], ['faq', 'FAQ'] ];
+  const links = [['features', t('Features', 'Fitur')], ['explore', t('Explore', 'Jelajahi')], ['faq', 'FAQ']];
   return `<div class="wrap nav-in">
     <span class="glasslens" aria-hidden="true"></span>
     ${brand(lang)}
     <nav aria-label="${t('Main', 'Utama')}"><ul class="nav-links">
-      ${links.map(([id, label]) => `<li${id === 'download' ? '' : ' class="opt"'}><a href="${path}#${id}">${label}</a></li>`).join('')}
+      ${links.map(([id, label]) => `<li class="opt"><a href="${path}#${id}">${label}</a></li>`).join('')}
+      <li><a href="${route(lang, 'updates')}"${page === 'updates' ? ' aria-current="page"' : ''}>${t('Updates', 'Pembaruan')}</a></li>
     </ul></nav>
-    <a class="btn btn-primary" href="${path}#download" data-latest-apk>${icon('down')}${t('Get Nova', 'Unduh Nova')}</a>
+    <a class="btn btn-primary" href="${route(lang, 'download')}"${page === 'download' ? ' aria-current="page"' : ''}>${icon('down')}${t('Download', 'Unduh')}</a>
   </div>`;
 }
 
@@ -36,10 +38,8 @@ export function NovaFAQ(lang) {
   const questions = [
     [t('Is Nova free?', 'Apakah Nova gratis?'), t('You can browse the catalog and build playlists for free. Some avatar decorations, profile effects and nameplates require Nova Premium or an individual unlock.', 'Kamu bisa menjelajahi katalog dan menyusun playlist secara gratis. Beberapa dekorasi avatar, efek profil, dan papan nama memerlukan Nova Premium atau akses terpisah.')],
     [t('Do I need an account?', 'Perlu membuat akun?'), t('You can keep watch history and playlists on this device without signing in. Sign in to chat, join a clan and use your profile across devices.', 'Riwayat tontonan dan playlist bisa disimpan di perangkat tanpa masuk. Masuk untuk mengobrol, bergabung dengan klan, dan memakai profil di perangkat lain.')],
-    [t('Can I watch or read offline?', 'Bisa menonton atau membaca secara offline?'), t('Look for Download on a title. Only editions that allow an offline copy offer it. Find saved titles in Search or Storage.', 'Cari tombol Unduh di halaman judul. Tombol ini hanya tersedia jika penyedia mengizinkan salinan offline. Buka Pencarian atau Penyimpanan untuk melihat unduhanmu.')],
-    [t('Which APK fits my phone?', 'APK mana yang cocok untuk ponsel saya?'), t('Match the APK to your phone’s processor. ARM64 is for 64-bit ARM devices. If several versions are listed and you’re unsure, choose Universal when available. Keep using Google Play if you installed Nova there.', 'Sesuaikan APK dengan prosesor ponsel. ARM64 untuk perangkat ARM 64-bit. Jika ragu, pilih Universal bila tersedia. Tetap gunakan Google Play jika kamu memasang Nova dari sana.')],
-    [t('Where are the lyrics?', 'Di mana saya bisa melihat lirik?'), t('Expand the mini player in Nova Music. Open Lyrics or choose the Lyrics First layout. Synced lyrics depend on the track and source.', 'Buka pemutar mini di Nova Music. Pilih Lirik atau gunakan tampilan Lyrics First. Ketersediaan lirik tersinkron bergantung pada lagu dan sumbernya.')],
-    [t('Does Nova World need a separate download?', 'Apakah Nova World perlu diunduh terpisah?'), t('The first time you open Nova World, Nova offers the required maps and resources. HD textures are optional. Manage these packs in Settings → Update Center.', 'Saat pertama kali membuka Nova World, Nova akan menawarkan peta dan sumber daya yang diperlukan. Tekstur HD bersifat opsional. Kelola paket dari Pengaturan → Pusat Pembaruan.')],
+    [t('Can I watch or read offline?', 'Bisa menonton atau membaca secara offline?'), t('Look for Download on supported titles. Find saved titles in Search or Storage.', 'Cari tombol Unduh pada judul yang mendukungnya. Lihat unduhan di Pencarian atau Penyimpanan.')],
+    [t('Where are the lyrics?', 'Di mana saya bisa melihat lirik?'), t('Expand the mini player in Nova Music and open Lyrics. Synced lyrics depend on the track and source.', 'Buka pemutar mini di Nova Music dan pilih Lirik. Lirik tersinkron tersedia untuk lagu tertentu.')],
     [t('What does Nova store?', 'Data apa yang disimpan Nova?'), t('Watch progress and music playlists stay on your device. Account features such as chats use online services.', 'Progres tontonan dan playlist musik tersimpan di perangkat. Fitur akun seperti chat menggunakan layanan daring.') + ` <a href="${home(lang)}privacy/">${t('Read the privacy policy.', 'Baca kebijakan privasi.')}</a>`],
   ];
   return `<section class="section" id="faq" aria-labelledby="faq-title"><div class="wrap">
@@ -53,7 +53,7 @@ export function NovaFooter(lang, page) {
   const path = home(lang);
   const target = page ? path : '';
   const groups = [
-    [t('App', 'Aplikasi'), [['#features', t('Features', 'Fitur')], ['#download', t('Download', 'Unduh')], ['#explore', t('Explore', 'Jelajahi')], ['#whats-new', t('What’s new', 'Yang baru')]]],
+    [t('App', 'Aplikasi'), [['#features', t('Features', 'Fitur')], [route(lang, 'download'), t('Download', 'Unduh')], ['#explore', t('Explore', 'Jelajahi')], [route(lang, 'updates'), t('What’s new', 'Yang baru')]]],
     ['Nova', [[`${path}policies/`, t('Privacy, Safety & Policies', 'Privasi, Keamanan & Kebijakan')], [`${path}privacy/`, t('Privacy policy', 'Kebijakan privasi')], [`${path}terms/`, t('Terms of service', 'Ketentuan layanan')], ['/source.zip', t('Website source', 'Kode situs')], ['/licenses/NOTICE.txt', t('Credits & licenses', 'Kredit & lisensi')]]],
     [t('Help', 'Bantuan'), [['#faq', 'FAQ'], [`${path}support/`, t('Contact & support', 'Hubungi kami')], [repository + '/issues', t('Report a problem', 'Laporkan masalah')]]],
   ];
@@ -63,6 +63,6 @@ export function NovaFooter(lang, page) {
       <a class="language" lang="${t('id','en')}" hreflang="${t('id','en')}" href="${t('/id/', '/')}${page}">${t('Bahasa Indonesia', 'English')}</a></div>
       ${groups.map(([heading, links]) => `<div><h3>${heading}</h3><ul>${links.map(([url, label]) => `<li><a href="${url.startsWith('#') ? target : ''}${url}">${label}</a></li>`).join('')}</ul></div>`).join('\n')}
     </div>
-    <div class="legal-row"><p class="legal">© Nova · Raihan Nugroho. ${t('Content and availability vary by provider. The interactive previews use sample profiles and silent demonstrations.', 'Konten dan ketersediaan berbeda menurut penyedia. Pratinjau interaktif menggunakan contoh profil dan demo tanpa suara.')}</p></div>
+    <div class="legal-row"><p class="legal">© Nova · Raihan Nugroho. ${page ? '' : t('Availability varies by provider. Previews use sample profiles and silent demos.', 'Ketersediaan konten bergantung pada penyedia. Pratinjau memakai contoh profil dan demo tanpa suara.')}</p></div>
   </div></footer>`;
 }

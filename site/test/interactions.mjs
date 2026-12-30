@@ -202,13 +202,19 @@ async function recovery() {
       await page.locator('#looksNext').click();
       assert.equal(await page.locator('#looksRail').evaluate(e=>Math.round(e.scrollLeft)),214);
     } else if (options.javaScriptEnabled===false) {
-      assert.ok(await page.locator('#download-title').isVisible());
       await page.locator('.faq summary').first().click();
       assert.equal(await page.locator('.faq details[open]').count(),1);
+      await page.locator('.hero a[href="/download"]').click();
+      assert.ok(await page.locator('#download-title').isVisible());
+      assert.ok(await page.locator('noscript a').isVisible());
     } else {
+      await page.locator('.hero a[href="/download"]').click();
       await page.locator('#release-retry').waitFor();
       assert.equal(await page.locator('[download]').count(),0);
       await page.unroute('**/releases.json');
+      await page.route('**/releases.json',route=>route.fulfill({json:{schema:1,generation:1,history:[],latest:{
+        version,channel:'stable',androidVersion:'7.0',notes:'',releaseDate:new Date(0).toISOString(),
+        apks:[{...apk().files[0],architecture:'universal',buildNumber:apk().buildNumber}]}}}));
       await page.locator('#release-retry').click();
       await page.locator('#android-apk[download]').waitFor();
     }
@@ -222,7 +228,8 @@ async function patches() {
   // Chromium hands <a download> requests to its download service, outside
   // page.route. Exercise the browser's actual same-origin download path.
   const server = createServer(async (req, res) => {
-    const bytes = files.get('https://nova.axiomcreative.xyz' + req.url);
+    const digest = /^\/apk\/([a-f0-9]{64})\.apk$/.exec(req.url)?.[1];
+    const bytes = files.get('https://nova.axiomcreative.xyz' + (digest ? '/api/updates/files/stable/' + digest : req.url));
     if (bytes) {
       res.writeHead(200, {'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length});
       return res.end(bytes);
@@ -236,7 +243,11 @@ async function patches() {
   const preview = 'http://127.0.0.1:' + server.address().port + '/';
   try {
     const core = android({architecture: 'arm64-v8a'});
+    core.notes = '## New Features\n- Add location sharing\n## Improvements\n- Resume downloads\n## Bug Fixes\n- Fix the sign-in loop';
     const feed = await publish([core, apk('universal', 'b')]);
+    feed.latest.notes = core.notes;
+    feed.history = [{version:floor,releaseDate:core.releaseDate,notes:'fix: Handle <b>invalid</b> links'}];
+    feed.world = {version:'1.0.261229.01',size:1000000,hdSize:2000000,minAppVersion:floor,releaseDate:core.releaseDate};
     const edge = core.delta.patches[0];
     const patchPath = new URL(edge.url).pathname;
     for (const mobile of [false, true]) {
@@ -245,8 +256,29 @@ async function patches() {
       page.setDefaultTimeout(6000);
       page.on('pageerror', e => errors.push(e.message));
       await page.route('**/releases.json', route => route.fulfill({json: feed}));
-      await page.goto(new URL(mobile ? 'id/' : '', preview).href);
+      const path = mobile ? '/id/' : '/';
+      await page.goto(new URL(path, preview).href);
+      assert.equal(await page.locator('#download, #whats-new, #incremental, [download], #rel-list').count(), 0);
+      assert.equal(await page.locator('.hero a[href="'+path+'updates"]').count(), 1);
+      await page.locator('.hero a[href="'+path+'download"]').click();
+      await page.waitForURL(new URL(path+'download',preview).href);
+      await page.locator('#download-abi').selectOption(core.architecture);
+      assert.equal(await page.locator('#everywhere a').count(),0);
+      assert.match(await page.locator('#android-version').innerText(),new RegExp(version));
+      assert.match(await page.locator('#android-requirements').innerText(),/Android 7.0\+ · ARM64/);
+      assert.match(await page.locator('#world-size').innerText(), /HD \+2[,.]0 MB/);
+      assert.equal(await page.locator('#nova-world [download], #rel-list').count(),0);
+      const [fullDownload] = await Promise.all([page.waitForEvent('download'),page.locator('#android-apk').click()]);
+      assert.deepEqual(await readFile(await fullDownload.path()), files.get(core.files[0].url));
       await page.locator('#patch-jump').click();
+      await page.waitForURL(url=>url.pathname===path+'updates' && url.hash==='#incremental');
+      await page.locator('#incremental').waitFor();
+      assert.equal(await page.locator('#patch-abi').inputValue(),core.architecture);
+      assert.deepEqual(await page.locator('article.rel h3').allTextContents(),mobile ? ['Fitur Baru','Peningkatan','Perbaikan Bug'] : ['New Features','Improvements','Bug Fixes']);
+      await page.locator('details.rel summary').click();
+      assert.equal(await page.locator('details.rel .notes b').count(),0);
+      assert.match(await page.locator('details.rel .notes').innerText(),/<b>invalid<\/b>/);
+      assert.ok(await page.locator('.nav a[href="'+path+'updates"]').isVisible());
       const abi = page.locator('#patch-abi');
       const installed = page.locator('#patch-version');
       const patch = page.locator('#patch-options [download$=".patch"]');
@@ -256,15 +288,19 @@ async function patches() {
       assert.equal(await patch.getAttribute('href'), patchPath);
       assert.equal(await page.locator('#patch-options [download$=".apk"]').getAttribute('href'), `/apk/${core.files[0].sha256}.apk`);
       assert.deepEqual(await page.locator('#checksums code').allTextContents(), [edge.sha256, edge.sourceSha256, edge.targetSha256]);
-      assert.match(await page.locator('#patch-status').innerText(), mobile ? /Hemat 4,8 kB/ : /Save 4\.8 kB/);
+      assert.match(await patch.innerText(), mobile ? /Unduh \.patch · 1,2 kB/ : /Download \.patch · 1\.2 kB/);
+      assert.doesNotMatch(await page.locator('#incremental').innerText(), /Hemat|Save /);
       const [download] = await Promise.all([page.waitForEvent('download'), patch.click()]);
       assert.equal(download.suggestedFilename(), edge.path);
       assert.equal(await download.failure(), null);
       assert.deepEqual(await readFile(await download.path()), files.get(edge.url));
       await page.locator('#patch-guide summary').click();
       assert.match(await page.locator('#patch-guide ol').innerText(), mobile ? /Pasang patch lokal/ : /Install local patch/);
+      assert.doesNotMatch(await page.locator('#patch-guide ol').innerText(), /\.patch/);
       await page.locator('#apk-archive summary').click();
       assert.equal(await page.locator('#previous-apks a').getAttribute('href'), new URL(core.delta.releases[0].parts[0].url).pathname);
+      const [previousDownload] = await Promise.all([page.waitForEvent('download'),page.locator('#previous-apks a').click()]);
+      assert.deepEqual(await readFile(await previousDownload.path()), files.get(core.delta.releases[0].parts[0].url));
       const picker = page.locator('#incremental');
       assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth));
       await picker.screenshot({path: join(output, mobile ? 'patch-id.png' : 'patch-en.png')});
@@ -280,6 +316,36 @@ async function patches() {
       assert.match(await page.locator('#patch-status').innerText(), mobile ? /Patch langsung belum tersedia/ : /No direct patch/);
       assert.ok(await page.locator('#apk-archive').isHidden());
       assert.equal(await page.locator('#patch-options a').getAttribute('href'), `/apk/${'b'.repeat(64)}.apk`);
+      const large = structuredClone(feed);
+      const previous = large.latest.apks.find(item => item.architecture === core.architecture).previous;
+      previous[0].patch.size = core.files[0].size + 1;
+      await page.route('**/releases.json', route => route.fulfill({json: large}));
+      await page.reload();
+      await abi.selectOption(core.architecture);
+      await installed.selectOption(floor);
+      assert.equal(await patch.count(), 1);
+      assert.doesNotMatch(await page.locator('#patch-status').innerText(), /Hemat|Save/);
+      if (mobile) {
+        await page.locator('.mobile-update').click();
+        assert.equal(new URL(page.url()).hash,'#incremental');
+      }
+      await page.locator('.footer .language').click();
+      await page.waitForURL(url=>url.pathname===(mobile?'/updates':'/id/updates'));
+      await page.goto(new URL(path+'#download',preview).href);
+      await page.waitForURL(url=>url.pathname===path+'download');
+      await page.goto(new URL(path+'#whats-new',preview).href);
+      await page.waitForURL(url=>url.pathname===path+'updates');
+      const stores = structuredClone(feed);
+      const play = 'https://play.google.com/store/apps/details?id=app.kumaanime';
+      const apple = 'https://apps.apple.com/app/id123456789';
+      const win = `https://github.com/SayuZX/KumaAnime-App/releases/download/v${version}/Nova-${version}-Installer.exe`;
+      Object.assign(stores.latest,{apks:[],play:{version,url:play},ios:{version,url:apple,distribution:'appstore',buildNumber:'2612.29.2'},windows:{url:win,size:30000}});
+      await page.route('**/releases.json',route=>route.fulfill({json:stores}));
+      await page.goto(new URL(path+'download',preview).href);
+      await page.locator('#everywhere').waitFor();
+      assert.deepEqual(await page.locator('#everywhere a').evaluateAll(nodes=>nodes.map(n=>n.href)),[play,win,apple]);
+      assert.equal(await page.locator('#android-apk').isVisible(),false);
+      assert.equal(await page.locator('.install-guide').isVisible(),false);
       await page.close();
     }
   } finally {

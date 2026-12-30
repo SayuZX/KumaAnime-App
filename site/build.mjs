@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {NovaHeader, NovaFooter, NovaSplashScreen, NovaFAQ, home} from './components/layout.mjs';
 import {NovaHero, NovaClosing} from './components/hero.mjs';
 import {NovaFeatureShowcase} from './components/features.mjs';
-import {NovaDownloadCenter, NovaReleaseNotes} from './components/releases.mjs';
+import {releasePages} from './components/releases.mjs';
 import {article, pages, readPolicies} from './components/pages.mjs';
 import {origin, seo} from './components/seo.mjs';
 import {accountPage} from './components/account.mjs';
@@ -20,7 +20,7 @@ const offline = ['/assets/outfit.woff2', '/img/nova.svg'];
 const assets = new Map();
 for (const name of ['tokens.css', 'site.css', 'splash.css', 'hero.css', 'device.css', 'showcase.css', 'features.css', 'releases.css', 'responsive.css',
   'account.css', 'account.js', 'policy.css', 'policy.js',
-  'motion.js', 'glass.js', 'update-files.js', 'player3d.js', 'features.js', 'splash.js', 'screens.js']) {
+  'motion.js', 'glass.js', 'update-files.js', 'release-notes.js', 'player3d.js', 'features.js', 'splash.js', 'screens.js']) {
   const bytes = await readFile(join(site,'public/assets',name));
   const version = createHash('sha256').update(bytes).digest('hex').slice(0,12);
   assets.set(name, `/assets/${name}?v=${version}`);
@@ -30,8 +30,12 @@ const script = name => `<script type="module" src="${assets.get(`${name}.js`)}">
 
 function documentFor(lang, page, info) {
   const landing = !page;
-  const style = ['tokens', 'site', ...(landing ? ['splash', 'hero', 'device', 'showcase', 'features', 'releases'] : []), 'responsive'];
-  const scripts = info?.policy ? ['policy'] : ['motion', 'glass', ...(landing ? ['releases', 'player', 'player3d', 'features'] : [])];
+  const style = ['tokens', 'site', ...(landing ? ['splash', 'hero', 'device', 'showcase', 'features'] : []), 'responsive'];
+  const scripts = info?.policy ? ['policy'] : ['motion', 'glass', ...(landing ? ['player', 'player3d', 'features'] : [])];
+  if (info?.release) {
+    style.push('releases');
+    scripts.push('releases');
+  }
   if (info?.policy) style.push('policy');
   return `<!doctype html>
 <!-- Nova • modified 2026-12-30 • GPL-3.0-only • /licenses/NOTICE.txt -->
@@ -49,8 +53,8 @@ function documentFor(lang, page, info) {
   ${landing ? NovaSplashScreen(assets.get('splash.js')) : ''}
   ${icons}
   ${NovaHeader(lang, page)}
-  <main id="main">
-    ${landing ? [NovaHero, NovaFeatureShowcase, NovaDownloadCenter, NovaReleaseNotes, NovaFAQ, NovaClosing].map(render => render(lang)).join('\n    ') : article(info)}
+  <main id="main"${info?.release ? ` class="release-page" data-page="${page}"` : ''}>
+    ${landing ? [NovaHero, NovaFeatureShowcase, NovaFAQ, NovaClosing].map(render => render(lang)).join('\n    ') : info.release ? info.release(lang) : article(info)}
   </main>
   ${NovaFooter(lang, page)}
   ${scripts.map(script).join('\n  ')}
@@ -62,9 +66,11 @@ await cp(join(site,'public'), dist, {recursive:true});
 await writeAssociations(dist);
 const account = accountPage(assets);
 for (const path of accountPaths) await writeFile(join(dist, path), account);
-for (const [name, dependency] of [['player.js', 'screens.js'], ['releases.js', 'update-files.js']]) {
-  const source = await readFile(join(site, 'public/assets', name), 'utf8');
-  const versioned = source.replace(`'./${dependency}'`, `'${assets.get(dependency)}'`);
+for (const [name, ...dependencies] of [['player.js', 'screens.js'], ['releases.js', 'update-files.js', 'release-notes.js']]) {
+  let versioned = await readFile(join(site, 'public/assets', name), 'utf8');
+  for (const dependency of dependencies) {
+    versioned = versioned.replace(`'./${dependency}'`, `'${assets.get(dependency)}'`);
+  }
   assets.set(name, `/assets/${name}?v=${createHash('sha256').update(versioned).digest('hex').slice(0,12)}`);
   await writeFile(join(dist, 'assets', name), versioned);
 }
@@ -73,9 +79,9 @@ for (const lang of ['en', 'id']) {
   await mkdir(join(dist, 'policies'), {recursive: true});
   await writeFile(join(dist, 'policies', `${lang}.json`), JSON.stringify(catalog));
   const error = lang === 'en' ? ['Page not found', 'The address may have changed.'] : ['Halaman tidak ditemukan', 'Alamat ini mungkin sudah berubah.'];
-  for (const [page, info] of Object.entries({'': null, ...pages(catalog), '404.html': {title:error[0], description:error[1], sections:[['404', `<a class="btn btn-primary" href="${home(lang)}">${lang === 'id' ? 'Kembali ke Nova' : 'Back to Nova'}</a>`]]}})) {
+  for (const [page, info] of Object.entries({'': null, ...releasePages(lang), ...pages(catalog), '404.html': {title:error[0], description:error[1], sections:[['404', `<a class="btn btn-primary" href="${home(lang)}">${lang === 'id' ? 'Kembali ke Nova' : 'Back to Nova'}</a>`]]}})) {
     const path = home(lang) + page;
-    const filename = path.endsWith('/') ? path + 'index.html' : path;
+    const filename = info?.release ? `${path}/index.html` : path.endsWith('/') ? path + 'index.html' : path;
     await mkdir(join(dist, filename, '..'), {recursive:true});
     const html = documentFor(lang, page, info);
     await writeFile(join(dist, filename), html);

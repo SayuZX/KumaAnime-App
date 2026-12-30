@@ -1,13 +1,13 @@
-import {icon, locale} from './layout.mjs';
+import {icon, locale, route} from './layout.mjs';
 
 function NovaArtworkWall() {
   return '<div class="hero-wall" aria-hidden="true"></div><div class="hero-light" aria-hidden="true"></div>';
 }
 
-function actions(t, primary) {
+function actions(lang, t) {
   return `<div class="btn-row">
-    <a class="btn btn-primary" data-latest-apk href="#download">${icon('down')}<span data-download-label>${t('Get Nova', 'Dapatkan Nova')}</span>${primary ? '<span class="sub" id="dl-size" hidden></span>' : ''}</a>
-    <a class="btn" href="#explore">${icon('play')}${t('Explore Nova', 'Jelajahi Nova')}</a>
+    <a class="btn btn-primary" href="${route(lang, 'download')}">${icon('down')}${t('Download App', 'Unduh Aplikasi')}</a>
+    <a class="btn" href="${route(lang, 'updates')}">${t("What's New", 'Yang Baru')}${icon('next')}</a>
   </div>`;
 }
 
@@ -57,11 +57,10 @@ export function NovaHero(lang) {
     ${NovaArtworkWall()}
     <div class="wrap hero-in">
       <div class="hero-copy">
-        <a class="release-chip" href="#whats-new"><b id="ver-badge">Nova</b><span id="ver-note">${t('See what’s new in the latest release', 'Lihat yang baru di rilis terbaru')}</span></a>
         <h1>${t('Your world.', 'Duniamu.')}<br><em>${t('One Nova.', 'Satu Nova.')}</em></h1>
-        <p class="lede">${t('Discover anime, movies, series, manga and music. Trade theories with friends in NChat, start a watch party or explore Nova World together.', 'Temukan anime, film, serial, manga, dan musik. Bahas episode terbaru bersama teman di NChat dan bergabung dengan klan di Nova World.')}</p>
-        ${actions(t, true)}
-        <p class="hero-meta"><span id="compatibility">Android</span><span id="hero-abi"></span> · <a href="${t('/id/', '/')}" lang="${t('id','en')}" hreflang="${t('id','en')}">${t('Bahasa Indonesia', 'Switch to English')}</a></p>
+        <p class="lede">${t('Watch anime, read manga and listen to music in Nova. Invite friends to watch together in NChat or explore Nova World with your clan.', 'Tonton anime, baca manga, dan dengarkan musik di Nova. Ajak teman nonton bareng di NChat atau jelajahi Nova World bersama klanmu.')}</p>
+        ${actions(lang, t)}
+        <p class="hero-meta"><a href="${t('/id/', '/')}" lang="${t('id', 'en')}" hreflang="${t('id', 'en')}">${t('Bahasa Indonesia', 'Switch to English')}</a></p>
       </div>
       ${NovaDeviceMockup(t)}
     </div>
@@ -72,8 +71,8 @@ export function NovaHero(lang) {
 export function NovaClosing(lang) {
   const t = locale(lang);
   return `<section class="closing"><div class="wrap">
-    <h2>${t('Make it yours.', 'Pilih duniamu.')}</h2>
-    <p>${t('Your next episode, chapter or song awaits.', 'Lanjutkan episode, bab, atau lagu favoritmu.')}</p>
-    ${actions(t, false)}
+    <h2>${t('Try Nova.', 'Coba Nova.')}</h2>
+    <p>${t('Start with a favorite song or your next episode.', 'Mulai dengan lagu favoritmu atau lanjutkan ke episode berikutnya.')}</p>
+    ${actions(lang, t)}
   </div></section>`;
 }

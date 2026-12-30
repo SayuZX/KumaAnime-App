@@ -62,13 +62,23 @@ async function serve(request, res) {
     if (!trustedFile(file, suffix)) return res.writeHead(404).end();
     const {url} = file;
     const headers = request.headers.range ? {Range: request.headers.range} : {};
-    const response = await fetch(url, {method:request.method, headers, redirect:'error', signal:AbortSignal.timeout(120000)});
+    // Limit inactivity rather than truncating a healthy APK download on slow links.
+    const transfer = new AbortController();
+    const idle = setTimeout(() => transfer.abort(), 60_000);
+    res.once('close', () => { clearTimeout(idle); transfer.abort(); });
+    const response = await fetch(url, {method:request.method, headers, redirect:'error', signal:transfer.signal});
     for (const key of ['content-length','content-range','accept-ranges','etag']) if (response.headers.has(key)) res.setHeader(key, response.headers.get(key));
     res.writeHead(response.status, {'Content-Type':suffix ? 'application/octet-stream' : 'application/vnd.android.package-archive','Content-Disposition':'attachment'});
     if (!response.body) return res.end();
-    return pipeline(Readable.fromWeb(response.body),res);
+    return pipeline(Readable.fromWeb(response.body), async function* (source) {
+      for await (const chunk of source) {
+        idle.refresh();
+        yield chunk;
+      }
+    }, res);
   }
-  const file = join(root, path.endsWith('/') ? path + 'index.html' : path);
+  const directory = path.endsWith('/') || /^\/(?:id\/)?(?:download|updates)$/.test(path);
+  const file = directory ? join(root, path, 'index.html') : join(root, path);
   const entry = await stat(file);
   if (entry.isDirectory()) return res.writeHead(308, {Location: path + '/'}).end();
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range);

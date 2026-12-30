@@ -6,20 +6,22 @@
 .footer-grid > :first-child p { margin: 12px 0; max-width: 34ch; }
 .footer-grid > * { min-width: 0; overflow-wrap: anywhere; }
 .footer a.language { text-decoration: underline; text-underline-offset: 4px; }
-.footer a, .hero-meta a, .np-note a, .release-chip { transition: color .2s, border-color .2s; }
+.footer a, .hero-meta a, .np-note a { transition: color .2s, border-color .2s; }
 .prose { margin-inline: max(var(--gutter), (100% - var(--max)) / 2); overflow-wrap: anywhere; }
 .world img { border-radius: 18px; }
-#download { overflow-wrap: anywhere; }
+.nav-links [aria-current] { color: var(--coral-text); background: var(--glass); }
 @media (max-width: 560px) {
-  .nav .btn { min-width: min(146px, 53vw); }
-  .nav nav { display: none; }
+  .nav .btn { min-width: 0; padding: 8px 14px; gap: 5px; font-size: .9rem; }
+  .nav .nav-links { display: flex; }
+  .nav-links a { padding: 11px 8px; font-size: .88rem; }
+  .nav .brand { gap: 7px; }
+  .nav-in { gap: 4px; width: calc(100% - 20px); padding-inline: 8px; }
+  .nav.scrolled .nav-in { transform: none; }
 }
 @media (max-width: 359px) {
-  .nav .btn { min-width: 146px; padding-inline: 12px; gap: 6px; }
-  .nav .brand { gap: 7px; }
-  .nav-in { gap: 5px; }
-  .android, .duo > *, .world { padding-inline: 22px; }
-  .world .btn, .android .btn { white-space: normal; max-width: 100%; }
+  .nav .btn svg { display: none; }
+  .world { padding-inline: 22px; }
+  .world .btn { white-space: normal; max-width: 100%; }
 }
 @media (hover:hover) and (pointer:fine) {
   .btn-primary:hover svg { transform: translateY(2px); }

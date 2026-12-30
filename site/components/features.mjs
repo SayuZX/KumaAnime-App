@@ -1,4 +1,4 @@
-const locale = lang => (en, id) => lang === 'id' ? id : en;
+import {locale, route} from './layout.mjs';
 
 const lyrics = [
   ['I write your name on the glass', 'Kutulis namamu di kaca bus'],
@@ -168,7 +168,7 @@ function figure([draw, title, caption], t) {
 export function NovaGallery(lang) {
   const t = locale(lang);
   const examples = [
-    [player, t('Music Player Styles', 'Gaya Pemutar Musik'), t('Seven layouts, from Classic to Vinyl', 'Tujuh gaya, dari Classic hingga Vinyl')],
+    [player, t('Music Player Styles', 'Gaya Pemutar Musik'), t('Try Classic or Vinyl', 'Coba gaya Classic atau Vinyl')],
     [themes, t('Custom Themes', 'Tema Kustom'), t('Set the colors and font', 'Pilih warna dan jenis huruf')],
     [profile, t('Profile Banners', 'Banner Profil'), t('Crop a photo for your profile', 'Potong foto untuk profilmu')],
     [decorations, t('Avatar Decorations', 'Dekorasi Avatar'), t('Frame your profile photo', 'Bingkai foto profilmu')],
@@ -183,7 +183,7 @@ export function NovaGallery(lang) {
       <div class="section-head reveal looks-head">
         <div>
           <h2 id="looks-title">${t('Make Nova yours.', 'Nova, sesuai gayamu.')}</h2>
-          <p>${t('Choose a player layout and give each chat its own look. Some profile styles need premium access.', 'Pilih tampilan pemutar musik dan bedakan gaya tiap chat. Beberapa gaya profil memerlukan akses premium.')}</p>
+          <p>${t('Choose a player layout and set a wallpaper for each chat. Some profile styles require premium access.', 'Pilih tampilan pemutar musik dan atur latar tiap chat. Beberapa gaya profil hanya tersedia untuk pengguna premium.')}</p>
         </div>
         <div class="rail-nav" hidden>
           ${control('Prev', t('Previous style', 'Gaya sebelumnya'))}
@@ -238,7 +238,7 @@ function listen(t) {
     <div class="shot-now">${art(0)}<div>${row('Afterglow', '1:18 / 3:42')}${progress}</div>${icon('play')}</div>
     ${heading(t('Recently played', 'Baru diputar'))}
     <div class="shot-records">${[[1, 'Blue Horizon', 'Summer Club'], [2, 'Paper Lanterns', 'Mira June'], [3, 'Night Train', 'City Signals']].map(([index, name, artist]) => `<div>${art(index)}${row(name, artist)}</div>`).join('')}</div>
-    ${heading(t('Trending', 'Sedang tren'), 'Audius')}
+    ${heading(t('Trending', 'Sedang tren'), 'YouTube')}
     <div class="shot-panel">${mediaRow(4, 'Better in Blue', 'Kite House · 3:12')}</div>
     ${heading(t('Your library', 'Pustakamu'), icon('plus'))}
     <div class="shot-library">${icon('heart')}${icon('clock')}${icon('queue')}</div>
@@ -248,9 +248,9 @@ function listen(t) {
 
 function entertainment(t) {
   const examples = [
-    [watch, t('Anime, Movies &amp; Series', 'Anime, Film &amp; Serial'), t('Browse the catalog, follow a series for new episode alerts and pick up where you left off, even after closing the app.', 'Jelajahi katalog, ikuti serial favorit untuk menerima notifikasi episode baru, lalu lanjutkan dari posisi terakhir.')],
-    [read, t('Manga &amp; Comics', 'Manga &amp; Komik'), t('Keep a reading list and get alerts when a title you follow has a new release.', 'Simpan daftar bacaan dan dapatkan notifikasi saat judul yang kamu ikuti merilis bab baru.')],
-    [listen, t('Music &amp; Playlists', 'Musik &amp; Playlist'), t('Search by artist or song, save a playlist on your device and line up the next track.', 'Cari artis atau lagu, simpan playlist di perangkatmu, lalu atur urutan pemutaran.')],
+    [watch, t('Anime, Movies &amp; Series', 'Anime, Film &amp; Serial'), t('Pick up where you left off. Follow a series to get alerts for new episodes.', 'Lanjutkan menonton dari posisi terakhir. Ikuti serial favoritmu untuk mendapat notifikasi episode baru.')],
+    [read, t('Manga &amp; Comics', 'Manga &amp; Komik'), t('Save titles to your reading list and get alerts when new chapters arrive.', 'Simpan judul di daftar bacaan dan dapatkan notifikasi saat bab baru terbit.')],
+    [listen, t('Music &amp; Playlists', 'Musik &amp; Playlist'), t('Find a song by title or artist. Add it to a playlist or play it next.', 'Cari lagu berdasarkan judul atau nama artis. Tambahkan ke playlist atau putar setelah lagu ini.')],
   ];
   return `<section class="section" id="explore" aria-labelledby="more-title">
     <div class="wrap">
@@ -268,7 +268,7 @@ function nchat(t) {
     [t('Private messages', 'Pesan pribadi'), t('Swipe to reply or hold a message to react.', 'Geser untuk membalas atau tekan lama pesan untuk memberi reaksi.')],
     [t('Group chats', 'Chat grup'), t('Invite friends with a link or a QR code.', 'Undang teman lewat tautan atau kode QR.')],
     [t('Communities', 'Komunitas'), t('Join a channel, follow a thread or plan a watch party.', 'Gabung ke kanal, ikuti diskusi, atau jadwalkan nonton bareng.')],
-    [t('Clans', 'Klan'), t('Finish episodes and clan missions to earn XP and supplies.', 'Tuntaskan episode dan misi klan untuk mengumpulkan XP dan persediaan.')],
+    [t('Clans', 'Klan'), t('Complete missions to earn supplies for your clan.', 'Selesaikan misi untuk mengumpulkan persediaan bagi klanmu.')],
     [t('Voice &amp; video calls', 'Panggilan suara &amp; video'), t('Start a call from a profile or call back from your history.', 'Telepon teman dari profilnya atau hubungi lagi lewat riwayat panggilan.')],
     [t('Media sharing', 'Berbagi media'), t('Find photos, files and links again in the chat details.', 'Temukan kembali foto, file, dan tautan di info chat.')],
   ];
@@ -287,18 +287,16 @@ function nchat(t) {
   </section>`;
 }
 
-function world(t) {
+function world(lang, t) {
   return `<section class="section" id="world" aria-labelledby="world-title">
     <div class="wrap">
       <div class="card world reveal">
         <img src="/img/world.webp" srcset="/img/world-small.webp 480w, /img/world.webp 878w" sizes="(max-width: 900px) 150px, 240px" width="878" height="666" loading="lazy" decoding="async" alt="${t('An adventurer in Nova World.', 'Petualang di Nova World.')}">
         <div>
           <h2 id="world-title">${t('Step into Nova World.', 'Masuki Nova World.')}</h2>
-          <p>${t('Explore the open world, mark places on your atlas and complete daily quests. Join your NChat clan in the guild hall at Aurelia.', 'Jelajahi dunia terbuka, tandai lokasi di atlas, dan selesaikan misi harian. Temui klan NChat-mu di aula guild Aurelia.')}
-            <small class="world-development">${t('In development: crafting and building.', 'Dalam pengembangan: membuat barang dan membangun.')}</small>
-          </p>
+          <p>${t('Meet your NChat clan in Aurelia. Explore the world and mark your favorite places on the map.', 'Temui klan NChat-mu di Aurelia. Jelajahi dunia dan tandai tempat favoritmu di peta.')}</p>
           <div class="btn-row">
-            <a class="btn btn-primary" href="#download">${t('Download Nova', 'Unduh Nova')}</a>
+            <a class="btn btn-primary" href="${route(lang, 'download')}">${t('Download App', 'Unduh Aplikasi')}</a>
             <a class="btn" href="#hero" data-preview="world">${t('Preview world', 'Pratinjau dunia')}</a>
           </div>
         </div>
@@ -315,13 +313,13 @@ export function NovaFeatureShowcase(lang) {
       ${NovaLyricsAnimation(lang)}
       <div class="chapter-copy reveal">
         <h2 id="features-title">${t('Sing along with Nova Music.', 'Nyanyi bareng Nova Music.')}</h2>
-        <p>${t('Open the player to follow synced lyrics when available. Choose Lyrics First to give the words more room.', 'Buka pemutar untuk mengikuti lirik tersinkron jika tersedia. Pilih Lyrics First agar lirik tampil lebih besar.')}</p>
-        <ul class="sources" aria-label="${t('Music features', 'Fitur musik')}"><li>Audius</li><li>YouTube</li><li>Lyrics First</li><li>${t('Queue', 'Antrean')}</li><li>${t('Playlists', 'Playlist')}</li></ul>
+        <p>${t('On supported songs, the words light up as you listen. Choose Lyrics First to give the lyrics more room.', 'Untuk lagu yang mendukungnya, lirik menyala mengikuti lagu. Pilih Lyrics First agar lirik tampil lebih besar.')}</p>
+        <ul class="sources" aria-label="${t('Music features', 'Fitur musik')}"><li>YouTube</li><li>Lyrics First</li><li>${t('Queue', 'Antrean')}</li><li>${t('Playlists', 'Playlist')}</li></ul>
       </div>
     </div>
   </section>
   ${NovaGallery(lang)}
   ${entertainment(t)}
   ${nchat(t)}
-  ${world(t)}`;
+  ${world(lang, t)}`;
 }

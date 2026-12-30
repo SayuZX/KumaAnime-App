@@ -12,7 +12,7 @@ export function seo(lang, page, info) {
   const label = t('Nova Music preview with Afterglow by Mira June', 'Pratinjau Nova Music dengan Afterglow oleh Mira June');
   const app = {'@context': 'https://schema.org', '@type': 'SoftwareApplication', '@id': `${origin}/#app`, name: 'Nova', alternateName: 'Kuma Anime',
     applicationCategory: 'EntertainmentApplication', url: origin + '/', description, operatingSystem: 'Android',
-    image: `${origin}/img/icon-512.png`, screenshot: share, downloadUrl: `${origin}/#download`, inLanguage: ['en', 'id'],
+    image: `${origin}/img/icon-512.png`, screenshot: share, downloadUrl: `${origin}${home(lang)}download`, inLanguage: ['en', 'id'],
     author: {'@type':'Person',name:'Raihan Nugroho'}};
   return `<title>${title}</title>
   <meta name="description" content="${escape(description)}">

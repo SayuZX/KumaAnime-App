@@ -20,7 +20,7 @@ cp site/package.json "$stage/site/"
 cp site/public/assets/update-files.js "$stage/site/public/assets/"
 cp -R site/releases "$stage/site/"
 cp -R site/deploy "$stage/"
-cp -R site/dist/{assets,img,licenses,id,policies,policy-offline.js,index.html,404.html,site.webmanifest,sitemap.xml,robots.txt,source.zip,verify-email,reset-password,.well-known} "$stage/dist/"
+cp -R site/dist/{assets,img,licenses,id,download,updates,policies,policy-offline.js,index.html,404.html,site.webmanifest,sitemap.xml,robots.txt,source.zip,verify-email,reset-password,.well-known} "$stage/dist/"
 for page in $(node -p "Object.keys(require('./site/dist/policies/en.json').documents).join(' ')"); do
     [[ $page =~ ^[a-z][a-z0-9-]*$ ]]
     cp -R "site/dist/$page" "$stage/dist/"

@@ -60,7 +60,7 @@ export function pages(catalog) {
       ${body.split('\n\n').map(p => `<p>${escape(p)}</p>`).join('')}
     </section>`).join('');
     const nav = doc.sections.map(({id, title}) => `<li><a href="#${id}">${escape(title)}</a></li>`).join('');
-    const support = key === 'support' ? `<a href="${repository}/issues">GitHub Issues</a><a href="${base}#download">${t('Downloads', 'Unduhan')}</a>` : `<a href="${base}support/">${t('Contact support', 'Hubungi dukungan')}</a>`;
+    const support = key === 'support' ? `<a href="${repository}/issues">GitHub Issues</a><a href="${base}download">${t('Downloads', 'Unduhan')}</a>` : `<a href="${base}support/">${t('Contact support', 'Hubungi dukungan')}</a>`;
     result[`${key}/`] = {title: doc.title, description: doc.summary, draft: !current.effective, policy: `
       <progress max="1" value="0" aria-label="${t('Reading progress', 'Progres membaca')}"></progress>
       <div class="policy-layout wrap">

@@ -8,8 +8,8 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:4180/';
 const reference = 'https://justshivv.github.io/Opentune/';
 const root = resolve(process.env.CAPTURES || '.visual');
 const sizes = [[320,568],[360,800],[375,812],[390,844],[412,915],[430,932],[768,1024],[1024,1366],[1280,720],[1366,768],[1440,900],[1536,864],[1920,1080]];
-const primary = ['.nav-in','.nav .btn','.hero','.hero-in','.hero-copy','.release-chip','h1','.lede','.hero .btn-row','.hero .btn-primary','.hero .btn-row a:nth-child(2)','.hero-meta','#np','.np-art','.np-meta','.np-ctl','.np-dock','.np-note'];
-const sections = ['.platforms','#features','.chapter','.karaoke','.looks-head','.looks','.looks figure','.looks .screen','.trio','.trio .screen','.sound','.specs','.get','.android','.duo','.faq','.faq summary','.closing','.footer'];
+const primary = ['.nav-in','.nav .btn','.hero','.hero-in','.hero-copy','h1','.lede','.hero .btn-row','.hero .btn-primary','.hero .btn-row a:nth-child(2)','.hero-meta','#np','.np-art','.np-meta','.np-ctl','.np-dock','.np-note'];
+const sections = ['.platforms','#features','.chapter','.karaoke','.looks-head','.looks','.looks figure','.looks .screen','.trio','.trio .screen','.sound','.specs','.faq','.faq summary','.closing','.footer'];
 const variants = process.env.VARIANTS?.split(',') ?? ['baseline','en','id'];
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || undefined, args:['--disable-gpu']});
 const report = [];
@@ -59,6 +59,12 @@ async function capture(mode, width, height) {
       }
       const max = keys => Math.max(...keys.flatMap(s=>['x','y','width','height'].map(k=>Math.abs(delta[s][k]))));
       const frame = max(['.nav-in','.hero-in','h1','.hero .btn-row','#np','.np-art']);
+      const {metrics: boxes} = snapshot;
+      const title = boxes.h1, actions = boxes['.hero .btn-row'], player = boxes['#np'];
+      assert.ok(title.y + title.height <= actions.y, 'Heading overlaps actions');
+      assert.ok(width > 900 ? actions.x + actions.width <= player.x : actions.y + actions.height <= player.y,
+        'Home actions overlap the player');
+      assert.ok(player.width > 0 && player.x >= 0 && player.x + player.width <= width, 'Player outside the viewport');
       report.push({mode,width,height,frame,primary:max(primary),delta});
       console.log(`${mode} ${width}×${height} frame ${frame}px, player Δy ${delta['#np'].y}px, title Δy ${delta.h1.y}px`);
       const before = `${pathFor('baseline',width)}.png`;
@@ -113,4 +119,3 @@ try {
 } finally { await browser.close(); }
 await writeFile(join(root,'comparison.json'),JSON.stringify(report.sort((a,b)=>a.width-b.width),null,2));
 assert.deepEqual(failures,[]);
-for (const {mode,width,frame} of report) assert.ok(frame<=4, `${mode} ${width} frame delta: ${frame}px`);

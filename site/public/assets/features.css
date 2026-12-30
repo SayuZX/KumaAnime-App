@@ -8,7 +8,6 @@
 #looksRail.dragging { scroll-snap-type: none; cursor: grabbing; }
 #looksRail.dragging, #looksRail.dragging * { -webkit-user-select: none; user-select: none; }
 .karaoke.paused :is(.kl, .kw, i) { animation-play-state: paused; }
-.world-development { display: block; margin-top: .55em; color: var(--ink-2); }
 
 /* Scale the whole illustration, including type, to the reference screenshot ratio. */
 .shot-sprite { position: absolute; }
