@@ -1,0 +1,100 @@
+--- a/functions/src/nchat/messages.ts
++++ b/functions/src/nchat/messages.ts
+@@ -7,2 +7,3 @@
+ import {integer} from "../world/worldLogic";
++import {isNovaGreeting} from "./greetings";
+ import {contribute, guildFor} from "./guild";
+@@ -32,2 +33,8 @@
+   const url = text(raw.mediaUrl ?? "", 4096);
++  if (isNovaGreeting(url)) {
++    if (raw.mediaUrl !== url || payload.type !== "sticker" || payload.text || raw.subtype || raw.albumId || raw.fileName ||
++        raw.fileSize !== undefined || raw.duration !== undefined || raw.waveform !== undefined) invalid();
++    payload.mediaUrl = url;
++    return;
++  }
+   if (url) {
+@@ -61,6 +68,8 @@
+     case "location": {
+-      const {lat, lng, name, address} = asMap(raw.location);
++      const {lat, lng, name, address, accuracy} = asMap(raw.location);
+       if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng) ||
+           Math.abs(lat) > 90 || Math.abs(lng) > 180) invalid();
+-      payload.location = {lat, lng, name: text(name ?? "", 200), address: text(address ?? "", 500)};
++      if (accuracy !== undefined && (typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100000)) invalid();
++      payload.location = {lat, lng, name: text(name ?? "", 200), address: text(address ?? "", 500),
++        ...(accuracy === undefined ? {} : {accuracy})};
+       break;
+--- a/functions/src/quests/missions.ts
++++ b/functions/src/quests/missions.ts
+@@ -188,3 +188,5 @@
+ 
+-async function settle(ref: DocumentReference) {
++type MilestoneSettlement = (tx: Transaction, uid: string, user: DocumentData, completions: number, at: number) => Promise<void>;
++
++async function settle(ref: DocumentReference, milestones?: MilestoneSettlement) {
+   await db.runTransaction(async tx => {
+@@ -197,4 +199,5 @@
+       const evaluated = await evaluate(tx, uid, task.get("at"), state.data() ?? {}, user);
++      await milestones?.(tx, uid, user, evaluated.fresh.length, task.get("at"));
+       evaluated.write();
+-      tx.set(states.doc(uid), {uid, progressAt: FieldValue.serverTimestamp()}, {merge: true});
++      tx.set(states.doc(uid), {uid, progressAt: FieldValue.serverTimestamp(), progressionAt: FieldValue.serverTimestamp()}, {merge: true});
+     }
+@@ -206,3 +209,3 @@
+ // and claim paths perform their own evaluation and never trust queue latency.
+-export function startQuestWorker() {
++export function startQuestWorker(milestones?: MilestoneSettlement) {
+   let stopped = false;
+@@ -216,2 +219,3 @@
+       } else if (path.startsWith("nova_rank/")) dirty.add(path.split("/")[1]);
++      else if (path.startsWith("avatar_decorations/") || /^nova_progression\/[^/]+$/.test(path)) dirty.add("user");
+       else if (/^clans\/[^/]+$/.test(path) || path === "app_config/clans") dirty.add("clan");
+@@ -241,3 +245,3 @@
+         try {
+-          await settle(doc.ref);
++          await settle(doc.ref, milestones);
+         } catch (error) {
+--- a/functions/src/quests/progress.ts
++++ b/functions/src/quests/progress.ts
+@@ -36,3 +36,4 @@
+ type Signal = Exclude<Objective, "streak" | "level"> | "join" | "completion" | "donation";
+-type Context = {community?: string; clan?: string; amount?: number; xp?: number; victories?: number; achievement?: boolean};
++type Context = {community?: string; clan?: string; amount?: number; xp?: number; victories?: number; achievement?: boolean;
++  watchKind?: "anime" | "movie"};
+ 
+@@ -41,6 +42,6 @@
+ // event log or a whole roster on every message.
+-function tally(tx: Transaction, kind: string, id: string, now: number, values: DocumentData, actor = "") {
++function tally(tx: Transaction, kind: string, id: string, now: number, values: DocumentData, actor = "", store = db) {
+   const day = windowAt("daily", now).start;
+   const key = actor ? sha256(JSON.stringify([id, actor])) : id;
+-  const root = db.collection("nova_rank").doc(kind);
++  const root = store.collection("nova_rank").doc(kind);
+   const fields = {entity: id, ...values, ...(actor ? {actor} : {})};
+@@ -48,2 +49,12 @@
+   tx.set(root.collection("daily").doc(`${day}_${key}`), {...fields, at: day}, {merge: true});
++}
++
++// A reward must not satisfy its own quest, enqueue another mission, or count as a message.
++export function recordMilestones(tx: Transaction, uid: string, now: number,
++  counters: Partial<Record<"earned" | "achievements" | "login" | "reading" | "music" | "rewardXp", number>>, store = db) {
++  const values: DocumentData = {};
++  for (const [field, amount] of Object.entries(counters)) {
++    if (amount && Number.isSafeInteger(amount) && amount > 0) values[field] = inc(amount);
++  }
++  if (Object.keys(values).length) tally(tx, "user", uid, now, values, "", store);
+ }
+@@ -65,2 +76,3 @@
+   if (signal === "message" || signal === "watch") values.earned = inc(context.xp ?? 1);
++  if (signal === "watch" && (context.watchKind === "anime" || context.watchKind === "movie")) values[context.watchKind] = inc(1);
+   if (achievement) values.achievements = inc(1);
+--- a/functions/src/watch/callables.ts
++++ b/functions/src/watch/callables.ts
+@@ -392,3 +392,6 @@
+ 
+-    recordProgress(tx, caller.uid, "watch", now, {xp: XP_PER_EPISODE});
++    const kind = finalSession.contentKind;
++    const paced = finalSession.totalDurationMs >= 60000 && now - (asMillis(data.createdAt) ?? now) >= Math.max(30000, finalSession.playedMs / 3);
++    recordProgress(tx, caller.uid, "watch", now, {xp: XP_PER_EPISODE,
++      watchKind: paced && (kind === "anime" || kind === "movie" && finalSession.episodeIndex === 0) ? kind : undefined});
+     if (guild) contribute(tx, guild, XP_PER_EPISODE, now);

@@ -129,17 +129,9 @@ functions/.secret*
 !/functions/src/nchat/
 /functions/src/nchat/*
 !/functions/src/nchat/greetings.ts
-!/functions/src/nchat/messages.ts
-!/functions/src/quests/
-/functions/src/quests/*
-!/functions/src/quests/progress.ts
-!/functions/src/quests/missions.ts
 !/tools/nova-billing-server/
 /tools/nova-billing-server/*
 !/tools/nova-billing-server/store.mjs
-!/functions/src/watch/
-/functions/src/watch/*
-!/functions/src/watch/callables.ts
 !/android/app/src/main/kotlin/app/kumaanime/CallForegroundService.kt
 !/android/app/src/main/kotlin/app/kumaanime/NChatCallNotification.kt
 !/android/app/src/main/kotlin/app/kumaanime/NChatLocation.kt
