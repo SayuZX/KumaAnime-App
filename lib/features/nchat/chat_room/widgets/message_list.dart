@@ -188,7 +188,8 @@ class _MessageListState extends State<NChatMessageList> {
             return NChatMessageAnimation(
               key: ValueKey(item.message.id),
               mine: true,
-              enter: item.saving,
+              enter: item.saving || item.message.type == MessageType.sticker &&
+                  !item.failed && !item.waiting && item.serverId == null,
               removing: false,
               child: widget.pendingBuilder(item, album),
             );

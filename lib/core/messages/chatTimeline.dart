@@ -31,6 +31,11 @@ class ChatTimeline extends ChangeNotifier {
   bool _reading = false;
   bool _exhausted = false;
   bool _live = false;
+  bool _confirmedEmpty = false;
+
+  /// A partial cache, pending write or hidden full page cannot prove emptiness.
+  /// Keep a previously settled result across a reconnect until the next page.
+  bool get confirmedEmpty => _confirmedEmpty && messages.isEmpty;
 
   static const pageSize = 30;
   final String owner;
@@ -236,6 +241,11 @@ class ChatTimeline extends ChangeNotifier {
         if (!_disposed)
           _publish(_pages.isEmpty || !_received ? messages : _combined());
       });
+    }
+    if (next.isNotEmpty) {
+      _confirmedEmpty = false;
+    } else if (_live && !loading && !hasMore && failure == null) {
+      _confirmedEmpty = true;
     }
     messages = next;
     loaded = true;

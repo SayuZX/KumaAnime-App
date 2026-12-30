@@ -104,12 +104,14 @@ void main() {
           mediaUrl: reference,
           extras: {'senderAvatar': reference},
         ));
-    const reference = 'nova:greeting/waving';
-    final saved = project(reference);
-    expect(ChatMessage.fromMap(saved, 'greeting').mediaUrl, reference);
-    expect(saved.containsKey('senderAvatar'), isFalse);
-    expect(project(reference, type: MessageType.image).containsKey('mediaUrl'), isFalse);
-    for (final value in ['nova:greeting/unknown', 'nova:greeting/waving?a=private', 'file:///private']) {
+    for (final reference in ['nova:greeting/waving', 'nchat.bunny.wave.v1', 'nchat.bunny.peek.v1']) {
+      final saved = project(reference);
+      expect(ChatMessage.fromMap(saved, 'greeting').mediaUrl, reference);
+      expect(saved.containsKey('senderAvatar'), isFalse);
+      expect(project(reference, type: MessageType.image).containsKey('mediaUrl'), isFalse);
+    }
+    for (final value in ['nova:greeting/unknown', 'nova:greeting/waving?a=private', 'file:///private',
+      'nchat.bunny.peek.v2', 'nchat.bunny.wave.v1?token=private']) {
       expect(project(value).containsKey('mediaUrl'), isFalse);
     }
   });

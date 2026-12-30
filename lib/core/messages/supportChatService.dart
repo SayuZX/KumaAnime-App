@@ -8,7 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
-import 'package:kumaanime/core/messages/nova_greeting.dart';
+import 'package:kumaanime/features/nchat/stickers/services/sticker_registry.dart';
 
 class SupportChatException implements Exception {
   final String code;
@@ -320,7 +320,7 @@ class SupportChatService {
     required String clientMessageId,
     required String text,
     MessageType type = MessageType.text,
-    NovaGreeting? greeting,
+    String? stickerId,
     String? uploadId,
     String? replyToId,
     int durationMs = 0,
@@ -349,8 +349,8 @@ class SupportChatService {
     }
     final uploadRequired = mediaTypes.contains(type);
     if (type == MessageType.sticker
-        ? greeting == null || trimmed.isNotEmpty
-        : greeting != null || (type != MessageType.text && !uploadRequired)) {
+        ? stickerId == null || !StickerRegistry.registered(stickerId) || trimmed.isNotEmpty
+        : stickerId != null || (type != MessageType.text && !uploadRequired)) {
       throw const SupportChatException('invalid-argument', 'invalid_type');
     }
     if (uploadRequired ? (uploadId?.trim().isEmpty ?? true) : uploadId != null) {
@@ -422,7 +422,7 @@ class SupportChatService {
         'clientMessageId': clientMessageId,
         'type': type.name,
         'text': trimmed,
-        'mediaUrl': greeting?.reference ?? upload?['mediaUrl'] ?? '',
+        'mediaUrl': stickerId ?? upload?['mediaUrl'] ?? '',
         if (voice) ...{
           'subtype': 'voice',
           'duration': seconds,

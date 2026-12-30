@@ -9,6 +9,7 @@ import 'package:kumaanime/core/messages/gifService.dart';
 import 'package:kumaanime/core/messages/stickerCatalogService.dart';
 import 'package:kumaanime/core/messages/stickerService.dart';
 import 'package:kumaanime/core/messages/telegramStickerService.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/nova_greeting_sticker.dart';
 import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRemoteSticker.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -302,6 +303,26 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
     );
   }
 
+  Widget _classicGreetings(AppLocalizations loc) => Center(
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        for (final greeting in NovaGreeting.values)
+          AppPressable(
+            transparentSurface: true,
+            semanticsLabel: loc.msgSendGreeting(greeting.label(context)),
+            onTap: () => widget.onResult?.call(MessageType.sticker, greeting.reference),
+            child: TickerMode(
+              enabled: false,
+              child: ExcludeSemantics(
+                child: NovaGreetingSticker(greeting: greeting, size: AppSpacing.touchTarget + AppSpacing.sm),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   Widget _packTab(AppLocalizations loc) => ListenableBuilder(
     listenable: _telegram,
     builder: (context, _) {
@@ -333,6 +354,8 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                _classicGreetings(loc),
+                const SizedBox(height: AppSpacing.sm),
                 if (!_fetching)
                   Text(
                     failed
@@ -368,6 +391,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
         key: ValueKey(owner),
         catalog: _catalog,
         telegram: _telegram,
+        greetings: _classicGreetings(loc),
         actions: [
           if (status != null) status,
           AppIconButton(
@@ -573,10 +597,12 @@ class _StickerPackGrid extends StatefulWidget {
     required this.telegram,
     required this.onPickSticker,
     required this.onRecentsCleared,
+    required this.greetings,
     required this.actions,
   });
   final List<Widget> actions;
   final VoidCallback onRecentsCleared;
+  final Widget greetings;
   final TelegramStickerService telegram;
 
   final StickerCatalogService catalog;
@@ -808,6 +834,7 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
                       ),
                     ),
                   ],
+                  SliverToBoxAdapter(child: widget.greetings),
                   SliverToBoxAdapter(
                     child: SizedBox(
                       height: MediaQuery.paddingOf(context).bottom + 8,

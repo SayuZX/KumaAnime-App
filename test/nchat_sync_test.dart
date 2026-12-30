@@ -142,6 +142,38 @@ void main() {
     },
   );
 
+  test('only settled, exhausted history can establish an empty room, even across retries', () async {
+    final pages = <StreamController<ChatPage>>[];
+    final timeline = ChatTimeline(owner: 'reader', watch: (_, _) {
+      final stream = StreamController<ChatPage>(sync: true);
+      pages.add(stream);
+      return stream.stream;
+    })..start();
+    addTearDown(() async {
+      timeline.dispose();
+      for (final stream in pages) { await stream.close(); }
+    });
+    pages.last.add(const ChatPage([], fromCache: true));
+    expect(timeline.confirmedEmpty, isFalse);
+    pages.last.add(const ChatPage([], fromCache: false, pending: true));
+    expect(timeline.confirmedEmpty, isFalse);
+    pages.last.add(ChatPage(List.generate(ChatTimeline.pageSize, (i) => message(i, hidden: true)), fromCache: false));
+    expect(timeline.confirmedEmpty, isFalse);
+    timeline.loadMore();
+    pages.last.add(ChatPage([message(-1)], fromCache: false));
+    expect(timeline.confirmedEmpty, isFalse);
+    pages.last.add(const ChatPage([], fromCache: false));
+    expect(timeline.confirmedEmpty, isTrue);
+    pages.last.addError(TimeoutException('offline'));
+    timeline.start();
+    expect(timeline.confirmedEmpty, isTrue);
+    pages.last.add(ChatPage([message(3)], fromCache: false));
+    expect(timeline.confirmedEmpty, isFalse);
+    pages.last.add(const ChatPage([], fromCache: true));
+    expect(timeline.messages.single.id, 'm3');
+    expect(timeline.confirmedEmpty, isFalse);
+  });
+
   test('group receipts require every recipient, survive cache, and ignore former members', () {
     const participants = ['me', 'a', 'b'];
     Conversation room(

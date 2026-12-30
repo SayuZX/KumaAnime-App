@@ -273,12 +273,14 @@ class NChatReceiptIcon extends StatelessWidget {
       NChatDelivery.sent => (AppIcons.tick02, loc.ncSent),
       NChatDelivery.delivered => (AppIcons.tickDouble01, loc.ncDelivered),
       NChatDelivery.read => (AppIcons.tickDouble01, loc.ncRead),
+      NChatDelivery.failed => (AppIcons.alertCircle, loc.msgSendFailed),
     };
     final read = delivery == NChatDelivery.read;
     return Semantics(
       label: label,
       excludeSemantics: true,
-      child: AppIcon(icon, size: size, color: read ? readColor : color),
+      child: AppIcon(icon, size: size, color: delivery == NChatDelivery.failed
+          ? context.appColors.danger : read ? readColor : color),
     );
   }
 }

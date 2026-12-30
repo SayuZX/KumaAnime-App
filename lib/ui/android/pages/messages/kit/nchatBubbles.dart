@@ -6,6 +6,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/bubbles.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/bubbles/rich_preview.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/nova_greeting_sticker.dart';
+import 'package:kumaanime/features/nchat/stickers/stickers.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart'
     show NChatFileKind;
@@ -675,18 +676,21 @@ class NChatBubble extends StatelessWidget {
         !NChatTokens.reduceMotion && !MediaQuery.disableAnimationsOf(context);
     final extent = (screenWidth * 0.42).clamp(112.0, 168.0).toDouble();
     final greeting = NovaGreeting.fromReference(message.mediaUrl);
+    final sticker = StickerRegistry.lookup(message.mediaUrl);
     final catalogFormat = StickerCatalogService.formatOfUrl(message.mediaUrl);
     final isTelegram =
         message.mediaUrl.startsWith(TelegramStickerService.urlPrefix) ||
         catalogFormat != null;
     final private = mediaIdOf(message.mediaUrl) != null;
-    final provider = greeting != null || isTelegram || private
+    final provider = sticker != null || greeting != null || isTelegram || private
         ? null
         : fluentImageProvider(message.mediaUrl);
     final glyph = message.text.isNotEmpty
         ? message.text
         : loc.msgPreviewSticker;
-    final Widget art = greeting != null
+    final Widget art = sticker != null
+        ? StickerMessageBubble(sticker: sticker, room: conversationId, size: extent)
+        : greeting != null
         ? NovaGreetingSticker(greeting: greeting, size: extent)
         : private && conversationId.isNotEmpty
         ? NChatMediaBubble(room: conversationId, message: message, size: Size.square(extent), hero: false)
@@ -742,11 +746,9 @@ class NChatBubble extends StatelessWidget {
         if (replyName.isNotEmpty || replyText.isNotEmpty) _replyBlock(),
         Padding(
           padding: const EdgeInsets.all(2),
-          child: Semantics(
-            label: loc.msgPreviewSticker,
-            image: true,
-            child: art,
-          ),
+          child: sticker != null || greeting != null
+              ? art
+              : Semantics(label: loc.msgPreviewSticker, image: true, child: art),
         ),
         const SizedBox(height: 2),
         _metaChip(),

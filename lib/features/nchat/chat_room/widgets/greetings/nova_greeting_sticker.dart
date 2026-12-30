@@ -22,8 +22,7 @@ extension NovaGreetingLabel on NovaGreeting {
   }
 }
 
-/// Only the empty-room invitation loops. Timeline stickers settle after one
-/// greeting so a long history never keeps a collection of tickers running.
+/// Original Nova pack retained for existing messages and the sticker tray.
 class NovaGreetingSticker extends StatefulWidget {
   const NovaGreetingSticker({
     super.key,

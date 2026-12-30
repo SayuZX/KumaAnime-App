@@ -17837,8 +17837,44 @@ abstract class AppLocalizations {
   /// No description provided for @msgEmptyChatGreeting.
   ///
   /// In en, this message translates to:
-  /// **'No messages yet.\nSay hi to {name}! 👋'**
+  /// **'Say hi to {name} by tapping the sticker below.'**
   String msgEmptyChatGreeting(String name);
+
+  /// No description provided for @msgEmptyChatHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the sticker below to say hi.'**
+  String get msgEmptyChatHint;
+
+  /// No description provided for @msgSendGreeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Send {name} sticker'**
+  String msgSendGreeting(String name);
+
+  /// No description provided for @msgBunnyWave.
+  ///
+  /// In en, this message translates to:
+  /// **'Waving Bunny'**
+  String get msgBunnyWave;
+
+  /// No description provided for @msgBunnyJump.
+  ///
+  /// In en, this message translates to:
+  /// **'Jumping Bunny'**
+  String get msgBunnyJump;
+
+  /// No description provided for @msgBunnyWink.
+  ///
+  /// In en, this message translates to:
+  /// **'Winking Bunny'**
+  String get msgBunnyWink;
+
+  /// No description provided for @msgBunnyPeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Peek-a-boo Bunny'**
+  String get msgBunnyPeek;
 
   /// No description provided for @msgGifDisabled.
   ///
