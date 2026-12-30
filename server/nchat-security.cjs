@@ -231,7 +231,16 @@ async function finishAccountDeletion(ref) {
 
 async function recoverAccountDeletions() {
   const pending = await db.collection('nchat_security').where('deleting', '==', true).select().get();
-  for (const doc of pending.docs) await finishAccountDeletion(doc.ref);
+  for (const doc of pending.docs) {
+    try {
+      await finishAccountDeletion(doc.ref);
+    } catch (error) {
+      // IAM failures affect the whole project. Keep the durable session denial and retry on the next start.
+      if (error.code !== 'auth/insufficient-permission') throw error;
+      console.error('nova_account_deletion_pending', error.code);
+      break;
+    }
+  }
 }
 
 function requireVerified(current, now) {

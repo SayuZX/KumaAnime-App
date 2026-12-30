@@ -11,8 +11,8 @@ const {createServer, connect} = require('node:net');
 const dir = mkdtempSync(join(tmpdir(), 'nchat-security-'));
 process.env.NOVA_DATABASE = join(dir, 'test.sqlite');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
-const {db} = sdk('./lib/src/core/firebase.js');
-const {nchatSecurity, checkNChatSession, devicePolicy, bindSession, revokeAccountSessions} = require('./nchat-security.cjs');
+const {db, auth} = sdk('./lib/src/core/firebase.js');
+const {nchatSecurity, checkNChatSession, devicePolicy, bindSession, revokeAccountSessions, recoverAccountDeletions} = require('./nchat-security.cjs');
 const {readData} = require('./nova-access.cjs');
 const now = Math.floor(Date.now() / 1000);
 const claims = (uid, time) => ({uid, auth_time: time, firebase: {sign_in_provider: 'password'}});
@@ -25,6 +25,30 @@ test.after(async () => {
   rmSync(dir, {recursive: true, force: true});
 });
 
+test('a denied Firebase deletion stays locked without preventing other users from starting sessions', async t => {
+  const uid = 'waiting-for-auth-removal';
+  const state = db.doc(`nchat_security/${uid}`);
+  const profile = db.doc(`users/${uid}`);
+  await state.set({deleting: true});
+  await profile.set({active: true});
+  let denied = true;
+  const report = t.mock.method(console, 'error', () => {});
+  t.mock.method(auth, 'deleteUser', async id => {
+    assert.equal(id, uid);
+    if (denied) throw Object.assign(Error(), {code: 'auth/insufficient-permission'});
+  });
+  await recoverAccountDeletions();
+  assert.equal(report.mock.callCount(), 1);
+  assert.equal((await state.get()).get('deleting'), true);
+  assert.equal((await profile.get()).exists, true);
+  await assert.rejects(checkNChatSession(claims(uid, now)), {code: 'unauthenticated'});
+  const other = await register(claims('unaffected-login', now));
+  assert.equal(other.rows[0].current, true);
+  denied = false;
+  await recoverAccountDeletions();
+  assert.deepEqual((await state.get()).data(), {deleted: true});
+  assert.equal((await profile.get()).exists, false);
+});
 test('revoking disconnects the live socket and a refreshed token stays revoked', async t => {
   const old = claims('alice', now - 3600);
   const phone = claims('alice', now - 5);
