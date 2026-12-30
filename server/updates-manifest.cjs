@@ -75,12 +75,90 @@ function validateCore(entry) {
   }
 }
 
-function validate(payload, channel, origin) {
+function validateDelta(entry, channel, key, object) {
+  const {applicationId, signerSha256, releases, patches} = entry.delta;
+  check(applicationId === 'app.kumaanime' && typeof signerSha256 === 'string' && digest.test(signerSha256) &&
+    Array.isArray(releases) && releases.length && releases.length <= 256 &&
+    Array.isArray(patches) && patches.length <= 4096, 'Invalid delta catalog');
+  const builds = new Map(), configurations = new Set();
+  for (const {version, versionCode, parts} of releases) {
+    const order = compare(version, entry.version);
+    check(Number.isSafeInteger(versionCode) && versionCode > 0 && versionCode <= 2100000000 && order <= 0 &&
+      Array.isArray(parts) && parts.length && parts.length <= 256 &&
+      (parts.length > 1 || (order === 0 ? versionCode === +entry.buildNumber : versionCode < +entry.buildNumber)),
+    'Invalid APK release');
+    const members = new Map(), digests = new Set();
+    let size = 0;
+    for (const [index, part] of parts.entries()) {
+      const {name} = part;
+      check(typeof name === 'string' && name.length <= 240 && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(name) &&
+        (index === 0 ? name === 'base' : name !== 'base' && (index === 1 || name > parts[index - 1].name)),
+      'Invalid APK split order');
+      object(part);
+      check(!digests.has(part.sha256), 'Duplicate APK split binary');
+      digests.add(part.sha256);
+      members.set(name, part);
+      size += part.size;
+    }
+    const base = parts[0].sha256, names = [...members.keys()].join(':');
+    const config = `${version}:${names}`;
+    check(!builds.has(base) && !configurations.has(config) && Number.isSafeInteger(size), 'Ambiguous APK release');
+    builds.set(base, {version, versionCode, members, names, size});
+    configurations.add(config);
+  }
+  const full = entry.files[0], current = builds.get(full.sha256);
+  check(current?.version === entry.version && current.names === 'base' && current.size === full.size &&
+    current.members.get('base').url === full.url, 'Missing current single APK');
+
+  const edges = new Map(), paths = new Set();
+  for (const patch of patches) {
+    const {sourceBase, targetBase, part, path, signature, notes, releaseDate, minUpdaterVersion} = patch;
+    const from = builds.get(sourceBase), to = builds.get(targetBase);
+    check(from && to && from.names === to.names && from.members.has(part) &&
+      from.versionCode < to.versionCode && compare(from.version, to.version) < 0, 'Incompatible patch edge');
+    const before = from.members.get(part), after = to.members.get(part);
+    const edgeId = `${sourceBase}:${targetBase}`;
+    check(patch.id === `${edgeId}:${part}` && patch.applicationId === applicationId && patch.signerSha256 === signerSha256 &&
+      patch.architecture === entry.architecture && patch.channel === channel && patch.algorithm === 'hdiff-sf20' &&
+      Number.isSafeInteger(minUpdaterVersion) && minUpdaterVersion > 0 &&
+      patch.sourceVersion === from.version && patch.targetVersion === to.version &&
+      patch.sourceVersionCode === from.versionCode && patch.targetVersionCode === to.versionCode &&
+      patch.sourceSha256 === before.sha256 && patch.targetSha256 === after.sha256 &&
+      patch.sourceSize === before.size && patch.targetSize === after.size &&
+      typeof notes === 'string' && notes.length <= 16384 && typeof releaseDate === 'string' && Number.isFinite(Date.parse(releaseDate)),
+    'Invalid patch metadata');
+    check(typeof path === 'string' && path.length <= 255 && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.patch$/.test(path) &&
+      !paths.has(path.toLowerCase()), 'Unsafe or duplicate patch filename');
+    paths.add(path.toLowerCase());
+    object(patch, true);
+    check(verify(null, Buffer.from(patch.sha256, 'hex'), key, decode(signature, 64)), 'Invalid patch signature');
+    const edge = edges.get(edgeId) ?? {to, parts: new Set(), size: 0, minUpdaterVersion, notes, releaseDate};
+    check(!edge.parts.has(part) && edge.minUpdaterVersion === minUpdaterVersion && edge.notes === notes &&
+      edge.releaseDate === releaseDate, 'Inconsistent patch set');
+    edge.parts.add(part);
+    edge.size += patch.size;
+    edges.set(edgeId, edge);
+  }
+  for (const {to, parts, size} of edges.values()) {
+    check(parts.size === to.members.size && size < to.size * 0.9, 'Incomplete or inefficient patch set');
+  }
+}
+
+function validate(payload, channel, origin, key) {
   const {modules, generation, publishedAt} = payload;
   check(payload.schema === 1 && channels.has(channel) && channel === payload.channel &&
     Number.isSafeInteger(generation) && generation > 0 && generation === Date.parse(publishedAt) &&
     Array.isArray(modules) && modules.length > 0, 'Invalid update manifest');
-  const entries = new Map();
+  const entries = new Map(), identities = new Map();
+  function object({size, sha256, url}, patch = false) {
+    const identity = identities.get(sha256);
+    check(Number.isSafeInteger(size) && size > 0 && typeof sha256 === 'string' && digest.test(sha256) &&
+      (!identity || (identity.size === size && identity.patch === patch)), 'Invalid file identity');
+    if (!identity) identities.set(sha256, {size, patch});
+    const expectedPath = `/updates/files/${channel}/${sha256}${patch ? '.patch' : ''}`;
+    check(baseUrl(url) === url && url.endsWith(expectedPath) &&
+      (channel !== 'internal' || !origin || url === baseUrl(origin) + expectedPath), 'Invalid object URL');
+  }
   for (const entry of modules) {
     const {id, version, required, files, dependencies, minAppVersion, maxAppVersion, notes} = entry;
     const core = id === 'core';
@@ -98,14 +176,15 @@ function validate(payload, channel, origin) {
       (files.length || Object.keys(dependencies).length), 'Empty or invalid resource module');
     const paths = new Set();
     for (const file of files) {
-      const {path, size, sha256, url} = file;
+      const {path} = file;
       check(typeof path === 'string' && path.length <= 240 && path.split('/').every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(part)) &&
         !paths.has(path.toLowerCase()) && (core || extensions.has(extname(path).slice(1).toLowerCase())), 'Unsafe resource path');
       paths.add(path.toLowerCase());
-      check(Number.isSafeInteger(size) && size > 0 && typeof sha256 === 'string' && digest.test(sha256), 'Invalid file identity');
-      const expectedPath = `/updates/files/${channel}/${sha256}`;
-      check(baseUrl(url) === url && url.endsWith(expectedPath) &&
-        (channel !== 'internal' || !origin || url === baseUrl(origin) + expectedPath), 'Invalid object URL');
+      object(file);
+    }
+    if (Object.hasOwn(entry, 'delta')) {
+      check(core && entry.distribution === 'apk' && entry.delta && typeof entry.delta === 'object', 'Invalid delta module');
+      validateDelta(entry, channel, key, object);
     }
   }
   const visiting = new Set(), done = new Set();
@@ -130,7 +209,7 @@ function verifyManifest(bytes, channel, key, origin) {
   const envelope = JSON.parse(bytes);
   const payload = decode(envelope.payload);
   check(verify(null, payload, key, decode(envelope.signature, 64)), 'Invalid manifest signature');
-  return validate(JSON.parse(payload), channel, origin);
+  return validate(JSON.parse(payload), channel, origin, key);
 }
 
-module.exports = {baseUrl, channels, check, compare, digest, maxEnvelope, moduleKey, publicKey, resources, suffixes, verifyManifest};
+module.exports = {baseUrl, channels, check, compare, digest, maxEnvelope, moduleKey, publicKey, resources, suffixes, verifyManifest, versionParts};

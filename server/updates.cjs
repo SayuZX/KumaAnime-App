@@ -4,7 +4,7 @@ const {constants} = require('node:fs');
 const {open} = require('node:fs/promises');
 const {join} = require('node:path');
 const {pipeline} = require('node:stream/promises');
-const {channels, digest, maxEnvelope, publicKey, verifyManifest} = require('./updates-manifest.cjs');
+const {channels, compare, digest, maxEnvelope, publicKey, suffixes, verifyManifest, versionParts} = require('./updates-manifest.cjs');
 
 function byteRange(header, size) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
@@ -14,6 +14,48 @@ function byteRange(header, size) {
   if (start <= end) return {start, end};
 }
 
+// These are discovery views. Only /manifest carries the signed installation authority.
+function discover(view, query, {channel, generation, publishedAt, modules}, res) {
+  const {architecture, distribution, version, versionCode, sourceBase, signerSha256, applicationId, updaterVersion} = query;
+  if (Object.values(query).some(value => typeof value !== 'string') ||
+      (architecture != null && !Object.hasOwn(suffixes, architecture)) ||
+      (distribution != null && !['apk', 'play', 'appstore', 'testflight'].includes(distribution)) ||
+      [sourceBase, signerSha256].some(hash => hash != null && !digest.test(hash)) ||
+      [versionCode, updaterVersion].some(code => code != null && !/^[1-9]\d{0,9}$/.test(code))) return res.status(400).end();
+  if (version != null) {
+    try { versionParts(version); } catch { return res.status(400).end(); }
+  }
+  const result = {channel, generation, publishedAt};
+  const matches = modules.filter(item => (architecture == null || architecture === item.architecture) &&
+    (distribution == null || distribution === item.distribution));
+  if (view === 'changelog') {
+    result.changelog = matches.map(({id, version, architecture, distribution, notes, releaseDate}) =>
+      ({id, version, architecture, distribution, notes, releaseDate}));
+    return res.json(result);
+  }
+  const core = matches.filter(item => item.id === 'core');
+  if (view !== 'patches') {
+    result.modules = core.filter(item => view === 'latest' ||
+      ((version == null || compare(item.version, version) > 0) &&
+       (versionCode == null || (item.platform === 'android' && +item.buildNumber > +versionCode))))
+      .map(({delta, ...release}) => release);
+  }
+  if (view !== 'latest') {
+    result.patches = [];
+    for (const {delta} of core) {
+      if (!delta || (applicationId != null && applicationId !== delta.applicationId) ||
+          (signerSha256 != null && signerSha256 !== delta.signerSha256)) continue;
+      for (const patch of delta.patches) {
+        if ((sourceBase == null || patch.sourceBase === sourceBase) &&
+            (version == null || version === patch.sourceVersion) &&
+            (versionCode == null || +versionCode === patch.sourceVersionCode) &&
+            (updaterVersion == null || +updaterVersion >= patch.minUpdaterVersion)) result.patches.push(patch);
+      }
+    }
+  }
+  return res.json(result);
+}
+
 function mountUpdates(api, authenticate, {
   root = process.env.NOVA_UPDATE_ROOT || '/var/lib/nova/updates',
   pin = process.env.NOVA_UPDATE_PUBLIC_KEY,
@@ -21,35 +63,61 @@ function mountUpdates(api, authenticate, {
 } = {}) {
   // The update tree belongs to the release account. The gateway never writes it or holds a signing key.
   const key = pin && publicKey(pin);
-  const cache = new Map();
+  const cache = new Map(), pending = new Map();
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  async function snapshot(channel) {
+    const file = await open(join(root, channel, 'manifest.json'), flags);
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || !stat.size || stat.size > maxEnvelope) throw new Error('Invalid manifest');
+      const cached = cache.get(channel);
+      const revision = `${stat.dev}:${stat.ino}:${stat.ctimeMs}:${stat.size}`;
+      if (cached?.revision === revision) return cached;
+      const bytes = await file.readFile();
+      const payload = verifyManifest(bytes, channel, key, origin);
+      if (cached && payload.generation <= cached.payload.generation && !cached.bytes.equals(bytes)) {
+        throw new Error('Stale manifest');
+      }
+      const patches = new Map();
+      for (const {delta} of payload.modules) {
+        if (!delta) continue;
+        for (const patch of delta.patches) if (!patches.has(patch.sha256)) patches.set(patch.sha256, patch);
+      }
+      const current = {revision, bytes, payload, patches};
+      cache.set(channel, current);
+      return current;
+    } finally {
+      await file.close();
+    }
+  }
   async function serve(req, res) {
-    const object = req.params.digest;
-    const channel = object ? req.params.channel : req.query.channel;
+    const {digest: name} = req.params;
+    const patch = name?.endsWith('.patch');
+    const object = patch ? name.slice(0, -6) : name;
+    const channel = name ? req.params.channel : req.query.channel ?? 'stable';
     res.set('Cache-Control', 'private, no-store');
     res.set('X-Content-Type-Options', 'nosniff');
-    if (!channels.has(channel) || (object && !digest.test(object))) return res.status(400).end();
+    if (!channels.has(channel) || (name && !digest.test(object))) return res.status(400).end();
     if (!key) return res.status(503).end();
     if (channel === 'internal') {
       const claims = await authenticate(req);
       if (claims.novaInternal !== true) return res.status(403).end();
     }
-    const filename = object ? join('objects', object) : 'manifest.json';
     let file;
     try {
-      file = await open(join(root, channel, filename), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      if (!pending.has(channel)) pending.set(channel, snapshot(channel).finally(() => pending.delete(channel)));
+      const current = await pending.get(channel);
+      if (!object) {
+        const view = req.route.path.slice('/v2/updates/'.length);
+        return view === 'manifest' ? res.type('application/json').send(current.bytes) :
+          discover(view, req.query, current.payload, res);
+      }
+      const record = current.patches.get(object);
+      if (patch !== Boolean(record)) return res.status(404).end();
+      file = await open(join(root, channel, 'objects', object), flags);
       const stat = await file.stat();
       const {size} = stat;
-      if (!stat.isFile() || !size || (!object && size > maxEnvelope)) return res.status(503).end();
-      if (!object) {
-        const cached = cache.get(channel);
-        const revision = `${stat.dev}:${stat.ino}:${stat.ctimeMs}:${size}`;
-        if (cached?.revision === revision) return res.type('application/json').send(cached.bytes);
-        const bytes = await file.readFile();
-        const payload = verifyManifest(bytes, channel, key, origin);
-        if (cached && payload.generation < cached.generation) return res.status(503).end();
-        cache.set(channel, {revision, bytes, generation: payload.generation});
-        return res.type('application/json').send(bytes);
-      }
+      if (!stat.isFile() || !size || (record && record.size !== size)) return res.status(503).end();
       const etag = `"${object}"`;
       res.set({'ETag': etag, 'Accept-Ranges': 'bytes', 'Content-Type': 'application/octet-stream'});
       let range;
@@ -58,6 +126,7 @@ function mountUpdates(api, authenticate, {
         if (!range) return res.status(416).set('Content-Range', `bytes */${size}`).end();
         res.status(206).set('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
       }
+      if (record) res.set('Content-Disposition', `attachment; filename="${record.path}"`);
       if (channel !== 'internal') res.set('Cache-Control', 'public, max-age=31536000, immutable, no-transform');
       res.set('Content-Length', String(range ? range.end - range.start + 1 : size));
       if (req.method === 'HEAD') return res.end();
@@ -72,8 +141,9 @@ function mountUpdates(api, authenticate, {
       await file?.close();
     }
   }
-  api.get('/v2/updates/manifest', serve);
-  api.get('/v2/updates/files/:channel/:digest', serve);
+  for (const route of ['manifest', 'latest', 'check', 'patches', 'changelog', 'files/:channel/:digest']) {
+    api.get(`/v2/updates/${route}`, serve);
+  }
 }
 
 module.exports = {mountUpdates};

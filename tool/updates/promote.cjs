@@ -40,17 +40,18 @@ function checkAdvance(previous, next) {
   }
 }
 
-async function installObject(source, target, temp, {sha256, size}) {
+async function installObject(source, target, temp, {sha256, size, url}) {
+  const patch = url.endsWith('.patch');
   const destination = join(target, 'objects', sha256);
   try {
-    check((await fileHash(destination, size)).sha256 === sha256, `Corrupt immutable object: ${sha256}`);
+    check((await fileHash(destination, size, patch)).sha256 === sha256, `Corrupt immutable object: ${sha256}`);
     return;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
   const staging = join(temp, sha256);
   await copyFile(join(source, 'objects', sha256), staging, constants.COPYFILE_EXCL);
-  check((await fileHash(staging, size)).sha256 === sha256, `Corrupt incoming object: ${sha256}`);
+  check((await fileHash(staging, size, patch)).sha256 === sha256, `Corrupt incoming object: ${sha256}`);
   await chmod(staging, 0o444);
   await link(staging, destination);
 }
