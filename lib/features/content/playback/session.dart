@@ -473,12 +473,29 @@ class CatalogSession extends ChangeNotifier {
     return false;
   }
 
+  String _denial(WatchSessionStart access) => switch (access) {
+    WatchSessionStart.earlyAccessRequired => 'early',
+    WatchSessionStart.quotaExhausted || WatchSessionStart.deviceQuotaExhausted => 'quota',
+    WatchSessionStart.standingRestricted => 'standing_restricted',
+    WatchSessionStart.standingUnavailable => 'standing_unavailable',
+    _ => 'access',
+  };
+
+  void _standingDenied(WatchSessionStart access) {
+    if (!isCurrent) return;
+    _tracker = null;
+    controls.cancelNextEpisodeCountdown();
+    _save(controls.snapshot.position, controls.snapshot.duration);
+    _fail(_denial(access));
+  }
+
   Future<void> _begin(bool resume) async {
     final duration = engine.duration;
     final rejection = sourceRejection(active!, offline: _offline);
     if (rejection != null) throw ContentFailure(rejection);
     if (!_offline && _tracker == null) {
       final tracker = WatchSessionTracker(
+        onStandingDenied: _standingDenied,
         contentId: item.id,
         contentKind: switch (item.kind) {
           ContentKind.donghua || ContentKind.anime => 'anime',
@@ -490,12 +507,7 @@ class CatalogSession extends ChangeNotifier {
       final access = await tracker.startServerSession();
       if (access != WatchSessionStart.started || !isCurrent) {
         tracker.dispose();
-        throw ContentFailure(switch (access) {
-          WatchSessionStart.earlyAccessRequired => 'early',
-          WatchSessionStart.quotaExhausted ||
-          WatchSessionStart.deviceQuotaExhausted => 'quota',
-          _ => 'access',
-        });
+        throw ContentFailure(_denial(access));
       }
       _tracker = tracker;
     }

@@ -1,4 +1,6 @@
 import 'package:kumaanime/core/database/nova_store.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart' show nchatStandingFrom;
+import 'package:kumaanime/features/nchat/standing/presentation.dart' show standingLabel;
 import 'package:kumaanime/core/requests/animeRequestModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/requests/widgets/request_shared.dart';
@@ -19,6 +21,7 @@ final class NotificationActivity {
 
   String label(AppLocalizations loc) => switch (kind) {
     'friend' => loc.ncNoticeFriend,
+    'standing' => loc.ncStanding,
     'mention' => loc.ncNoticeMention,
     'reply' => loc.ncNoticeResponse,
     'reaction' => loc.ncNoticeReaction,
@@ -43,6 +46,14 @@ final class NotificationActivity {
 
   String detail(AppLocalizations loc) {
     final title = payload['title'] ?? '';
+    if (kind == 'standing') {
+      try {
+        final level = nchatStandingFrom(payload['status']);
+        return loc.ncStandingHeadline(standingLabel(loc, level));
+      } on FormatException {
+        return loc.ncStandingFailed;
+      }
+    }
     return switch (kind) {
       'quest'
           when loc.localeName.startsWith('id') &&
@@ -69,6 +80,7 @@ final class NotificationActivity {
 
   Object get icon => switch (kind) {
     'friend' => AppIcons.userAdd01,
+    'standing' => AppIcons.shieldUser,
     'mention' => AppIcons.at,
     'reply' => AppIcons.arrowTurnBackward,
     'reaction' => AppIcons.favourite,

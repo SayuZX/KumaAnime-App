@@ -11,6 +11,8 @@ import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/nchatStandingService.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -22,6 +24,7 @@ import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart
 import 'package:material_ui/material_ui.dart';
 
 import 'nova_capture.dart';
+import 'standing_fixtures.dart';
 
 const _uid = '7afgT63b9NwqazE50cnAqPJoH112';
 
@@ -89,7 +92,7 @@ Widget _member({
   String email = 'alya.rose@example.com',
   bool emailVerified = true,
   bool standing = false,
-  Stream<NChatStanding> Function()? watch,
+  StandingRepository? repository,
   List<String>? actions,
 }) {
   final profile = UserProfile(
@@ -110,7 +113,7 @@ Widget _member({
         presence: NChatPresence.online,
         onPresence: (value) => events.add(value.name),
         initialStanding: standing,
-        watchStanding: watch ?? NChatStandingService.instance.watch,
+        standingRepository: repository ?? StandingRepository.member(uid),
         onOpen: (entry) => events.add(entry.id),
         catalog: buildHubCatalog(
           l,
@@ -326,8 +329,8 @@ void main() {
 
   test('standing rejects unavailable reads and unrecognized values', () async {
     final service = NChatStandingService.instance;
-    await expectLater(service.fetch(), throwsStateError);
-    await expectLater(service.watch(), emitsError(isA<StateError>()));
+    await expectLater(StandingRepository.member(_uid).fetch(), throwsA(isA<NovaMemberException>()));
+    await expectLater(service.changes(_uid), emitsError(isA<NovaMemberException>()));
     expect(() => nchatStandingFrom('unexpected'), throwsFormatException);
     expect(() => nchatStandingFrom(null), throwsFormatException);
     expect(nchatStandingFrom('active'), NChatStanding.allGood);
@@ -341,7 +344,12 @@ void main() {
   ) async {
     await _screen(
       tester,
-      _member(standing: true, watch: () => Stream.value(NChatStanding.atRisk)),
+      _member(standing: true, repository: StandingRepository(
+        owner: _uid,
+        call: (_) async => standingFixture(NChatStanding.atRisk),
+        current: () => true,
+        changes: () => const Stream.empty(),
+      )),
       size: const Size(1024, 768),
       dark: false,
     );
@@ -352,6 +360,14 @@ void main() {
       tester.getTopLeft(find.text(l.ncStandingAllGood)).dx,
       lessThan(tester.getTopLeft(find.text(l.ncStandingSuspended)).dx),
     );
+    await _tap(tester, find.text(l.ncStandingAppeal));
+    expect(find.text(l.ncStandingAppealGuide), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text(l.ncCommunityGuidelines));
+    expect(find.text(l.chatpSec1Body), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await _tap(tester, find.text(l.ncTermsOfService));
     expect(find.text(l.aiTermsBody), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -360,15 +376,23 @@ void main() {
   testWidgets(
     'standing failure leaves policy links usable, retry restores live status',
     (tester) async {
-      final updates = StreamController<NChatStanding>.broadcast();
+      final updates = StreamController<void>.broadcast();
       addTearDown(updates.close);
+      final retry = Completer<Map<String, dynamic>>();
       var attempts = 0;
       await _screen(
         tester,
         _member(
-          watch: () => ++attempts == 1
-              ? Stream.error(StateError('sensitive backend details'))
-              : updates.stream,
+          repository: StandingRepository(
+            owner: _uid,
+            current: () => true,
+            changes: () => updates.stream,
+            call: (_) async => switch (++attempts) {
+              2 => await retry.future,
+              3 => standingFixture(NChatStanding.allGood),
+              _ => throw const NovaMemberException('unavailable', 'sensitive backend details'),
+            },
+          ),
         ),
         size: const Size(360, 800),
         scale: 1.5,
@@ -383,7 +407,7 @@ void main() {
       expect(find.text(l.ncCommunityGuidelines), findsOneWidget);
       await _tap(tester, find.text(l.retry));
       expect(find.byType(AppLoading), findsOneWidget);
-      updates.add(NChatStanding.veryLimited);
+      retry.complete(standingFixture(NChatStanding.veryLimited));
       await tester.pumpAndSettle();
       expect(
         find.text(l.ncStandingHeadline(l.ncStandingVeryLimited)),
@@ -394,13 +418,13 @@ void main() {
         final text = tester.renderObject<RenderParagraph>(find.text(label));
         expect(text.didExceedMaxLines, isFalse);
       }
-      updates.add(NChatStanding.allGood);
+      updates.add(null);
       await tester.pumpAndSettle();
       expect(
         find.text(l.ncStandingHeadline(l.ncStandingAllGood)),
         findsOneWidget,
       );
-      updates.addError(StateError('disconnected'));
+      updates.addError(const NovaMemberException('unavailable', 'disconnected'));
       await tester.pumpAndSettle();
       expect(
         find.text(l.ncStandingHeadline(l.ncStandingAllGood)),

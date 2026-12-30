@@ -6,6 +6,7 @@ import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
 import 'package:kumaanime/ui/android/pages/watch/androidWatchQuotaPage.dart';
 import 'package:material_ui/material_ui.dart';
@@ -261,6 +262,8 @@ class _Failure extends StatelessWidget {
     final message = switch (s.failure) {
       'unauthenticated' => l.nvpInterrupted,
       'quota' => l.watchQuotaExhausted,
+      'standing_restricted' => l.standingRestricted,
+      'standing_unavailable' => l.ncStandingFailed,
       'early' => l.nvpEarly,
       'access' => l.watchQuotaUnavailableBody,
       'expired' when s.offlineOnly => l.nvpNoCopy,
@@ -318,6 +321,14 @@ class _Failure extends StatelessWidget {
                                   onPressed: () =>
                                       s.open(s.unit, refresh: !s.offlineOnly),
                                 ),
+                              if (s.failure == 'standing_restricted' || s.failure == 'standing_unavailable')
+                                AppButton.secondary(
+                                  label: l.standingViewDetails,
+                                  expand: true,
+                                  onPressed: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(builder: (_) => const AndroidNChatAccountPage(standing: true)),
+                                  ),
+                                ),
                               if (s.failure == 'quota')
                                 AppButton.primary(
                                   label: l.watchQuotaPlans,
@@ -345,7 +356,7 @@ class _Failure extends StatelessWidget {
                                         ),
                                       ),
                                 ),
-                              if (!s.offlineOnly && s.canRetry)
+                              if (!s.offlineOnly && s.canRetry && s.failure != 'standing_restricted' && s.failure != 'standing_unavailable')
                                 AppButton.secondary(
                                   label: l.ahIssues,
                                   icon: AppIcons.flag02,

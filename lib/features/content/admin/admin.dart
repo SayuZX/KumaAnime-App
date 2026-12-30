@@ -4,6 +4,7 @@ import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/design_system/design_system.dart' show NovaCard;
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/features/content/browse/browse.dart'
     show NovaContentDetailPage;
 import 'package:kumaanime/features/content/browse/presentation.dart'
@@ -13,6 +14,8 @@ import 'package:kumaanime/features/requests/requests.dart'
     show AndroidRequestsPage;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'standing.dart';
 
 part 'providers.dart';
 part 'repairs.dart';
@@ -244,6 +247,15 @@ class _DashboardState extends State<_Dashboard> with WidgetsBindingObserver {
       appBar: FluentAppBar(
         title: loc.caDashboard,
         actions: [
+          if (_allowed)
+            AppIconButton(
+              icon: AppIcons.shieldUser,
+              tooltip: loc.ncStanding,
+              onPressed: () => openBrowsePage(
+                context,
+                StandingAdminPage(repository: StandingRepository.member(widget.owner)),
+              ),
+            ),
           if (_allowed)
             AppIconButton(
               icon: AppIcons.checkList,

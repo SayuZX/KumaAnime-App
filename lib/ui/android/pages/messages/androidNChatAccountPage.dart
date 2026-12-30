@@ -1,7 +1,7 @@
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
-import 'package:kumaanime/core/messages/nchatStandingService.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -32,6 +32,7 @@ class _AndroidNChatAccountPageState extends State<AndroidNChatAccountPage> {
   bool _saving = false;
   bool _loadFailed = false;
   String? _owner;
+  StandingRepository? _standing;
 
   @override
   void initState() {
@@ -44,6 +45,7 @@ class _AndroidNChatAccountPageState extends State<AndroidNChatAccountPage> {
     final owner = _social.memberUid;
     if (owner == _owner) return;
     _owner = owner;
+    _standing = owner == null ? null : StandingRepository.member(owner);
     _loadFailed = false;
     if (owner != null && !_service.isLoadedFor(owner)) _load();
   }
@@ -110,7 +112,8 @@ class _AndroidNChatAccountPageState extends State<AndroidNChatAccountPage> {
       builder: (context, _) {
         final uid = _social.memberUid;
         final user = NChatSessionClient.instance.user;
-        if (uid == null || user == null || user.uid != uid) {
+        final standing = _standing;
+        if (uid == null || user == null || user.uid != uid || standing == null || standing.owner != uid) {
           return HubScaffold(
             title: l.nchatAccountTitle,
             children: [
@@ -144,7 +147,7 @@ class _AndroidNChatAccountPageState extends State<AndroidNChatAccountPage> {
           onRetry: _loadFailed ? _load : null,
           onPresence: (value) => _status(uid, value),
           onOpen: _open,
-          watchStanding: NChatStandingService.instance.watch,
+          standingRepository: standing,
           onSignOut: auth != null && auth.isLoggedIn
               ? () => _signOut(auth)
               : null,

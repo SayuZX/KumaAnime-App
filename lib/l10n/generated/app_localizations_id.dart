@@ -11802,6 +11802,181 @@ class AppLocalizationsId extends AppLocalizations {
   String get ncStanding => 'Status akun';
 
   @override
+  String get ncStandingClear => 'Semua fitur tersedia.';
+
+  @override
+  String get ncStandingWatch => 'Streaming video';
+
+  @override
+  String get ncStandingMedia =>
+      'Mengirim atau meneruskan media, file, stiker, dan lokasi langsung';
+
+  @override
+  String get ncStandingCalls => 'Panggilan pribadi dan grup';
+
+  @override
+  String get ncStandingSpaces =>
+      'Membuat, bergabung, atau mengelola ruang dan klan, mengundang anggota, serta berpartisipasi di papan';
+
+  @override
+  String get ncStandingMessages =>
+      'Mengirim atau mengedit pesan dan menambahkan reaksi';
+
+  @override
+  String get ncStandingNChat =>
+      'Akses NChat. Akun, keamanan, notifikasi, dan banding tetap tersedia.';
+
+  @override
+  String get ncStandingRestrictions => 'Fitur yang dibatasi';
+
+  @override
+  String get ncStandingRestored =>
+      'Pembatasan berakhir saat masa berlakunya habis atau dicabut moderator. Pelanggaran lain yang masih aktif bisa tetap membatasi akses.';
+
+  @override
+  String get ncStandingHistory => 'Riwayat pelanggaran';
+
+  @override
+  String get ncStandingEmpty => 'Tidak ada catatan pelanggaran.';
+
+  @override
+  String get ncStandingDetails => 'Detail pelanggaran';
+
+  @override
+  String get ncStandingReason => 'Alasan';
+
+  @override
+  String get ncStandingIssued => 'Ditetapkan';
+
+  @override
+  String get ncStandingDuration => 'Durasi';
+
+  @override
+  String get ncStandingEnds => 'Jadwal pemulihan';
+
+  @override
+  String get ncStandingEnded => 'Pembatasan berakhir';
+
+  @override
+  String get ncStandingPermanent => 'Permanen';
+
+  @override
+  String get ncStandingUnknown => 'Tidak tercatat';
+
+  @override
+  String get ncStandingLegacy =>
+      'Alasan dan jadwal pemulihan pembatasan lama ini tidak tercatat. Kamu bisa mengajukan banding selama pembatasan aktif.';
+
+  @override
+  String get ncStandingActive => 'Aktif';
+
+  @override
+  String get ncStandingExpired => 'Kedaluwarsa';
+
+  @override
+  String get ncStandingRevoked => 'Dicabut';
+
+  @override
+  String ncStandingDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hari',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String ncStandingHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count jam',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ncStandingAppeal => 'Banding';
+
+  @override
+  String get ncStandingAppealGuide =>
+      'Jelaskan mengapa keputusan ini perlu diubah. Banding hanya bisa diajukan sekali untuk tiap pelanggaran aktif. Jangan sertakan kata sandi atau detail pembayaran.';
+
+  @override
+  String get ncStandingSubmit => 'Kirim banding';
+
+  @override
+  String get ncStandingPending => 'Banding sedang ditinjau';
+
+  @override
+  String get ncStandingApproved => 'Banding diterima';
+
+  @override
+  String get ncStandingRejected => 'Banding ditolak';
+
+  @override
+  String get ncStandingSubmitted => 'Diajukan';
+
+  @override
+  String get ncStandingReviewed => 'Ditinjau';
+
+  @override
+  String get ncStandingDecision => 'Catatan peninjauan';
+
+  @override
+  String get ncStandingLookup => 'Cari akun';
+
+  @override
+  String get ncStandingNotFound =>
+      'Akun dengan ID pengguna ini tidak ditemukan.';
+
+  @override
+  String get ncStandingAppeals => 'Banding untuk ditinjau';
+
+  @override
+  String get ncStandingNoAppeals => 'Tidak ada banding yang menunggu tinjauan.';
+
+  @override
+  String get ncStandingIssue => 'Terapkan pembatasan';
+
+  @override
+  String get ncStandingLevel => 'Tingkat pembatasan';
+
+  @override
+  String get ncStandingMinutes => 'Durasi dalam menit';
+
+  @override
+  String get ncStandingNoEnd => 'Penangguhan permanen';
+
+  @override
+  String get ncStandingRevoke => 'Cabut pembatasan';
+
+  @override
+  String get ncStandingApprove => 'Terima banding';
+
+  @override
+  String get ncStandingReject => 'Tolak banding';
+
+  @override
+  String ncStandingConfirm(String uid) {
+    return 'Terapkan keputusan ini pada $uid? Keputusan akan dicatat dan anggota akan menerima notifikasi.';
+  }
+
+  @override
+  String get ncStandingOnlyOther => 'Kamu tidak bisa memoderasi akun sendiri.';
+
+  @override
+  String get ncStandingMissing => 'Pelanggaran ini tidak lagi tersedia.';
+
+  @override
+  String get ncStandingTextLimit => 'Gunakan 1 hingga 1.000 karakter.';
+
+  @override
+  String get ncStandingCheckWatch =>
+      'Hubungkan ke Nova dan periksa status akun sebelum menonton.';
+
+  @override
   String get ncAccountInfo => 'Informasi Akun';
 
   @override

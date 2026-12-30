@@ -21662,6 +21662,306 @@ abstract class AppLocalizations {
   /// **'Account standing'**
   String get ncStanding;
 
+  /// No description provided for @ncStandingClear.
+  ///
+  /// In en, this message translates to:
+  /// **'All features are available.'**
+  String get ncStandingClear;
+
+  /// No description provided for @ncStandingWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Streaming videos'**
+  String get ncStandingWatch;
+
+  /// No description provided for @ncStandingMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending or forwarding media, files, stickers and live locations'**
+  String get ncStandingMedia;
+
+  /// No description provided for @ncStandingCalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct and group calls'**
+  String get ncStandingCalls;
+
+  /// No description provided for @ncStandingSpaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Creating, joining or managing spaces and clans, invitations and board activity'**
+  String get ncStandingSpaces;
+
+  /// No description provided for @ncStandingMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending or editing messages and adding reactions'**
+  String get ncStandingMessages;
+
+  /// No description provided for @ncStandingNChat.
+  ///
+  /// In en, this message translates to:
+  /// **'NChat access. Account, security, notifications and appeals remain available.'**
+  String get ncStandingNChat;
+
+  /// No description provided for @ncStandingRestrictions.
+  ///
+  /// In en, this message translates to:
+  /// **'Restricted features'**
+  String get ncStandingRestrictions;
+
+  /// No description provided for @ncStandingRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Restrictions lift when they expire or a moderator removes them. Other active violations may still limit access.'**
+  String get ncStandingRestored;
+
+  /// No description provided for @ncStandingHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Violation history'**
+  String get ncStandingHistory;
+
+  /// No description provided for @ncStandingEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No violations on record.'**
+  String get ncStandingEmpty;
+
+  /// No description provided for @ncStandingDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Violation details'**
+  String get ncStandingDetails;
+
+  /// No description provided for @ncStandingReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get ncStandingReason;
+
+  /// No description provided for @ncStandingIssued.
+  ///
+  /// In en, this message translates to:
+  /// **'Issued'**
+  String get ncStandingIssued;
+
+  /// No description provided for @ncStandingDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration'**
+  String get ncStandingDuration;
+
+  /// No description provided for @ncStandingEnds.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled recovery'**
+  String get ncStandingEnds;
+
+  /// No description provided for @ncStandingEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Restriction ended'**
+  String get ncStandingEnded;
+
+  /// No description provided for @ncStandingPermanent.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanent'**
+  String get ncStandingPermanent;
+
+  /// No description provided for @ncStandingUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not recorded'**
+  String get ncStandingUnknown;
+
+  /// No description provided for @ncStandingLegacy.
+  ///
+  /// In en, this message translates to:
+  /// **'This older restriction has no recorded reason or recovery date. You can request a review while it is active.'**
+  String get ncStandingLegacy;
+
+  /// No description provided for @ncStandingActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get ncStandingActive;
+
+  /// No description provided for @ncStandingExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get ncStandingExpired;
+
+  /// No description provided for @ncStandingRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoked'**
+  String get ncStandingRevoked;
+
+  /// No description provided for @ncStandingDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 day} other{{count} days}}'**
+  String ncStandingDays(int count);
+
+  /// No description provided for @ncStandingHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 hour} other{{count} hours}}'**
+  String ncStandingHours(int count);
+
+  /// No description provided for @ncStandingAppeal.
+  ///
+  /// In en, this message translates to:
+  /// **'Appeal'**
+  String get ncStandingAppeal;
+
+  /// No description provided for @ncStandingAppealGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Explain why the decision should be changed. You can appeal once per active violation. Do not include passwords or payment details.'**
+  String get ncStandingAppealGuide;
+
+  /// No description provided for @ncStandingSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit appeal'**
+  String get ncStandingSubmit;
+
+  /// No description provided for @ncStandingPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Appeal under review'**
+  String get ncStandingPending;
+
+  /// No description provided for @ncStandingApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Appeal approved'**
+  String get ncStandingApproved;
+
+  /// No description provided for @ncStandingRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Appeal rejected'**
+  String get ncStandingRejected;
+
+  /// No description provided for @ncStandingSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted'**
+  String get ncStandingSubmitted;
+
+  /// No description provided for @ncStandingReviewed.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewed'**
+  String get ncStandingReviewed;
+
+  /// No description provided for @ncStandingDecision.
+  ///
+  /// In en, this message translates to:
+  /// **'Review notes'**
+  String get ncStandingDecision;
+
+  /// No description provided for @ncStandingLookup.
+  ///
+  /// In en, this message translates to:
+  /// **'Look up account'**
+  String get ncStandingLookup;
+
+  /// No description provided for @ncStandingNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No account found for this user ID.'**
+  String get ncStandingNotFound;
+
+  /// No description provided for @ncStandingAppeals.
+  ///
+  /// In en, this message translates to:
+  /// **'Appeals to review'**
+  String get ncStandingAppeals;
+
+  /// No description provided for @ncStandingNoAppeals.
+  ///
+  /// In en, this message translates to:
+  /// **'No pending appeals.'**
+  String get ncStandingNoAppeals;
+
+  /// No description provided for @ncStandingIssue.
+  ///
+  /// In en, this message translates to:
+  /// **'Issue restriction'**
+  String get ncStandingIssue;
+
+  /// No description provided for @ncStandingLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'Restriction level'**
+  String get ncStandingLevel;
+
+  /// No description provided for @ncStandingMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration in minutes'**
+  String get ncStandingMinutes;
+
+  /// No description provided for @ncStandingNoEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanent suspension'**
+  String get ncStandingNoEnd;
+
+  /// No description provided for @ncStandingRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke restriction'**
+  String get ncStandingRevoke;
+
+  /// No description provided for @ncStandingApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve appeal'**
+  String get ncStandingApprove;
+
+  /// No description provided for @ncStandingReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject appeal'**
+  String get ncStandingReject;
+
+  /// No description provided for @ncStandingConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply this decision to {uid}? It will be recorded and the member will be notified.'**
+  String ncStandingConfirm(String uid);
+
+  /// No description provided for @ncStandingOnlyOther.
+  ///
+  /// In en, this message translates to:
+  /// **'You can’t moderate your own account.'**
+  String get ncStandingOnlyOther;
+
+  /// No description provided for @ncStandingMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This violation is no longer available.'**
+  String get ncStandingMissing;
+
+  /// No description provided for @ncStandingTextLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Use 1 to 1,000 characters.'**
+  String get ncStandingTextLimit;
+
+  /// No description provided for @ncStandingCheckWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to Nova and check your standing before watching.'**
+  String get ncStandingCheckWatch;
+
   /// No description provided for @ncAccountInfo.
   ///
   /// In en, this message translates to:
