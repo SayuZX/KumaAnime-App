@@ -119,13 +119,19 @@ function mountGoogle(api, options) {
         const privacy = await tx.get(settings);
         for (const row of reservations.docs) tx.delete(row.ref);
         if (!privacy.exists) tx.create(settings, {version: 1, revision: 1, values: registrationPrivacyDefaults});
+        const avatar = previous?.photoURL || previous?.avatarUrl || previous?.avatar || google.photo;
         tx.set(profile, {uid, anonymous: false, provider: providerId, role: 'member', edition: 'Member',
           email: user.email, username: '', nickname: google.name, displayName: google.name,
-          avatar: google.photo, photoURL: google.photo, avatarUrl: google.photo, status: 'Unverified',
+          avatar, photoURL: avatar, avatarUrl: avatar, status: 'Unverified',
+          ...(google.photo && {googlePhotoUrl: google.photo}),
           badge: '', badges: ['MEMBER'], permissions: [], createdAt: previous?.createdAt ?? time, updatedAt: time,
           lastActive: time, nchatSetup: 'profile', nchatPrefs: {showOnline: false, showLastSeen: false, sendReadReceipts: false},
           ...(previous?.nchatSetupName && {nchatSetupName: FieldValue.delete()}),
           ...(previous?.nchatSetupHandle && {nchatSetupHandle: FieldValue.delete()})}, {merge: true});
+      }
+      // Keep the verified picture as an owner-only choice, never as a login-time override.
+      if (!fresh && google.photo && google.photo !== previous.googlePhotoUrl) {
+        tx.update(profile, {googlePhotoUrl: google.photo});
       }
       if (!connected) {
         state.googleSubject = subject;
@@ -135,7 +141,7 @@ function mountGoogle(api, options) {
         state.activity.length = Math.min(30, state.activity.length);
         tx.set(ref, state);
       }
-      return {fresh, connected, needsProfile: fresh || previous.nchatSetup === 'profile' || !previous.username};
+      return {fresh, connected, needsProfile: fresh || !previous.username};
     });
     if (!result.connected && user.emailVerified && user.email) {
       void notifyAccount(user.email, result.fresh ? 'welcome' : 'googleConnected', locale);
@@ -203,7 +209,8 @@ function mountGoogle(api, options) {
         const profile = db.doc(`users/${user.uid}`);
         const previous = await tx.get(profile);
         tx.update(ref, {googleSubject: FieldValue.delete(), pendingGoogle: FieldValue.delete(), googleDisconnected: true});
-        if (previous.get('provider') === providerId) tx.update(profile, {provider: 'password'});
+        tx.update(profile, {googlePhotoUrl: FieldValue.delete(),
+          ...(previous.get('provider') === providerId && {provider: 'password'})});
       });
       await Promise.all([auth.revokeRefreshTokens(user.uid), revokeAccountSessions(user.uid, 'google_disconnected')]);
       void notifyAccount(user.email, 'googleDisconnected', body.locale);

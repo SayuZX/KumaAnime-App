@@ -8,7 +8,7 @@ const {validPack} = require('./sticker-pack.cjs');
 
 const publicFields = [
   'uid', 'username', 'nickname', 'displayName', 'anonymous', 'role', 'roles', 'edition', 'verified', 'badge', 'badges',
-  'avatar', 'avatarUrl', 'photoURL', 'avatarFrameId', 'avatarDecorationId', 'banner', 'bannerUrl', 'bio', 'aboutMe',
+  'avatar', 'avatarUrl', 'photoURL', 'avatarFrameId', 'avatarDecorationId', 'banner', 'bannerUrl', 'bannerSeed', 'bio', 'aboutMe',
   'country', 'countryCode', 'pronouns', 'themeId', 'serverTag', 'legacyUsername', 'nameplate', 'nameplateId',
   'nameplateValidUntil', 'usernameEffectId', 'fontStyle', 'displayNameStyle', 'accentColor', 'effect', 'frame',
   'clanId', 'clanTag', 'clanRole', 'level', 'xp', 'createdAt', 'episodesWatched', 'mutualServers',
@@ -140,6 +140,7 @@ const legacyFields = {
 const editable = {
   ...legacyFields, socialLinks: links, customStatus: v => text(v, 120), showStatus: bool, showSocialLinks: bool,
   online: bool, legacyUsername: bool, shareActivity: bool,
+  bannerSeed: v => integer(v, 0, 0x7fffffff),
   profileEffect: v => exact(v, effectFields) && integer(v.seconds, 1, 3) && Number.isFinite(v.intensity) &&
     v.intensity >= 0 && v.intensity <= 1 && bool(v.parallax) && bool(v.reducedMotion) && bool(v.keepFrame),
   usernameEffect: v => exact(v, styleFields) && (v.color === null || integer(v.color, 0, 0xffffffff)) && text(v.effectType, 64) && text(v.font, 64),
@@ -277,6 +278,12 @@ async function profileWrite(ctx, write) {
   if (data.shareActivity === false && before?.liveActivity) data.liveActivity = {};
   syncAliases(data, before, photos);
   syncAliases(data, before, ['displayName', 'nickname']);
+  if (Object.hasOwn(data, 'bannerSeed') && data.bannerSeed !== 0) {
+    valid(!data.bannerUrl);
+    data.bannerUrl = '';
+  } else if (Object.hasOwn(data, 'bannerUrl') && before?.bannerSeed) {
+    data.bannerSeed = 0;
+  }
   for (const [field, legacy] of [['bannerUrl', 'banner'], ['bio', 'aboutMe'], ['countryCode', 'country'], ['avatarFrameId', 'frame']]) {
     if (Object.hasOwn(data, field) && Object.hasOwn(before ?? {}, legacy)) data[legacy] = data[field];
   }
