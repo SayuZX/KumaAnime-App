@@ -1,6 +1,6 @@
 {
   "language": "en",
-  "revision": 1,
+  "revision": 2,
   "groups": {
     "community": "Nova & NChat",
     "data": "Your data and devices",
@@ -108,8 +108,9 @@
       "group": "data",
       "title": "Data Retention",
       "summary": "Temporary delivery, persistent records and copies you manage separately.",
-      "history": [{"version": 1, "updated": "2026-12-30", "effective": null, "change": "Explains the difference between a delivery copy, an original and a backup."}],
+      "history": [{"version": 2, "updated": "2026-12-30", "effective": null, "change": "Clarifies how an unfinished email signup can resume on the original device."}, {"version": 1, "updated": "2026-12-30", "effective": null, "change": "Explains the difference between a delivery copy, an original and a backup."}],
       "sections": [
+        {"id": "registration", "title": "Unfinished email signup", "body": "When you create a password, your device generates a temporary key and stores it in secure storage with your email, return destination and resend timer. The registration service holds an encrypted copy of the password. Your original session can retrieve that copy only with a valid email verification. The draft expires after one hour. The service removes it on confirmation or during cleanup after expiry. Neither the code nor the password is saved as plain text in the app’s draft."},
         {"id": "temporary", "title": "Temporary media delivery", "body": "A private attachment held for delivery can become unavailable after the required acknowledgments, cancellation or expiry. The service sets the delivery window. Cleanup runs separately, so expiry is not a promise of deletion at an exact second. Download important files before they expire."},
         {"id": "local", "title": "On your device and in Drive", "body": "Cache limits govern temporary local files. Clearing that cache is different from deleting originals, gallery copies, exported files and Drive backups. A recipient may have saved another copy. Check each destination when removing sensitive files."},
         {"id": "shared", "title": "Account and shared records", "body": "Messages and delivery records are separate from attachment storage. Shared conversations, payment ledgers and other people’s records can remain after account deletion. Ask support about a specific item instead of assuming one retention period applies to all data."}
