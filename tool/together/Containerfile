@@ -1,0 +1,27 @@
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS builder
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential autoconf automake libtool pkg-config git ca-certificates \
+    libglib2.0-dev zlib1g-dev libjansson-dev libconfig-dev libnice-dev \
+    libssl-dev libsrtp2-dev libwebsockets-dev
+WORKDIR /build
+RUN git init && git fetch --depth=1 https://github.com/meetecho/janus-gateway.git refs/tags/v1.4.7 && \
+    test "$(git rev-parse 'FETCH_HEAD^{commit}')" = 48798c2b77e148ae5de7cbc1f7b3aa7506954890 && \
+    git checkout --detach FETCH_HEAD && sh autogen.sh && \
+    ./configure --prefix=/opt/janus --disable-data-channels --disable-turn-rest-api \
+      --disable-all-plugins --enable-plugin-videoroom --disable-all-transports \
+      --enable-websockets --disable-all-handlers --disable-all-loggers && \
+    make -j2 && make install && mkdir -p /runtime/bin /runtime/lib/janus/plugins /runtime/lib/janus/transports && \
+    cp /opt/janus/bin/janus /runtime/bin/ && \
+    cp -L /opt/janus/lib/janus/plugins/libjanus_videoroom.so /runtime/lib/janus/plugins/ && \
+    cp -L /opt/janus/lib/janus/transports/libjanus_websockets.so /runtime/lib/janus/transports/
+
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    coturn libnice10 libconfig11 libjansson4 libsrtp2-1 libwebsockets19t64 libssl3t64 && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=builder /runtime/ /opt/janus/
+RUN set -eu; for file in /opt/janus/bin/janus /opt/janus/lib/janus/*/*.so; do \
+      ldd "$file" > /tmp/linked; ! grep 'not found' /tmp/linked || exit 1; done; \
+    /opt/janus/bin/janus --version; /usr/bin/turnserver --version
+LABEL app.nova.janus="1.4.7" app.nova.role="together"
+USER 55541:55541
