@@ -10,6 +10,7 @@ import { duration, escape, icon, labels, local, sessions, type Icon } from './de
 import { ingredientPin, missingIngredient } from '../navigation/ingredients';
 import { garden, gardenStage } from '../progression/catalog';
 import { portrait } from './portrait';
+import { playerHeading } from './playerHeading';
 import { regionIds, regions } from '../world/atlas';
 import { thumbnail } from './inventory';
 import { isItem, items } from '../inventory/items';
@@ -132,7 +133,7 @@ export function countdown(g: Game) {
 export function profile(g: Game) {
   const p = g.progress.player,
     stats = g.progress.stats;
-  return `<div class="bio"><div class="portrait-wrap">${portrait(p.appearance)}</div><div><small class="kicker">Pengelana · Lv. ${p.level}</small><h2>${escape(g.online.name)}</h2><p>${p.xp} / ${g.progress.nextXp} EXP</p>${meter(p.xp, g.progress.nextXp)}</div></div>
+  return `<div class="bio"><div class="portrait-wrap">${portrait(p.appearance)}</div><div><small class="kicker">Pengelana · Lv. ${p.level}</small>${playerHeading(g.online.name, g.badges)}<p>${p.xp} / ${g.progress.nextXp} EXP</p>${meter(p.xp, g.progress.nextXp)}</div></div>
     <div class="attributes">${line('HP', `${Math.ceil(g.hero.vital.hp)} / ${stats.maxHp}`)}${line('Stamina', `${Math.ceil(g.hero.vital.stamina)} / ${stats.maxStamina}`)}
     ${line('Serangan', String(stats.attack))}${line('Pertahanan', String(stats.defense))}${line('Kritis', `${Math.round(stats.crit * 100)}%`)}${line('Daya surya', `${g.hero.vital.energy}%`)}</div>
     ${line('Pengelana', g.party.active.name)}${line('Wilayah ditemukan', `${p.discovered.length} / ${regionIds.length}`)}${meter(p.discovered.length, regionIds.length)}
