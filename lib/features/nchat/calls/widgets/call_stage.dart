@@ -49,8 +49,12 @@ class _CallStageState extends State<CallStage> {
     final loc = AppLocalizations.of(context);
     final hasVideo = call.ready && call.video;
     final remote = hasVideo && call.remoteVideoOn;
-    final local = hasVideo && !call.cameraOff && !call.sharing && !widget.pip;
-    final swapped = remote && local && _swapped;
+    final local =
+        hasVideo &&
+        !widget.pip &&
+        (call.sharing ? !call.sharePaused : !call.cameraOff);
+    final canSwap = remote && !call.sharing;
+    final swapped = canSwap && local && _swapped;
     final showPreview = local && (remote || call.phase != CallPhase.ringing);
     final showLocal = swapped || (local && !showPreview);
     final showFeed = remote || showLocal;
@@ -113,7 +117,7 @@ class _CallStageState extends State<CallStage> {
                         height: height,
                         child: Semantics(
                           button: true,
-                          label: remote ? loc.directSwap : loc.directMove,
+                          label: canSwap ? loc.directSwap : loc.directMove,
                           onLongPress: move,
                           child: GestureDetector(
                             onPanUpdate: (event) => setState(
@@ -123,7 +127,7 @@ class _CallStageState extends State<CallStage> {
                             onPanEnd: (_) => snap(),
                             onPanCancel: snap,
                             onLongPress: move,
-                            onTap: remote
+                            onTap: canSwap
                                 ? () => setState(() => _swapped = !_swapped)
                                 : move,
                             child: DecoratedBox(

@@ -15,6 +15,11 @@ import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
 import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nova_together/controllers/together_session.dart';
+import 'package:kumaanime/features/nova_together/services/audio_session_service.dart';
+import 'package:kumaanime/features/nova_together/services/connection_service.dart';
+import 'package:kumaanime/features/nova_together/services/rtc_service.dart';
+import 'package:kumaanime/features/nova_together/services/screen_share_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'room_downlink.dart';
@@ -28,9 +33,35 @@ final class RoomCall extends ChangeNotifier {
     required bool camera,
   }) : signal = RoomSignal(repository, room),
        _mic = mic,
-       _cameraOff = room.video && !camera;
+       _cameraOff = !room.video || !camera;
 
   final RoomSignal signal;
+  late final together = TogetherSession(signal)..addListener(_changed);
+  final _connection = ConnectionService();
+  final _sound = RoomAudioSession();
+  AudioLease? get audioLease => _audio;
+  bool _resumeMic = false;
+  bool _speaking = false;
+  bool get speaking => _mic && _speaking;
+  bool get deafened => _sound.deafened;
+  bool get canSetSensitivity => _sound.canSetSensitivity;
+  double get sensitivity => _sound.sensitivity;
+  bool get canIsolateVoice => _sound.canIsolateVoice;
+  bool get voiceIsolation => _sound.isolation;
+  bool get canBlur => canMirror && _sound.canBlur;
+  bool get blurred => canBlur && _sound.blurred;
+  bool get canShare =>
+      room.together && ScreenShareService.supported && CallNative.canShowMedia;
+  bool get canShareAudio => canShare && _sound.canShareAudio;
+  bool get sharePaused => _publisher?.sharePaused ?? false;
+  bool get _reduced =>
+      _settings.flag('reduceCallData') ||
+      _settings.flag('lowBandwidth') ||
+      _settings.flag('dataSaver');
+  int get maxShareQuality =>
+      RtcService.quality(4, room.maxQuality, saver: _reduced);
+  int _shareQuality = 1;
+  int get shareQuality => _shareQuality.clamp(0, maxShareQuality);
   RoomInfo get room => signal.room;
   final _settings = NChatSettings.instance;
   late final CallSessionLease lease;
@@ -46,16 +77,20 @@ final class RoomCall extends ChangeNotifier {
     lease: lease,
     controls: () => (
       muted: !mic,
-      canMute: ready && !presence.restricted && !_talking,
+      canMute: ready && !deafened && !presence.restricted && !_talking,
       nextOutput: ready ? _publisher?.alternateOutput : null,
     ),
+    videoActive: () =>
+        camera ||
+        sharing ||
+        members.any((member) => member.camera || member.sharing),
     toggleMic: toggleMic,
     selectOutput: setOutput,
     showPeer: () => previewAllowed(signal.repository.owner, room.convId),
   );
   bool _mic, _cameraOff;
   bool _started = false;
-  int _attempts = 0;
+  AppLifecycleListener? _effects;
   String? _route;
   bool changingVideo = false;
   bool controlling = false;
@@ -75,7 +110,7 @@ final class RoomCall extends ChangeNotifier {
   bool get ready =>
       !_ending && phase == CallPhase.ongoing && _publisher != null;
   bool get mic => _mic;
-  bool get camera => room.video && !_cameraOff && !sharing;
+  bool get camera => room.mediaVideo && !_cameraOff && !sharing;
   bool get sharing => _publisher?.sharing ?? false;
   bool get mirror => _mirror && canMirror;
   String get output => _publisher?.route ?? 'auto';
@@ -92,7 +127,7 @@ final class RoomCall extends ChangeNotifier {
     final value = CallSessionManager.instance.reserveGroup(
       id: room.id,
       title: room.title,
-      video: room.video,
+      video: room.mediaVideo,
       restore: restore,
       leave: _finish,
     );
@@ -110,6 +145,15 @@ final class RoomCall extends ChangeNotifier {
   Future<void> start() async {
     if (_ending || _started) return;
     _started = true;
+    if (room.together && Platform.isIOS) {
+      _effects = AppLifecycleListener(
+        onResume: () async {
+          if (!ready) return;
+          await _sound.refresh();
+          _changed();
+        },
+      );
+    }
     _auth = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user?.uid != signal.repository.owner || user?.isAnonymous == true)
         unawaited(lease.leave());
@@ -160,12 +204,14 @@ final class RoomCall extends ChangeNotifier {
     final engine = _publisher = CallEngine();
     final receiver = _downlink = RoomDownlink(
       signal,
+      _sound,
       _changed,
       () => _failed(engine),
     );
     engine.onMediaChanged = _changed;
     engine.onShareStopped = () {
-      if (ready && sharing) unawaited(share());
+      if (ready && _publisher == engine && sharing && !changingVideo)
+        unawaited(share());
     };
     engine.onClosed = () => _failed(engine);
     engine.onDisconnected = () {
@@ -177,30 +223,32 @@ final class RoomCall extends ChangeNotifier {
       if (_publisher == engine) _grace?.cancel();
     };
     try {
+      final servers = await signal.ice();
+      if (_ending || _publisher != engine) return;
       await (_initializing = engine.init(
-        video: room.video,
+        video: room.mediaVideo,
         publisherOnly: true,
+        preferSpeaker: room.video,
+        simulcast: room.together && maxShareQuality >= 2,
         camera: !_cameraOff,
+        iceServers: servers,
       ));
-      if (_ending) return;
+      if (_ending || _publisher != engine) return;
       engine.setMicMuted(!_mic);
       if (_route != null) await engine.selectOutput(_route!);
+      if (room.together) await _sound.refresh();
+      if (_ending || _publisher != engine) return;
       await engine.createOffer();
       await engine.waitForGathering();
       final description = await engine.localDescription();
       if (_ending || _publisher != engine) return;
-      final answer = await signal.join(
-        description!.sdp!,
-        _settings.flag('reduceCallData') ||
-            _settings.flag('lowBandwidth') ||
-            _settings.flag('dataSaver'),
-      );
+      final answer = await signal.join(description!.sdp!, _reduced);
       if (_ending || _publisher != engine) {
         await releaseMedia(signal.leave);
         return;
       }
       if (signal.restricted) {
-        _mic = false;
+        _resumeMic = _mic = false;
         engine.setMicMuted(true);
       }
       await engine.setRemoteDescription(
@@ -227,34 +275,49 @@ final class RoomCall extends ChangeNotifier {
     _syncing = true;
     final engine = _publisher!;
     try {
+      final latency = Stopwatch()..start();
       final update = await signal.sync(
         mic: _mic,
         camera: camera,
         sharing: sharing,
-        visible: room.video ? visibleFeeds : null,
+        visible: room.mediaVideo ? visibleFeeds : null,
+        quality: shareQuality,
+        paused: sharePaused,
+        deafened: deafened,
       );
       if (_ending || engine != _publisher) return;
+      if (room.together) {
+        final state = update['togetherState'];
+        if (state is Map<String, dynamic>) {
+          together.update(state, latency.elapsed);
+        } else {
+          together.suspend(restricted: true);
+        }
+      }
+      final nextSpeaking = update['speaking'] == true;
       final next = roomPresence(update);
       final nextSpotlight = update['spotlight'] as int?;
       final nextStage = update['stage'] == true;
       final supported = update.containsKey('role');
       if (presence != next ||
+          _speaking != nextSpeaking ||
           spotlight != nextSpotlight ||
           stage != nextStage ||
           supportsControls != supported) {
         presence = next;
+        _speaking = nextSpeaking;
         spotlight = nextSpotlight;
         stage = nextStage;
         supportsControls = supported;
         if (presence.restricted) {
-          _talking = _mic = false;
+          _resumeMic = _talking = _mic = false;
           engine.setMicMuted(true);
         }
         _changed();
       }
       if (update['active'] == true && engine.connected && !ready) {
         _watchdog?.cancel();
-        _attempts = 0;
+        _connection.connected();
         lease.connected();
         engine.monitor(signal.repository.owner);
         _changed();
@@ -278,18 +341,10 @@ final class RoomCall extends ChangeNotifier {
 
   Future<void> _recover(Object exception) async {
     if (_ending || _publisher == null) return;
-    final transient =
-        exception is TimeoutException ||
-        exception is NovaMemberException &&
-            const {
-              'aborted',
-              'deadline-exceeded',
-              'unavailable',
-            }.contains(exception.code);
-    if (!transient || _attempts >= 3 || !signal.repository.active)
-      return _abort(exception);
+    final delay = _connection.retry(exception);
+    if (delay == null || !signal.repository.active) return _abort(exception);
     lease.reconnecting();
-    final delay = Duration(seconds: 1 << _attempts++);
+    if (room.together) together.suspend();
     final wasSharing = sharing;
     final stopped = _stopping = _stopMedia(reconnecting: true);
     _changed();
@@ -300,13 +355,13 @@ final class RoomCall extends ChangeNotifier {
   }
 
   void toggleMic() {
-    if (!ready || presence.restricted || _talking) return;
+    if (!ready || deafened || presence.restricted || _talking) return;
     _setMic(!_mic);
   }
 
   void pushToTalk(bool pressed) {
     if (_talking == pressed ||
-        pressed && (!ready || _mic || presence.restricted))
+        pressed && (!ready || deafened || _mic || presence.restricted))
       return;
     _talking = pressed;
     _setMic(pressed);
@@ -317,6 +372,40 @@ final class RoomCall extends ChangeNotifier {
     _publisher?.setMicMuted(!enabled);
     _changed();
     unawaited(_sync());
+  }
+
+  void toggleDeafen() {
+    if (!ready) return;
+    if (!deafened) {
+      _resumeMic = _mic && !_talking;
+      _talking = false;
+    }
+    _sound.deafened = !deafened;
+    unawaited(_downlink!.refreshAudio());
+    _setMic(!deafened && _resumeMic && !presence.restricted);
+  }
+
+  double volume(int feed) => _downlink?.volume(feed) ?? 1;
+
+  Future<void> setVolume(int feed, double gain) async {
+    if (!ready) return;
+    await _downlink!.setVolume(feed, gain);
+    _changed();
+  }
+
+  Future<void> setSensitivity(double value) async {
+    if (ready && await _sound.setSensitivity(value)) _changed();
+  }
+
+  Future<bool> toggleVoiceIsolation() async {
+    if (!ready || !await _sound.toggleIsolation()) return false;
+    _changed();
+    return true;
+  }
+
+  Future<bool> toggleBlur() async {
+    if (!ready || !canBlur) return false;
+    return _sound.openPortrait();
   }
 
   void toggleMirror() {
@@ -393,41 +482,63 @@ final class RoomCall extends ChangeNotifier {
   Future<bool> switchCamera() =>
       _changeVideo((engine) => engine.switchCamera());
 
-  Future<bool> share() => _changeVideo((engine) async {
-    final enable = !engine.sharing;
-    if (!Platform.isAndroid || enable && !CallNative.canShowMedia)
-      throw StateError('projection_blocked');
-    if (enable) {
-      if (!await Helper.requestCapturePermission() || _publisher != engine)
-        return;
-      if (!await _native.foreground(camera: camera, projection: true)) {
-        throw StateError('projection');
-      }
-    }
-    try {
-      if (_publisher == engine) await engine.setSharing(enable);
-    } finally {
-      if (!_ending && _publisher == engine && !sharing) {
-        _cameraOff = engine.cameraOff;
-        await _native.foreground(camera: camera);
-      }
-    }
-    unawaited(_sync());
+  Future<bool> share({int quality = 1, bool internalAudio = false}) =>
+      _changeVideo((engine) async {
+        final enable = !engine.sharing;
+        if (enable) {
+          if (!canShare ||
+              internalAudio && !canShareAudio ||
+              !await engine.requestShare() ||
+              _publisher != engine ||
+              !ready ||
+              !canShare) {
+            throw StateError('projection_blocked');
+          }
+          _shareQuality = quality.clamp(0, maxShareQuality);
+          if (!await _native.foreground(camera: camera, projection: true)) {
+            throw StateError('projection');
+          }
+        }
+        try {
+          if (_publisher == engine && !_ending) {
+            await engine.setSharing(
+              enable,
+              quality: shareQuality,
+              internalAudio: internalAudio,
+            );
+          }
+        } finally {
+          if (!_ending && _publisher == engine && !sharing) {
+            _cameraOff = engine.cameraOff;
+            await _native.foreground(camera: camera);
+          }
+          if (_publisher == engine) unawaited(_sync());
+        }
+      });
+
+  Future<bool> pauseShare() => _changeVideo((engine) async {
+    if (!sharing) throw StateError('projection_inactive');
+    await engine.pauseShare();
+    if (_publisher == engine) unawaited(_sync());
   });
 
   Future<bool> _changeVideo(Future<void> Function(CallEngine) action) async {
-    if (!ready || !room.video || changingVideo) return false;
+    if (!ready || !room.mediaVideo || changingVideo) return false;
     changingVideo = true;
     _changed();
     try {
-      await action(_publisher!);
-      return ready;
+      final engine = _publisher!;
+      await action(engine);
+      if (Platform.isIOS && room.together && camera && ready)
+        await _sound.refresh();
+      return ready && _publisher == engine;
     } catch (exception) {
       Logs.messages.log('Group video: ${exception.runtimeType}');
       return false;
     } finally {
       changingVideo = false;
       _changed();
+      if (ready && sharing && _publisher!.projectionRevoked) unawaited(share());
     }
   }
 
@@ -442,6 +553,7 @@ final class RoomCall extends ChangeNotifier {
     _tick?.cancel();
     _tick = null;
     if (_talking) _talking = _mic = false;
+    _speaking = false;
     visibleFeeds = null;
     _watchdog?.cancel();
     _grace?.cancel();
@@ -458,6 +570,8 @@ final class RoomCall extends ChangeNotifier {
 
   Future<void> _finish() async {
     _ending = true;
+    _effects?.dispose();
+    if (room.together) together.suspend();
     lease.ending();
     notifyListeners();
     try {
@@ -468,6 +582,7 @@ final class RoomCall extends ChangeNotifier {
       if (init != null) await releaseMedia(() => init);
       await _stopping;
       await _stopMedia();
+      await releaseMedia(_sound.dispose);
     } finally {
       try {
         await _native.stop(
@@ -480,6 +595,7 @@ final class RoomCall extends ChangeNotifier {
       } finally {
         lease.release();
         notifyListeners();
+        if (room.together) together.dispose();
         dispose();
       }
     }

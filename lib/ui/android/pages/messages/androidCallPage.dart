@@ -11,6 +11,9 @@ import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_controls.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_stage.dart';
+import 'package:kumaanime/features/nova_together/presentation/premium/together_offer.dart';
+import 'package:kumaanime/features/nova_together/presentation/room_settings/screen_share.dart';
+import 'package:kumaanime/features/nova_together/services/screen_share_service.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
@@ -19,7 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-enum _More { chat, mirror, video, room, share }
+enum _More { chat, mirror, video, room, share, pause }
 
 class AndroidCallPage extends StatefulWidget {
   const AndroidCallPage({super.key, required this.controller});
@@ -203,8 +206,14 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
                     !call.sharing &&
                     call.frontCamera)
                   (_More.mirror, loc.directMirror, AppIcons.camera01),
+                if (call.sharing)
+                  (
+                    _More.pause,
+                    call.sharePaused ? loc.ntRoomResume : loc.ntRoomPause,
+                    call.sharePaused ? AppIcons.play : AppIcons.pause,
+                  ),
                 if (call.video &&
-                    Platform.isAndroid &&
+                    ScreenShareService.supported &&
                     (call.sharing || CallNative.canShowMedia))
                   (
                     _More.share,
@@ -220,7 +229,12 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
                 ListTile(
                   leading: AppIcon(icon),
                   title: Text(label),
-                  trailing: option == _More.mirror && call.mirror
+                  trailing: option == _More.share && !call.sharing
+                      ? Tooltip(
+                          message: loc.ahPremium,
+                          child: const AppIcon(AppIcons.lock),
+                        )
+                      : option == _More.mirror && call.mirror
                       ? const AppIcon(AppIcons.tick02)
                       : null,
                   onTap: () => Navigator.pop(context, option),
@@ -246,8 +260,22 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
             unawaited(NChatRoutes.push<void>(navigator.overlay!.context, page));
         case _More.mirror:
           call.toggleMirror();
+        case _More.pause:
+          await _videoAction(call.pauseShare);
         case _More.share:
-          await _videoAction(call.toggleSharing);
+          await _videoAction(
+            () => call.toggleSharing(
+              choose: (limit, quality, audio) async {
+                if (!mounted || _leaving || !call.ready) return null;
+                return chooseTogetherShare(
+                  context,
+                  maxQuality: limit,
+                  initialQuality: quality,
+                  canShareAudio: audio,
+                );
+              },
+            ),
+          );
         case _More.video:
         case _More.room:
           final group = choice == _More.room;
@@ -315,7 +343,10 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
   Future<void> _videoAction(Future<bool> Function() action) async {
     final loc = AppLocalizations.of(context);
     if (!await action() && mounted && call.ready) {
-      if (call.deniedCamera) {
+      if (call.shareDenied) {
+        AppNotification.warning(loc.ntRtcSharePremium);
+        await showTogetherOffer(context);
+      } else if (call.deniedCamera) {
         AppNotification.warning(
           loc.ncCallCamPermission,
           actionLabel: loc.ncCallOpenSettings,
@@ -422,7 +453,9 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
         (call.remoteVideoOn ||
             (call.video && call.phase == CallPhase.ringing && !call.cameraOff));
     final sub = call.sharing
-        ? loc.directSharing
+        ? call.sharePaused
+              ? loc.ntRoomPaused
+              : loc.directSharing
         : call.remoteSharing
         ? loc.directRemoteSharing
         : null;

@@ -12,12 +12,16 @@ import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/notifications/notification_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/nchat/calls/rooms/room_repository.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_signaling.dart';
 import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nova_together/services/audio_session_service.dart';
+import 'package:kumaanime/features/nova_together/services/rtc_service.dart';
+import 'package:kumaanime/features/nova_together/services/screen_share_service.dart';
 import 'package:kumaanime/ui/models/notification.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -59,6 +63,11 @@ final class CallController extends ChangeNotifier {
   AudioLease? _audio;
   StreamSubscription<NovaSnapshot>? _watch;
   Timer? _ringTimer;
+  Timer? _shareAccess;
+  bool _shareDenied = false;
+  int _shareQuality = 1;
+  bool get shareDenied => _shareDenied;
+  bool get sharePaused => _engine.sharePaused;
   Future<void>? _initializing;
   Future<void>? _finishing;
   Future<bool>? _acquiring;
@@ -540,6 +549,7 @@ final class CallController extends ChangeNotifier {
   Future<bool> _changeVideo(Future<void> Function() operation) async {
     if (!ready || !video || _changingVideo) return false;
     _changingVideo = true;
+    _shareDenied = _deniedCamera = false;
     _changed();
     try {
       await operation();
@@ -550,28 +560,123 @@ final class CallController extends ChangeNotifier {
     } finally {
       _changingVideo = false;
       _changed();
+      if (_valid && sharing && _engine.projectionRevoked)
+        unawaited(toggleSharing());
     }
   }
 
-  Future<bool> toggleSharing() => _changeVideo(() async {
-    if (!Platform.isAndroid || !_answered) return;
-    final enable = !sharing;
-    if (enable && !CallNative.canShowMedia)
-      throw StateError('projection_blocked');
-    if (enable) {
-      if (!await Helper.requestCapturePermission() || !_valid) return;
-      if (!await _native.foreground(camera: !cameraOff, projection: true)) {
-        throw StateError('Media projection unavailable');
+  Future<bool> pauseShare() => _changeVideo(() async {
+    if (!sharing) throw StateError('projection_inactive');
+    await _engine.pauseShare();
+  });
+
+  void _renewShare() {
+    _shareAccess?.cancel();
+    _shareAccess = Timer(const Duration(seconds: 45), () async {
+      final current = _shareAccess;
+      if (!_valid || !sharing) return;
+      var allowed = false;
+      try {
+        final limit = await RoomRepository(selfUid).shareLimit();
+        allowed = limit != null && limit >= _shareQuality;
+      } catch (error) {
+        Logs.messages.log('Share authorization: ${error.runtimeType}');
+      }
+      if (!_valid || !sharing || current != _shareAccess) return;
+      if (allowed) {
+        _renewShare();
+      } else {
+        try {
+          await _stopSharing();
+        } catch (error) {
+          Logs.messages.log('Share stopped: ${error.runtimeType}');
+        } finally {
+          _changed();
+        }
+      }
+    });
+  }
+
+  Future<void> _stopSharing() async {
+    _shareAccess?.cancel();
+    _shareAccess = null;
+    try {
+      await _engine.setSharing(false);
+    } finally {
+      if (_valid) {
+        await _native.foreground(camera: !cameraOff);
+        await _signaling.publish('Sharing', false);
+        await _signaling.publish('CameraOn', !cameraOff);
       }
     }
+  }
+
+  Future<bool> toggleSharing({
+    Future<({int quality, bool audio})?> Function(
+      int limit,
+      int quality,
+      bool canShareAudio,
+    )?
+    choose,
+  }) => _changeVideo(() async {
+    if (sharing) return _stopSharing();
+    if (!ScreenShareService.supported ||
+        !_answered ||
+        !CallNative.canShowMedia) {
+      throw StateError('projection_blocked');
+    }
+    final limit = await RoomRepository(selfUid).shareLimit();
+    if (limit == null) {
+      _shareDenied = true;
+      throw StateError('premium_required');
+    }
+    final settings = NChatSettings.instance;
+    final maximum = RtcService.quality(
+      4,
+      limit,
+      saver:
+          settings.flag('reduceCallData') ||
+          settings.flag('lowBandwidth') ||
+          settings.flag('dataSaver'),
+    );
+    final capabilities = RoomAudioSession();
+    await capabilities.refresh();
+    if (!_valid || !CallNative.canShowMedia || choose == null) return;
+    final options = await choose(
+      maximum,
+      _shareQuality.clamp(0, maximum),
+      capabilities.canShareAudio,
+    );
+    if (options == null) return;
+    _shareQuality = options.quality.clamp(0, maximum);
+    if (!_valid ||
+        !await _engine.requestShare() ||
+        !_valid ||
+        !CallNative.canShowMedia) {
+      throw StateError('projection_denied');
+    }
+    if (!await _native.foreground(camera: !cameraOff, projection: true)) {
+      throw StateError('Media projection unavailable');
+    }
     try {
-      if (_valid) await _engine.setSharing(enable);
+      if (!_valid || !CallNative.canShowMedia)
+        throw StateError('projection_blocked');
+      // Unlike the best-effort mute indicator, this write must be acknowledged
+      // by the backend before a screen track can replace the camera.
+      await _doc.update({'${_signaling.role}Sharing': true});
+      if (!_valid || !CallNative.canShowMedia)
+        throw StateError('projection_blocked');
+      await _engine.setSharing(
+        true,
+        quality: _shareQuality,
+        internalAudio: options.audio && capabilities.canShareAudio,
+      );
+      if (_valid && sharing) _renewShare();
+    } on FirebaseException catch (error) {
+      _shareDenied = error.code == 'permission-denied';
+      rethrow;
     } finally {
-      if (_valid && !sharing) await _native.foreground(camera: !cameraOff);
-      if (_valid) {
-        await _signaling.publish('Sharing', sharing);
-        if (!sharing) await _signaling.publish('CameraOn', !cameraOff);
-      }
+      if (_valid && !sharing) await _stopSharing();
     }
   });
 
@@ -615,6 +720,7 @@ final class CallController extends ChangeNotifier {
     _endReason = reason;
     lease.ending();
     _ringTimer?.cancel();
+    _shareAccess?.cancel();
     notifyListeners();
     return _finishing = _cleanup(signal);
   }
