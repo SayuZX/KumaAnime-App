@@ -2418,6 +2418,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     if (_current) _headerChanged.value++;
   }
 
+  bool get _canUseTogether =>
+      _group &&
+      _room.value != null &&
+      !_conversation.isDiscussion &&
+      const {'group', 'community'}.contains(_conversation.kind) &&
+      _conversation.canPost(_myUid);
+
   void _startCall(CallType type) {
     final loc = AppLocalizations.of(context);
     if (widget.kind != NChatKind.direct) {
@@ -2475,10 +2482,16 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       context,
       position: anchor,
       entries: [
+        if (_canUseTogether)
+          NChatMenuEntry(
+            icon: AppIcons.playCircle,
+            label: loc.ntEntryWatch,
+            onTap: () => CallRooms.open(context, conversationId: widget.conversationId),
+          ),
         if (voice)
           NChatMenuEntry(
             icon: AppIcons.call,
-            label: loc.ncCall,
+            label: _group ? loc.ntEntryTitle : loc.ncCall,
             onTap: () => _startCall(CallType.voice),
           ),
         if (video)
@@ -4130,7 +4143,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         44 -
         AppSpacing.sm -
         AppSpacing.touchTarget * (showBoard ? 2 : 1);
-    final canCall = !isDirect || directAllowed;
+    final canCall = _canUseTogether || directAllowed;
     final voice = canCall && space >= AppSpacing.touchTarget;
     if (voice) space -= AppSpacing.touchTarget;
     final video = directAllowed && space >= AppSpacing.touchTarget;
@@ -4183,8 +4196,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           ),
         if (voice)
           _HeaderAction(
-            icon: AppIcons.call,
-            label: loc.ncCall,
+            icon: _group ? AppIcons.headphones : AppIcons.call,
+            label: _group ? loc.ntEntryTitle : loc.ncCall,
             onTap: () => _startCall(CallType.voice),
           ),
         if (search)

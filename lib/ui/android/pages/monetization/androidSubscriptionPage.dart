@@ -5,6 +5,7 @@ import 'package:kumaanime/core/monetization/subscriptionModels.dart';
 import 'package:kumaanime/core/monetization/subscriptionService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nova_together/presentation/premium/together_offer.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidPaymentHistoryPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/billingWidgets.dart';
@@ -293,6 +294,19 @@ class _AndroidSubscriptionPageState extends State<AndroidSubscriptionPage>
               ),
             ),
           ],
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: AppIcon(AppIcons.userGroup, color: palette.accent),
+            title: Text(loc.ntEntryTitle, style: palette.typography.bodyStrong),
+            subtitle: Text(loc.ntEntryBenefit),
+            trailing: const AppIcon(AppIcons.arrowRight01),
+            onTap: () => AppBottomSheet.show<void>(
+              context,
+              title: loc.ntEntryTitle,
+              description: loc.ntEntryPolicy,
+              child: const TogetherPreviews(),
+            ),
+          ),
           if (member.nextTierName.isNotEmpty)
             BillingNotice(
               loc.billing(

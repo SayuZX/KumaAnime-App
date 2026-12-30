@@ -64,8 +64,8 @@ class NovaGroupHeader extends StatelessWidget {
       actions: [
         if (onCall != null)
           NChatQuickAction(
-            icon: AppIcons.call,
-            label: loc.ncCall,
+            icon: AppIcons.headphones,
+            label: loc.ntEntryTitle,
             onTap: onCall!,
           ),
       ],
