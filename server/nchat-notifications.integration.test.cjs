@@ -170,6 +170,31 @@ test('security retries only the failed sibling, cancels on revocation, and never
   assert.equal(pushes.length, 3);
 });
 
+test('login alerts follow the current installation binding, silence DND, and recheck permission before delivery', async () => {
+  const uid = 'rebound';
+  await owner(uid);
+  await session(uid, 90)('register', {...details, push: 'phone'});
+  const current = session(uid, 60);
+  await current('register', {...details, push: 'phone'});
+  const row = (await db.doc(`nchat_security/${uid}`).get()).get('rows').at(-1);
+  await device(uid, 'phone').update({installation: row.key, platform: 'ios'});
+  await db.doc(`users/${uid}/nchatSettings/account`).set({values: {doNotDisturb: true, badge: false}});
+  await session(uid, 30)('register', details);
+  await drain();
+  assert.deepEqual(pushes.map(m => m.token), [`${uid}-phone`]);
+  const {data, apns} = pushes[0];
+  assert.equal(data.kind, 'security');
+  assert.equal(data.sound, 'false');
+  assert.equal(data.vibration, 'false');
+  assert.equal(apns.payload.aps.sound, undefined);
+  assert.equal(apns.payload.aps.badge, 0);
+  assert.ok(!JSON.stringify(data).includes(row.key));
+  await session(uid)('register', details);
+  await device(uid, 'phone').update({notificationsAllowed: false});
+  await drain();
+  assert.equal(pushes.length, 1);
+});
+
 test('registration transfers a token across accounts, redacts it from metadata and rejects sibling writes', async () => {
   function actor(uid) {
     const claims = {uid, auth_time: Math.floor(Date.now() / 1000), firebase: {sign_in_provider: 'password'}};
@@ -322,11 +347,34 @@ test('voice/video, quiet hours at opposite UTC offsets, lock-screen redaction an
   const update = await ref.update({status: 'cancelled'});
   await dispatchCall(ref, update.writeTime);
   assert.equal(pushes[1].data.kind, 'call_cancel');
+  assert.deepEqual(Object.keys(pushes[1].data).sort(), ['callId', 'kind', 'locale', 'recipientUid']);
   assert.equal(pushes[1].apns.headers['apns-push-type'], 'background');
   assert.equal(pushes[1].apns.payload.aps.alert, undefined);
   await settings.set({values: {}});
   await call('voice');
   assert.equal(pushes[2].apns.payload.aps.alert.body, 'Secret Caller');
+});
+
+test('release retries omit successful siblings and apply the latest privacy policy before resending', async () => {
+  const id = 'local:retry', uid = 'partial-release';
+  const root = db.doc(`nova_follows/${createHash('sha256').update(id).digest('hex')}`);
+  await root.create({contentId: id, state: {count: 1, aired: 0}});
+  await owner(uid);
+  await device(uid, 'tablet').set(registration('tablet-retry', {platform: 'ios'}));
+  await root.collection('members').doc(uid).create({enabled: true, contentId: id});
+  respond = msg => msg.token === 'tablet-retry' ? 'UNAVAILABLE' : null;
+  await projectRelease(db, root, {id, title: 'Private show', kind: 'anime', episodeCount: 2}, Date.now());
+  const deferred = await drain(snap => snap.size === 1 && snap.docs[0].get('attempts') === 1 &&
+    snap.docs[0].get('dueAt').toMillis() < Date.now() + 10000);
+  assert.deepEqual(pushes.map(m => m.token).sort(), [`${uid}-phone`, 'tablet-retry']);
+  await db.doc(`users/${uid}/nchatSettings/account`).set({values: {hidePreview: true, sound: false}});
+  respond = null;
+  await deferred.docs[0].ref.update({dueAt: Timestamp.fromMillis(0)});
+  await drain();
+  assert.deepEqual(pushes.slice(2).map(m => m.token), ['tablet-retry']);
+  assert.equal(pushes[2].apns.payload.aps.alert.body, 'New release');
+  assert.equal(pushes[2].apns.payload.aps.sound, undefined);
+  assert.doesNotMatch(JSON.stringify(pushes[2]), /Private show/);
 });
 
 test('release projection through the durable worker rechecks mute, follows and read status before dispatch', async () => {

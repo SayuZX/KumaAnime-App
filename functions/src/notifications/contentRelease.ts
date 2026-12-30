@@ -21,14 +21,17 @@ export async function dispatchRelease(ref: DocumentReference, created: Timestamp
   const targets = await targetsFor(uid, 'contentReleaseNotifications');
   if (!targets.length) return;
   const dispatch = db.doc(`notification_dispatches/release_${sha256(ref.path)}`);
-  const claim = await claimDispatch(dispatch);
+  // Retry only destinations the provider has not accepted. Re-read the follow,
+  // recipient policy and active devices above on every outbox attempt.
+  const accepted = new Set<string>();
+  const claim = await claimDispatch(dispatch, accepted);
   if (claim === 'done') return;
   if (claim === 'busy') throw new Error('notification_dispatch_busy');
   const finish = {updatedAt: FieldValue.serverTimestamp(), leaseUntil: FieldValue.delete()};
   try {
     const delivery = await deliverPush(targets, (id, locked) => {
       const label = id ? 'Rilis baru' : 'New release';
-      const name = policy.preview && !locked ? asString(payload.title).slice(0, 160) : '';
+      const name = policy.preview && !locked ? Array.from(asString(payload.title)).slice(0, 160).join('') : '';
       return {
         ...policy.settings,
         preview: String(policy.preview && !locked),
@@ -40,11 +43,12 @@ export async function dispatchRelease(ref: DocumentReference, created: Timestamp
         title: 'Nova',
         body: name ? `${label}: ${name}` : label,
       };
-    });
+    }, DAY_MS, accepted);
     if (delivery.transient) throw new Error('notification_delivery_transient_failure');
-    await dispatch.update({...finish, status: 'sent'});
+    await dispatch.update({...finish, status: accepted.size ? 'sent' : 'skipped', accepted: FieldValue.delete(),
+      successCount: accepted.size, failureCount: delivery.failure});
   } catch (error) {
-    await dispatch.update({...finish, status: 'failed'});
+    await dispatch.update({...finish, status: 'failed', accepted: [...accepted]});
     throw error;
   }
 }

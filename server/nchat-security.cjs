@@ -6,6 +6,7 @@ const {createHash, randomUUID} = require('node:crypto');
 const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {db, auth} = sdk('./lib/src/core/firebase.js');
 const {deliverPush, targetsFor} = sdk('./lib/src/notifications/messageNotifications.js');
+const {notificationPolicy} = sdk('./lib/src/notifications/policy.js');
 const {FieldValue, allow, valid, fail, text, uidKey, pick} = require('./nova-access-common.cjs');
 const {removeDevice} = require('./nchat-notifications.cjs');
 const {notifyAccount} = require('./registration-mail.cjs');
@@ -157,7 +158,8 @@ function queueLogin(tx, ref, state, current) {
 
 async function dispatchLogin(ref, uid, login, recipient) {
   if (ref.path !== `nchat_security/${uid}` || recipient === login) return;
-  const state = (await ref.get()).data();
+  const [security, account] = await db.getAll(ref, db.doc(`users/${uid}/nchatSettings/account`));
+  const state = security.data();
   if (!state?.alerts || state.deleted || state.deleting) return;
   const active = state.rows.filter(row => !expired(row) && !state.retired?.includes(row.key));
   const sender = active.find(row => row.handle === login);
@@ -167,10 +169,18 @@ async function dispatchLogin(ref, uid, login, recipient) {
   const target = targets.find(item => item.refs.some(device => device.id === receiver.push));
   if (!target) return;
   // Two registrations may alias one FCM token during a token refresh.
-  const matches = row => target.refs.some(device => device.id === row.push);
+  const matches = row => target.refs.some(device => device.id === row.push &&
+    (!device.get('installation') || device.get('installation') === row.key));
   if ((sender && matches(sender)) || active.find(matches) !== receiver) return;
+  // Security has a separate opt-in. Quiet hours silence the warning without
+  // concealing a sign-in from an account that requested security alerts.
+  const policy = notificationPolicy(account.get('values') ?? {}, {}, undefined, {}, Date.now());
+  const {sound, vibration, vibrationPattern, notificationTone, badgeEnabled} = policy.settings;
+  const audible = policy.allows('security', 'security');
   const result = await deliverPush([target], id => ({
     kind: 'security', recipientUid: uid, updateId: digest(`login:${uid}:${login}`),
+    sound: audible ? sound : 'false', vibration: audible ? vibration : 'false',
+    vibrationPattern, notificationTone, badgeEnabled,
     title: id ? 'Login baru di NChat' : 'New NChat sign-in',
     body: id ? 'Periksa perangkat terhubung jika ini bukan Anda.' : 'Review connected devices if this wasn’t you.',
   }));

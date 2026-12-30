@@ -70,7 +70,7 @@ function messageBody(data: Record<string, unknown>, locale: string): string {
   return text || (id ? "Pesan baru" : "New message");
 }
 
-export async function claimDispatch(ref: DocumentReference): Promise<"claimed" | "done" | "busy"> {
+export async function claimDispatch(ref: DocumentReference, accepted?: Set<string>): Promise<"claimed" | "done" | "busy"> {
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const data = snap.data() ?? {};
@@ -88,6 +88,10 @@ export async function claimDispatch(ref: DocumentReference): Promise<"claimed" |
         lease instanceof Timestamp &&
         lease.toMillis() > Date.now()) {
       return "busy";
+    }
+    if (accepted) {
+      accepted.clear();
+      for (const id of asStringList(data.accepted)) accepted.add(id);
     }
     tx.set(ref, {
       status: "processing",
@@ -178,6 +182,7 @@ function countResponses(responses: SendResponse[]): DeliveryCount {
 export async function sendMulticast(
   targets: DeviceTarget[],
   message: Omit<MulticastMessage, "tokens">,
+  accepted?: Set<string>,
 ): Promise<DeliveryCount> {
   if (process.env.FIRESTORE_EMULATOR_HOST) throw new Error("fcm_unavailable_in_emulator");
   const count: DeliveryCount = {success: 0, failure: 0, transient: 0};
@@ -186,6 +191,9 @@ export async function sendMulticast(
     const response = await messaging.sendEachForMulticast({
       ...message,
       tokens: page.map((target) => target.token),
+    });
+    if (accepted) response.responses.forEach((result, index) => {
+      if (result.success) accepted.add(sha256(page[index].token));
     });
     await deleteInvalidTargets(page, response.responses);
     const pageCount = countResponses(response.responses);
@@ -196,24 +204,28 @@ export async function sendMulticast(
   return count;
 }
 
-export async function deliverPush(targets: DeviceTarget[], build: (id: boolean, protectedDevice: boolean) => Record<string, string>, ttl = DAY_MS) {
+export async function deliverPush(targets: DeviceTarget[], build: (id: boolean, protectedDevice: boolean) => Record<string, string>,
+  ttl = DAY_MS, accepted?: Set<string>) {
   const total: DeliveryCount = {success: 0, failure: 0, transient: 0};
   const groups = new Map<string, DeviceTarget[]>();
   for (const target of targets) {
+    if (accepted?.has(sha256(target.token))) continue;
     const key = `${target.platform}:${target.locale.toLowerCase().startsWith("id")}:${target.protected}`;
     const group = groups.get(key);
     if (group) group.push(target);
     else groups.set(key, [target]);
   }
-  await Promise.all([...groups.values()].map(async (group) => {
+  const results = await Promise.allSettled([...groups.values()].map(async (group) => {
     const device = group[0];
     const indonesian = device.locale.toLowerCase().startsWith("id");
     const data = {...build(indonesian, device.protected), locale: indonesian ? "id" : "en"};
-    const sent = await sendMulticast(group, pushEnvelope(data, device.platform === "ios", ttl));
+    const sent = await sendMulticast(group, pushEnvelope(data, device.platform === "ios", ttl), accepted);
     total.success += sent.success;
     total.failure += sent.failure;
     total.transient += sent.transient;
   }));
+  // Wait for successful sibling groups before a retry records its checkpoint.
+  for (const result of results) if (result.status === "rejected") throw result.reason;
   return total;
 }
 
@@ -292,7 +304,7 @@ export async function dispatchRead(ref: DocumentReference, uid: string, revision
   const policy = await recipientPolicy(uid, ref.id, "");
   const badge = await unreadBadge(uid, policy.settings.badgeEnabled === "true");
   const result = await deliverPush(targets, () => ({kind: "message_read", recipientUid: uid, conversationId: ref.id,
-    through: String(revision.toMillis()), badge: String(badge)}));
+    through: String(revision.toMillis()), badge: String(badge), badgeEnabled: policy.settings.badgeEnabled}));
   if (result.transient) throw new Error("notification_delivery_transient_failure");
 }
 
@@ -313,7 +325,7 @@ export async function dispatchCall(ref: DocumentReference, revision: Timestamp) 
   const data = {kind, callId: ref.id, status: row.status, callerUid: callerId, calleeUid: calleeId,
     recipientUid: calleeId, chatId, convId: chatId, callType: row.type};
   if (!ringing) {
-    const clear = await deliverPush(targets, () => data, 300_000);
+    const clear = await deliverPush(targets, () => ({kind, callId: ref.id, recipientUid: calleeId}), 300_000);
     if (clear.transient) throw new Error("notification_delivery_transient_failure");
     if (row.status !== "missed" || row.answeredAt || !chatId) return;
     const policy = await recipientPolicy(calleeId, chatId, callerId);
