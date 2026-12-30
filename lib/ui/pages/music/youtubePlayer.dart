@@ -43,13 +43,27 @@ class _MusicYouTubeViewState extends State<MusicYouTubeView> {
       final music = widget.music;
       final request = widget.request;
       if (request != music.videoRequest || !music.videoCanAttach) return;
+      final route = ModalRoute.of(context);
+      bool visible() =>
+          mounted &&
+          route?.isCurrent != false &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (!visible() || context.size!.shortestSide < 200) {
+        music.hideVideo(request);
+        return;
+      }
       if (WebViewPlatform.instance is! AndroidWebViewPlatform &&
           WebViewPlatform.instance is! WebKitWebViewPlatform) {
         music.videoPresented();
         music.videoUnavailable(request, external: true);
         return;
       }
-      final transport = YouTubeTransport._(music, widget.track, request);
+      final transport = YouTubeTransport._(
+        music,
+        widget.track,
+        request,
+        visible,
+      );
       if (!music.attachVideo(request, transport)) return;
       _transport = transport;
       unawaited(
@@ -81,8 +95,9 @@ class _MusicYouTubeViewState extends State<MusicYouTubeView> {
 }
 
 class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
-  YouTubeTransport._(this.music, this.track, this.request);
+  YouTubeTransport._(this.music, this.track, this.request, this._visible);
 
+  final bool Function() _visible;
   final MusicController music;
   final MusicTrack track;
   final int request;
@@ -90,17 +105,29 @@ class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
   bool _closed = false;
   bool _ready = false;
 
+  bool _canRun() {
+    if (_closed || request != music.videoRequest) return false;
+    if (_visible()) return true;
+    music.hideVideo(request, player: this);
+    return false;
+  }
+
   void _failed() {
-    if (!_closed) music.videoUnavailable(request);
+    if (_canRun()) music.videoUnavailable(request);
   }
 
   Future<void> _initialize(ValueChanged<WebViewController> show) async {
     try {
       final info = await PackageInfo.fromPlatform();
-      if (_closed) return;
+      if (!_canRun()) return;
       // YouTube requires the installed app ID as the HTTPS referrer for
       // bundled HTML. loadHtmlString supplies it as the document's base URL.
-      final origin = Uri.https(info.packageName.toLowerCase(), '').origin;
+      final appId = info.packageName.trim().toLowerCase();
+      if (appId.isEmpty) {
+        music.videoUnavailable(request, external: true);
+        return;
+      }
+      final origin = Uri.https(appId, '').origin;
       final params = WebViewPlatform.instance is WebKitWebViewPlatform
           ? WebKitWebViewControllerCreationParams(
               allowsInlineMediaPlayback: true,
@@ -130,6 +157,7 @@ class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
                 destination != null &&
                 destination.isScheme('https') &&
                 destination.userInfo.isEmpty &&
+                destination.port == 443 &&
                 destination.host.isNotEmpty) {
               unawaited(_openExternal(destination));
             }
@@ -142,7 +170,7 @@ class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
       );
       if (_closed) return;
       await WidgetsBinding.instance.endOfFrame;
-      if (_closed) return;
+      if (!_canRun()) return;
       await web.loadHtmlString(
         _document(origin, track.id, music.position.value ~/ 1000),
         baseUrl: '$origin/',
@@ -153,6 +181,8 @@ class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
   }
 
   Future<void> _openExternal(Uri uri) async {
+    // Respect links in the official iframe (including ads). They must leave
+    // the player WebView, never replace the document with the JS bridge.
     try {
       if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
     } on Exception {
@@ -162,7 +192,7 @@ class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
   }
 
   void _receive(JavaScriptMessage message) {
-    if (_closed) return;
+    if (!_canRun()) return;
     final payload = message.message;
     if (payload.startsWith('rates:')) {
       music.videoRates(
@@ -212,7 +242,9 @@ class YouTubeTransport implements YouTubePlayback, MusicRatePlayback {
       _controller!.runJavaScript('void player.setPlaybackRate($rate)');
 
   @override
-  Future<void> play() => _controller!.runJavaScript('void player.playVideo()');
+  Future<void> play() async {
+    if (_canRun()) await _controller!.runJavaScript('void player.playVideo()');
+  }
 
   @override
   Future<void> pause() =>
@@ -259,7 +291,16 @@ function fadeVolume(gain) {
   if (gain === 1) originalVolume = undefined;
 }
 const send = message => NovaPlayer.postMessage(message);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && player && typeof player.pauseVideo === 'function') {
+    player.pauseVideo();
+  }
+});
 function report(state) {
+  if (state === YT.PlayerState.PLAYING && document.hidden) {
+    player.pauseVideo();
+    return;
+  }
   const url = player.getVideoUrl();
   if (state === YT.PlayerState.PLAYING && url && new URL(url).searchParams.get('v') !== ${jsonEncode(id)}) {
     player.pauseVideo();
@@ -281,8 +322,9 @@ function onYouTubeIframeAPIReady() {
       onPlaybackRateChange: event => send('rate:' + event.data),
       onError: event => {
         clearInterval(timer);
-        // Embedding denied or the WebView cannot supply client identity.
-        send([101, 150, 153].includes(event.data) ? 'external' : 'error');
+        // Invalid, removed, restricted and unidentified embeds cannot be
+        // recovered by replaying the same iframe. Keep YouTube's watch link.
+        send([2, 100, 101, 150, 153].includes(event.data) ? 'external' : 'error');
       },
       onAutoplayBlocked: () => send('blocked'),
       onStateChange: event => {
@@ -315,9 +357,11 @@ class MusicVideoFallback extends StatelessWidget {
     super.key,
     required this.track,
     required this.external,
+    required this.tooSmall,
   });
   final MusicTrack track;
   final bool external;
+  final bool tooSmall;
 
   @override
   Widget build(BuildContext context) {
@@ -328,16 +372,23 @@ class MusicVideoFallback extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              external ? loc.musicYouTubeExternal : loc.musicUnavailable,
-              style: AppTypography.bodySub,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.sm),
             FilledButton.icon(
               onPressed: () => openTrackSource(context, track),
               icon: const AppIcon(Icons.open_in_new_rounded, size: 18),
               label: Text(loc.musicWatchYouTube),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                tooSmall
+                    ? loc.musicYouTubeTooSmall
+                    : external
+                    ? loc.musicYouTubeExternal
+                    : loc.musicUnavailable,
+                style: context.appColors.typography.bodySub,
+                textAlign: TextAlign.center,
+              ),
             ),
           ],
         ),

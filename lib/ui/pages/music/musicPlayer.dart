@@ -44,6 +44,7 @@ class _MusicMiniPlayerState extends State<MusicMiniPlayer> {
     final music = context.read<MusicController>();
     if (music.current == null) return;
     final existing = _routes[music];
+    if (music.needsVideoPresentation) music.videoPresented();
     if (existing?.isCurrent == true) return;
     final route = MusicPlayerRoute(
       music: music,
@@ -52,7 +53,14 @@ class _MusicMiniPlayerState extends State<MusicMiniPlayer> {
       reducedMotion: AppAnimations.disabled(context),
       pageBuilder: (_, _, _) => ChangeNotifierProvider.value(
         value: music,
-        child: const MusicFullPlayer(),
+        child: PopScope<void>(
+          onPopInvokedWithResult: (didPop, _) {
+            // Also cancel a presentation closed before its first frame, when
+            // there is no mounted WebView yet to detach the transport.
+            if (didPop) music.hideVideo(music.videoRequest);
+          },
+          child: const MusicFullPlayer(),
+        ),
       ),
     );
     _routes[music] = route;

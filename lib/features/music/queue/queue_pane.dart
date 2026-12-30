@@ -1,7 +1,8 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
 class _QueuePane extends StatefulWidget {
-  const _QueuePane(this.music);
+  const _QueuePane(this.music, {required this.external});
+  final bool external;
   final MusicController music;
 
   @override
@@ -77,101 +78,113 @@ class _QueuePaneState extends State<_QueuePane> {
         Expanded(
           child: _related
               ? _RelatedTracks(music)
-              : ReorderableListView.builder(
-                  buildDefaultDragHandles: false,
-                  onReorderStart: (_) => music.preferences.feedback(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  itemCount: music.queue.length,
-                  onReorderItem: (from, to) =>
-                      music.reorderQueue(from, from < to ? to + 1 : to),
-                  itemBuilder: (context, i) {
-                    final item = music.queue[i];
-                    final active = i == music.index;
-                    return Dismissible(
-                      key: ObjectKey(item),
-                      direction: active
-                          ? DismissDirection.none
-                          : DismissDirection.endToStart,
-                      resizeDuration: null,
-                      confirmDismiss: (_) async {
-                        final at = music.queue.indexOf(item);
-                        return at >= 0 && at != music.index;
-                      },
-                      onDismissed: (_) =>
-                          music.remove(music.queue.indexOf(item)),
-                      background: Container(
-                        alignment: AlignmentDirectional.centerEnd,
-                        padding: const EdgeInsetsDirectional.only(end: 16),
-                        color: colors.dangerSoft,
-                        child: AppIcon(
-                          Icons.delete_outline_rounded,
-                          color: colors.danger,
+              : DragBoundary(
+                  child: ReorderableListView.builder(
+                    dragBoundaryProvider: DragBoundary.forRectOf,
+                    buildDefaultDragHandles: false,
+                    onReorderStart: (_) => music.preferences.feedback(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    itemCount: music.queue.length,
+                    onReorderItem: (from, to) {
+                      if (!music.shuffle) {
+                        music.reorderQueue(from, from < to ? to + 1 : to);
+                      }
+                    },
+                    itemBuilder: (context, i) {
+                      final item = music.queue[i];
+                      final active = i == music.index;
+                      final VoidCallback toggle = widget.external
+                          ? () => openTrackSource(context, item)
+                          : music.toggle;
+                      return Dismissible(
+                        key: ObjectKey(item),
+                        direction: active
+                            ? DismissDirection.none
+                            : DismissDirection.endToStart,
+                        resizeDuration: null,
+                        confirmDismiss: (_) async {
+                          final at = music.queue.indexOf(item);
+                          return at >= 0 && at != music.index;
+                        },
+                        onDismissed: (_) =>
+                            music.remove(music.queue.indexOf(item)),
+                        background: Container(
+                          alignment: AlignmentDirectional.centerEnd,
+                          padding: const EdgeInsetsDirectional.only(end: 16),
+                          color: colors.dangerSoft,
+                          child: AppIcon(
+                            Icons.delete_outline_rounded,
+                            color: colors.danger,
+                          ),
                         ),
-                      ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsetsDirectional.only(
-                          start: 8,
-                        ),
-                        selected: active,
-                        selectedTileColor: colors.layerAlt,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                        ),
-                        leading: TrackCover(item, size: 42),
-                        title: Text(
-                          item.title,
-                          style: context.appColors.typography.bodyStrong
-                              .copyWith(
-                                color: active ? colors.accent : colors.text,
-                              ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          item.isAudius && item.seconds > 0
-                              ? '${item.artist} · ${musicTime(item.seconds)}'
-                              : item.artist,
-                          style: context.appColors.typography.caption,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (active)
-                              _QueuePlayback(music)
-                            else
-                              AppIconButton(
-                                icon: Icons.close_rounded,
-                                iconSize: 16,
-                                color: colors.textSub,
-                                tooltip: loc.musicRemove,
-                                onPressed: () => music.remove(i),
-                              ),
-                            if (!music.shuffle)
-                              ReorderableDragStartListener(
-                                index: i,
-                                child: SizedBox.square(
-                                  dimension: 48,
-                                  child: Center(
-                                    child: AppIcon(
-                                      Icons.drag_handle_rounded,
-                                      color: colors.textSub,
+                        child: ListTile(
+                          contentPadding: const EdgeInsetsDirectional.only(
+                            start: 8,
+                          ),
+                          selected: active,
+                          selectedTileColor: colors.layerAlt,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                          ),
+                          leading: TrackCover(item, size: 42),
+                          title: Text(
+                            item.title,
+                            style: context.appColors.typography.bodyStrong
+                                .copyWith(
+                                  color: active ? colors.accent : colors.text,
+                                ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            item.seconds > 0
+                                ? '${item.artist} · ${musicTime(item.seconds)}'
+                                : item.artist,
+                            style: context.appColors.typography.caption,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (active)
+                                _QueuePlayback(
+                                  toggle,
+                                  external: widget.external,
+                                )
+                              else
+                                AppIconButton(
+                                  icon: Icons.close_rounded,
+                                  iconSize: 16,
+                                  color: colors.textSub,
+                                  tooltip: loc.musicRemove,
+                                  onPressed: () => music.remove(i),
+                                ),
+                              if (!music.shuffle)
+                                ReorderableDragStartListener(
+                                  index: i,
+                                  child: SizedBox.square(
+                                    dimension: 48,
+                                    child: Center(
+                                      child: AppIcon(
+                                        Icons.drag_handle_rounded,
+                                        color: colors.textSub,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
+                          onTap: active ? toggle : () => music.skipTo(i),
+                          onLongPress: () =>
+                              showTrackContextSheet(context, music, item),
                         ),
-                        onTap: active ? music.toggle : () => music.skipTo(i),
-                        onLongPress: () =>
-                            showTrackContextSheet(context, music, item),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
         ),
       ],
@@ -180,8 +193,9 @@ class _QueuePaneState extends State<_QueuePane> {
 }
 
 class _QueuePlayback extends StatelessWidget {
-  const _QueuePlayback(this.music);
-  final MusicController music;
+  const _QueuePlayback(this.toggle, {required this.external});
+  final VoidCallback toggle;
+  final bool external;
 
   @override
   Widget build(BuildContext context) {
@@ -190,18 +204,22 @@ class _QueuePlayback extends StatelessWidget {
     );
     final loc = AppLocalizations.of(context);
     return AppIconButton(
-      tooltip: failed
+      tooltip: external
+          ? loc.musicWatchYouTube
+          : failed
           ? loc.retry
           : playing
           ? loc.dlPause
           : loc.musicPlay,
-      icon: failed
+      icon: external
+          ? Icons.open_in_new_rounded
+          : failed
           ? Icons.refresh_rounded
           : playing
           ? Icons.pause_rounded
           : Icons.play_arrow_rounded,
       color: context.appColors.accent,
-      onPressed: music.toggle,
+      onPressed: toggle,
     );
   }
 }
@@ -214,9 +232,7 @@ class _QueueAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final queued = music.queue.any(
-      (t) => t.id == item.id && t.provider == item.provider,
-    );
+    final queued = music.queue.any((t) => t.id == item.id);
     return AppIconButton(
       icon: queued
           ? Icons.playlist_add_check_rounded

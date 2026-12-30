@@ -332,9 +332,13 @@ class _LyricsPane extends StatelessWidget {
                           ? null
                           : () => music.setLyricsOffset(offset - 250),
                     ),
-                    Text(
-                      '${offset >= 0 ? '+' : ''}${(offset / 1000).toStringAsFixed(2)}s',
-                      style: context.appColors.typography.caption,
+                    Flexible(
+                      child: Text(
+                        '${offset >= 0 ? '+' : ''}${(offset / 1000).toStringAsFixed(2)}s',
+                        style: context.appColors.typography.caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     AppIconButton(
                       tooltip: loc.musicLyricsEarlier,

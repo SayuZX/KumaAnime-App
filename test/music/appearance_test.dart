@@ -9,34 +9,62 @@ import 'package:kumaanime/features/music/player/music_art_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('appearance, playback mode and explicit session opt-out survive reopening Hive', () async {
-    final dir = await Directory.systemTemp.createTemp('nova-appearance');
-    var box = await Hive.openBox('appearance', path: dir.path);
+  test(
+    'appearance, seek preferences and session opt-out survive reopening Hive',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('nova-appearance');
+      var box = await Hive.openBox('appearance', path: dir.path);
+      addTearDown(() async {
+        await box.close();
+        await dir.delete(recursive: true);
+      });
+      MusicPreferences load() =>
+          MusicPreferences(box, (key, value) => box.put('music.$key', value));
+      final prefs = load();
+      expect(prefs.resumeSession, isTrue);
+      expect(prefs.remainingTime, isTrue);
+      prefs
+        ..artworkScale = .75
+        ..artworkMotion = 0
+        ..remainingTime = false
+        ..wavySeek = true
+        ..resumeSession = false;
+      prefs.dispose();
+      await box.close();
+      box = await Hive.openBox('appearance', path: dir.path);
+      final restored = load();
+      addTearDown(restored.dispose);
+      expect(restored.artworkScale, .75);
+      expect(restored.artworkMotion, 0);
+      expect(restored.remainingTime, isFalse);
+      expect(restored.wavySeek, isTrue);
+      expect(restored.resumeSession, isFalse);
+      restored.artworkScale = 3;
+      expect(restored.artworkScale, 1);
+    },
+  );
+
+  test('a failed device preference does not replace the last confirmed music settings', () async {
+    final dir = await Directory.systemTemp.createTemp('nova-music-rollback');
+    final box = await Hive.openBox('rollback', path: dir.path);
     addTearDown(() async {
       await box.close();
       await dir.delete(recursive: true);
     });
-    MusicPreferences load() =>
-        MusicPreferences(box, (key, value) => box.put('music.$key', value));
-    final prefs = load();
-    expect(prefs.resumeSession, isTrue);
-    expect(prefs.crossfadeSeconds, 0);
-    prefs
-      ..artworkScale = .75
-      ..artworkMotion = 0
-      ..crossfadeSeconds = 6
-      ..resumeSession = false;
-    prefs.dispose();
-    await box.close();
-    box = await Hive.openBox('appearance', path: dir.path);
-    final restored = load();
-    addTearDown(restored.dispose);
-    expect(restored.artworkScale, .75);
-    expect(restored.artworkMotion, 0);
-    expect(restored.crossfadeSeconds, 6);
-    expect(restored.resumeSession, isFalse);
-    restored.crossfadeSeconds = 3;
-    expect(restored.crossfadeSeconds, 0);
+    var reject = false;
+    final prefs = MusicPreferences(box, (key, value) async {
+      if (reject) throw const FileSystemException();
+      await box.put('music.$key', value);
+    });
+    addTearDown(prefs.dispose);
+    prefs.artworkScale = .75;
+    await box.flush();
+    await pumpEventQueue();
+    reject = true;
+    prefs.artworkScale = .9;
+    await pumpEventQueue();
+    expect(prefs.artworkScale, .75);
+    expect((box.get('music.preferences') as Map)['artworkScale'], .75);
   });
 
   testWidgets('vinyl rotates only with playback and permitted motion', (

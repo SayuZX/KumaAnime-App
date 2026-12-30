@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
+import 'package:kumaanime/features/settings/controllers/settings_save.dart';
 
 /// Small, device-local playback preferences, separate from the queue and library.
 class MusicPreferences extends ChangeNotifier {
@@ -14,14 +18,24 @@ class MusicPreferences extends ChangeNotifier {
         }
       }
     }
+    _stored = Map.of(_values);
     if (box.get('music.playerStyle') == 'edgeToEdge') {
       fullBleed = true;
-      _save('playerStyle', 'classic');
+      unawaited(_save('playerStyle', 'classic').catchError(settingsSaveFailed));
     }
   }
 
-  final void Function(String key, Object value) _save;
+  final Future<void> Function(String key, Object value) _save;
   final _values = <String, Object>{};
+  late Map<String, Object> _stored;
+  int _revision = 0;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   bool _flag(String key, [bool fallback = true]) =>
       _values[key] is bool ? _values[key] as bool : fallback;
@@ -36,8 +50,26 @@ class MusicPreferences extends ChangeNotifier {
   void _set(String key, Object value) {
     if (_values[key] == value) return;
     _values[key] = value;
-    _save('preferences', Map<String, Object>.of(_values));
+    unawaited(_persist(++_revision, Map.of(_values)));
     notifyListeners();
+  }
+
+  Future<void> _persist(int revision, Map<String, Object> next) async {
+    try {
+      await _save('preferences', next);
+      _stored = next;
+      return;
+    } on HiveError catch (error) {
+      settingsSaveFailed(error);
+    } on IOException catch (error) {
+      settingsSaveFailed(error);
+    }
+    if (!_disposed && revision == _revision) {
+      _values
+        ..clear()
+        ..addAll(_stored);
+      notifyListeners();
+    }
   }
 
   bool get dynamicColors => _flag('dynamicColors');
@@ -90,27 +122,10 @@ class MusicPreferences extends ChangeNotifier {
     if (haptics) HapticFeedback.selectionClick();
   }
 
-  static const crossfadeOptions = [0, 2, 4, 6, 8];
-  int get crossfadeSeconds {
-    final value = _values['crossfadeSeconds'];
-    return value is int && crossfadeOptions.contains(value) ? value : 0;
-  }
-
-  set crossfadeSeconds(int v) => _set('crossfadeSeconds', v);
-  bool get backgroundAudio => _flag('backgroundAudio');
-  set backgroundAudio(bool v) => _set('backgroundAudio', v);
   bool get resumeSession => _flag('resumeSession');
   set resumeSession(bool v) => _set('resumeSession', v);
   bool get windDown => _flag('windDown');
   set windDown(bool v) => _set('windDown', v);
-  bool get normalize => _flag('normalize', false);
-  set normalize(bool v) => _set('normalize', v);
-  bool get preloadNext => _flag('preloadNext');
-  set preloadNext(bool v) => _set('preloadNext', v);
-  bool get resumeOnFocus => _flag('resumeOnFocus');
-  set resumeOnFocus(bool v) => _set('resumeOnFocus', v);
-  bool get skipSilence => _flag('skipSilence', false);
-  set skipSilence(bool v) => _set('skipSilence', v);
   bool get pauseOnDisconnect => _flag('pauseOnDisconnect');
   set pauseOnDisconnect(bool v) => _set('pauseOnDisconnect', v);
   double get speed => _number('speed', .25, 2);

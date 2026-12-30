@@ -20,17 +20,14 @@ class _SettingControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefs = music.preferences;
-    final Listenable? source = switch (setting) {
+    final Listenable source = switch (setting) {
       _Setting.style ||
       _Setting.background ||
-      _Setting.speed ||
       _Setting.autoplay ||
       _Setting.clearHistory => music,
       _Setting.clearCache => Listenable.merge([music, prefs]),
-      _Setting.equalizer => null,
       _ => prefs,
     };
-    if (source == null) return _control(context);
     return ListenableBuilder(
       listenable: source,
       builder: (context, _) => _control(context),
@@ -91,12 +88,6 @@ class _SettingControl extends StatelessWidget {
         (v) => _motions[v].text(id),
         (v) => prefs.artworkMotion = v,
       ),
-      _Setting.crossfade => _choices(
-        MusicPreferences.crossfadeOptions,
-        prefs.crossfadeSeconds,
-        (v) => v == 0 ? _motions.first.text(id) : (id ? '$v dtk' : '$v s'),
-        (v) => prefs.crossfadeSeconds = v,
-      ),
       _Setting.background => _choices(
         _backgrounds.keys,
         music.backgroundStyle,
@@ -152,46 +143,14 @@ class _SettingControl extends StatelessWidget {
         (v) => prefs.remainingTime = v,
       ),
       _Setting.windDown => toggle(prefs.windDown, (v) => prefs.windDown = v),
-      _Setting.normalize => toggle(prefs.normalize, (v) => prefs.normalize = v),
-      _Setting.preloadNext => toggle(
-        prefs.preloadNext,
-        (v) => prefs.preloadNext = v,
-      ),
-      _Setting.resumeOnFocus => toggle(
-        prefs.resumeOnFocus,
-        (v) => prefs.resumeOnFocus = v,
-      ),
       _Setting.autoplay => toggle(music.autoplay, music.setAutoplay),
       _Setting.resumeSession => toggle(
         prefs.resumeSession,
         (v) => prefs.resumeSession = v,
       ),
-      _Setting.speed => _choices(music.speeds, music.speed, (rate) {
-        final number = rate == rate.round() ? '${rate.round()}' : '$rate';
-        return '${id ? number.replaceFirst('.', ',') : number}×';
-      }, music.setSpeed),
-      _Setting.skipSilence => toggle(
-        prefs.skipSilence,
-        (v) => prefs.skipSilence = v,
-      ),
       _Setting.pauseOnDisconnect => toggle(
         prefs.pauseOnDisconnect,
         (v) => prefs.pauseOnDisconnect = v,
-      ),
-      _Setting.equalizer => FluentNavTile(
-        icon: AppIcons.audioWave01,
-        title: title,
-        description: summary,
-        onTap: () async {
-          final opened = await AndroidMusicAudio.openEqualizer();
-          if (!opened && context.mounted) {
-            AppNotification.error(
-              id
-                  ? 'Ekualiser tidak dapat dibuka.'
-                  : 'Could not open the equalizer.',
-            );
-          }
-        },
       ),
       _Setting.swipeTracks => toggle(
         prefs.swipeTracks,
@@ -297,10 +256,12 @@ class _SettingControl extends StatelessWidget {
           danger: true,
         );
         if (!clear || !context.mounted) return;
-        music.clearHistory();
-        AppNotification.success(
-          id ? 'Riwayat dengar dihapus.' : 'Listening history cleared.',
-        );
+        final loc = AppLocalizations.of(context);
+        if (await music.clearHistory()) {
+          AppNotification.success(loc.musicHistoryRemoved);
+        } else {
+          AppNotification.error(loc.musicSaveError);
+        }
       },
     );
   }

@@ -20,8 +20,8 @@ enum _Category {
   playback(
     ('Audio & playback', 'Audio & pemutaran'),
     (
-      'Speed, autoplay, sleep timer and last session',
-      'Kecepatan, putar otomatis, pengatur tidur, dan sesi terakhir',
+      'YouTube, autoplay and last session',
+      'YouTube, putar otomatis, dan sesi terakhir',
     ),
     AppIcons.playCircle,
   ),
@@ -82,22 +82,9 @@ enum _Group {
     _Category.playback,
     ('Playback', 'Pemutaran'),
     [
-      _Setting.speed,
       _Setting.autoplay,
       _Setting.resumeSession,
       _Setting.windDown,
-    ],
-  ),
-  audio(
-    _Category.playback,
-    ('Audius', 'Audius'),
-    [
-      _Setting.normalize,
-      _Setting.equalizer,
-      _Setting.preloadNext,
-      _Setting.crossfade,
-      _Setting.skipSilence,
-      _Setting.resumeOnFocus,
       _Setting.pauseOnDisconnect,
     ],
   ),
@@ -201,35 +188,6 @@ enum _Setting {
       'Turunkan volume sebelum pemutaran berhenti.',
     ),
   ),
-  normalize(
-    ('Volume normalization', 'Normalisasi volume'),
-    (
-      'Balance loud and quiet passages during playback.',
-      'Seimbangkan bagian yang keras dan pelan saat diputar.',
-    ),
-  ),
-  crossfade(
-    ('Crossfade', 'Transisi silang'),
-    (
-      'Overlap compatible Audius tracks when playing in sequence.',
-      'Tumpang tindihkan audio lagu Audius yang kompatibel saat diputar berurutan.',
-    ),
-  ),
-  preloadNext(
-    ('Preload next song', 'Pramuat lagu berikutnya'),
-    (
-      'Buffer up to 3 seconds ahead for gapless playback on compatible tracks.',
-      'Siapkan hingga 3 detik audio untuk pemutaran tanpa jeda pada lagu yang kompatibel.',
-    ),
-  ),
-  resumeOnFocus(
-    ('Resume after interruption', 'Lanjut setelah interupsi'),
-    (
-      'Resume interrupted audio after watching. On Android, also resume when audio focus returns.',
-      'Lanjutkan audio setelah selesai menonton. Di Android, lanjutkan juga saat fokus audio kembali.',
-    ),
-  ),
-  speed(('Playback speed', 'Kecepatan pemutaran')),
   autoplay(
     ('Autoplay', 'Putar otomatis'),
     (
@@ -244,22 +202,11 @@ enum _Setting {
       'Pulihkan antrean dan posisi pemutaran saat aplikasi dibuka kembali.',
     ),
   ),
-  skipSilence(
-    ('Skip silence', 'Lewati senyap'),
-    ('Skip quiet gaps in tracks.', 'Lewati bagian lagu yang hening.'),
-  ),
   pauseOnDisconnect(
     ('Pause when headphones disconnect', 'Jeda saat headphone terputus'),
     (
       'Pause before audio switches to the speaker.',
       'Jeda sebelum audio beralih ke speaker.',
-    ),
-  ),
-  equalizer(
-    ('Equalizer', 'Ekualiser'),
-    (
-      'Open Android audio effects for Audius.',
-      'Buka efek audio Android untuk Audius.',
     ),
   ),
   swipeTracks(

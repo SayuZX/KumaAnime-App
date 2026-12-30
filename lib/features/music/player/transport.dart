@@ -1,27 +1,25 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
 class _Transport extends StatelessWidget {
-  const _Transport(this.music, this.track, {this.compact = false});
+  const _Transport(
+    this.music,
+    this.track, {
+    required this.external,
+    this.compact = false,
+  });
+  final bool external;
   final bool compact;
   final MusicController music;
   final MusicTrack track;
 
   @override
   Widget build(BuildContext context) {
-    final (playing, loading, failed, external, shuffle, repeat) = context
-        .select(
-          (MusicController m) => (
-            m.playing,
-            m.loading,
-            m.failed,
-            m.videoExternal,
-            m.shuffle,
-            m.repeat,
-          ),
-        );
+    final (playing, loading, failed, shuffle, repeat) = context.select(
+      (MusicController m) =>
+          (m.playing, m.loading, m.failed, m.shuffle, m.repeat),
+    );
     final colors = context.appColors;
     final loc = AppLocalizations.of(context);
-    final launch = track.isYouTube && external;
     VoidCallback tap(VoidCallback action) => () {
       music.preferences.feedback();
       action();
@@ -31,7 +29,7 @@ class _Transport extends StatelessWidget {
           tooltip: label,
           onPressed: tap(command),
           style: IconButton.styleFrom(
-            minimumSize: const Size.square(60),
+            minimumSize: const Size.square(48),
             padding: EdgeInsets.zero,
           ),
           icon: Icon(icon, size: 46, color: colors.text),
@@ -51,7 +49,7 @@ class _Transport extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, bounds) {
-        final modes = !launch && bounds.maxWidth >= 304;
+        final modes = bounds.maxWidth >= (compact ? 256 : 272);
         return SizedBox(
           width: double.infinity,
           child: Wrap(
@@ -71,7 +69,7 @@ class _Transport extends StatelessWidget {
                 music.previous,
               ),
               IconButton(
-                tooltip: launch
+                tooltip: external
                     ? loc.musicWatchYouTube
                     : failed
                     ? loc.retry
@@ -83,11 +81,13 @@ class _Transport extends StatelessWidget {
                   padding: EdgeInsets.zero,
                 ),
                 onPressed: tap(
-                  launch ? () => openTrackSource(context, track) : music.toggle,
+                  external
+                      ? () => openTrackSource(context, track)
+                      : music.toggle,
                 ),
-                icon: launch || failed
+                icon: external || failed
                     ? AppIcon(
-                        launch
+                        external
                             ? Icons.open_in_new_rounded
                             : Icons.refresh_rounded,
                         size: 32,

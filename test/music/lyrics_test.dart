@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -15,39 +14,14 @@ import 'package:kumaanime/ui/pages/music/musicFullPlayer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-final _track = MusicTrack.fromStorage({
-  'id': 'A1',
-  'title': 'Song',
-  'artist': 'Artist',
-  'art': '',
-  'path': '/song',
-  'seconds': 240,
-})!;
+import 'music_fixtures.dart';
 
-class _Playback implements MusicPlayback {
-  final _updates = StreamController<Map>.broadcast(sync: true);
-
-  @override
-  Stream<Map> get events => _updates.stream;
-
-  @override
-  Future<void> send(String command, [Object? argument]) async {
-    if (command != 'setQueue' && command != 'seek') return;
-    _updates.add({
-      'id': _track.id,
-      'index': 0,
-      'playing': true,
-      'loading': false,
-      'position': command == 'seek' ? argument as int : 0,
-      'duration': _track.seconds * 1000,
-      'repeat': 0,
-      'shuffle': false,
-    });
-  }
-
-  @override
-  void dispose() => _updates.close();
-}
+final _track = testVideo(
+  'lyrics00001',
+  title: 'Song',
+  artist: 'Artist',
+  seconds: 240,
+);
 
 Future<MusicController> _showLyrics(
   WidgetTester tester,
@@ -62,19 +36,21 @@ Future<MusicController> _showLyrics(
   final storage = await Hive.openBox('lyrics_test', bytes: Uint8List(0));
   final music = MusicController(
     storage: storage,
-    playback: _Playback(),
-    catalog: MusicCatalog(
-      client: MockClient((_) async => fail('Unexpected request')),
-    ),
+    playback: FocusBridge(),
+    repository: FixtureRepository(),
   );
   addTearDown(() async {
     music.dispose();
     MediaAudioCoordinator.instance.release(MediaAudioOwner.music);
     await storage.close();
   });
-  music.preferences.animatedBackground = false;
+  music.preferences
+    ..animatedBackground = false
+    ..dynamicColors = false;
   music.setPlayerStyle(MusicPlayerStyle.lyricsFirst);
   await music.start([_track], 0);
+  music.hideVideo(music.videoRequest);
+  await tester.pump();
   music.lyricsNotifier.value = lyrics;
   await tester.pumpWidget(
     ChangeNotifierProvider.value(
@@ -161,7 +137,7 @@ void main() {
       final music = await _showLyrics(
         tester,
         LyricsData(
-          trackId: 'A1',
+          trackId: _track.id,
           source: 'LRCLIB',
           syncedLines: [
             for (var i = 1; i <= 200; i++)
@@ -219,7 +195,7 @@ void main() {
       const plain = 'Baris satu\n\nBaris berikutnya';
       final music = await _showLyrics(
         tester,
-        const LyricsData(trackId: 'A1', source: 'LRCLIB', plainLyrics: plain),
+        LyricsData(trackId: _track.id, source: 'LRCLIB', plainLyrics: plain),
         language: 'id',
       );
       music.preferences.centeredLyrics = true;

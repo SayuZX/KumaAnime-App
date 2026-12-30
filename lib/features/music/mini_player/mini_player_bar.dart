@@ -193,7 +193,7 @@ class _MiniPlayerBarState extends State<MiniPlayerBar>
                   animation: _offset,
                   builder: (context, child) {
                     final value = reduced ? 0.0 : _offset.value;
-                    final growth = _horizontal || !track.isAudius
+                    final growth = _horizontal
                         ? 0.0
                         : (-value).clamp(0.0, 112.0);
                     return Transform.translate(

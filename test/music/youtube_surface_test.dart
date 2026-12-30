@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:http/testing.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/music.dart';
@@ -22,6 +21,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart'
     show JavaScriptChannelParams;
+
+import 'music_fixtures.dart';
 
 class _Platform extends AndroidWebViewPlatform {
   final frames = <_Frame>[];
@@ -63,6 +64,7 @@ class _Frame extends Fake
   late JavaScriptChannelParams channel;
   final commands = <String>[];
   bool closed = false;
+  String? origin;
 
   void send(String message) =>
       channel.onMessageReceived(JavaScriptMessage(message: message));
@@ -79,8 +81,11 @@ class _Frame extends Fake
   @override
   Future<void> setJavaScriptMode(JavaScriptMode mode) async {}
   @override
-  Future<void> loadHtmlString(String html, {String? baseUrl}) async =>
-      closed = baseUrl == null;
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
+    origin = baseUrl;
+    closed = baseUrl == null;
+  }
+
   @override
   Future<void> runJavaScript(String javaScript) async =>
       commands.add(javaScript);
@@ -99,13 +104,6 @@ class _Surface extends Fake
       ),
     ),
   );
-}
-
-class _Audio extends Fake implements MusicPlayback {
-  @override
-  Stream<Map> get events => const Stream.empty();
-  @override
-  void dispose() {}
 }
 
 void main() {
@@ -129,7 +127,7 @@ void main() {
       addTearDown(() => WebViewPlatform.instance = previous);
     PackageInfo.setMockInitialValues(
       appName: 'Nova',
-      packageName: 'app.nova.test',
+      packageName: 'app.Nova.test',
       version: '1',
       buildNumber: '1',
       buildSignature: '',
@@ -157,12 +155,11 @@ void main() {
     tester.view.physicalSize = const Size(360, 800);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final box = await Hive.openBox('youtube_surface', bytes: Uint8List(0));
+    final focus = FocusBridge();
     final music = MusicController(
       storage: box,
-      playback: _Audio(),
-      catalog: MusicCatalog(
-        client: MockClient((_) async => fail('Unexpected network request')),
-      ),
+      playback: focus,
+      repository: FixtureRepository(),
     );
     music.preferences
       ..dynamicColors = false
@@ -176,7 +173,7 @@ void main() {
       music.dispose();
       await box.close();
     });
-    Future<void> render(double scale) async {
+    Future<void> render(double scale, {bool reduced = true}) async {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
@@ -193,7 +190,7 @@ void main() {
               supportedLocales: AppLocalizations.supportedLocales,
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(
-                  disableAnimations: true,
+                  disableAnimations: reduced,
                   textScaler: TextScaler.linear(scale),
                 ),
                 child: child!,
@@ -226,11 +223,13 @@ void main() {
     await tester.tap(find.text('Audio & pemutaran'));
     await tester.pumpAndSettle();
     await capture('settings');
-    expect(music.preferences.backgroundAudio, isTrue);
-    await tester.ensureVisible(find.text('Putar Audius di latar belakang'));
-    await tester.tap(find.text('Putar Audius di latar belakang'));
+    expect(find.text('YouTube'), findsOneWidget);
+    expect(find.textContaining('Biarkan pemutar ini terbuka'), findsOneWidget);
+    final resume = find.text('Lanjutkan sesi terakhir');
+    await tester.ensureVisible(resume);
+    await tester.tap(resume);
     await tester.pumpAndSettle();
-    expect(music.preferences.backgroundAudio, isFalse);
+    expect(music.preferences.resumeSession, isFalse);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
@@ -244,15 +243,49 @@ void main() {
     await music.start([clip], 0);
     await tester.pumpAndSettle();
     final frame = platform.frames.single;
+    expect(frame.origin, 'https://app.nova.test/');
+    frame.send('rates:0.5,1,1.5,2');
     frame.send('ready');
     expect(music.history, isEmpty);
     frame.send('1:26500:210000');
     await tester.pumpAndSettle();
     expect(find.byType(MusicFullPlayer), findsOneWidget);
     await capture('360-dark');
+    await render(1, reduced: false);
+    double elapsed() => tester.widget<Slider>(find.byType(Slider)).value;
+    frame.send('1:27500:210000');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(elapsed(), closeTo(27000, 1));
+    frame.send('1:75000:210000');
+    await tester.pump();
+    expect(elapsed(), 75000);
+    frame.send('2:26500:210000');
+    await tester.pump();
+    expect(elapsed(), 26500);
+    final beforeResume = frame.commands.length;
+    frame.send('1:26500:210000');
+    frame.send('1:26800:210000');
+    await render(1);
+    expect(music.position.value, 26800);
+    expect(frame.commands.skip(beforeResume), isEmpty);
     final loc = AppLocalizations.of(
       tester.element(find.byType(MusicFullPlayer)),
     );
+    await tester.tap(find.byTooltip(loc.musicPlayerSpeed));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1,5×'));
+    await tester.pumpAndSettle();
+    expect(frame.commands.last, contains('setPlaybackRate(1.5)'));
+    frame.send('rate:1.5');
+    await tester.pumpAndSettle();
+    expect(music.speed, 1.5);
+    expect(music.playing, isTrue);
+    expect(frame.closed, isFalse);
+    await tester.tap(find.byTooltip(loc.musicFavorite));
+    await tester.pumpAndSettle();
+    expect(music.liked(clip), isTrue);
+    expect(find.byTooltip(loc.musicUnfavorite), findsOneWidget);
     await tester.tap(find.byTooltip(loc.musicShuffle));
     await tester.pumpAndSettle();
     expect(music.shuffle, isTrue);
@@ -261,6 +294,18 @@ void main() {
     await tester.tap(find.byIcon(Icons.queue_music_rounded).last);
     await tester.pumpAndSettle();
     await capture('queue');
+    expect(find.text(clip.title), findsOneWidget);
+    await tester.tap(find.byTooltip(loc.dlPause));
+    await tester.pump();
+    expect(frame.commands.last, contains('pauseVideo()'));
+    frame.send('2:26500:210000');
+    await tester.pumpAndSettle();
+    expect(music.playing, isFalse);
+    await tester.tap(find.byTooltip(loc.musicPlay));
+    await tester.pump();
+    expect(frame.commands.last, contains('playVideo()'));
+    frame.send('1:26500:210000');
+    await tester.pumpAndSettle();
     expect(find.byType(WebViewWidget), findsOneWidget);
     expect(
       tester.getSize(find.byType(WebViewWidget)).shortestSide,
@@ -272,8 +317,10 @@ void main() {
     appTheme = AppColors.light;
     await render(1.3);
     await capture('412-light');
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = const Size(320, 640);
     await render(2);
+    expect(find.byTooltip(loc.musicShuffle), findsOneWidget);
+    expect(find.byTooltip(loc.musicUnfavorite), findsOneWidget);
     expect(
       tester.getSize(find.byType(WebViewWidget)).shortestSide,
       greaterThanOrEqualTo(200),
@@ -325,6 +372,65 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.text(loc.musicWatchYouTube), findsOneWidget);
+    expect(find.byType(WebViewWidget), findsNothing);
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpAndSettle();
+    expect(platform.frames, hasLength(2));
+    await tester.tap(find.byTooltip(loc.musicPlay));
+    await tester.pumpAndSettle();
+    final covered = platform.frames.last;
+    covered.send('ready');
+    covered.send('1:31500:210000');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Pengaturan musik'));
+    await tester.pumpAndSettle();
+    expect(covered.closed, isTrue);
+    expect(music.playing, isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(WebViewWidget), findsNothing);
+    expect(music.position.value, 31500);
+    await tester.tap(find.byTooltip(loc.musicPlay));
+    await tester.pumpAndSettle();
+    final retry = platform.frames.last;
+    expect(retry, isNot(same(covered)));
+    retry.send('ready');
+    retry.send('1:32500:210000');
+    focus.updates.add({'online': false});
+    retry.send('error');
+    await tester.pumpAndSettle();
+    expect(retry.closed, isTrue);
+    expect(music.failed, isTrue);
+    expect(find.text(loc.musicUnavailable), findsOneWidget);
+    final beforeReconnect = music.videoRequest;
+    final beforeCover = focus.commands.length;
+    await tester.tap(find.byTooltip('Pengaturan musik'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MusicFullPlayer), findsNothing);
+    retry.send('1:34500:210000');
+    focus.updates.add({'online': true});
+    await tester.pumpAndSettle();
+    expect(music.videoRequest, beforeReconnect);
+    expect(music.position.value, 32500);
+    expect(focus.commands.length, beforeCover);
+    expect(platform.frames.last, same(retry));
+    expect(find.byType(MusicFullPlayer), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip(loc.retry));
+    await tester.tap(find.byTooltip(loc.retry));
+    await tester.pumpAndSettle();
+    final restricted = platform.frames.last;
+    expect(restricted, isNot(same(retry)));
+    restricted.send('external');
+    await tester.pumpAndSettle();
+    expect(restricted.closed, isTrue);
+    expect(music.videoExternal, isTrue);
+    expect(music.playing, isFalse);
+    expect(find.text(loc.musicWatchYouTube), findsOneWidget);
+    expect(find.byTooltip(loc.retry), findsNothing);
+    expect(find.byType(WebViewWidget), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 6));
   });

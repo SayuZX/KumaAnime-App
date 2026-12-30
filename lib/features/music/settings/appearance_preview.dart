@@ -28,7 +28,7 @@ class _AppearancePreview extends StatelessWidget {
       final scale = current(_Setting.artworkScale, prefs.artworkScale);
       final blur = current(_Setting.blur, prefs.blur);
       final track = music.current;
-      final audio = track != null && track.art.isNotEmpty;
+      final hasArtwork = track != null && track.art.isNotEmpty;
       final title = track?.title ?? 'Nova';
       final colors = context.appColors;
       final lyrics = style == MusicPlayerStyle.lyricsFirst;
@@ -50,8 +50,10 @@ class _AppearancePreview extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final size =
-                      (lyrics ? 64.0 : height * (edge ? 1 : .82))
-                          .clamp(0.0, constraints.maxWidth * .48) *
+                      (lyrics ? 64.0 : height * (edge ? 1 : .82)).clamp(
+                        0.0,
+                        constraints.maxWidth * .48,
+                      ) *
                       (edge ? 1 : scale);
                   final background = music.backgroundStyle;
                   final black =
@@ -68,13 +70,15 @@ class _AppearancePreview extends StatelessWidget {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (audio ||
+                      if (hasArtwork ||
                           black ||
                           !prefs.dynamicColors ||
                           MediaQuery.highContrastOf(context))
                         MeshAmbientBackground(
                           style: background,
-                          artUrl: audio && prefs.dynamicColors ? track.art : '',
+                          artUrl: hasArtwork && prefs.dynamicColors
+                              ? track.art
+                              : '',
                           blur: blur,
                           animate: prefs.animatedBackground,
                           playing: true,
@@ -102,7 +106,7 @@ class _AppearancePreview extends StatelessWidget {
                                 size: size,
                                 position: music.position,
                                 duration: music.duration,
-                                child: audio
+                                child: hasArtwork
                                     ? TrackCover(track, size: size, radius: 0)
                                     : _SampleCover(size: size),
                               ),

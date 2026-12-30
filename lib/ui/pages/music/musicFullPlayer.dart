@@ -73,10 +73,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
   }
 
   void _routeChanged(AnimationStatus status) {
-    if (status == AnimationStatus.completed ||
-        _music.current?.isYouTube == true) {
-      setState(() {});
-    }
+    setState(() {});
   }
 
   @override
@@ -154,11 +151,20 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                 fit: StackFit.expand,
                 children: [
                   _Backdrop(music, track, visible: visible),
-                  if (!colors.isAmoled && background != MusicBackgroundStyle.amoled &&
+                  if (!colors.isAmoled &&
+                      background != MusicBackgroundStyle.amoled &&
                       !MediaQuery.highContrastOf(context))
-                    if (ResourceScope.file('music', 'player.webp') case final artwork?)
-                      IgnorePointer(child: Image.file(artwork, fit: BoxFit.cover, cacheWidth: 1080,
-                          opacity: const AlwaysStoppedAnimation(.12), errorBuilder: (_, _, _) => const SizedBox.shrink())),
+                    if (ResourceScope.file('music', 'player.webp')
+                        case final artwork?)
+                      IgnorePointer(
+                        child: Image.file(
+                          artwork,
+                          fit: BoxFit.cover,
+                          cacheWidth: 1080,
+                          opacity: const AlwaysStoppedAnimation(.12),
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
                   if (background != MusicBackgroundStyle.amoled &&
                       !colors.isAmoled &&
                       !MediaQuery.highContrastOf(context))
@@ -195,7 +201,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                             _PlayerGestures(
                               music: music,
                               openQueue: _openQueue,
-                              child: _TopBar(track),
+                              child: const _TopBar(),
                             ),
                             Expanded(
                               child: ListenableBuilder(
@@ -235,16 +241,18 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
       (MusicController m) =>
           (m.failed, m.videoExternal, m.videoCanAttach, m.videoRequest),
     );
-    final youtube = track.isYouTube && !failed;
-    final inline = !youtube && (!wide || track.isYouTube);
-    final availableHeight = bounds.maxHeight - (wide ? 0 : 96);
+    // Reserve room below the iframe for the queue or the playback controls.
+    // The iframe itself must never be a child of a scrolling view.
+    final availableHeight = bounds.maxHeight - (wide ? 0 : 144);
     final fits = side >= 200 && availableHeight >= 200;
+    final fallback = failed || !fits;
+    final openExternally = external || !fits;
     final videoWidth = math.min(side, 580.0);
     final videoHeight = math.min(
       availableHeight,
       math.max(200.0, videoWidth * 9 / 16),
     );
-    if (visible && youtube && canAttach && !fits) {
+    if (visible && canAttach && !fits) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _music.hideVideo(request);
       });
@@ -257,7 +265,8 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
       _Pane.player => _PlaybackPane(
         _music,
         track,
-        artwork: inline,
+        artwork: fallback,
+        external: openExternally,
         edge: edge,
         lyrics: () => _select(_Pane.lyrics),
         openQueue: _openQueue,
@@ -265,16 +274,17 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
       _Pane.lyrics => _ListeningPane(
         music: _music,
         track: track,
-        showCover: inline,
+        showCover: fallback,
+        external: openExternally,
         onCover: () => _select(_Pane.player),
       ),
-      _Pane.queue => _QueuePane(_music),
+      _Pane.queue => _QueuePane(_music, external: openExternally),
     };
     final reduce = AppAnimations.disabled(context);
     return Flex(
       direction: wide ? Axis.horizontal : Axis.vertical,
       children: [
-        if (youtube)
+        if (!fallback)
           SizedBox(
             width: side,
             height: wide ? bounds.maxHeight : null,
@@ -288,20 +298,33 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (fits)
-                    SizedBox(
-                      width: videoWidth,
-                      height: videoHeight,
-                      child: visible && canAttach
-                          ? MusicYouTubeView(
-                              key: ValueKey(request),
-                              music: _music,
-                              track: track,
-                              request: request,
-                            )
-                          : Center(child: _Artwork(_music, track, 180)),
-                    ),
-                  if (!fits || availableHeight - videoHeight >= 48)
+                  SizedBox(
+                    width: videoWidth,
+                    height: videoHeight,
+                    child: visible && canAttach
+                        ? MusicYouTubeView(
+                            key: ValueKey(request),
+                            music: _music,
+                            track: track,
+                            request: request,
+                          )
+                        : edge
+                        ? ClipRect(
+                            child: OverflowBox(
+                              maxHeight: videoWidth,
+                              child: _Artwork(
+                                _music,
+                                track,
+                                videoWidth,
+                                edge: true,
+                              ),
+                            ),
+                          )
+                        : Center(
+                            child: _Artwork(_music, track, videoHeight - 16),
+                          ),
+                  ),
+                  if (availableHeight - videoHeight >= 48)
                     Flexible(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(
@@ -309,10 +332,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                           vertical: 8,
                         ),
                         child: Text(
-                          fits
-                              ? AppLocalizations.of(context).musicYouTubeVisible
-                              : AppLocalizations.of(context)
-                                    .musicYouTubeTooSmall,
+                          AppLocalizations.of(context).musicYouTubeVisible,
                           textAlign: TextAlign.center,
                           style: context.appColors.typography.caption,
                         ),
@@ -321,29 +341,12 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                 ],
               ),
             ),
-          )
-        else if (!inline)
-          SizedBox(
-            width: side,
-            height: bounds.maxHeight,
-            child: _PlayerGestures(
-              music: _music,
-              track: track,
-              openQueue: _openQueue,
-              child: Center(
-                child: _Artwork(
-                  _music,
-                  track,
-                  math.max(0, math.min(side, bounds.maxHeight) - 24),
-                ),
-              ),
-            ),
           ),
         Expanded(
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: inline && edge ? bounds.maxWidth : 580,
+                maxWidth: fallback && edge ? bounds.maxWidth : 580,
               ),
               child: ClipRect(
                 child: TweenAnimationBuilder<double>(
@@ -371,13 +374,17 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
             ),
           ),
         ),
-        if (track.isYouTube && failed)
+        if (fallback)
           SizedBox(
             width: wide ? math.min(230, side * .65) : side,
             height: wide
                 ? bounds.maxHeight
                 : math.min(168, bounds.maxHeight * .5),
-            child: MusicVideoFallback(track: track, external: external),
+            child: MusicVideoFallback(
+              track: track,
+              external: openExternally,
+              tooSmall: !fits && !failed,
+            ),
           ),
       ],
     );

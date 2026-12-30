@@ -1,8 +1,7 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
 class _TopBar extends StatelessWidget {
-  const _TopBar(this.track);
-  final MusicTrack track;
+  const _TopBar();
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -26,7 +25,7 @@ class _TopBar extends StatelessWidget {
             const SizedBox(height: 6),
             Flexible(
               child: Text(
-                '${AppLocalizations.of(context).musicNow} · ${track.isYouTube ? 'YouTube' : 'Audius'}',
+                '${AppLocalizations.of(context).musicNow} · YouTube',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.appColors.typography.caption.copyWith(
@@ -48,11 +47,13 @@ class _ListeningPane extends StatelessWidget {
     required this.music,
     required this.track,
     required this.showCover,
+    required this.external,
     required this.onCover,
   });
   final MusicController music;
   final MusicTrack track;
   final bool showCover;
+  final bool external;
   final VoidCallback onCover;
 
   @override
@@ -128,9 +129,13 @@ class _ListeningPane extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Column(
                   children: [
-                    MusicSeekBar(key: ValueKey(track), music: music),
-                    _Transport(music, track),
-                    if (bounds.maxHeight > 560 * scale) const MusicVolumeBar(),
+                    if (!external && !music.failed)
+                      MusicSeekBar(key: ValueKey(track), music: music),
+                    _Transport(music, track, external: external),
+                    if (!external &&
+                        !music.failed &&
+                        bounds.maxHeight > 560 * scale)
+                      const MusicVolumeBar(),
                   ],
                 ),
               ),
@@ -146,6 +151,7 @@ class _PlaybackPane extends StatelessWidget {
     this.music,
     this.track, {
     required this.artwork,
+    required this.external,
     required this.edge,
     required this.lyrics,
     required this.openQueue,
@@ -153,6 +159,7 @@ class _PlaybackPane extends StatelessWidget {
   final MusicController music;
   final MusicTrack track;
   final bool artwork;
+  final bool external;
   final bool edge;
   final VoidCallback lyrics;
   final VoidCallback openQueue;
@@ -162,19 +169,16 @@ class _PlaybackPane extends StatelessWidget {
     final (failed, style) = context.select(
       (MusicController m) => (m.failed, m.playerStyle),
     );
-    final colors = context.appColors;
-    final loc = AppLocalizations.of(context);
     final scale = MediaQuery.textScalerOf(context);
+    final seekable = !failed && !external;
     return LayoutBuilder(
       builder: (context, bounds) {
         final width = bounds.maxWidth;
         final gap = width < 330 ? 12.0 : 24.0;
         final inset = EdgeInsets.symmetric(horizontal: gap);
         final minimal = style == MusicPlayerStyle.minimal;
-        final compact =
-            track.isYouTube && bounds.maxHeight < (artwork ? 565 : 380);
-        final volume =
-            !minimal && !compact && bounds.maxHeight > (artwork ? 540 : 320);
+        final compact = bounds.maxHeight < (artwork ? 565 : 380);
+        final volume = seekable && !minimal && !compact;
         if (compact && artwork && bounds.maxHeight < 350 && width >= 290) {
           final side = math.min(100.0, width * .25);
           return SingleChildScrollView(
@@ -195,8 +199,7 @@ class _PlaybackPane extends StatelessWidget {
                     ),
                   ],
                 ),
-                MusicSeekBar(key: ValueKey(track), music: music, compact: true),
-                _Transport(music, track, compact: true),
+                _Transport(music, track, compact: true, external: external),
               ],
             ),
           );
@@ -205,15 +208,13 @@ class _PlaybackPane extends StatelessWidget {
             ? width * .85
             : math.max(0.0, width - (edge ? 0 : 2 * gap));
         final showLyrics = !compact && !minimal;
-        final controls = compact
-            ? 164 + scale.scale(21) * 1.2 + scale.scale(15) * 1.25
-            : (volume ? 244 : 196) +
-                  scale.scale(24) * 1.2 +
-                  scale.scale(17) * 1.25 +
-                  (showLyrics ? 48 : 0);
         final available = math.max(
-          track.isYouTube ? 160.0 : 132.0,
-          bounds.maxHeight - controls - 16,
+          160.0,
+          bounds.maxHeight -
+              (compact ? 96 : 120) -
+              scale.scale(compact ? 21 : 24) * 1.2 -
+              scale.scale(compact ? 15 : 17) * 1.25 -
+              (showLyrics ? 48 : 0),
         );
         final artSize = edge
             ? width
@@ -268,45 +269,16 @@ class _PlaybackPane extends StatelessWidget {
                   child: Column(
                     children: [
                       _TrackInfo(music, track, openQueue, compact: compact),
-                      if (failed && track.isAudius)
-                        Semantics(
-                          liveRegion: true,
-                          child: Column(
-                            children: [
-                              Text(
-                                loc.musicUnavailable,
-                                textAlign: TextAlign.center,
-                                style: colors.typography.bodySub.copyWith(
-                                  color: colors.danger,
-                                ),
-                              ),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: music.toggle,
-                                    icon: const Icon(Icons.refresh_rounded),
-                                    label: Text(loc.retry),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        openTrackSource(context, track),
-                                    icon: const Icon(Icons.open_in_new_rounded),
-                                    label: Text(loc.musicSource),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
                       if (showLyrics) _LyricPreview(music, lyrics),
-                      MusicSeekBar(
-                        key: ValueKey(track),
-                        music: music,
-                        compact: compact,
-                      ),
+                      if (seekable)
+                        MusicSeekBar(key: ValueKey(track), music: music),
                       if (!compact) const SizedBox(height: 8),
-                      _Transport(music, track, compact: compact),
+                      _Transport(
+                        music,
+                        track,
+                        compact: compact,
+                        external: external,
+                      ),
                       if (volume) const MusicVolumeBar(),
                     ],
                   ),
@@ -350,9 +322,6 @@ class _TrackInfo extends StatelessWidget {
                 MaterialPageRoute<void>(
                   builder: (_) => MusicArtistPage(
                     artistId: track.artistId ?? '',
-                    source: track.isYouTube
-                        ? MusicSourceType.youtube
-                        : MusicSourceType.audius,
                     artistName: track.artist,
                     thumbnail: track.art,
                   ),

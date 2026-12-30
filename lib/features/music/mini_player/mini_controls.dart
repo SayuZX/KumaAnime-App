@@ -29,7 +29,7 @@ class _MiniControls extends StatelessWidget {
         ? loc.musicWatchYouTube
         : failed
         ? loc.musicUnavailable
-        : track.artist;
+        : 'YouTube · ${track.artist}';
     final reduced = AppAnimations.disabled(context);
     final minHeight = compact ? 52.0 : 64.0;
     final baseSize = compact ? 40.0 : 48.0;
@@ -45,16 +45,8 @@ class _MiniControls extends StatelessWidget {
         final showArt = width >= 226;
         final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
         final showNext =
-            !compact &&
-            multiple &&
-            width >=
-                (largeText
-                    ? 356
-                    : track.isAudius
-                    ? 290
-                    : 308);
-        final showPrevious =
-            track.isAudius && showNext && width >= (largeText ? 440 : 390);
+            !compact && multiple && width >= (largeText ? 356 : 290);
+        final showPrevious = showNext && width >= (largeText ? 440 : 390);
         final showStop = width >= 168;
         final controls =
             1 +
@@ -237,7 +229,7 @@ class _MiniControls extends StatelessWidget {
                                 : Icons.refresh_rounded,
                             color: colors.text,
                           )
-                        : track.isAudius && loading && reduced
+                        : loading && reduced
                         ? AppIcon(
                             Icons.hourglass_top_rounded,
                             color: colors.text,
@@ -337,9 +329,7 @@ class _MiniProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (duration, playing, speed) = context.select(
-      (MusicController m) => (m.duration, m.playing, m.speed),
-    );
+    final duration = context.select((MusicController m) => m.duration);
     final reduced = AppAnimations.disabled(context);
     final colors = context.appColors;
     Widget ring(double? value) => CircularProgressIndicator(
@@ -356,75 +346,11 @@ class _MiniProgress extends StatelessWidget {
           : ValueListenableBuilder<int>(
               valueListenable: context.read<MusicController>().position,
               builder: (context, position, _) {
-                if (duration <= 0) return ring(0);
-                if (reduced || !playing) {
-                  return ring((position / duration).clamp(0.0, 1.0));
-                }
-                return _PlayingRing(
-                  position: position,
-                  duration: duration,
-                  speed: speed,
-                  ring: ring,
+                return ring(
+                  duration <= 0 ? 0 : (position / duration).clamp(0.0, 1.0),
                 );
               },
             ),
     );
   }
-}
-
-/// Interpolate between confirmed positions, never ahead of the provider.
-/// Desktop and Android report at different cadences (roughly 500/1000 ms).
-class _PlayingRing extends StatefulWidget {
-  const _PlayingRing({
-    required this.position,
-    required this.duration,
-    required this.speed,
-    required this.ring,
-  });
-
-  final int position;
-  final int duration;
-  final double speed;
-  final Widget Function(double) ring;
-
-  @override
-  State<_PlayingRing> createState() => _PlayingRingState();
-}
-
-class _PlayingRingState extends State<_PlayingRing>
-    with SingleTickerProviderStateMixin {
-  double get _ratio => (widget.position / widget.duration).clamp(0.0, 1.0);
-  late final _progress = AnimationController(vsync: this, value: _ratio);
-
-  @override
-  void didUpdateWidget(_PlayingRing oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.position == widget.position &&
-        oldWidget.duration == widget.duration) {
-      return;
-    }
-    final elapsed = (widget.position - oldWidget.position) / widget.speed;
-    if (oldWidget.duration != widget.duration ||
-        elapsed <= 0 ||
-        elapsed > 1500) {
-      _progress.value = _ratio;
-    } else {
-      _progress.animateTo(
-        _ratio,
-        duration: Duration(milliseconds: elapsed.round()),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _progress.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _progress,
-    builder: (_, _) => widget.ring(_progress.value),
-  );
 }

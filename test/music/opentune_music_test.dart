@@ -1,11 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/music.dart';
@@ -16,94 +14,67 @@ import 'package:kumaanime/ui/pages/music/music.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-class _FakePlayback implements MusicPlayback {
-  final controller = StreamController<Map>.broadcast(sync: true);
-  final commands = <(String, Object?)>[];
-
-  @override
-  Stream<Map> get events => controller.stream;
-
-  @override
-  Future<void> send(String command, [Object? argument]) async {
-    commands.add((command, argument));
-    if (command == 'setQueue') {
-      final map = argument as Map;
-      final tracks = (map['tracks'] as List).cast<Map>();
-      final idx = map['index'] as int;
-      publish(
-        tracks[idx]['id'] as String,
-        idx,
-        playing: map['paused'] != true,
-        position: map['position'] as int,
-        repeat: map['repeat'] as int,
-        shuffle: map['shuffle'] as bool,
-      );
-    }
-  }
-
-  void publish(
-    String id,
-    int index, {
-    bool playing = true,
-    int position = 0,
-    int duration = 180000,
-    int repeat = 0,
-    bool shuffle = false,
-    bool lastInOrder = false,
-  }) {
-    controller.add({
-      'lastInOrder': lastInOrder,
-      'id': id,
-      'index': index,
-      'playing': playing,
-      'loading': false,
-      'position': position,
-      'duration': duration,
-      'repeat': repeat,
-      'shuffle': shuffle,
-      'error': null,
-    });
-  }
-
-  @override
-  void dispose() => controller.close();
-}
-
-MusicTrack _audio(String id) => MusicTrack.fromStorage({
-  'id': id,
-  'title': 'Song $id',
-  'artist': 'Artist',
-  'path': '/artist/$id',
-  'seconds': 180,
-})!;
-
-MusicTrack _video(String id) => MusicTrack.youtube(
-  videoId: id,
-  title: 'Video',
-  artist: 'Artist',
-  seconds: 120,
-)!;
+import 'music_fixtures.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'disconnect pauses the foreground iframe and hidden playback cannot restart',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final box = await Hive.openBox('opentune_ios', bytes: Uint8List(0));
+      final playback = FocusBridge();
+      final music = MusicController(
+        storage: box,
+        playback: playback,
+        repository: FixtureRepository(),
+      );
+      addTearDown(() async {
+        music.dispose();
+        await box.close();
+      });
+      await music.start(soundtracks(), 0);
+      final frame = TestFrame.playing(music, position: 30000);
+      playback.updates.add({
+        'request': music.videoRequest,
+        'youtubeCommand': 'disconnected',
+      });
+      await tester.pump();
+      expect(music.playing, isFalse);
+      expect(frame.calls.last, 'pause');
+      expect(playback.commands.last.$1, 'releaseFocus');
+      music.videoUpdate(frame, 2, 30000, 192000);
+      music.videoUpdate(frame, 1, 30500, 192000);
+      expect(music.playing, isFalse);
+      expect(music.loading, isFalse);
+      music.hideVideo(music.videoRequest);
+      music.videoUpdate(frame, 1, 31000, 192000);
+      await tester.pump();
+      expect(music.position.value, 30000);
+      expect(music.playing, isFalse);
+      expect(music.needsVideoPresentation, isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    timeout: const Timeout(Duration(seconds: 10)),
+  );
+
   group('OpenTune Music Core Engine & Coordination', () {
     late Directory dir;
     late Box box;
-    late _FakePlayback playback;
+    late FocusBridge playback;
     late MusicController music;
 
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('nova-opentune');
       Hive.init(dir.path);
       box = await Hive.openBox('opentune_test');
-      playback = _FakePlayback();
+      playback = FocusBridge();
       currentUserSettings = SettingsModal.fromMap({});
       appTheme = AppColors.dark;
       music = MusicController(
         storage: box,
         playback: playback,
-        catalog: MusicCatalog(
-          client: MockClient((_) async => http.Response('{"data":[]}', 200)),
-        ),
+        repository: FixtureRepository(),
       );
     });
 
@@ -142,31 +113,12 @@ void main() {
 
     test('MusicRecommendationEngine builds Speed Dial and spreads artists with gap', () {
       final tracks = [
-        MusicTrack.youtube(
-          videoId: 'vid00000001',
-          title: 'S1',
-          artist: 'Aimer',
-        )!,
-        MusicTrack.youtube(
-          videoId: 'vid00000002',
-          title: 'S2',
-          artist: 'Aimer',
-        )!,
-        MusicTrack.youtube(
-          videoId: 'vid00000003',
-          title: 'S3',
-          artist: 'YOASOBI',
-        )!,
-        MusicTrack.youtube(
-          videoId: 'vid00000004',
-          title: 'S4',
-          artist: 'LiSA',
-        )!,
-        MusicTrack.youtube(
-          videoId: 'vid00000005',
-          title: 'S5',
-          artist: 'Kenshi Yonezu',
-        )!,
+        for (final (i, artist) in ['A', 'A', 'B', 'C', 'D'].indexed)
+          testVideo(
+            'vid0000000${i + 1}',
+            title: 'Demo ${i + 1}',
+            artist: 'Studio $artist',
+          ),
       ];
       final dial = MusicRecommendationEngine.buildSpeedDial(
         history: [tracks[0], tracks[2]],
@@ -179,27 +131,34 @@ void main() {
 
       final spread = MusicRecommendationEngine.spreadByArtist(tracks, seed: 42);
       expect(spread.length, 5);
-      // Aimer tracks shouldn't be adjacent when 3+ other artists exist
-      final aimerIdx = [
+      final positions = [
         for (var i = 0; i < spread.length; i++)
-          if (spread[i].artist == 'Aimer') i,
+          if (spread[i].artist == 'Studio A') i,
       ];
-      expect((aimerIdx[1] - aimerIdx[0]).abs(), greaterThan(1));
+      expect(positions.last - positions.first, greaterThan(1));
     });
 
-    test('radio deduplicates by provider without hiding a same-ID song', () {
-      final playing = _audio('A1');
-      final video = _video('video000001');
-      final audio = _audio(video.id);
-      final related = [video, _audio(playing.id), audio, _audio(audio.id)];
-      final picks = MusicRecommendationEngine.queueRecommendations(
-        current: playing,
-        queue: [playing, video],
-        related: related,
-      );
-      expect(picks, [audio]);
-      expect(related.first, same(video));
-    });
+    test(
+      'radio deduplicates rehydrated results and excludes queued videos',
+      () {
+        final playing = testVideo('video000001');
+        final queued = testVideo('video000002');
+        final pick = testVideo('video000003');
+        final related = [
+          queued,
+          testVideo(playing.id),
+          pick,
+          testVideo(pick.id),
+        ];
+        final picks = MusicRecommendationEngine.queueRecommendations(
+          current: playing,
+          queue: [playing, queued],
+          related: related,
+        );
+        expect(picks, [pick]);
+        expect(related.first, same(queued));
+      },
+    );
 
     test('MediaAudioCoordinator pauses video on music claim and pauses music on video claim', () async {
       var videoPaused = false;
@@ -217,46 +176,21 @@ void main() {
       expect(coord.activeOwner, MediaAudioOwner.video);
 
       coord.registerVideoPauser(null);
+      coord.registerMusicPauser(null);
       coord.release(MediaAudioOwner.video);
     });
 
     test('MusicController supports playNext, reorderQueue, clearUpNext, SleepTimer, playlists', () async {
-      final t1 = MusicTrack.fromStorage({
-        'id': 'A1',
-        'title': 'One',
-        'artist': 'Art1',
-        'art': '',
-        'path': '/1',
-        'seconds': 180,
-      })!;
-      final t2 = MusicTrack.fromStorage({
-        'id': 'A2',
-        'title': 'Two',
-        'artist': 'Art2',
-        'art': '',
-        'path': '/2',
-        'seconds': 180,
-      })!;
-      final t3 = MusicTrack.fromStorage({
-        'id': 'A3',
-        'title': 'Three',
-        'artist': 'Art3',
-        'art': '',
-        'path': '/3',
-        'seconds': 180,
-      })!;
-
+      final t1 = testVideo('video000001');
+      final t2 = testVideo('video000002');
+      final t3 = testVideo('video000003');
       await music.start([t1, t2], 0);
       await music.playNext(t3);
-      expect(music.queue.map((e) => e.id), ['A1', 'A3', 'A2']);
-
+      expect(music.queue, [t1, t3, t2]);
       await music.reorderQueue(2, 1);
-      expect(music.queue.map((e) => e.id), ['A1', 'A2', 'A3']);
-
+      expect(music.queue, [t1, t2, t3]);
       await music.clearUpNext();
-      expect(music.queue.map((e) => e.id), ['A1']);
-
-      // Sleep timer activation & cancel
+      expect(music.queue, [t1]);
       music.setSleepTimer(const Duration(minutes: 15));
       expect(music.sleepTimer.value.active, isTrue);
       music.cancelSleepTimer();
@@ -270,241 +204,153 @@ void main() {
       expect(music.playlists.containsKey('Deep Focus'), isFalse);
     });
 
-    test('Audius sends preferences at startup and updates the active audio session', () async {
-      final song = MusicTrack.fromStorage({
-        'id': 'A1',
-        'title': 'Idol',
-        'artist': 'YOASOBI',
-        'art': '',
-        'path': '/1',
-        'seconds': 210,
-      })!;
-      music.setSpeed(1.25);
+    test('disconnect preference travels with focus and history can be cleared while playing', () async {
+      final song = testVideo('video000001');
       music.preferences.pauseOnDisconnect = false;
-      music.preferences.normalize = true;
-      music.preferences.preloadNext = false;
-      music.preferences.resumeOnFocus = false;
       await music.start([song], 0);
-      final queue =
-          playback.commands.firstWhere((c) => c.$1 == 'setQueue').$2 as Map;
-      expect(queue['speed'], 1.25);
-      expect(queue['pauseOnDisconnect'], isFalse);
-      expect(queue['normalize'], isTrue);
-      expect(queue['preloadNext'], isFalse);
-      expect(queue['resumeOnFocus'], isFalse);
-      music.preferences.normalize = false;
-      expect((playback.commands.last.$2 as Map)['normalize'], isFalse);
-      music.preferences.preloadNext = true;
-      expect((playback.commands.last.$2 as Map)['preloadNext'], isTrue);
-      music.preferences.resumeOnFocus = true;
-      expect((playback.commands.last.$2 as Map)['resumeOnFocus'], isTrue);
-      music.preferences.skipSilence = true;
-      expect(playback.commands.last.$1, 'setAudioOptions');
-      expect((playback.commands.last.$2 as Map)['skipSilence'], isTrue);
-      music.setSpeed(1.5);
-      expect((playback.commands.last.$2 as Map)['speed'], 1.5);
-      music.clearHistory();
+      final frame = TestFrame.playing(music);
+      final claim =
+          playback.commands.lastWhere((c) => c.$1 == 'acquireFocus').$2 as Map;
+      expect(claim['pauseOnDisconnect'], isFalse);
+      expect(claim['request'], music.videoRequest);
+      expect(music.history.single, same(song));
+      expect(music.playCounts[song.id], 1);
+      expect(await music.clearHistory(), isTrue);
+      music.videoUpdate(frame, 1, 6000, 210000);
       expect(music.history, isEmpty);
       expect(music.playCounts, isEmpty);
       expect(music.current, song);
+      expect(music.playing, isTrue);
     });
 
-    test(
-      'Audius restores a paused queue, library and position without starting a decoder',
-      () async {
-        final song = _audio('A1');
-        await music.start([_audio('A2'), song, song], 2);
-        music.favorite(song);
-        music.createPlaylist('Night', music.queue);
-        playback.publish(
-          'A1', 2, playing: false, position: 42123, shuffle: true, repeat: 2,
-        );
-        await box.flush();
-        final engine = _FakePlayback();
-        final restored = MusicController(
-          playback: engine,
-          storage: box,
-          catalog: MusicCatalog(
-            client: MockClient((_) async => fail('No network during restore')),
-          ),
-        );
-        addTearDown(restored.dispose);
-        expect(engine.commands, isEmpty);
-        expect(restored.current?.id, 'A1');
-        expect(restored.playing, isFalse);
-        expect(restored.queue.map((t) => t.id), ['A2', 'A1', 'A1']);
-        expect(restored.index, 2);
-        expect(restored.position.value, 42123);
-        expect(restored.favorites.single.id, 'A1');
-        expect(restored.playlists['Night']?.map((t) => t.id), ['A2', 'A1', 'A1']);
-        expect(restored.history.single.id, 'A1');
-        expect(restored.videoCanAttach, isFalse);
-        await restored.toggle();
-        expect(restored.playing, isTrue);
-        expect(engine.commands.single.$1, 'setQueue');
-        final request = engine.commands.single.$2 as Map;
-        expect(request['position'], 42123);
-        expect(request['index'], 2);
-        expect(request['shuffle'], isTrue);
-        expect(request['repeat'], 2);
-        expect(restored.playCounts['A1'], 1);
-      },
-    );
-
-    test('mixed queues restore by provider and seek before decoder creation', () async {
-      const id = '12345678901';
-      await music.start([_video(id), _audio(id)], 1);
-      playback.publish(id, 0, playing: false, position: 9000);
-      final engine = _FakePlayback();
+    test('restart preserves duplicate occurrence, playlist, favorite and paused position', () async {
+      final song = testVideo('video000001');
+      final other = testVideo('video000002');
+      await music.start([other, song, song], 2);
+      music.favorite(song);
+      music.createPlaylist('Night', music.queue);
+      TestFrame.playing(music, position: 42123);
+      await music.toggleShuffle();
+      await music.cycleRepeat();
+      await music.cycleRepeat();
+      music.hideVideo(music.videoRequest);
+      await box.flush();
+      final engine = FocusBridge();
       final restored = MusicController(
-        storage: box,
         playback: engine,
-        catalog: music.catalog,
+        storage: box,
+        repository: FixtureRepository(),
       );
       addTearDown(restored.dispose);
-      expect(restored.index, 1);
-      expect(restored.current?.isAudius, isTrue);
-      expect(restored.queue.first.isYouTube, isTrue);
+      expect(engine.commands, isEmpty);
+      expect(restored.current?.id, song.id);
+      expect(restored.playing, isFalse);
+      final ids = [other.id, song.id, song.id];
+      expect(restored.queue.map((t) => t.id), ids);
+      expect(restored.index, 2);
+      expect(restored.position.value, 42123);
+      expect(restored.favorites.single.id, song.id);
+      expect(restored.playlists['Night']?.map((t) => t.id), ids);
+      expect(restored.history.single.id, song.id);
+      expect(restored.videoCanAttach, isFalse);
+      expect(restored.shuffle, isTrue);
+      expect(restored.repeat, 2);
       await restored.seek(16543);
       expect(engine.commands, isEmpty);
       await restored.toggle();
-      final request = engine.commands.single.$2 as Map;
-      expect(request['position'], 16543);
-      expect(request['isolated'], isTrue);
-      expect((request['tracks'] as List).single['provider'], 'audius');
-      expect(restored.index, 1);
+      expect(restored.position.value, 16543);
+      expect(restored.needsVideoPresentation, isTrue);
+      expect(restored.playing, isFalse);
+      expect(restored.playCounts[song.id], 1);
+      final frame = TestFrame.attach(restored);
+      restored.videoUpdate(frame, 1, 16543, 210000);
+      expect(restored.playing, isTrue);
+      expect(restored.index, 2);
+      expect(restored.playCounts[song.id], 1);
+      restored.favorite(song);
+      expect(restored.favorites, isEmpty);
+      expect(restored.playlists['Night']?.map((t) => t.id), ids);
     });
 
-    test('reconnecting a live service follows the current song without replay', () async {
-      music.preferences.resumeSession = false;
-      final live = {
-        'tracks': [_audio('A').toMap(), _audio('B').toMap()],
-        'id': 'B',
-        'index': 1,
-        'request': 123,
-        'duration': 180000,
-        'position': 48900,
-        'repeat': 2,
-        'shuffle': false,
-        'playing': true,
-      };
-      playback.controller.add(live);
-      expect(music.current?.id, 'B');
-      expect(music.queue.first.id, 'A');
-      expect(music.position.value, 48900);
-      expect(music.playing, isTrue);
-      expect(playback.commands, isEmpty);
-      await music.start([_audio('C')], 0);
-      playback.controller.add(live);
-      expect(music.current?.id, 'C');
-    });
-
-    test('shuffle autoplay extends the actual final item before playback ends', () async {
-      final first = _audio('A');
-      final second = _audio('B');
-      final recommendation = _audio('C');
+    test('shuffled autoplay extends only the last unplayed item', () async {
+      final [first, second] = soundtracks();
+      final recommendation = testVideo('video000003');
       await music.start([first, second], 1);
-      music.relatedNotifier.value = [first, recommendation, _video('12345678901')];
-      playback.publish('B', 1, playing: false, shuffle: true);
-      playback.publish('B', 1, shuffle: true);
+      await music.toggleShuffle();
+      music.relatedNotifier.value = [first, recommendation];
+      TestFrame.playing(music);
       expect(music.queue, [first, second]);
-      playback.publish('B', 1, shuffle: true, lastInOrder: true);
+      await music.next();
+      expect(music.current, same(first));
+      music.relatedNotifier.value = [second, recommendation];
+      TestFrame.playing(music);
       expect(music.queue, [first, second, recommendation]);
-      expect(playback.commands.last.$1, 'append');
-      expect((playback.commands.last.$2 as Map)['id'], 'C');
+      await music.next();
+      expect(music.current, same(recommendation));
     });
 
-    test('turning off autoplay keeps manual songs and promoted recommendations', () async {
-      final first = _audio('A');
-      final promoted = _audio('B');
-      final queued = _audio('D');
-      await music.start([first], 0);
-      music.relatedNotifier.value = [promoted, _audio('C')];
-      playback.publish('A', 0, playing: false);
-      playback.publish('A', 0);
-      await music.playNext(promoted);
-      await music.append(queued);
-      music.setAutoplay(false);
-      expect(music.queue, [first, promoted, queued]);
-      expect(music.current, first);
-      expect(playback.commands.last.$1, 'clearUpNext');
-      expect(playback.commands.last.$2, [2]);
-    });
+    test(
+      'turning off autoplay keeps manual songs and promoted recommendations',
+      () async {
+        final [first, promoted] = soundtracks();
+        final queued = testVideo('video000003');
+        final extra = testVideo('video000004');
+        await music.start([first], 0);
+        music.relatedNotifier.value = [promoted, extra];
+        TestFrame.playing(music);
+        expect(music.queue, containsAll([promoted, extra]));
+        await music.playNext(promoted);
+        await music.append(queued);
+        music.setAutoplay(false);
+        expect(music.queue, [first, promoted, queued]);
+        expect(music.current, first);
+      },
+    );
 
-    test('a late native play event cannot reclaim Watch audio', () async {
-      final focus = MediaAudioCoordinator.instance;
-      Future<void> watch() async {}
-      focus.registerVideoPauser(watch);
-      addTearDown(() => focus.unregisterVideoPauser(watch));
-      await music.start([_audio('A')], 0);
-      await focus.claimForPlayback(watch);
-      playback.publish('A', 0, playing: false);
-      playback.publish('A', 0);
-      expect(music.playing, isFalse);
-      expect(focus.activeOwner, MediaAudioOwner.video);
-      expect(playback.commands.last.$1, 'pause');
-      await focus.finishPlayback(watch);
-      expect(playback.commands.last.$1, 'play');
-    });
-
-    testWidgets('iOS controls only own live Audius playback', (tester) async {
-      const channel = MethodChannel('app.kumaanime/music/remote');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      final updates = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        updates.add(call);
-        return null;
+    test('stale native interruptions cannot pause a different video', () async {
+      await music.start(soundtracks(), 0);
+      final old = music.videoRequest;
+      TestFrame.playing(music);
+      await music.next();
+      final active = TestFrame.playing(music, position: 8000);
+      void interrupt(int request) => playback.updates.add({
+        'request': request,
+        'youtubeCommand': 'interruptionBegan',
       });
-      final storage = await Hive.openBox('ios_remote', bytes: Uint8List(0));
-      final engine = _FakePlayback();
-      final player = MusicController(
-        storage: storage,
-        playback: engine,
-        catalog: music.catalog,
-      );
-      Future<void> send(String name, [Object? argument]) async {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall(name, argument)),
-          null,
-        );
-        await tester.pump();
-      }
+      interrupt(old);
+      await Future<void>.delayed(Duration.zero);
+      expect(music.playing, isTrue);
+      expect(active.calls, ['play']);
+      interrupt(music.videoRequest);
+      await Future<void>.delayed(Duration.zero);
+      expect(music.playing, isFalse);
+      expect(active.calls.last, 'pause');
+      expect(music.position.value, 8000);
+    });
 
-      try {
-        await player.start([_audio('A'), _audio('B')], 0);
-        expect(updates.last.method, 'update');
-        expect(updates.last.arguments['id'], 'A');
-        expect(updates.last.arguments['canSkip'], isTrue);
-        await send('seek', 30000);
-        expect(engine.commands.last, ('seek', 30000));
-        expect(updates.last.arguments['position'], 30000);
-        await send('pause');
-        expect(engine.commands.last.$1, 'pause');
-        expect(updates.last.arguments['playing'], isFalse);
-        await send('play');
-        expect(engine.commands.last.$1, 'play');
-        engine.publish('A', 0);
-        await send('interruptionBegan');
-        await send('interruptionEnded', true);
-        expect(engine.commands.last.$1, 'play');
-        engine.publish('A', 0);
-        await send('disconnected');
-        expect(engine.commands.last.$1, 'pause');
-        await player.start([_video('12345678901')], 0);
-        expect(updates.last.method, 'clear');
-        final count = engine.commands.length;
-        await send('play');
-        expect(engine.commands.length, count);
-        expect(updates.where((call) => call.method == 'update').every(
-          (call) => call.arguments['id'] == 'A',
-        ), isTrue);
-      } finally {
-        player.dispose();
-        messenger.setMockMethodCallHandler(channel, null);
-        await storage.close();
-      }
-    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    test('disposing an iframe gates the next controller until close', () async {
+      await music.start(soundtracks(), 0);
+      final closing = Completer<void>();
+      final old = TestFrame.playing(music)..closing = closing;
+      music.dispose();
+      playback = FocusBridge();
+      music = MusicController(
+        storage: box,
+        playback: playback,
+        repository: FixtureRepository(),
+      );
+      final next = music.start(soundtracks(), 1);
+      await pumpEventQueue();
+      expect(music.videoCanAttach, isFalse);
+      expect(playback.commands, isEmpty);
+      expect(old.calls, ['play', 'close']);
+      closing.complete();
+      await next;
+      TestFrame.playing(music, position: 23000);
+      music.videoUpdate(old, 1, 45000, 192000);
+      expect(music.position.value, 23000);
+      expect(music.playing, isTrue);
+    });
 
     testWidgets(
       'MusicFullPlayer switches panes (Player -> Lyrics -> Up Next) cleanly',
@@ -513,37 +359,27 @@ void main() {
           'opentune_widget',
           bytes: Uint8List(0),
         );
-        final widgetPlayback = _FakePlayback();
         final widgetMusic = MusicController(
           storage: memBox,
-          playback: widgetPlayback,
-          catalog: MusicCatalog(
-            client: MockClient((_) async => http.Response('{"data":[]}', 200)),
+          playback: FocusBridge(),
+          repository: FixtureRepository(
+            cues: const [
+              LyricsLine(timeMs: 0, text: 'First cue'),
+              LyricsLine(timeMs: 12000, text: 'Second cue'),
+            ],
           ),
         );
         addTearDown(() async {
           widgetMusic.dispose();
           await memBox.close();
         });
-
-        final t1 = MusicTrack.fromStorage({
-          'id': 'A1',
-          'title': 'Idol',
-          'artist': 'YOASOBI',
-          'art': '',
-          'path': '/1',
-          'seconds': 210,
-        })!;
-        await widgetMusic.start([t1], 0);
-        widgetMusic.lyricsNotifier.value = const LyricsData(
-          trackId: 'A1',
-          source: 'LrcLib',
-          syncedLines: [
-            LyricsLine(timeMs: 0, text: 'Muteki no egao de arasu media'),
-            LyricsLine(timeMs: 12000, text: 'Shiritai sono himitsu mysterious'),
-          ],
-        );
-
+        widgetMusic.preferences.dynamicColors = false;
+        await widgetMusic.start([
+          testVideo('video000001', title: 'Practice track'),
+        ], 0);
+        TestFrame.playing(widgetMusic);
+        widgetMusic.hideVideo(widgetMusic.videoRequest);
+        await widgetMusic.refreshLyrics();
         await tester.pumpWidget(
           ChangeNotifierProvider.value(
             value: widgetMusic,
@@ -560,16 +396,27 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('Idol'), findsAtLeastNWidgets(1));
+        expect(find.text('Practice track'), findsAtLeastNWidgets(1));
         expect(find.byTooltip('Lyrics'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Lyrics'));
         await tester.pump(const Duration(milliseconds: 350));
-        expect(find.text('Muteki no egao de arasu media'), findsOneWidget);
+        expect(find.text('First cue'), findsOneWidget);
+        await tester.tap(find.text('Second cue'));
+        await tester.pumpAndSettle();
+        expect(
+          widgetMusic.lyricsNotifier.value!.activeLineIndex(
+            widgetMusic.position.value,
+          ),
+          1,
+        );
 
         await tester.tap(find.byTooltip('Up Next (1)'));
         await tester.pump(const Duration(milliseconds: 350));
+        expect(widgetMusic.position.value, 12000);
         expect(find.text('Related'), findsOneWidget);
+        expect(find.text('Practice track'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
       },
     );
   });

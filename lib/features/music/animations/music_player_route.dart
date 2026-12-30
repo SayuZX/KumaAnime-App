@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
@@ -34,6 +35,7 @@ class MusicPlayerRoute extends PageRouteBuilder<void> {
   double _velocity;
   double _drag = 0;
   _Preview? _preview;
+  bool _covered = false;
 
   // Unlike ModalRoute.animation this never reports a completed transition on
   // the offstage frame in which Hero measures the destination artwork.
@@ -53,6 +55,25 @@ class MusicPlayerRoute extends PageRouteBuilder<void> {
       navigator?.didStopUserGesture();
     }
     super.dispose();
+  }
+
+  @override
+  void didPopNext(Route<dynamic> nextRoute) {
+    super.didPopNext(nextRoute);
+    _covered = false;
+  }
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    super.didChangeNext(nextRoute);
+    final covered = nextRoute != null;
+    if (covered == _covered) return;
+    _covered = covered;
+    if (!covered) return;
+    // A failed frame has already detached, but its reconnect intent must not
+    // survive navigation. Only hide the request this route was presenting.
+    final request = music.videoRequest;
+    scheduleMicrotask(() => music.hideVideo(request));
   }
 
   @override
@@ -101,7 +122,8 @@ class MusicPlayerRoute extends PageRouteBuilder<void> {
 
   bool get _canPreview =>
       !reducedMotion &&
-      music.current?.isAudius == true &&
+      music.current != null &&
+      !music.videoCanAttach &&
       isCurrent &&
       !popGestureInProgress &&
       popGestureEnabled;

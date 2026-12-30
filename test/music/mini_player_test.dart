@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:http/testing.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/music.dart';
@@ -11,58 +8,19 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/musicFullPlayer.dart';
 import 'package:kumaanime/ui/pages/music/musicPlayer.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import 'music_fixtures.dart';
 
 final _tracks = [
-  for (final name in ['First', 'Second'])
-    MusicTrack.fromStorage({
-      'id': name,
-      'title': name,
-      'artist': 'Studio',
-      'path': '/studio/$name',
-      'seconds': 100,
-    })!,
+  testVideo('video000001', title: 'First', seconds: 100),
+  testVideo('video000002', title: 'Second', seconds: 100),
 ];
-
-class _Playback implements MusicPlayback {
-  final _updates = StreamController<Map>.broadcast(sync: true);
-  int index = 0;
-
-  @override
-  Stream<Map> get events => _updates.stream;
-
-  void publish(int position, {bool playing = true}) {
-    _updates.add({
-      'id': _tracks[index].id,
-      'index': index,
-      'position': position,
-      'duration': 100000,
-      'playing': playing,
-      'loading': false,
-      'repeat': 0,
-    });
-  }
-
-  @override
-  Future<void> send(String command, [Object? argument]) async {
-    if (command == 'setQueue') {
-      index = (argument as Map)['index'] as int;
-      publish(0);
-    } else if (command == 'next') {
-      index = (index + 1) % _tracks.length;
-      publish(0);
-    }
-  }
-
-  @override
-  void dispose() => _updates.close();
-}
 
 Future<MusicController> _showMini(
   WidgetTester tester, {
-  _Playback? playback,
   bool compact = false,
   bool reduced = false,
   double scale = 1,
@@ -79,10 +37,8 @@ Future<MusicController> _showMini(
   final storage = await Hive.openBox('mini_player_test', bytes: Uint8List(0));
   final music = MusicController(
     storage: storage,
-    playback: playback ?? _Playback(),
-    catalog: MusicCatalog(
-      client: MockClient((_) async => fail('Unexpected network request')),
-    ),
+    playback: FocusBridge(),
+    repository: FixtureRepository(),
   );
   addTearDown(() async {
     music.dispose();
@@ -94,7 +50,8 @@ Future<MusicController> _showMini(
     ..animatedBackground = false
     ..haptics = false;
   await music.start(video == null ? _tracks : [video], 0);
-  if (video != null) music.hideVideo(music.videoRequest);
+  music.hideVideo(music.videoRequest);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(
     ChangeNotifierProvider.value(
       value: music,
@@ -240,17 +197,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(MusicFullPlayer), findsNothing);
       expect(find.text('First'), findsOneWidget);
-      expect(music.playing, isTrue);
+      expect(music.playing, isFalse);
+      expect(find.byType(WebViewWidget), findsNothing);
     },
   );
 
   testWidgets('pull and swipe back land on the same track and position', (
     tester,
   ) async {
-    final playback = _Playback();
-    final music = await _showMini(tester, playback: playback);
+    final music = await _showMini(tester);
     final dock = tester.getRect(find.byType(Hero));
-    playback.publish(22000);
+    await music.seek(22000);
     await tester.pump();
     await tester.drag(find.text('First'), const Offset(0, -125));
     await tester.pumpAndSettle();
@@ -262,15 +219,15 @@ void main() {
     expect(tester.getRect(find.byType(Hero)), dock);
     expect(music.current, same(_tracks.first));
     expect(music.position.value, 22000);
-    expect(music.playing, isTrue);
+    expect(music.playing, isFalse);
+    expect(find.byType(WebViewWidget), findsNothing);
   });
 
   testWidgets('player mode changes survive queue navigation and time toggles', (
     tester,
   ) async {
-    final playback = _Playback();
-    final music = await _showMini(tester, playback: playback, reduced: true);
-    playback.publish(22000);
+    final music = await _showMini(tester, reduced: true);
+    await music.seek(22000);
     await tester.pump();
     await tester.tap(find.text('First'));
     await tester.pumpAndSettle();
@@ -296,29 +253,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('normal ticks interpolate while seeks and pauses snap', (
+  testWidgets('collapsed progress follows seeks without starting playback', (
     tester,
   ) async {
-    final playback = _Playback();
-    await _showMini(tester, playback: playback);
+    final music = await _showMini(tester);
     double progress() => tester
         .widget<CircularProgressIndicator>(
           find.byType(CircularProgressIndicator),
         )
         .value!;
-    playback.publish(1000);
+    await music.seek(1000);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(progress(), closeTo(.005, .0001));
-    playback.publish(75000);
+    expect(progress(), .01);
+    await music.seek(75000);
     await tester.pump();
     expect(progress(), .75);
-    playback.publish(76000);
-    await tester.pump();
-    playback.publish(76400, playing: false);
+    await music.seek(76400);
     await tester.pump();
     expect(progress(), .764);
+    expect(music.playing, isFalse);
+    expect(find.byType(WebViewWidget), findsNothing);
     expect(find.byTooltip('Play'), findsOneWidget);
+  });
+
+  testWidgets('favorite state survives collapse and updates from the dock', (
+    tester,
+  ) async {
+    final music = await _showMini(tester, reduced: true);
+    await tester.tap(find.text('First'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add to favorites'));
+    await tester.pumpAndSettle();
+    expect(music.favorites.single.id, _tracks.first.id);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final cover = find.byType(FluentPoster);
+    await tester.tap(cover);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    expect(music.favorites, isEmpty);
+    expect(find.byType(MusicFullPlayer), findsNothing);
+    expect(music.playing, isFalse);
+  });
+
+  testWidgets('wide dock exposes both directions and changes tracks once', (
+    tester,
+  ) async {
+    final music = await _showMini(tester, width: 560, reduced: true);
+    expect(find.byTooltip('Previous track'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next track'));
+    await tester.pumpAndSettle();
+    expect(music.current, same(_tracks.last));
+    expect(find.byType(MusicFullPlayer), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Previous track'));
+    await tester.pumpAndSettle();
+    expect(music.current, same(_tracks.first));
+    expect(music.playing, isFalse);
   });
 
   testWidgets('large text keeps transport and title tappable at phone width', (
@@ -331,15 +324,19 @@ void main() {
       reduced: true,
     );
     final title = tester.getRect(find.text('First'));
-    final pause = tester.getRect(find.byTooltip('Pause'));
+    final play = tester.getRect(find.byTooltip('Play'));
     final stop = tester.getRect(find.byTooltip('Stop playback'));
     expect(title.width, greaterThanOrEqualTo(48));
-    expect(title.right, lessThanOrEqualTo(pause.left));
-    expect(pause.right, lessThanOrEqualTo(stop.left));
+    expect(title.right, lessThanOrEqualTo(play.left));
+    expect(play.right, lessThanOrEqualTo(stop.left));
     expect(stop.right, lessThanOrEqualTo(320));
-    await tester.tap(find.byTooltip('Pause'));
+    await tester.tap(find.byTooltip('Play'));
     await tester.pumpAndSettle();
+    expect(find.byType(MusicFullPlayer), findsOneWidget);
+    expect(find.text('Watch on YouTube'), findsOneWidget);
     expect(music.playing, isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Stop playback'));
     await tester.pumpAndSettle();
     expect(music.current, isNull);
@@ -352,7 +349,7 @@ void main() {
     await _showMini(tester, compact: true, reduced: true, width: 285, scale: 2);
     final title = find.text('First');
     final start = tester.getCenter(title);
-    for (final label in ['Pause', 'Stop playback']) {
+    for (final label in ['Play', 'Stop playback']) {
       final button = tester.getSize(find.byTooltip(label));
       expect(button.shortestSide, greaterThanOrEqualTo(48));
     }

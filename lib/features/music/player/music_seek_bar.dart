@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -10,8 +11,7 @@ import 'package:provider/provider.dart';
 /// Only this subtree interpolates between provider position reports. A drag
 /// previews a local time; it never seeks the decoder until the user releases.
 class MusicSeekBar extends StatefulWidget {
-  const MusicSeekBar({super.key, required this.music, this.compact = false});
-  final bool compact;
+  const MusicSeekBar({super.key, required this.music});
   final MusicController music;
 
   @override
@@ -22,6 +22,7 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
   double? _drag;
   int? _pending;
   Timer? _seekTimeout;
+  bool _showRates = false;
   late int _last = widget.music.position.value;
 
   @override
@@ -37,7 +38,8 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
     final (track, speed, rates) = context.select(
       (MusicController m) => (m.current, m.speed, m.speeds),
     );
-    final id = Localizations.localeOf(context).languageCode == 'id';
+    final loc = AppLocalizations.of(context);
+    final id = loc.localeName.startsWith('id');
     String rateLabel(double rate) {
       final number = rate == rate.round() ? '${rate.round()}' : '$rate';
       return '${id ? number.replaceFirst('.', ',') : number}×';
@@ -58,6 +60,37 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final motion = !AppAnimations.disabled(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+    final ratePicker = _showRates && rates.length > 1
+        ? Row(
+            children: [
+              AppIconButton(
+                icon: Icons.close_rounded,
+                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                onPressed: () => setState(() => _showRates = false),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: AppSpacing.xs,
+                    children: [
+                      for (final rate in rates)
+                        FluentChip(
+                          label: rateLabel(rate),
+                          selected: rate == speed,
+                          onTap: () {
+                            setState(() => _showRates = false);
+                            music.setSpeed(rate);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          )
+        : null;
     return ListenableBuilder(
       listenable: Listenable.merge([
         prefs,
@@ -67,11 +100,7 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
       builder: (context, _) {
         final position = music.position.value;
         final elapsed = position - _last;
-        final target = _pending;
-        if (track?.isYouTube == true) {
-          if (elapsed != 0 || !enabled) _pending = null;
-        } else if (target != null &&
-            (music.failed || (position - target).abs() <= 1500)) {
+        if (_pending != null && (elapsed != 0 || !enabled)) {
           _pending = null;
           _seekTimeout?.cancel();
         }
@@ -97,6 +126,8 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
               ? '−${musicTime((duration - value.round()) ~/ 1000)}'
               : musicTime(duration ~/ 1000),
           style: timeStyle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         );
         return Column(
           children: [
@@ -113,7 +144,7 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
                   ),
                 ),
                 child: SizedBox(
-                  height: widget.compact ? 40 : 48,
+                  height: 48,
                   child: TweenAnimationBuilder<double>(
                     tween: Tween(end: value),
                     duration: interpolate
@@ -130,80 +161,85 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
                             ? _WaveTrack(motion ? progress * math.pi / 800 : 0)
                             : const RoundedRectSliderTrackShape(),
                       ),
-                      child: Slider(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        value: progress.clamp(0.0, total),
-                        max: total,
-                        semanticFormatterCallback: (v) =>
-                            musicTime(v.round() ~/ 1000),
-                        onChanged: enabled
-                            ? (v) => setState(() => _drag = v)
-                            : null,
-                        onChangeEnd: (v) {
-                          final target = v.round();
-                          setState(() {
-                            _drag = null;
-                            _pending = target;
-                          });
-                          _seekTimeout?.cancel();
-                          _seekTimeout = Timer(const Duration(seconds: 2), () {
-                            if (_pending != null)
-                              setState(() => _pending = null);
-                          });
-                          prefs.feedback();
-                          music.seek(target);
-                        },
+                      child: Semantics(
+                        label: loc.musicPlayerSeek,
+                        child: Slider(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          value: progress.clamp(0.0, total),
+                          max: total,
+                          semanticFormatterCallback: (v) =>
+                              musicTime(v.round() ~/ 1000),
+                          onChanged: enabled
+                              ? (v) => setState(() => _drag = v)
+                              : null,
+                          onChangeEnd: (v) {
+                            final target = v.round();
+                            setState(() {
+                              _drag = null;
+                              _pending = target;
+                            });
+                            _seekTimeout?.cancel();
+                            _seekTimeout = Timer(
+                              const Duration(seconds: 2),
+                              () {
+                                if (_pending != null)
+                                  setState(() => _pending = null);
+                              },
+                            );
+                            prefs.feedback();
+                            music.seek(target);
+                          },
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            SizedBox(
-              height: 48,
-              child: Row(
-                children: [
-                  Text(musicTime(value.round() ~/ 1000), style: timeStyle),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+            ratePicker ??
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Text(
+                        musicTime(value.round() ~/ 1000),
+                        style: timeStyle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Expanded(
+                      flex: largeText ? 2 : 4,
                       child: line < 0
-                          ? TextButton.icon(
-                              onPressed: track == null
-                                  ? null
-                                  : () async {
-                                      if (rates.length < 2)
-                                        return openTrackSource(context, track);
-                                      final rate =
-                                          await AppBottomSheet.choose<double>(
-                                            context,
-                                            title: id
-                                                ? 'Kecepatan pemutaran'
-                                                : 'Playback speed',
-                                            choices: {
-                                              for (final rate in rates)
-                                                rate: rateLabel(rate),
-                                            },
-                                            selected: speed,
-                                          );
-                                      if (context.mounted &&
-                                          music.current == track &&
-                                          rate != null)
-                                        music.setSpeed(rate);
-                                    },
-                              style: TextButton.styleFrom(
-                                padding: EdgeInsets.zero,
-                                foregroundColor: colors.text,
-                              ),
-                              icon: const Icon(
-                                Icons.graphic_eq_rounded,
-                                size: 16,
-                              ),
-                              label: Text(
-                                '${track?.isYouTube == true ? 'YouTube' : 'Audius'}${rates.length > 1 ? ' · ${rateLabel(speed)}' : ''}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: timeStyle,
+                          ? Tooltip(
+                              message: rates.length > 1
+                                  ? loc.musicPlayerSpeed
+                                  : loc.musicWatchYouTube,
+                              child: TextButton(
+                                onPressed: track == null
+                                    ? null
+                                    : rates.length > 1
+                                    ? () => setState(() => _showRates = true)
+                                    : () => openTrackSource(context, track),
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size.square(48),
+                                  foregroundColor: colors.text,
+                                ),
+                                child: largeText
+                                    ? Icon(
+                                        rates.length > 1
+                                            ? Icons.speed_rounded
+                                            : Icons.open_in_new_rounded,
+                                      )
+                                    : Text(
+                                        rates.length > 1
+                                            ? rateLabel(speed)
+                                            : 'YouTube',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: timeStyle,
+                                      ),
                               ),
                             )
                           : Text(
@@ -216,25 +252,30 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
                               ),
                             ),
                     ),
-                  ),
-                  if (track?.isAudius == true)
-                    InkWell(
-                      onTap: duration <= 0
-                          ? null
-                          : () => prefs.remainingTime = !prefs.remainingTime,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
+                    Expanded(
+                      flex: 4,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton(
+                          onPressed: duration <= 0
+                              ? null
+                              : () =>
+                                    prefs.remainingTime = !prefs.remainingTime,
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size.square(48),
+                          ),
+                          child: Tooltip(
+                            message: prefs.remainingTime
+                                ? loc.musicPlayerShowDuration
+                                : loc.musicPlayerShowRemaining,
+                            child: time,
+                          ),
                         ),
-                        child: Center(child: time),
                       ),
-                    )
-                  else
-                    time,
-                ],
-              ),
-            ),
+                    ),
+                  ],
+                ),
           ],
         );
       },
