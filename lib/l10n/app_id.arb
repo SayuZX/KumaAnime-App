@@ -2911,7 +2911,6 @@
   "epReplayPreview": "Putar Ulang Pratinjau",
   "epParallax": "Paralaks",
   "epParallaxDetail": "Dekorasi mengikuti sentuhan atau gerakan penunjuk.",
-  "epKeepFrame": "Pertahankan bingkai setelah animasi",
   "epEffectSettings": "Animasi profil",
   "epEffectSeconds": "{seconds} dtk",
   "@epEffectSeconds": {"placeholders":{"seconds":{"type":"int"}}},

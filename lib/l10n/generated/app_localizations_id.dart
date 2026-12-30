@@ -9502,9 +9502,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Dekorasi mengikuti sentuhan atau gerakan penunjuk.';
 
   @override
-  String get epKeepFrame => 'Pertahankan bingkai setelah animasi';
-
-  @override
   String get epEffectSettings => 'Animasi profil';
 
   @override

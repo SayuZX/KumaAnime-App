@@ -250,6 +250,16 @@ void main() {
       expect(tint, isNot(before));
       expect(SocialService.instance.profile.accentColor, isNot(color.toARGB32()));
       await captureNova(tester, '19-theme-editor-${size.width.toInt()}');
+      await tap(find.byTooltip('Fullscreen preview'));
+      expect(find.byType(NovaProfileBanner).hitTestable(), findsOneWidget);
+      expect(banner().tint, tint);
+      await captureNova(tester, 'customization-fullscreen-${size.width.toInt()}');
+      await tap(find.text('Before'));
+      expect(banner().tint, isNot(tint));
+      await tap(find.text('After'));
+      expect(banner().tint, tint);
+      await tap(find.byTooltip('Exit fullscreen'));
+      expect(SocialService.instance.profile.accentColor, isNot(color.toARGB32()));
       await tap(find.text('Save changes'));
       expect(find.byType(EditProfilePage), findsNothing);
       await tester.runAsync(SocialService.instance.init);

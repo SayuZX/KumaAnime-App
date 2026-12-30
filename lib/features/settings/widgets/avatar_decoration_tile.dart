@@ -1,39 +1,22 @@
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
+import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AvatarDecorationTile extends StatelessWidget {
-  const AvatarDecorationTile({
-    super.key,
-    this.imageUrl,
-    this.nameController,
-    this.enabled = true,
-    this.initialSlot = DecorationSlot.avatar,
-  });
-
-  final String? imageUrl;
-  final TextEditingController? nameController;
-  final bool enabled;
-  final DecorationSlot initialSlot;
+  const AvatarDecorationTile({super.key});
 
   @override
   Widget build(BuildContext context) {
     return FluentNavTile(
       icon: AppIcons.sparkles,
       title: AppLocalizations.of(context).epAvatarDecoration,
-      onTap: enabled ? () => _open(context) : null,
+      onTap: () {
+        FocusScope.of(context).unfocus();
+        Navigator.of(context).push<bool>(
+          MaterialPageRoute(builder: (_) => const EditProfilePage.appearance()),
+        );
+      },
     );
-  }
-
-  void _open(BuildContext context) {
-    FocusScope.of(context).unfocus();
-    final name = nameController?.text.trim();
-    final picker = NovaCosmeticPicker(
-      initialSlot: initialSlot,
-      imageUrl: imageUrl,
-      name: name == null || name.isEmpty ? null : name,
-    );
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => picker));
   }
 }

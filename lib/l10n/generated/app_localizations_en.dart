@@ -9586,9 +9586,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tilt the decorations as you touch or move the pointer.';
 
   @override
-  String get epKeepFrame => 'Keep the frame after the animation';
-
-  @override
   String get epEffectSettings => 'Profile animation';
 
   @override

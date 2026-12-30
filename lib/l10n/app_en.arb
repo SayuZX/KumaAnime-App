@@ -3070,7 +3070,6 @@
   "epReplayPreview": "Replay Preview",
   "epParallax": "Parallax",
   "epParallaxDetail": "Tilt the decorations as you touch or move the pointer.",
-  "epKeepFrame": "Keep the frame after the animation",
   "epEffectSettings": "Profile animation",
   "epEffectSeconds": "{seconds} s",
   "@epEffectSeconds": {"placeholders":{"seconds":{"type":"int"}}},

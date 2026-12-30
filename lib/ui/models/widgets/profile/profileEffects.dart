@@ -98,7 +98,6 @@ class _ProfileEffectOverlayState extends State<ProfileEffectOverlay> {
             : Duration(seconds: settings.seconds),
         intensity: prefs.enabled ? settings?.intensity ?? 0 : 0,
         interactive: settings?.parallax ?? false,
-        keepFrame: settings?.keepFrame ?? false,
         child: child!,
       ),
     );

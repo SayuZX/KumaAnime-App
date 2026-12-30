@@ -17396,12 +17396,6 @@ abstract class AppLocalizations {
   /// **'Tilt the decorations as you touch or move the pointer.'**
   String get epParallaxDetail;
 
-  /// No description provided for @epKeepFrame.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep the frame after the animation'**
-  String get epKeepFrame;
-
   /// No description provided for @epEffectSettings.
   ///
   /// In en, this message translates to:

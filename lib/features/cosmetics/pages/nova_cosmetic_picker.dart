@@ -1,6 +1,10 @@
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
+import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,11 +23,15 @@ class NovaCosmeticPicker extends StatefulWidget {
     super.key,
     this.imageUrl,
     this.name,
+    this.profile,
+    this.selection,
     this.initialSlot = DecorationSlot.avatar,
     this.initialId,
     this.onSelect,
   });
   final String? imageUrl, name, initialId;
+  final UserProfile? profile;
+  final String Function(DecorationSlot)? selection;
   final ValueChanged<String>? onSelect;
   final DecorationSlot initialSlot;
 
@@ -56,8 +64,8 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
 
   bool get _id => Localizations.localeOf(context).languageCode == 'id';
   bool get _filtered => _filter != DecorationFilter.all || _collection != null;
-  String get _avatar => widget.imageUrl ?? SocialService.instance.avatar;
-  String get _name => widget.name ?? SocialService.instance.nickname;
+  String get _avatar => widget.profile?.avatar ?? widget.imageUrl ?? SocialService.instance.avatar;
+  String get _name => widget.profile?.resolvedName ?? widget.name ?? SocialService.instance.nickname;
 
   void _closeSearch({bool clearFilters = false}) {
     _search.clear();
@@ -148,34 +156,16 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
     setState(() => _previewing = true);
     try {
       final draft = widget.onSelect != null;
-      final details = DecorationDetails(
-        item: item,
-        imageUrl: _avatar,
-        name: _name,
-        draftId: draft ? widget.initialId ?? _controller.selected(_slot) : null,
+      final selected = await Navigator.of(context).push<String>(
+        customizationRoute(DecorationDetails(
+          item: item,
+          profile: widget.profile,
+          imageUrl: widget.imageUrl,
+          name: widget.name,
+          selection: widget.selection ?? _controller.selected,
+          draftId: draft ? widget.initialId ?? _controller.selected(_slot) : null,
+        )),
       );
-      final selected = item.slot == DecorationSlot.nameplate
-          ? await Navigator.of(context).push<String>(
-              MaterialPageRoute(
-                builder: (context) => Scaffold(
-                  backgroundColor: context.appColors.background,
-                  appBar: const FluentAppBar(title: 'Nameplates'),
-                  body: SafeArea(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(AppSpacing.lg),
-                          child: details,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : await AppBottomSheet.show<String>(context, child: details);
       if (mounted && selected != null && draft) _select(selected);
     } finally {
       if (mounted) setState(() => _previewing = false);
@@ -264,6 +254,7 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
     final colors = context.appColors;
     final id = _id;
     final local = MaterialLocalizations.of(context);
+    final loc = AppLocalizations.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -326,11 +317,13 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
                       ),
                     ),
                   ),
-                  if (widget.onSelect != null && widget.initialId != 'none')
+                  if (widget.onSelect != null && (widget.initialId ?? _controller.selected(_slot)) != 'none')
                     AppIconButton(
-                      icon: NovaIcons.close,
-                      tooltip: id ? 'Lepas' : 'Remove',
-                      onPressed: () => _select('none'),
+                      icon: AppIcons.delete02,
+                      tooltip: _slot == DecorationSlot.effect
+                          ? loc.removeProfileEffect
+                          : loc.removeDecoration,
+                      onPressed: _controller.canApply('none') ? () => _select('none') : null,
                     ),
                   if (widget.onSelect == null && _controller.canApply('none'))
                     AppIconButton(
@@ -353,12 +346,9 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
                 if (!_searching && widget.onSelect == null)
                   AppIconButton(
                     icon: NovaIcons.settings,
-                    tooltip: id ? 'Pengaturan dekorasi' : 'Decoration settings',
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            DecorationSettings(imageUrl: _avatar, name: _name),
-                      ),
+                    tooltip: loc.decorationPreferences,
+                    onPressed: () => Navigator.of(context).push<void>(
+                      customizationRoute(DecorationSettings(imageUrl: _avatar, name: _name)),
                     ),
                   ),
               ],

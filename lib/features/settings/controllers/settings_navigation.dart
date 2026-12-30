@@ -2,7 +2,6 @@ import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/features/app_icons/app_icons.dart';
-import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/music/settings/music_settings.dart';
 import 'package:kumaanime/features/settings/sections/accessibility.dart';
 import 'package:kumaanime/features/settings/sections/language.dart';
@@ -84,7 +83,7 @@ Widget settingsDetailPage(
   SettingsTarget.account =>
     android ? const AndroidAccountPage() : AccountSetting(embedded: embedded),
   SettingsTarget.edit => const EditProfilePage(),
-  SettingsTarget.avatarDecoration => const NovaCosmeticPicker(),
+  SettingsTarget.avatarDecoration => const EditProfilePage.appearance(),
   SettingsTarget.ranking => const AndroidRankingPage(),
   SettingsTarget.request => AndroidRequestsPage(embedded: embedded),
   SettingsTarget.appearance => AppearanceSetting(embedded: embedded),
