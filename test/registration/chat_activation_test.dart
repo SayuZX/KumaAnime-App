@@ -102,6 +102,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
       MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: AppTheme.build(appTheme),
         locale: const Locale('en'),
         supportedLocales: AppLocalizations.supportedLocales,
