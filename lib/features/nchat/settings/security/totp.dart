@@ -62,7 +62,8 @@ Future<bool> enrollAuthenticator(BuildContext context, User user) async {
       accountName: user.email,
       issuer: 'Nova',
     );
-    if (!flow.current) return false;
+    if (!context.mounted || !flow.current) return false;
+    final captureMessage = AppLocalizations.of(context).ntNativeCaptureBlocked;
     return await DeviceProtection.instance.sensitive(() async {
       if (!flow.current) return false;
       final added = await flow.prompt<bool>(
@@ -89,7 +90,7 @@ Future<bool> enrollAuthenticator(BuildContext context, User user) async {
         ),
       );
       return added == true && flow.current;
-    });
+    }, captureMessage: captureMessage);
   } finally {
     flow.dispose();
   }

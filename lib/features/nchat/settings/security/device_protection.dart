@@ -52,6 +52,10 @@ class LockPolicy {
   bool expired(Duration elapsed) => elapsed >= Duration(minutes: delay);
 }
 
+final class ScreenCaptureActive implements Exception {
+  const ScreenCaptureActive();
+}
+
 /// Only policy is persisted. Device PIN and biometric verification always run
 /// in the OS credential sheet. No shared or synchronized PIN is needed.
 class DeviceProtection extends ChangeNotifier {
@@ -89,19 +93,31 @@ class DeviceProtection extends ChangeNotifier {
   bool get _android => defaultTargetPlatform == TargetPlatform.android;
   bool get supported => _android || defaultTargetPlatform == TargetPlatform.iOS;
   bool _sensitive = false;
+  bool get sensitiveActive => _sensitive;
   bool get obscured =>
       _background && (policy.recents || protected || _sensitive);
 
-  Future<T> sensitive<T>(Future<T> Function() action) async {
+  Future<T> sensitive<T>(
+    Future<T> Function() action, {
+    String? captureMessage,
+  }) async {
     if (_sensitive) throw StateError('sensitive_view_active');
     _sensitive = true;
+    notifyListeners();
     try {
-      if (_android && !_secureActive) await _secure(true);
+      if (supported && !_secureActive) {
+        await _secure(true, captureMessage: captureMessage);
+      }
       return await action();
     } finally {
-      _sensitive = false;
-      if (_android && _secureActive && !policy.recents)
-        await _secure(false);
+      try {
+        if (_secureActive && (!_android || !policy.recents)) {
+          await _secure(false);
+        }
+      } finally {
+        _sensitive = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -138,8 +154,12 @@ class DeviceProtection extends ChangeNotifier {
   Future<void> retry() => bind(_uid, retry: true);
 
   bool _secureActive = false;
-  Future<void> _secure(bool value) async {
-    await _channel.invokeMethod<void>('secure', value);
+  Future<void> _secure(bool value, {String? captureMessage}) async {
+    final allowed = await _channel.invokeMethod<bool>(
+      'secure',
+      _android ? value : {'enabled': value, 'message': captureMessage},
+    );
+    if (value && allowed == false) throw const ScreenCaptureActive();
     _secureActive = value;
   }
 

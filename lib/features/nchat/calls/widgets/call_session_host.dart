@@ -70,6 +70,7 @@ class _CallSessionHostState extends State<CallSessionHost>
   }
 
   void _restore() {
+    if (DeviceProtection.instance.sensitiveActive) return;
     final navigator = widget.navigatorKey.currentState;
     if (navigator != null) _sessions.current?.restore(navigator);
   }
@@ -151,6 +152,15 @@ class _Minimized extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: DeviceProtection.instance,
+      builder: (context, _) => DeviceProtection.instance.sensitiveActive
+          ? const SizedBox.shrink()
+          : _bar(context),
+    );
+  }
+
+  Widget _bar(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
     final call = CallService.instance.active.value;
@@ -185,17 +195,13 @@ class _Minimized extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            ListenableBuilder(
-                              listenable: DeviceProtection.instance,
-                              builder: (_, _) => Text(
-                                !CallNative.canShowMedia ||
-                                        session.title.isEmpty
-                                    ? loc.directRestore
-                                    : session.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: colors.typography.bodyStrong,
-                              ),
+                            Text(
+                              !CallNative.canShowMedia || session.title.isEmpty
+                                  ? loc.directRestore
+                                  : session.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: colors.typography.bodyStrong,
                             ),
                             DefaultTextStyle(
                               style: colors.typography.caption.copyWith(
@@ -210,6 +216,26 @@ class _Minimized extends StatelessWidget {
                   ),
                 ),
               ),
+              if (session.group)
+                ValueListenableBuilder(
+                  valueListenable: CallNative.miniMic,
+                  builder: (_, state, _) {
+                    if (state == null || state.lease != session) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: AppSpacing.sm,
+                      ),
+                      child: CallAction(
+                        state.muted ? loc.grUnmute : loc.ncCallMute,
+                        state.muted ? AppIcons.micOff01 : AppIcons.mic01,
+                        () => CallNative.setMiniMuted(session, !state.muted),
+                        selected: state.muted,
+                      ),
+                    );
+                  },
+                ),
               if (!session.group && call != null && call.ready) ...[
                 ListenableBuilder(
                   listenable: call,
@@ -223,7 +249,7 @@ class _Minimized extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
               ],
               CallAction(
-                loc.ncCallEnd,
+                session.group ? loc.grLeave : loc.ncCallEnd,
                 AppIcons.callEnd01,
                 () => unawaited(session.leave()),
                 fill: colors.danger,

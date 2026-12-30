@@ -30,6 +30,7 @@ part 'key_dialog.dart';
 part 'widgets.dart';
 
 String backupFailureText(AppLocalizations loc, Object error) => switch (error) {
+  ScreenCaptureActive _ => loc.ntNativeCaptureBlocked,
   BackupFailure failure => switch (failure.issue) {
     BackupIssue.auth => loc.nbAuth,
     BackupIssue.connection => loc.nbNetworkError,
@@ -102,13 +103,18 @@ class _ChatBackupPageState extends State<ChatBackupPage> {
         return;
       final confirmed = await guard.sensitive(() async {
         if (!_active || _service.account?.id != account.id) return null;
-        return showDialog<String>(
+        ModalRoute<dynamic>? route;
+        final result = await showDialog<String>(
           context: context,
           barrierDismissible: false,
-          builder: (_) =>
-              _KeyDialog(account: account, value: value, reveal: show),
+          builder: (overlay) {
+            route = ModalRoute.of(overlay);
+            return _KeyDialog(account: account, value: value, reveal: show);
+          },
         );
-      });
+        await route?.completed;
+        return result;
+      }, captureMessage: l.ntNativeCaptureBlocked);
       if (!_active ||
           confirmed == null ||
           show ||

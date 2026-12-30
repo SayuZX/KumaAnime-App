@@ -33,6 +33,7 @@ extension CallPhaseLabel on CallSessionLease {
 typedef NChatCallNotification = ({
   String id,
   String title,
+  bool group,
   bool showAvatar,
   bool video,
   bool incoming,
@@ -48,15 +49,13 @@ extension CallNotificationPayload on NChatCallNotification {
   Map<String, Object> payload() {
     final muted = controls.muted;
     final nextOutput = controls.nextOutput;
-    final mic = muted
-        ? loc.directPeerMuted
-        : loc.localeName == 'id'
-        ? 'Mikrofon aktif'
-        : 'Microphone on';
+    final mic = muted ? loc.directPeerMuted : loc.ntNativeMicOn;
     final medium = video ? loc.ncCallVideo : loc.ncCallVoice;
     return {
       'id': id,
       'title': title,
+      'publicTitle': group ? loc.ntNativeRoom : loc.ncCall,
+      'group': group,
       'video': video,
       'incoming': incoming,
       'phase': phase.name,
@@ -65,7 +64,7 @@ extension CallNotificationPayload on NChatCallNotification {
       'body': [medium, if (projection) loc.directSharing, status].join(' · '),
       'mic': mic,
       'channel': loc.directOngoing,
-      'end': loc.ncCallEnd,
+      'end': group ? loc.grLeave : loc.ncCallEnd,
       if (connectedAt != null) 'connectedAt': connectedAt!,
       'muted': muted,
       'canMute': controls.canMute,
