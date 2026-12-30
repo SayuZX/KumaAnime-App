@@ -43,7 +43,7 @@ bool allowActivity(Map<String, String> data) {
   if (data['kind'] == 'friend') return settings.flag('friendNotifications');
   if (data['kind'] == 'contentRelease')
     return settings.flag('contentReleaseNotifications');
-  if (const {'request', 'contentDownload', 'news', 'quest'}.contains(data['kind']))
+  if (const {'request', 'contentDownload', 'news', 'quest', 'standing'}.contains(data['kind']))
     return true;
   if (const {
     'roomReminder',

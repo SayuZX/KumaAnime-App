@@ -511,6 +511,7 @@ class PushNotificationService {
           return;
         await _present(data, uid, foreground: true);
       } else if (kind == 'security' ||
+          kind == 'standing' ||
           kind == 'spaceInvite' ||
           kind == 'spaceBoard' ||
           kind == 'friend' ||
@@ -633,6 +634,7 @@ class PushNotificationService {
       await _present(data, currentUid);
     } else if (const {
       'security',
+      'standing',
       'spaceInvite',
       'spaceBoard',
       'friend',

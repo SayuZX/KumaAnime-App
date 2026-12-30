@@ -12,6 +12,8 @@ enum WatchSessionStart {
   quotaExhausted,
   deviceQuotaExhausted,
   earlyAccessRequired,
+  standingRestricted,
+  standingUnavailable,
   unavailable,
   failed,
 }
@@ -37,6 +39,7 @@ class WatchSessionTracker {
   final String contentKind;
   final int episodeIndex;
   final int totalDurationMs;
+  final void Function(WatchSessionStart)? onStandingDenied;
 
   static const Duration _heartbeatInterval = Duration(seconds: 30);
   static const double _driftFactor = 1.25;
@@ -56,6 +59,7 @@ class WatchSessionTracker {
     required this.contentKind,
     required this.episodeIndex,
     required this.totalDurationMs,
+    this.onStandingDenied,
     DateTime? startTime,
   })  : _lastProgressAt = startTime ?? DateTime.now(),
         _lastHeartbeatSentAt = startTime ?? DateTime.now();
@@ -64,6 +68,20 @@ class WatchSessionTracker {
   int get lastPositionMs => _lastPositionMs;
   bool get isCompleted => _completed;
   bool get hasServerSession => sessionId != null;
+
+  static WatchSessionStart? _standingDenial(MonetizationException error) => switch (WatchStandingIssue.fromReason(error.reason)) {
+    WatchStandingIssue.restricted => WatchSessionStart.standingRestricted,
+    WatchStandingIssue.unavailable => WatchSessionStart.standingUnavailable,
+    null => null,
+  };
+
+  void _checkStanding(MonetizationException error) {
+    if (_disposed) return;
+    final denial = _standingDenial(error);
+    if (denial == null) return;
+    _disposed = true;
+    onStandingDenied?.call(denial);
+  }
 
   Future<WatchSessionStart> startServerSession() async {
     if (sessionId != null) return WatchSessionStart.started;
@@ -92,6 +110,7 @@ class WatchSessionTracker {
       }
       return WatchSessionStart.started;
     } on MonetizationException catch (err) {
+      if (_standingDenial(err) case final denial?) return denial;
       if (err.reason == 'daily_quota_exhausted') {
         return WatchSessionStart.quotaExhausted;
       }
@@ -164,6 +183,9 @@ class WatchSessionTracker {
         'isPlaying': true,
         'speed': speed,
       });
+    } on MonetizationException catch (error) {
+      _checkStanding(error);
+      Logs.player.log('[WATCH_SESSION] heartbeat rejected: ${error.reason}');
     } catch (err) {
       Logs.player.log('[WATCH_SESSION] heartbeat failed: $err');
     } finally {
@@ -212,6 +234,7 @@ class WatchSessionTracker {
         reason: data['reason']?.toString(),
       );
     } on MonetizationException catch (err) {
+      _checkStanding(err);
       Logs.player.log('[WATCH_SESSION] complete rejected: ${err.reason}');
       return WatchSessionReward(awarded: false, reason: err.reason);
     } catch (err) {

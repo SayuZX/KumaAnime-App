@@ -3,7 +3,8 @@ import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaProfileCard;
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/features/nchat/settings/widgets/preference.dart';
-import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/standing/panel.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -11,7 +12,6 @@ import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/account/androidFriendsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
@@ -30,7 +30,7 @@ class NChatMemberAccount extends StatefulWidget {
     required this.presence,
     required this.onPresence,
     required this.onOpen,
-    required this.watchStanding,
+    required this.standingRepository,
     this.email,
     this.phone,
     this.subscribed = false,
@@ -48,7 +48,7 @@ class NChatMemberAccount extends StatefulWidget {
   final bool subscribed, busy, initialStanding;
   final ValueChanged<HubEntry> onOpen;
   final ValueChanged<NChatPresence> onPresence;
-  final Stream<NChatStanding> Function() watchStanding;
+  final StandingRepository standingRepository;
   final VoidCallback? onRetry, onSignOut;
 
   @override
@@ -115,7 +115,11 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
           onChanged: (standing) => setState(() => _standing = standing),
         ),
         if (_standing)
-          _Standing(watch: widget.watchStanding)
+          StandingPanel(
+            key: ValueKey(widget.uid),
+            uid: widget.uid,
+            repository: widget.standingRepository,
+          )
         else
           ..._sections(l),
       ],
@@ -488,90 +492,3 @@ class _AccountTile extends StatelessWidget {
   }
 }
 
-class _Standing extends StatefulWidget {
-  const _Standing({required this.watch});
-  final Stream<NChatStanding> Function() watch;
-
-  @override
-  State<_Standing> createState() => _StandingState();
-}
-
-class _StandingState extends State<_Standing> {
-  late Stream<NChatStanding> _stream = widget.watch();
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final type = context.appColors.typography;
-    return FluentTileGroup(
-      margin: const EdgeInsets.only(top: AppSpacing.lg),
-      children: [
-        StreamBuilder<NChatStanding>(
-          key: ObjectKey(_stream),
-          stream: _stream,
-          builder: (context, snapshot) {
-            final empty =
-                snapshot.connectionState == ConnectionState.done &&
-                !snapshot.hasData;
-            if (snapshot.hasError || empty) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: NovaFeedback(
-                  compact: true,
-                  error: true,
-                  message: l.ncStandingFailed,
-                  actionLabel: l.retry,
-                  onAction: () => setState(() => _stream = widget.watch()),
-                ),
-              );
-            }
-            final standing = snapshot.data;
-            if (standing == null) {
-              return const Padding(
-                padding: AppSpacing.cardInsetsRoomy,
-                child: Center(child: AppLoading()),
-              );
-            }
-            final labels = [
-              l.ncStandingAllGood,
-              l.ncStandingLimited,
-              l.ncStandingVeryLimited,
-              l.ncStandingAtRisk,
-              l.ncStandingSuspended,
-            ];
-            return Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      l.ncStandingHeadline(labels[standing.index]),
-                      style: type.subtitle,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  NChatStandingTrack(standing: standing, labels: labels),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(l.ncStandingBody, style: type.bodySub),
-                  if (standing != NChatStanding.allGood) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
-        _AccountTile(
-          icon: AppIcons.file01,
-          title: l.ncTermsOfService,
-        ),
-        _AccountTile(
-          icon: AppIcons.shieldUser,
-          title: l.ncCommunityGuidelines,
-        ),
-      ],
-    );
-  }
-}

@@ -1,9 +1,10 @@
-import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 
 class NChatStandingService {
@@ -11,7 +12,7 @@ class NChatStandingService {
 
   static final NChatStandingService instance = NChatStandingService._();
 
-  static const String _standingField = 'standing';
+  static const _timeout = Duration(seconds: 12);
   static const String _connectionsField = 'connections';
   static const String _questsCollection = 'nchat_quests';
 
@@ -24,54 +25,38 @@ class NChatStandingService {
       SocialService.instance.isOnline &&
       uid != null;
 
-  NovaDocument get _account {
-    final owner = uid;
-    if (!available || owner == null || owner != _db.currentUid) {
-      throw StateError('Account standing unavailable');
-    }
-    return _db.collection('users').doc(owner);
+  String? get memberUid {
+    if (!FirebaseBootstrap.initialized) return null;
+    final user = FirebaseAuth.instance.currentUser;
+    return user == null || user.isAnonymous ? null : user.uid;
   }
 
-  NChatStanding _readStanding(NovaSnapshot snapshot) {
-    final data = snapshot.data();
-    if (snapshot.id != uid ||
-        snapshot.id != _db.currentUid ||
-        data == null ||
-        data.isEmpty) {
-      throw StateError('Account standing unavailable');
+  Future<Map<String, dynamic>> call(Map<String, dynamic> data) async {
+    if (memberUid == null || data['owner'] != memberUid) {
+      throw const NovaMemberException('unauthenticated', 'account_changed');
     }
-    // The server lifts a restriction by deleting the field, not the profile.
-    final value = data.containsKey(_standingField)
-        ? nchatStandingFrom(data[_standingField]?.toString())
-        : NChatStanding.allGood;
-    if (snapshot.fromCache && value == NChatStanding.allGood) {
-      throw StateError('Account standing not verified');
-    }
-    return value;
+    return novaMemberCall('nchatStanding', _timeout, data).timeout(_timeout);
   }
 
-  Future<NChatStanding> fetch() async => _readStanding(await _account.get());
-
-  Stream<NChatStanding> watch() async* {
-    var received = false;
-    yield* _account
-        .snapshots()
+  /// Profile updates invalidate the private record; they never grant access.
+  Stream<void> changes(String owner) async* {
+    if (owner != memberUid) {
+      throw const NovaMemberException('unauthenticated', 'account_changed');
+    }
+    yield* _db.collection('users').doc(owner).snapshots()
         .skipWhile((snapshot) => snapshot.fromCache)
         .map((snapshot) {
-          received = true;
-          // Once live, a cached emission signals a dropped connection.
-          if (snapshot.fromCache) throw StateError('Account standing offline');
-          return _readStanding(snapshot);
+          if (owner != memberUid || snapshot.id != owner) {
+            throw const NovaMemberException('unauthenticated', 'account_changed');
+          }
+          final data = snapshot.data();
+          return (snapshot.fromCache, data?['standing'], data?['standingRevision']);
         })
-        .timeout(
-          const Duration(seconds: 12),
-          onTimeout: (sink) {
-            // A live, unchanged profile doesn't send periodic updates.
-            if (received) return;
-            sink.addError(TimeoutException('Account standing unavailable'));
-            sink.close();
-          },
-        );
+        .distinct()
+        .map<void>((_) {});
+    if (owner != memberUid) {
+      throw const NovaMemberException('unauthenticated', 'account_changed');
+    }
   }
 
   Future<List<NChatQuest>> fetchQuests() async {

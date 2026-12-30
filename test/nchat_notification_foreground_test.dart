@@ -82,6 +82,33 @@ void main() {
     expect(opened, hasLength(1));
   });
 
+  testWidgets('standing changes reach only the owner once, without carrying private moderation data', (tester) async {
+    await mount(tester);
+    const payload = {
+      'kind': 'standing', 'recipientUid': 'member', 'updateId': 'decision',
+      'locale': 'en', 'body': 'Your account standing changed.',
+    };
+    final opened = <Map<String, String>>[];
+    Future<void> deliver(String recipient) async {
+      await tester.runAsync(() => presentForegroundActivity(
+        payload,
+        activeRecipient: () => recipient,
+        delivery: NotificationDelivery(dir),
+        open: (route) async => opened.add(route),
+      ));
+      await tester.pumpAndSettle();
+    }
+    await deliver('other');
+    expect(find.text(payload['body']!), findsNothing);
+    await deliver('member');
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(opened.single['kind'], 'standing');
+    expect(opened.single.containsKey('body'), isFalse);
+    await deliver('member');
+    expect(find.text(payload['body']!), findsNothing);
+  });
+
   testWidgets('release rechecks DND and local privacy; opening keeps the content route, not the private title', (tester) async {
     await mount(tester);
     const data = {

@@ -11883,6 +11883,182 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ncStanding => 'Account standing';
 
   @override
+  String get ncStandingClear => 'All features are available.';
+
+  @override
+  String get ncStandingWatch => 'Streaming videos';
+
+  @override
+  String get ncStandingMedia =>
+      'Sending or forwarding media, files, stickers and live locations';
+
+  @override
+  String get ncStandingCalls => 'Direct and group calls';
+
+  @override
+  String get ncStandingSpaces =>
+      'Creating, joining or managing spaces and clans, invitations and board activity';
+
+  @override
+  String get ncStandingMessages =>
+      'Sending or editing messages and adding reactions';
+
+  @override
+  String get ncStandingNChat =>
+      'NChat access. Account, security, notifications and appeals remain available.';
+
+  @override
+  String get ncStandingRestrictions => 'Restricted features';
+
+  @override
+  String get ncStandingRestored =>
+      'Restrictions lift when they expire or a moderator removes them. Other active violations may still limit access.';
+
+  @override
+  String get ncStandingHistory => 'Violation history';
+
+  @override
+  String get ncStandingEmpty => 'No violations on record.';
+
+  @override
+  String get ncStandingDetails => 'Violation details';
+
+  @override
+  String get ncStandingReason => 'Reason';
+
+  @override
+  String get ncStandingIssued => 'Issued';
+
+  @override
+  String get ncStandingDuration => 'Duration';
+
+  @override
+  String get ncStandingEnds => 'Scheduled recovery';
+
+  @override
+  String get ncStandingEnded => 'Restriction ended';
+
+  @override
+  String get ncStandingPermanent => 'Permanent';
+
+  @override
+  String get ncStandingUnknown => 'Not recorded';
+
+  @override
+  String get ncStandingLegacy =>
+      'This older restriction has no recorded reason or recovery date. You can request a review while it is active.';
+
+  @override
+  String get ncStandingActive => 'Active';
+
+  @override
+  String get ncStandingExpired => 'Expired';
+
+  @override
+  String get ncStandingRevoked => 'Revoked';
+
+  @override
+  String ncStandingDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days',
+      one: '1 day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String ncStandingHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours',
+      one: '1 hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ncStandingAppeal => 'Appeal';
+
+  @override
+  String get ncStandingAppealGuide =>
+      'Explain why the decision should be changed. You can appeal once per active violation. Do not include passwords or payment details.';
+
+  @override
+  String get ncStandingSubmit => 'Submit appeal';
+
+  @override
+  String get ncStandingPending => 'Appeal under review';
+
+  @override
+  String get ncStandingApproved => 'Appeal approved';
+
+  @override
+  String get ncStandingRejected => 'Appeal rejected';
+
+  @override
+  String get ncStandingSubmitted => 'Submitted';
+
+  @override
+  String get ncStandingReviewed => 'Reviewed';
+
+  @override
+  String get ncStandingDecision => 'Review notes';
+
+  @override
+  String get ncStandingLookup => 'Look up account';
+
+  @override
+  String get ncStandingNotFound => 'No account found for this user ID.';
+
+  @override
+  String get ncStandingAppeals => 'Appeals to review';
+
+  @override
+  String get ncStandingNoAppeals => 'No pending appeals.';
+
+  @override
+  String get ncStandingIssue => 'Issue restriction';
+
+  @override
+  String get ncStandingLevel => 'Restriction level';
+
+  @override
+  String get ncStandingMinutes => 'Duration in minutes';
+
+  @override
+  String get ncStandingNoEnd => 'Permanent suspension';
+
+  @override
+  String get ncStandingRevoke => 'Revoke restriction';
+
+  @override
+  String get ncStandingApprove => 'Approve appeal';
+
+  @override
+  String get ncStandingReject => 'Reject appeal';
+
+  @override
+  String ncStandingConfirm(String uid) {
+    return 'Apply this decision to $uid? It will be recorded and the member will be notified.';
+  }
+
+  @override
+  String get ncStandingOnlyOther => 'You can’t moderate your own account.';
+
+  @override
+  String get ncStandingMissing => 'This violation is no longer available.';
+
+  @override
+  String get ncStandingTextLimit => 'Use 1 to 1,000 characters.';
+
+  @override
+  String get ncStandingCheckWatch =>
+      'Connect to Nova and check your standing before watching.';
+
+  @override
   String get ncAccountInfo => 'Account info';
 
   @override

@@ -435,38 +435,45 @@ class NChatStandingTrack extends StatelessWidget {
   final NChatStanding standing;
   final List<String> labels;
 
-  static Color colorOf(NChatStanding value) {
-    switch (value) {
-      case NChatStanding.allGood:
-        return AppTokens.success;
-      case NChatStanding.limited:
-      case NChatStanding.veryLimited:
-        return AppTokens.warning;
-      case NChatStanding.atRisk:
-      case NChatStanding.suspended:
-        return AppTokens.danger;
-    }
-  }
+  static Object iconOf(NChatStanding value) => switch (value) {
+    NChatStanding.allGood => AppIcons.securityCheck,
+    NChatStanding.limited => AppIcons.hourglass,
+    NChatStanding.veryLimited => AppIcons.squareLock02,
+    NChatStanding.atRisk => AppIcons.alert02,
+    NChatStanding.suspended => AppIcons.userBlock01,
+  };
+
+  static Color colorOf(AppColors palette, NChatStanding value) => switch (value) {
+    NChatStanding.allGood => palette.success,
+    NChatStanding.limited => palette.warning,
+    NChatStanding.veryLimited => Color.lerp(palette.warning, palette.danger, .35)!,
+    NChatStanding.atRisk => Color.lerp(palette.warning, palette.danger, .7)!,
+    NChatStanding.suspended => palette.danger,
+  };
 
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
     const steps = NChatStanding.values;
-    final tint = colorOf(standing);
+    final tint = colorOf(palette, standing);
+    final duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : NChatTokens.normal;
     final caption = palette.typography.caption;
     final em = MediaQuery.textScalerOf(context).scale(caption.fontSize!);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final vertical = constraints.maxWidth < steps.length * em * 6;
+        final vertical = constraints.maxWidth < steps.length * em *
+            (Localizations.localeOf(context).languageCode == 'id' ? 7 : 5.25);
         Widget marker(int index) {
           final selected = index == standing.index;
-          Widget line(bool show) => Expanded(
-            child: ColoredBox(
-              color: show ? palette.stroke : Colors.transparent,
-              child: SizedBox(
-                width: vertical ? 2 : null,
-                height: vertical ? null : 2,
-              ),
+          Widget line(int segment) => Expanded(
+            child: AnimatedContainer(
+              duration: duration,
+              curve: AppAnimations.curve,
+              width: vertical ? 2 : null,
+              height: vertical ? null : 2,
+              color: segment < 0 || segment >= steps.length - 1
+                  ? Colors.transparent
+                  : segment < standing.index ? tint : palette.stroke,
             ),
           );
           return SizedBox(
@@ -480,13 +487,15 @@ class NChatStandingTrack extends StatelessWidget {
             child: Flex(
               direction: vertical ? Axis.vertical : Axis.horizontal,
               children: [
-                line(index != 0),
-                Container(
+                line(index - 1),
+                AnimatedContainer(
+                  duration: duration,
+                  curve: AppAnimations.curve,
                   width: selected ? AppIconSize.md : AppSpacing.sm,
                   height: selected ? AppIconSize.md : AppSpacing.sm,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: selected ? tint : palette.strokeStrong,
+                    color: selected || index < standing.index ? tint : palette.strokeStrong,
                   ),
                   child: selected
                       ? AppIcon(
@@ -498,7 +507,7 @@ class NChatStandingTrack extends StatelessWidget {
                         )
                       : null,
                 ),
-                line(index != steps.length - 1),
+                line(index),
               ],
             ),
           );
@@ -507,7 +516,7 @@ class NChatStandingTrack extends StatelessWidget {
         Widget step(int index) {
           final selected = index == standing.index;
           final label = Text(
-            index < labels.length ? labels[index] : '',
+            labels[index],
             textAlign: vertical ? TextAlign.start : TextAlign.center,
             style: selected
                 ? caption.copyWith(

@@ -5,8 +5,20 @@ import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/monetization/deviceSignals.dart';
+import 'package:kumaanime/core/monetization/monetizationBackend.dart' show MonetizationException;
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/monetization/remoteFlags.dart';
+
+enum WatchStandingIssue {
+  restricted,
+  unavailable;
+
+  static WatchStandingIssue? fromReason(String reason) => switch (reason) {
+    'standing_restricted' => restricted,
+    'standing_unavailable' => unavailable,
+    _ => null,
+  };
+}
 
 class WatchQuotaStatus {
   final bool allowed;
@@ -18,6 +30,7 @@ class WatchQuotaStatus {
   final bool fromServer;
   final bool deviceLimited;
   final bool unlimited;
+  final WatchStandingIssue? standingIssue;
 
   const WatchQuotaStatus({
     required this.allowed,
@@ -29,6 +42,7 @@ class WatchQuotaStatus {
     required this.fromServer,
     this.deviceLimited = false,
     this.unlimited = false,
+    this.standingIssue,
   });
 
   Duration get timeUntilReset {
@@ -81,6 +95,19 @@ class WatchQuotaService {
       _last = status;
       unawaited(_saveCache(status));
       return status;
+    } on MonetizationException catch (error) {
+      final issue = WatchStandingIssue.fromReason(error.reason);
+      if (issue == null) return _offlineStatus();
+      return WatchQuotaStatus(
+        allowed: false,
+        used: 0,
+        limit: dailyLimit,
+        remaining: 0,
+        resetsAtMs: 0,
+        isGuest: isGuest,
+        fromServer: issue == WatchStandingIssue.restricted,
+        standingIssue: issue,
+      );
     } catch (err) {
       Logs.app.log('[QUOTA] server check failed: $err');
       return _offlineStatus();

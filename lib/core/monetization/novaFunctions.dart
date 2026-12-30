@@ -53,6 +53,7 @@ Uri novaMemberEndpoint(String name, {String baseUrl = novaApiBaseUrl}) {
         'catalog',
         'novaContent',
         'nchatSecurity',
+        'nchatStanding',
         'registration',
         'media',
         'nchatCallRoom',

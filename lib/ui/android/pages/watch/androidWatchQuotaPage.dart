@@ -5,6 +5,9 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/services/watchQuotaService.dart';
+import 'package:kumaanime/core/messages/nchatStandingService.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
+import 'package:kumaanime/ui/android/pages/watch/androidStandingRestrictionPage.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
@@ -46,8 +49,22 @@ class _AndroidWatchQuotaPageState extends State<AndroidWatchQuotaPage> {
 
   Future<void> _retry(AppLocalizations loc) async {
     setState(() => _retrying = true);
+    final owner = NChatStandingService.instance.memberUid;
     final status = await WatchQuotaService.instance.fetchStatus();
     if (!mounted) return;
+    if (owner != NChatStandingService.instance.memberUid || ModalRoute.of(context)?.isCurrent != true) {
+      setState(() => _retrying = false);
+      return;
+    }
+    if (status.standingIssue case final issue? when owner != null) {
+      final retry = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => AndroidStandingRestrictionPage(repository: StandingRepository.member(owner), issue: issue),
+      ));
+      if (!mounted) return;
+      setState(() => _retrying = false);
+      if (retry == true) await _retry(loc);
+      return;
+    }
     if (status.fromServer && status.allowed) {
       Navigator.of(context).pop(true);
       return;
@@ -359,11 +376,13 @@ class _AndroidWatchQuotaPageState extends State<AndroidWatchQuotaPage> {
                     label: loc.watchQuotaPlans,
                     icon: AppIcons.crown,
                     expand: true,
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const AndroidSubscriptionPage(),
-                      ),
-                    ),
+                    loading: _retrying,
+                    onPressed: _retrying ? null : () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => const AndroidSubscriptionPage()),
+                      );
+                      if (mounted) await _retry(loc);
+                    },
                   ),
                 )
               : const SizedBox.shrink(),

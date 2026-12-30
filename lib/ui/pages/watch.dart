@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:kumaanime/ui/android/pages/watch/androidWatchBody.dart';
 import 'package:kumaanime/ui/android/pages/watch/androidWatchQuotaPage.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
 
 import 'package:kumaanime/core/anime/downloader/downloadManager.dart';
@@ -332,6 +333,18 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
     final quotaExhausted =
         start == WatchSessionStart.quotaExhausted ||
         start == WatchSessionStart.deviceQuotaExhausted;
+    if (start == WatchSessionStart.standingRestricted || start == WatchSessionStart.standingUnavailable) {
+      AppNotification.warning(start == WatchSessionStart.standingRestricted ? loc.standingRestricted : loc.ncStandingFailed);
+      final navigator = Navigator.of(context);
+      final route = ModalRoute.of(context);
+      if (route == null) return;
+      if (!route.isCurrent) navigator.popUntil((candidate) => candidate == route || candidate.isFirst);
+      if (!mounted || !route.isCurrent) return;
+      await navigator.pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const AndroidNChatAccountPage(standing: true)),
+      );
+      return;
+    }
     if (quotaExhausted) {
       AppNotification.warning(loc.watchQuotaExhausted);
     } else if (start == WatchSessionStart.earlyAccessRequired) {
@@ -589,6 +602,7 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver {
       if (_queuedEpisode != null) return;
       if (!widget.localSource && _sessionTracker == null) {
         final tracker = WatchSessionTracker(
+          onStandingDenied: _handleSessionDenied,
           contentId: dp.contentId,
           contentKind: dp.contentKind.name,
           episodeIndex: index,

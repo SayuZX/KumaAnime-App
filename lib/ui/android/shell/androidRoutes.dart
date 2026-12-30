@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/anime/providers/types.dart';
 import 'package:kumaanime/core/commons/enums/contentKind.dart';
 import 'package:kumaanime/core/database/types.dart';
-import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/standing/models.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/core/messages/nchatStandingService.dart';
 import 'package:kumaanime/core/services/watchQuotaService.dart';
 import 'package:kumaanime/ui/android/pages/watch/androidStandingRestrictionPage.dart';
@@ -49,28 +50,33 @@ class AndroidRoutes {
     final navigator = Navigator.of(context, rootNavigator: false);
 
     if (!localSource) {
-      final standing = await NChatStandingService.instance
-          .fetch()
-          .timeout(const Duration(seconds: 4))
-          .catchError((_) => NChatStanding.allGood);
-      if (standing != NChatStanding.allGood) {
-        await navigator.push(
-          MaterialPageRoute<void>(
-            builder: (_) => AndroidStandingRestrictionPage(standing: standing),
-          ),
-        );
-        return;
+      final service = NChatStandingService.instance;
+      final owner = service.memberUid;
+      while (true) {
+        if (!context.mounted || service.memberUid != owner) return;
+        if (!await checkStanding(context) || !context.mounted || service.memberUid != owner) return;
+        final quota = await WatchQuotaService.instance.fetchStatus();
+        if (!context.mounted || service.memberUid != owner) return;
+        if (quota.standingIssue case final issue?) {
+          if (owner == null) {
+            final retry = await push<bool>(context, const AndroidWatchQuotaPage(unavailable: true));
+            if (retry != true || !context.mounted || !await checkStanding(context)) return;
+            break;
+          }
+          final retry = await push<bool>(context, AndroidStandingRestrictionPage(
+            repository: StandingRepository.member(owner), issue: issue,
+          ));
+          if (retry != true) return;
+          continue;
+        }
+        if (quota.fromServer && quota.allowed) break;
+        final retry = await push<bool>(context, AndroidWatchQuotaPage(unavailable: !quota.fromServer));
+        if (retry != true || !context.mounted) return;
+        // The quota page can sign a guest in. Verify the new account too.
+        if (!await checkStanding(context)) return;
+        break;
       }
-
-      final quota = await WatchQuotaService.instance.fetchStatus();
-      if (quota.fromServer && !quota.allowed) {
-        final retry = await navigator.push<bool>(
-          MaterialPageRoute<bool>(
-            builder: (_) => const AndroidWatchQuotaPage(),
-          ),
-        );
-        if (retry != true) return;
-      }
+      if (!context.mounted || !navigator.mounted) return;
     }
 
     final controller = BetterPlayerWrapper();
@@ -163,14 +169,23 @@ class AndroidRoutes {
     );
   }
 
-  static Future<bool> checkStanding(BuildContext context) async {
-    final standing = await NChatStandingService.instance
-        .fetch()
-        .timeout(const Duration(seconds: 4))
-        .catchError((_) => NChatStanding.allGood);
-    if (standing == NChatStanding.allGood) return true;
-    if (!context.mounted) return false;
-    await push(context, AndroidStandingRestrictionPage(standing: standing));
+  static Future<bool> checkStanding(BuildContext context, {StandingRepository? repository}) async {
+    final owner = repository?.owner ?? NChatStandingService.instance.memberUid;
+    if (owner == null) return true;
+    final source = repository ?? StandingRepository.member(owner);
+    while (context.mounted && source.current()) {
+      WatchStandingIssue issue;
+      try {
+        final state = await source.fetch();
+        if (!state.restricted.contains(StandingRestriction.watch)) return context.mounted && source.current();
+        issue = WatchStandingIssue.restricted;
+      } on Exception {
+        issue = WatchStandingIssue.unavailable;
+      }
+      if (!context.mounted || !source.current()) return false;
+      final retry = await push<bool>(context, AndroidStandingRestrictionPage(repository: source, issue: issue));
+      if (retry != true) return false;
+    }
     return false;
   }
 }
