@@ -1,4 +1,5 @@
 'use strict';
+const {validPack, validStickerId, validPackName} = require('./sticker-pack.cjs');
 
 const {randomBytes} = require('node:crypto');
 const {readFileSync} = require('node:fs');
@@ -85,19 +86,24 @@ function mountIntegrations(api, {express, authenticate, allow, config = credenti
   api.post(`${base}/set`, json, safe(async (req, res) => {
     if (!await identity(req, res)) return;
     const name = req.body?.name;
-    if (typeof name !== 'string' || !/^[a-zA-Z0-9_]{1,64}$/.test(name)) return reply(res, 400, 'invalid-argument');
+    if (!validPackName(name)) return reply(res, 400, 'invalid-argument');
     const data = await telegram('getStickerSet', new URLSearchParams({name}));
-    if (!data.ok || !Array.isArray(data.result?.stickers)) return reply(res, 404, 'sticker_set_not_found');
+    if (data.ok !== true) return reply(res, 404, 'sticker_set_not_found');
     const pack = data.result;
-    res.json({ok: true, result: {name: pack.name, title: pack.title, stickers: pack.stickers.map(s => ({
-      file_id: s.file_id, file_unique_id: s.file_unique_id, emoji: s.emoji,
-      is_animated: s.is_animated, is_video: s.is_video, thumbnail_file_id: s.thumbnail?.file_id ?? s.thumb?.file_id,
-    }))}});
+    if (!validPackName(pack?.name) || pack.name.toLowerCase() !== name.toLowerCase() ||
+        !Array.isArray(pack.stickers) || pack.stickers.length > 256) return reply(res, 502, 'invalid_pack');
+    const result = {name: pack.name, title: pack.title, stickers: pack.stickers.map(s => ({
+      file_id: s?.file_id, file_unique_id: s?.file_unique_id, emoji: s?.emoji ?? '',
+      is_animated: s?.is_animated ?? false, is_video: s?.is_video ?? false,
+      thumbnail_file_id: s?.thumbnail?.file_id ?? s?.thumb?.file_id ?? '',
+    }))};
+    if (!validPack(result)) return reply(res, 502, 'invalid_pack');
+    res.json({ok: true, result});
   }));
   api.post(`${base}/link`, json, safe(async (req, res) => {
     if (!await identity(req, res)) return;
     const id = req.body?.file_id;
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,512}$/.test(id)) return reply(res, 400, 'invalid-argument');
+    if (!validStickerId(id)) return reply(res, 400, 'invalid-argument');
     const data = await telegram('getFile', new URLSearchParams({file_id: id}));
     const file = data.result?.file_path;
     const match = typeof file === 'string' && /^(?:stickers|thumbnails)\/[\w-]+\.(webp|webm|tgs|jpg|png)$/.exec(file);

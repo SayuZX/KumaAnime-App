@@ -442,6 +442,48 @@ test('clan state, ranks and request subcollections do not grant unrelated accoun
   await denied(commit(alice, [update('users/alice/request_updates/r', {read: false})]));
 });
 
+const sticker = {file_id: 'full_file-1', file_unique_id: 's1', thumbnail_file_id: 'thumb',
+  emoji: '', is_animated: false, is_video: true};
+const pack = (name, stickers = [sticker]) => set(`users/alice/stickerPacks/${name}`,
+  {source: 'telegram', name, title: 'Sticker', stickers, updatedAt: now});
+
+test('sticker packs stay private, reject malformed media and require a member', async t => {
+  const {get, commit} = setup(t);
+  const first = pack('Nova');
+  await denied(commit({...visitor, uid: 'alice'}, [first]));
+  await denied(commit(bob, [first]));
+  for (const stickers of [[], [{...sticker, file_id: '../file'}], [{...sticker, thumbnail_file_id: 'https://invalid'}],
+    [{...sticker, is_animated: true}], [{...sticker, file_unique_id: ''}], [sticker, sticker]]) {
+    await assert.rejects(commit(alice, [pack('Nova', stickers)]), {code: 'invalid-argument'});
+  }
+  await commit(alice, [first]);
+  await denied(get(first.path, bob));
+  await denied(commit(bob, [remove(first.path)]));
+  assert.deepEqual((await get(first.path)).data.stickers, [sticker]);
+});
+
+test('free pack limit includes a batch and concurrent inserts; replacement and paid expiry keep saved packs', async t => {
+  const {read, commit, seed} = setup(t);
+  const list = async () => (await read('users/alice/stickerPacks')).docs.map(d => d.data.name).sort();
+  const limit = {code: 'failed-precondition', message: 'sticker_pack_limit'};
+  await assert.rejects(commit(alice, ['a','b','c','d'].map(id => pack(id))), limit);
+  assert.deepEqual(await list(), []);
+  await commit(alice, [pack('a'), pack('b')]);
+  const results = await Promise.allSettled([commit(alice, [pack('c')]), commit(alice, [pack('d')])]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(results.find(r => r.status === 'rejected').reason.message, limit.message);
+  await commit(alice, [pack('e'), remove(pack('b').path), pack('a', [{...sticker, file_id: 'new'}])]);
+  assert.equal((await list()).length, 3);
+  await seed('users/alice', member('alice', {subscriptionActiveUntil: Timestamp.fromMillis(Date.now() + 60000)}));
+  await commit(alice, [pack('paid')]);
+  await seed('users/alice', member('alice', {subscriptionActiveUntil: Timestamp.fromMillis(0)}));
+  await assert.rejects(commit(alice, [pack('extra')]), limit);
+  await commit(alice, [pack('a')]);
+  assert.equal((await list()).length, 4);
+  await commit(alice, [remove(pack('paid').path)]);
+  assert.equal((await list()).includes('paid'), false);
+});
+
 test('avatar, notification, anime social and report writes enforce ownership and authoritative counters', async t => {
   const {seed, get, read, commit} = setup(t);
   const device = 'users/alice/devices/mobile';
@@ -450,9 +492,6 @@ test('avatar, notification, anime social and report writes enforce ownership and
   await denied(commit(bob, [remove(device)]));
   assert.notDeepEqual((await get(device)).data.updatedAt, time);
   await commit(alice, [remove(device)]);
-  const pack = 'users/alice/stickerPacks/sample';
-  await commit(alice, [set(pack, {source: 'telegram', name: 'sample', title: 'Sticker', stickers: [], updatedAt: now})]);
-  await denied(get(pack, bob));
   await seed('avatar_decorations/bob', {id: 'test', validUntil: null, other: 'private'});
   assert.deepEqual((await get('avatar_decorations/bob')).data, {id: 'test', validUntil: null});
   const fav = 'avatar_favorites/alice';

@@ -4,6 +4,7 @@ const {FieldValue, Timestamp, fail, allow, valid, list, map, text, integer, memb
   serverTime, uidKey, roleOf, canChat, segment} = require('./nova-access-common.cjs');
 
 const {registerDevice} = require('./nchat-notifications.cjs');
+const {validPack} = require('./sticker-pack.cjs');
 
 const publicFields = [
   'uid', 'username', 'nickname', 'displayName', 'anonymous', 'role', 'roles', 'edition', 'verified', 'badge', 'badges',
@@ -19,10 +20,14 @@ const connectionFields = ['type', 'label', 'url', 'verified'];
 const publicConnectionFields = [...connectionFields, 'platform', 'handle'];
 const preferences = ['presence', 'showLastSeen', 'sendReadReceipts', 'showOnline', 'messagePreview'];
 
+function hasSubscription(data) {
+  return data?.subscriptionLifetime === true ||
+    (data?.subscriptionActiveUntil instanceof Timestamp && data.subscriptionActiveUntil.toMillis() > Date.now());
+}
+
 function publicProfile(data, permits) {
   const result = pick(data, publicFields);
-  if (permits('achievementPrivacy') && (data.subscriptionLifetime === true ||
-      (data.subscriptionActiveUntil instanceof Timestamp && data.subscriptionActiveUntil.toMillis() > Date.now()))) {
+  if (permits('achievementPrivacy') && hasSubscription(data)) {
     Object.assign(result, pick(data, ['subscriberRole', 'subscriptionBadgeIds']), {subscriptionActive: true});
   }
   if (map(data.profileEffect)) result.profileEffect = pick(data.profileEffect, effectFields);
@@ -290,6 +295,29 @@ async function profileWrite(ctx, write) {
   }
 }
 
+async function writeStickerPack(ctx, {op, data, keys, before, merge}) {
+  allow(ctx.registered && op !== 'update' && !merge);
+  if (op === 'delete') return;
+  valid(exact(data, ['name', 'title', 'stickers', 'source', 'updatedAt']) &&
+    data.source === 'telegram' && data.name === keys[3] && validPack(data));
+  data.updatedAt = serverTime(data.updatedAt);
+  ctx.charge('stickerUploads', 40);
+  if (before || ctx.checkedStickerQuota) return;
+  ctx.checkedStickerQuota = true;
+  if (hasSubscription(await ctx.profile())) return;
+
+  // Count net new packs once, including deletions in this transaction.
+  const path = `users/${ctx.uid}/stickerPacks`;
+  let delta = 0;
+  for (const write of ctx.writes.values()) {
+    if (!write.path.startsWith(`${path}/`)) continue;
+    delta += Number(write.op !== 'delete') - Number(!!write.before);
+  }
+  if (delta <= 0) return;
+  const existing = await ctx.tx.get(ctx.db.collection(path).select().limit(3));
+  if (existing.docs.length + delta > 3) fail('failed-precondition', 'sticker_pack_limit');
+}
+
 function userChild(ctx, write) {
   const {keys: [, owner, collection, id], op, before, data} = write;
   allow(owner === ctx.uid);
@@ -317,16 +345,7 @@ function userChild(ctx, write) {
       if (ctx.registered) ctx.notifications.push(write.path);
       return registerDevice(ctx, write);
     case 'stickerPacks':
-      allow(op !== 'update');
-      if (op === 'delete') return;
-      valid(exact(data, ['name', 'title', 'stickers', 'source', 'updatedAt']) && data.source === 'telegram' && data.name === id &&
-        text(data.title, 256) && list(data.stickers, 256) && data.stickers.every(s =>
-          exact(s, ['file_id', 'file_unique_id', 'thumbnail_file_id', 'emoji', 'is_animated', 'is_video']) &&
-          text(s.file_id, 1024) && text(s.file_unique_id, 256) && text(s.thumbnail_file_id, 1024) && text(s.emoji, 128) &&
-          bool(s.is_animated) && bool(s.is_video)));
-      data.updatedAt = serverTime(data.updatedAt);
-      ctx.charge('stickerUploads', 40);
-      break;
+      return writeStickerPack(ctx, write);
     default: allow(false);
   }
 }
