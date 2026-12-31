@@ -160,6 +160,18 @@ functions/.secret*
 /android/app/src/nchat/*
 !/android/app/src/nchat/AndroidManifest.xml
 !/android/app/src/main/kotlin/app/kumaanime/CallForegroundService.kt
+!/android/app/src/main/kotlin/app/kumaanime/MusicPlaybackService.kt
+!/android/app/src/main/kotlin/app/kumaanime/MusicDocuments.kt
+!/android/app/src/main/kotlin/app/kumaanime/AudioFxManager.kt
+!/android/app/src/main/kotlin/app/kumaanime/NChatDevice.kt
+!/android/app/src/main/kotlin/app/kumaanime/NovaReaderBridge.kt
+!/android/app/src/main/kotlin/app/kumaanime/NovaWorldChannel.kt
+!/android/app/src/main/kotlin/app/kumaanime/NovaWorldPipe.kt
+!/android/app/src/main/kotlin/app/kumaanime/VoiceNoteAudioChannel.kt
+!/android/app/proguard_dict.txt
+!/functions/src/payments/
+!/functions/src/payments/*.ts
+!/tools/nova-billing-server/store.test.mjs
 !/android/app/src/main/kotlin/app/kumaanime/TogetherAudio.kt
 !/android/app/src/main/kotlin/app/kumaanime/TogetherMedia.kt
 !/ios/Runner/TogetherMedia.h
@@ -244,6 +256,8 @@ functions/.secret*
 !/functions/test/
 /functions/test/*
 !/functions/test/nchat.integration.test.ts
+!/functions/test/logic.test.ts
+!/functions/test/providers.test.ts
 !/nova_world/
 /nova_world/*
 !/nova_world/autoload/

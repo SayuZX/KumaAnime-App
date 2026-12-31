@@ -459,6 +459,16 @@ void main() {
     expect(controller.history.first.notes, notes);
   });
 
+  test('offline notes prioritize the exact build over an earlier release that day', () async {
+    await controller.initialize();
+    controller.dispose();
+    controller = open(version: '5.0.270101.06');
+    await controller.initialize();
+    expect(controller.core.notes, contains('Startup and recovery'));
+    expect(controller.core.notes, isNot(contains('Initial Rollout')));
+    expect(controller.whatsNew?.notes, controller.core.notes);
+  });
+
   test('failed post-install identity verification cannot publish success or release notes', () async {
     await store.open();
     await UpdateHistoryRepository(store).open(app, '');

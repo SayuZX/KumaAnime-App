@@ -24,8 +24,10 @@ import 'package:kumaanime/ui/android/pages/monetization/paymentInvoicePage.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'nova_capture.dart';
+
 final _server = DateTime.utc(2034, 7, 10, 10);
-const _plans = [
+List<SubscriptionTier> _plans({required bool id}) => [
   SubscriptionTier(
     id: 'week',
     name: 'Nova Mini',
@@ -33,7 +35,7 @@ const _plans = [
     period: 'weekly',
     durationDays: 7,
     description: '',
-    benefits: ['12 episode per hari'],
+    benefits: [id ? '12 episode per hari' : '12 episodes a day'],
     entitlement: 'mini',
     highlight: false,
     sort: 0,
@@ -45,7 +47,9 @@ const _plans = [
     period: 'monthly',
     durationDays: 30,
     description: '',
-    benefits: ['Episode tanpa batas', 'Akses lebih awal'],
+    benefits: id
+        ? const ['Episode tanpa batas', 'Akses lebih awal']
+        : const ['Unlimited episodes', 'Early access'],
     entitlement: 'plus',
     highlight: true,
     sort: 1,
@@ -57,7 +61,9 @@ const _plans = [
     period: 'yearly',
     durationDays: 365,
     description: '',
-    benefits: ['Episode tanpa batas', 'Lencana Max'],
+    benefits: id
+        ? const ['Episode tanpa batas', 'Lencana Max']
+        : const ['Unlimited episodes', 'Max badge'],
     entitlement: 'max',
     highlight: false,
     sort: 2,
@@ -95,6 +101,7 @@ PaymentTransaction _transaction({
   bool scheduled = false,
   String? issue,
   bool? applied,
+  DateTime? activeUntil,
 }) {
   final paid = status == PaymentStatus.paid;
   return PaymentTransaction(
@@ -114,7 +121,9 @@ PaymentTransaction _transaction({
     entitlementApplied: applied ?? paid,
     issue: issue,
     activeFrom: paid ? _server.add(Duration(days: scheduled ? 12 : 0)) : null,
-    activeUntil: paid ? _server.add(Duration(days: scheduled ? 42 : 30)) : null,
+    activeUntil: paid
+        ? activeUntil ?? _server.add(Duration(days: scheduled ? 42 : 30))
+        : null,
     payload:
         payload ??
         (status == PaymentStatus.pending
@@ -135,7 +144,8 @@ class _Service implements SubscriptionService {
   Completer<void>? invoicePending;
   Completer<InvoiceState>? cancellation;
   List<PaymentTransaction> recent = [];
-  List<SubscriptionTier> tiers = _plans;
+  List<SubscriptionTier>? tiers;
+  bool indonesian = false;
   final orders = <(String, String, String)>[];
   final pages = <String?>[];
   final ledger = <String?, PaymentPage>{};
@@ -164,10 +174,10 @@ class _Service implements SubscriptionService {
         currency: 'IDR',
         gateway: 'axiom',
         headline: '',
-        tiers: tiers,
+        tiers: tiers ??= _plans(id: indonesian),
         methods: methods,
         unavailableReason: unavailableReason,
-        freeBenefits: const ['6 episode per hari'],
+        freeBenefits: [indonesian ? '6 episode per hari' : '6 episodes a day'],
       ),
     );
   }
@@ -278,6 +288,7 @@ class _QrPicker extends FilePickerPlatform {
 }
 
 const _render = bool.fromEnvironment('NOVA_BILLING_RENDER');
+const _capture = String.fromEnvironment('NOVA_CAPTURE_DIR') != '';
 final _boundary = GlobalKey();
 
 Future<void> _show(
@@ -299,13 +310,20 @@ Future<void> _show(
     service._invoices.close();
     service._account.close();
   });
+  service.indonesian = language == 'id';
   currentUserSettings = SettingsModal(darkMode: dark, reduceMotion: scale > 1);
   appTheme = dark ? AppColors.dark : AppColors.light;
-  if (_render && home == null && !loading) {
+  if ((_capture || _render) && home == null && !loading) {
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(
       () => precacheImage(
-        const AssetImage('assets/launcher_icons/webp/default.webp'),
+        ResizeImage.resizeIfNeeded(
+          60,
+          null,
+          AssetImage(dark
+              ? 'assets/launcher_icons/preview/nova_premium_aurora.webp'
+              : 'assets/launcher_icons/preview/nova_premium_glacier.webp'),
+        ),
         tester.element(find.byType(SizedBox).first),
       ),
     );
@@ -357,6 +375,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> _shot(WidgetTester tester, String name) async {
+  await captureNova(tester, 'billing-$name');
   if (!_render) return;
   await tester.pump(const Duration(milliseconds: 100));
   await tester.runAsync(() async {
@@ -373,17 +392,7 @@ Future<void> _shot(WidgetTester tester, String name) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() async {
-    await (FontLoader('NotoSans')
-          ..addFont(rootBundle.load('lib/assets/fonts/NotoSans-Regular.ttf'))
-          ..addFont(rootBundle.load('lib/assets/fonts/NotoSans-Bold.ttf')))
-        .load();
-    if (_render) {
-      await (FontLoader(
-        'MaterialIcons',
-      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-    }
-  });
+  setUpAll(loadNovaFonts);
   setUpAll(SeasonalCalendar.load);
 
   testWidgets(
@@ -463,9 +472,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Continue'), findsNothing);
+      await _shot(tester, 'outage');
       service.unavailableReason = 'qris_inactive';
       await _tap(tester, find.text('Retry'));
       expect(find.textContaining('hasn’t activated QRIS'), findsOneWidget);
+      await _shot(tester, 'inactive');
       expect(find.text('Retry'), findsNothing);
       expect(find.text('Continue'), findsNothing);
       expect(service.orders, isEmpty);
@@ -775,6 +786,166 @@ void main() {
     },
   );
 
+  for (final premium in [false, true]) {
+    testWidgets('membership details work without seasonal art: premium=$premium', (
+      tester,
+    ) async {
+      final service = _Service();
+      if (premium) service.member = _member();
+      await _show(
+        tester,
+        service,
+        scale: 1.5,
+        home: AndroidSubscriptionPage(service: service),
+      );
+      expect(find.textContaining('2027'), findsNothing);
+      final benefit = find.text(premium ? 'No daily episode limit' : '6 episodes a day');
+      expect(benefit, findsNothing);
+      await _tap(tester, find.text('Plan details'));
+      expect(benefit, findsOneWidget);
+      await _tap(tester, find.text('Plan details'));
+      expect(benefit, findsNothing);
+      expect(service.orders, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('tablet: rates and benefits follow the selected plan, not the default', (tester) async {
+    final service = _Service();
+    await _show(tester, service, size: const Size(768, 1024), dark: false);
+    expect(find.text('About Rp 1,143/day'), findsOneWidget);
+    expect(find.text('About Rp 967/day'), findsOneWidget);
+    expect(find.text('About Rp 682/day'), findsOneWidget);
+    expect(find.text('Early access'), findsOneWidget);
+    expect(find.text('One payment. No automatic renewal.'), findsOneWidget);
+    await _shot(tester, 'plans-en-light');
+    await _tap(tester, find.byKey(const ValueKey('tier-year')));
+    expect(find.text('Rp 249,000'), findsNWidgets(2));
+    expect(find.text('Early access'), findsNothing);
+    expect(find.text('Max badge'), findsOneWidget);
+    await _tap(tester, find.text('Compare benefits'));
+    final sheet = find.byType(BottomSheet);
+    for (final benefit in ['12 episodes a day', 'Early access', 'Max badge', '6 episodes a day']) {
+      expect(find.descendant(of: sheet, matching: find.text(benefit)), findsOneWidget);
+    }
+    await _shot(tester, 'benefits-en-light');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Nova Together'));
+    expect(find.textContaining('Personal voice and video calls stay free.'), findsOneWidget);
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('settled receipt awaiting access does not sell a second plan', (tester) async {
+    final service = _Service()..transaction = _transaction(status: PaymentStatus.paid, applied: false);
+    service.recent = [service.transaction];
+    await _show(tester, service, dark: false);
+    expect(find.text('Free'), findsOneWidget);
+    expect(find.textContaining('Don’t pay again.'), findsOneWidget);
+    expect(find.text('Continue'), findsNothing);
+    expect(find.text('Open invoice'), findsNothing);
+    expect(find.text('Restore membership'), findsOneWidget);
+    expect(service.restores, 0);
+    expect(service.reads, 0);
+    await _shot(tester, 'activation-pending');
+    service.recent = [_transaction(status: PaymentStatus.paid)];
+    await _tap(tester, find.text('Restore membership'));
+    expect(find.textContaining('Active until'), findsOneWidget);
+    expect(find.text('Extend plan'), findsOneWidget);
+    expect(find.text('Payment receipt'), findsNothing);
+    expect(service.orders, isEmpty);
+    await _shot(tester, 'active-en-light');
+  });
+
+  testWidgets('an unconfirmed invoice never invites a second payment', (tester) async {
+    final service = _Service()..recent = [_transaction(status: PaymentStatus.unknown)];
+    await _show(tester, service, language: 'id', dark: false);
+    final loc = AppLocalizations.of(tester.element(find.byType(AndroidSubscriptionPage)));
+    expect(find.text(loc.subQrisChecking), findsOneWidget);
+    expect(find.text(loc.monStatusWaitingPayment), findsNothing);
+    expect(find.text('Lanjutkan'), findsNothing);
+    expect(find.text('Buka tagihan'), findsOneWidget);
+    await _shot(tester, 'checking-id-light');
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('lifetime members can inspect their benefits without an upsell', (tester) async {
+    final service = _Service()
+      ..member = const Entitlement(
+        active: true,
+        tierId: 'lifetime',
+        tierName: 'Nova Pro',
+        activeUntil: null,
+        lifetime: true,
+        supporter: false,
+        totalDonated: 0,
+        watchQuotaLimit: 0,
+      );
+    await _show(tester, service, dark: false, language: 'id');
+    expect(find.text('Selamanya'), findsOneWidget);
+    expect(find.text('Perpanjang paket'), findsNothing);
+    expect(find.text('Lanjutkan'), findsNothing);
+    expect(find.text('Pilih paket'), findsNothing);
+    await _tap(tester, find.text('Detail paket'));
+    expect(find.text('Episode tanpa batas harian'), findsOneWidget);
+    await _shot(tester, 'lifetime-id-light');
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('expired entitlement uses the latest completed paid period only', (tester) async {
+    final last = _server.subtract(const Duration(days: 1));
+    final service = _Service()
+      ..recent = [
+        _transaction(id: 'new', status: PaymentStatus.paid),
+        _transaction(id: 'last', status: PaymentStatus.paid, activeUntil: last),
+        _transaction(
+          id: 'old',
+          status: PaymentStatus.paid,
+          activeUntil: last.subtract(const Duration(days: 30)),
+        ),
+      ];
+    await _show(tester, service);
+    expect(find.text('Free'), findsOneWidget);
+    expect(find.text('Paid period ended ${MonoFormat.dateTime(last, 'en')}'), findsOneWidget);
+    expect(find.text('Extend plan'), findsNothing);
+    expect(service.orders, isEmpty);
+  });
+
+  testWidgets('an ended plan shows its date and lifetime access has no daily estimate', (tester) async {
+    final service = _Service()
+      ..member = Entitlement(
+        tierId: 'month',
+        tierName: 'Nova Plus',
+        activeUntil: _server.subtract(const Duration(days: 1)),
+        lifetime: false,
+        supporter: false,
+        totalDonated: 0,
+      )
+      ..tiers = const [
+        SubscriptionTier(
+          id: 'lifetime',
+          name: 'Nova Pro',
+          description: '',
+          price: 398000,
+          period: 'lifetime',
+          durationDays: 0,
+          benefits: [],
+          entitlement: 'pro',
+          highlight: false,
+          sort: 0,
+          grants: TierGrants(watchQuotaLimit: 0),
+        ),
+      ];
+    await _show(tester, service, size: const Size(320, 640), scale: 2);
+    expect(find.textContaining('Plan ended'), findsOneWidget);
+    expect(find.text('Lifetime'), findsOneWidget);
+    expect(find.text('No daily episode limit'), findsOneWidget);
+    expect(find.textContaining('/day'), findsNothing);
+    expect(find.text('Extend plan'), findsNothing);
+    expect(tester.takeException(), isNull);
+    expect(service.orders, isEmpty);
+  });
+
   testWidgets('small phone: QRIS checkout, paid snapshot and membership sync', (
     tester,
   ) async {
@@ -782,10 +953,12 @@ void main() {
     await _show(tester, service, language: 'id');
     expect(find.text('Gratis'), findsWidgets);
     expect(find.text('6 episode per hari'), findsNothing);
+    expect(find.text('Sekitar Rp 1.143/hari'), findsOneWidget);
+    expect(find.text('Sekali bayar, tanpa perpanjangan otomatis.'), findsOneWidget);
     await _shot(tester, 'membership');
     await _tap(tester, find.text('Bandingkan manfaat'));
     expect(find.text('6 episode per hari'), findsOneWidget);
-    expect(find.text('Akses lebih awal'), findsOneWidget);
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.text('Akses lebih awal')), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await _tap(tester, find.text('Lanjutkan'));
@@ -944,6 +1117,7 @@ void main() {
       service.recent = [service.transaction];
       await _show(tester, service);
       expect(find.text('Continue'), findsNothing);
+      await _shot(tester, 'open-invoice');
       await _tap(tester, find.text('Open invoice'));
       expect(find.text('00:00:03'), findsOneWidget);
       service.transaction = _transaction(seconds: 0);

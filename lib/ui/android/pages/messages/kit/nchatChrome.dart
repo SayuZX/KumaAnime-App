@@ -173,6 +173,7 @@ class NChatFloatingHeader extends StatelessWidget {
                   size: 16,
                   child: NovaNameplate(
                     uid: userId,
+                    inChat: true,
                     child: Text(
                       title,
                       maxLines: status.isEmpty &&

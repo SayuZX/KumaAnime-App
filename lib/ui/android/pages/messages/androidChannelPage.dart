@@ -19,6 +19,7 @@ import 'package:kumaanime/core/messages/nchatService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatSearchPage.dart';
 import 'package:kumaanime/features/nchat/invitations/space_link.dart';
+import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:kumaanime/ui/android/pages/messages/chatDiscussion.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
@@ -722,6 +723,7 @@ class _AndroidChannelPageState extends State<AndroidChannelPage> {
       mine: false,
       delivery: NChatDelivery.sent,
       senderName: authorName.isEmpty ? widget.channel.name : authorName,
+      roomSender: authorName.isEmpty ? null : const RoomSender({}, '', '', null),
       showSender: true,
       onTapImage: data.videoUrl.isEmpty
           ? null

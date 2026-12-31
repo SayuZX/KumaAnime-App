@@ -519,7 +519,6 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
         : messagePreview(loc, message);
     final userId = hit.room.kind == 'direct' ? peer['uid'] : null;
     return NChatInboxRow(
-      userId: userId,
       avatarSize: AppSpacing.touchTarget,
       avatar: FluentAvatar(
         avatar: peer['avatar'] ?? '',
@@ -535,11 +534,14 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.appColors.typography.bodyStrong,
+                NChatInboxName(
+                  uid: userId,
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.appColors.typography.bodyStrong,
+                  ),
                 ),
                 Text(
                   conversationTimeLabel(loc, message.createdAt),

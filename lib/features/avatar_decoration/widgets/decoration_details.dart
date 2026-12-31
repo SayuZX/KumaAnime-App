@@ -47,6 +47,7 @@ class _DecorationDetailsState extends State<DecorationDetails> {
     _social.profileNotifier,
     ProfileDecorationFlags.avatar,
     ProfileDecorationFlags.effects,
+    ProfileDecorationFlags.nameplates,
     SubscriptionAccess.instance.state,
   ]);
   int _replay = 0;

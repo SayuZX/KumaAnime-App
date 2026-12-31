@@ -34,7 +34,7 @@ class CatalogSearch extends ChangeNotifier {
   String input = '';
   String get field => peopleFields.contains(kind) ? kind : '';
   String get category => field.isEmpty ? kind : 'all';
-  bool get reading =>
+  bool get reading => kind == 'indonesian' ||
       ContentKind.values.any((e) => e.readable && e.name == kind);
   bool get browsing => field.isEmpty && input.isEmpty && filters.isEmpty;
   bool _disposed = false;

@@ -290,32 +290,28 @@ class _InvitesState extends State<_Invites> {
                   in _matches
                       .where((user) => !room.participants.contains(user['uid']))
                       .take(5))
-                NovaNameplate(
-                  uid: match['uid'],
-                  inChat: false,
-                  child: FluentTile(
-                    leading: NChatSettingsPhoto(
-                      url: match['avatar'] ?? '',
-                      name: match['nickname'] ?? '',
-                      userId: match['uid'],
-                      size: 36,
-                    ),
-                    title: match['nickname'] ?? '',
-                    titleBuilder: (title) => NovaIdentityName(
-                      uid: match['uid'],
-                      verified: match['verified'] == 'true',
-                      clanTag: match['clanTag'] ?? '',
-                      child: title,
-                    ),
-                    description: '@${match['username']}',
-                    trailing: AppIcon(
-                      AppIcons.userAdd01,
-                      size: 18,
-                      color: context.appColors.accent,
-                    ),
-                    enabled: !_sending,
-                    onTap: () => _send(match['uid']!),
+                FluentTile(
+                  leading: NChatSettingsPhoto(
+                    url: match['avatar'] ?? '',
+                    name: match['nickname'] ?? '',
+                    userId: match['uid'],
+                    size: 36,
                   ),
+                  title: match['nickname'] ?? '',
+                  titleBuilder: (title) => NovaIdentityName(
+                    uid: match['uid'],
+                    verified: match['verified'] == 'true',
+                    clanTag: match['clanTag'] ?? '',
+                    child: NovaNameplate(uid: match['uid'], child: title),
+                  ),
+                  description: '@${match['username']}',
+                  trailing: AppIcon(
+                    AppIcons.userAdd01,
+                    size: 18,
+                    color: context.appColors.accent,
+                  ),
+                  enabled: !_sending,
+                  onTap: () => _send(match['uid']!),
                 ),
               const SizedBox(height: 16),
             ],

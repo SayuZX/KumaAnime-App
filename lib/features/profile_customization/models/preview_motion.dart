@@ -29,10 +29,11 @@ bool canReplayPreview(
   }
   bool active(DecorationSlot target) =>
       (slot == null || slot == target) && selection(target) != 'none';
+  if (slot == DecorationSlot.nameplate) return active(DecorationSlot.nameplate);
   if (!flags.flag('disableAvatarAnimation') && active(DecorationSlot.avatar)) {
     return true;
   }
   return !flags.flag('disableProfileEffects') &&
-      (active(DecorationSlot.nameplate) ||
-          (settings.intensity > 0 && active(DecorationSlot.effect)));
+      settings.intensity > 0 &&
+      active(DecorationSlot.effect);
 }

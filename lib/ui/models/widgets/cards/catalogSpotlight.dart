@@ -239,8 +239,8 @@ class _CatalogCarouselState extends State<CatalogCarousel>
                           ?widget.decoration,
                           ?widget.campaign,
                           if (multiple && showButtons)
-                            PositionedDirectional(
-                              end: AppSpacing.xs,
+                            Positioned(
+                              right: AppSpacing.xs,
                               top: AppSpacing.xs,
                               child: Row(
                                 children: [

@@ -27,6 +27,7 @@ class _Catalog extends ContentRepository {
   }) async {
     requests.add((kind: kind, sort: sort, filters: filters));
     final drama = kind == 'series';
+    if (kind == 'indonesian') kind = 'comic';
     return ContentPage(
       items: [
         ContentItem.fromMap({
@@ -169,6 +170,8 @@ void main() {
         await tap(section(label));
         expect(api.requests.last.sort, sort);
       }
+      await tap(section(l.indonesianEditions));
+      expect(api.requests.last.kind, 'indonesian');
       await tap(section(l.comicCategory('ID')));
       expect(api.requests.last.kind, 'comic');
       expect(api.requests.last.sort, 'popular');

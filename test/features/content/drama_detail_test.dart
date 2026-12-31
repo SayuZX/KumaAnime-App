@@ -65,6 +65,8 @@ class _Catalog extends ContentRepository {
       return _drama(
         'edition',
         data: {
+          'language': 'Silent',
+          'languageCode': 'zxx',
           'units': [_episode(1, playable: true).data],
         },
       );
@@ -128,6 +130,10 @@ class _Catalog extends ContentRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadNovaFonts);
+  test('no spoken language does not imply the soundtrack is absent', () {
+    expect(_drama('edition', data: {'languageCode': 'zxx'}).silentEdition, isFalse);
+    expect(_drama('edition', data: {'language': 'Silent'}).silentEdition, isTrue);
+  });
   test('a completed saved episode advances to a later page, not back to the first episode', () async {
     final api = _Catalog();
     addTearDown(api.close);
@@ -294,8 +300,10 @@ void main() {
         expect(api.lookups, ['metadata:42', 'removed:42']);
         expect(find.text(item.synopsis), findsOneWidget);
         expect(find.text(strings.cbProvider('Archive')), findsNothing);
+        expect(find.textContaining(strings.nvpAudioEmpty), findsNothing);
         await tap(strings.cbProvider('Studio'));
         expect(api.lookups, ['metadata:42', 'removed:42', 'edition:42']);
+        expect(find.textContaining(strings.nvpAudioEmpty), findsOneWidget);
         expect(
           find.text('${strings.cbPlay} · ${strings.cbEpisode(1)}'),
           findsOneWidget,

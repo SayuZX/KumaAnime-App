@@ -46,6 +46,20 @@ function paymentTransition(from, to) {
   return from !== to && (TRANSITIONS[from] ?? []).includes(to);
 }
 
+// Use explicit field order: a stored snapshot may have been reserialized.
+function tierQuoteId(tier) {
+  const g = tier.grants ?? {};
+  return sha256(JSON.stringify([
+    tier.id, tier.name, tier.price, tier.period, tier.durationDays, tier.entitlement, tier.benefits,
+    g.watchQuotaLimit ?? null, g.watchQuotaBonus ?? 0, g.subscriberRole || null, g.badgeIds ?? [], g.featureIds ?? [],
+  ]));
+}
+
+function invoiceQuoteId(row) {
+  const tier = JSON.parse(row.tier_snapshot_json);
+  return tier.quoteId ?? tierQuoteId(tier);
+}
+
 function parseCatalog(raw) {
   if (!raw || typeof raw !== "object") {
     return { gateway: "axiom", currency: "IDR", checkoutTtlMinutes: 15, headline: "Nova Premium", freeBenefits: [], tiers: [] };
@@ -55,22 +69,27 @@ function parseCatalog(raw) {
   const ttl = Number.isSafeInteger(raw.checkoutTtlMinutes) && raw.checkoutTtlMinutes >= 5 && raw.checkoutTtlMinutes <= 120
     ? raw.checkoutTtlMinutes : 15;
   const seen = new Set();
+  const duplicates = new Set();
   const tiers = [];
   for (const item of Array.isArray(raw.tiers) ? raw.tiers : []) {
     if (!item || typeof item !== "object") continue;
     const id = typeof item.id === "string" ? item.id.trim() : "";
-    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || seen.has(id)) continue;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) continue;
     const price = item.price;
     const period = typeof item.period === "string" ? item.period : "monthly";
     const durationDays = item.durationDays;
     if (!Number.isSafeInteger(price) || price < 1 || price > 10_000_000) continue;
     const validDur = period === "lifetime" ? durationDays === 0 : (Number.isSafeInteger(durationDays) && durationDays >= 1 && durationDays <= 3650);
     if (!validDur) continue;
+    if (seen.has(id)) {
+      duplicates.add(id);
+      continue;
+    }
     seen.add(id);
     const grants = item.grants && typeof item.grants === "object" ? item.grants : {};
     const limit = typeof grants.watchQuotaLimit === "number" && Number.isSafeInteger(grants.watchQuotaLimit) && grants.watchQuotaLimit >= 0
       ? grants.watchQuotaLimit : null;
-    tiers.push({
+    const tier = {
       id,
       name: typeof item.name === "string" ? item.name.trim() : id,
       description: typeof item.description === "string" ? item.description.trim() : "",
@@ -89,7 +108,9 @@ function parseCatalog(raw) {
         badgeIds: asStringList(grants.badgeIds),
         featureIds: asStringList(grants.featureIds),
       },
-    });
+    };
+    tier.quoteId = tierQuoteId(tier);
+    tiers.push(tier);
   }
   tiers.sort((a, b) => a.sort - b.sort || a.price - b.price);
   return {
@@ -98,7 +119,7 @@ function parseCatalog(raw) {
     checkoutTtlMinutes: ttl,
     headline: typeof raw.headline === "string" ? raw.headline.trim() : "Nova Premium",
     freeBenefits: asStringList(raw.freeBenefits),
-    tiers,
+    tiers: duplicates.size ? tiers.filter((tier) => !duplicates.has(tier.id)) : tiers,
   };
 }
 
@@ -168,6 +189,7 @@ function invoiceView(row, showInstructions, now) {
     id: row.id,
     kind: row.kind,
     tierId: row.tier_id,
+    ...(axiomInvoice(row) && { quoteId: invoiceQuoteId(row) }),
     label: row.label,
     amount: row.amount,
     fee: 0,
@@ -313,8 +335,11 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
   `);
 
   withImmediateTx(() => {
-    if (!db.prepare("PRAGMA table_info(payment_transactions)").all().some((column) => column.name === "issue")) {
-      db.exec("ALTER TABLE payment_transactions ADD COLUMN issue TEXT");
+    const columns = new Set(db.prepare("PRAGMA table_info(payment_transactions)").all().map((column) => column.name));
+    if (!columns.has("issue")) db.exec("ALTER TABLE payment_transactions ADD COLUMN issue TEXT");
+    if (!columns.has("replaced_by")) db.exec("ALTER TABLE payment_transactions ADD COLUMN replaced_by TEXT");
+    if (!columns.has("payment_observed")) {
+      db.exec("ALTER TABLE payment_transactions ADD COLUMN payment_observed INTEGER NOT NULL DEFAULT 0");
     }
     // Existing claims predate receipt IDs; retain their QR claim keys unchanged.
     if (!db.prepare("PRAGMA table_info(payment_claims)").all().some((column) => column.name === "receipt_key")) {
@@ -432,10 +457,9 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
     const lifetime = tier.period === "lifetime";
     const activeUntil = lifetime ? null : start + tier.durationDays * DAY_MS;
     const g = tier.grants ?? {};
-    const effectiveLimit =
-      typeof g.watchQuotaLimit === "number"
-        ? g.watchQuotaLimit
-        : DEFAULT_LOGGED_IN_QUOTA + asNonNegInt(g.watchQuotaBonus, 0);
+    const effectiveLimit = g.watchQuotaLimit === 0 ? 0 : Math.max(
+      asNonNegInt(g.watchQuotaLimit), DEFAULT_LOGGED_IN_QUOTA + asNonNegInt(g.watchQuotaBonus)
+    );
     const period = {
       tierId: tier.id,
       tierName: tier.name,
@@ -521,17 +545,33 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
           existing.uid !== uid ||
           !axiomInvoice(existing) ||
           existing.tier_id !== choice.tierId ||
-          existing.amount !== choice.expectedPrice
+          existing.amount !== choice.expectedPrice ||
+          (choice.expectedQuoteId && choice.expectedQuoteId !== invoiceQuoteId(existing))
         ) {
           throw new ApiError("already-exists", "idempotency_conflict", 409);
         }
         return { id, fresh: false };
       }
 
+      const sourceId = choice.replacesTransactionId;
+      if (sourceId) {
+        const source = ownerInvoiceRow(uid, sourceId);
+        if (!axiomInvoice(source) || source.tier_id !== choice.tierId || source.amount !== choice.expectedPrice ||
+            invoiceQuoteId(source) !== choice.expectedQuoteId) {
+          throw new ApiError('failed-precondition', 'price_changed', 409);
+        }
+        if (source.status === 'paid') return {id: sourceId, fresh: false};
+        if (source.status !== 'expired' || source.payment_observed) {
+          throw new ApiError('failed-precondition', 'payment_unverified', 409);
+        }
+        if (source.replaced_by) return {id: source.replaced_by, fresh: false};
+      }
       const catalog = loadCatalog();
       const tier = catalog.tiers.find((t) => t.id === choice.tierId);
       if (!tier?.active) throw new ApiError("invalid-argument", "unknown_tier", 400);
-      if (tier.price !== choice.expectedPrice) throw new ApiError("failed-precondition", "price_changed", 409);
+      if (tier.price !== choice.expectedPrice || (choice.expectedQuoteId && choice.expectedQuoteId !== tier.quoteId)) {
+        throw new ApiError("failed-precondition", "price_changed", 409);
+      }
       if (catalog.gateway !== "axiom" || catalog.currency !== "IDR" || !axiom.configured || unavailable) {
         throw new ApiError("failed-precondition", unavailable || "gateway_unavailable", 503);
       }
@@ -555,6 +595,9 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       }
       attempts.push(now);
 
+      if (sourceId) {
+        db.prepare('UPDATE payment_transactions SET replaced_by = ? WHERE id = ?').run(id, sourceId);
+      }
       const expiresAt = now + catalog.checkoutTtlMinutes * 60_000;
       db.prepare(
         `INSERT INTO billing_accounts(uid, open_tx_id, attempts_json, updated_at) VALUES(?, ?, ?, ?)
@@ -604,7 +647,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       if (!row || !Object.hasOwn(TRANSITIONS, row.status)) return;
       if (!result && (row.provider_ref || row.status !== "pending")) return;
       const now = Date.now();
-      const expires = result?.expiresAtMs ?? row.expires_at;
+      const expires = result ? Math.min(result.expiresAtMs, row.expires_at) : row.expires_at;
       const status = result?.status ?? "failed";
       if (
         result &&
@@ -623,7 +666,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       const changed = paymentTransition(row.status, status);
       const nextStatus = changed ? status : row.status;
       const terminal = nextStatus !== "pending";
-      let nextCheckAt = terminal ? null : now + CHECK_INTERVAL_MS;
+      let nextCheckAt = terminal ? null : Math.min(now + CHECK_INTERVAL_MS, expires > now ? expires : Infinity);
       let providerRef = row.provider_ref;
       let providerOrderId = row.provider_order_id;
       let payloadJson = row.payload_json;
@@ -638,7 +681,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
           nextCheckAt = now + (changed ? 60_000 : 3600_000);
         }
       }
-      if (terminal) payloadJson = null;
+      if (terminal || row.payment_observed) payloadJson = null;
 
       const history = row.history_json ? JSON.parse(row.history_json) : [];
       let entitlementApplied = row.entitlement_applied;
@@ -691,7 +734,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         `UPDATE payment_transactions
          SET status = ?, entitlement_applied = ?, provider_ref = ?, provider_order_id = ?,
              payload_json = ?, history_json = ?, updated_at = ?, paid_at = ?, expires_at = ?,
-             active_from = ?, active_until = ?, lifetime = ?, next_check_at = ?, failures = 0, issue = NULL
+             active_from = ?, active_until = ?, lifetime = ?, next_check_at = ?, failures = 0, issue = ?
          WHERE id = ?`
       ).run(
         nextStatus,
@@ -707,6 +750,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         activeUntil,
         lifetime,
         nextCheckAt,
+        !terminal && row.payment_observed ? 'payment_unverified' : null,
         id
       );
     });
@@ -725,8 +769,8 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       // A verified transfer can outlive a failed local commit. Never invite another payment during retry.
       db.prepare(`UPDATE payment_transactions SET failures = ?, next_check_at = ?, updated_at = ?,
         issue = CASE WHEN status = 'pending' THEN ? ELSE NULL END,
-        payload_json = CASE WHEN ? THEN NULL ELSE payload_json END WHERE id = ?`).run(
-        failures, nextCheckAt, now, issue, Number(paymentObserved), id
+        payment_observed = payment_observed OR ?, payload_json = CASE WHEN ? THEN NULL ELSE payload_json END WHERE id = ?`).run(
+        failures, nextCheckAt, now, issue, Number(paymentObserved), Number(paymentObserved), id
       );
       logger.warn?.(`billing_reconciliation_deferred code=${issue} failures=${failures}`);
     });
@@ -739,7 +783,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
       expiresAtMs: row.expires_at,
       providerRef: row.provider_ref ?? undefined,
       providerOrderId: row.provider_order_id ?? undefined,
-      recoverInstructions: row.status === 'pending' && !row.payload_json,
+      recoverInstructions: row.status === 'pending' && !row.payment_observed && !row.payload_json,
     };
   }
 
@@ -748,7 +792,8 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
     if (!row || row.status !== "pending" || row.provider_ref) return;
     try {
       const result = await axiom.createOrder(orderFromRow(row));
-      commitObservation(id, result);
+      // Only a separate authenticated status check can settle a reservation.
+      commitObservation(id, { ...result, status: 'pending' });
     } catch (error) {
       if (error instanceof OrderRejected) commitObservation(id, null);
       else deferCheck(id, error instanceof Error ? error.message : "issue_failed");
@@ -810,7 +855,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
   }
 
   async function verifySettlement(row, tx) {
-    db.prepare(`UPDATE payment_transactions SET issue='payment_unverified', payload_json=NULL,
+    db.prepare(`UPDATE payment_transactions SET issue='payment_unverified', payment_observed=1, payload_json=NULL,
       next_check_at=? WHERE id=? AND status <> 'paid'`).run(Date.now() + LOCK_MS, row.id);
     try {
       const result = await axiom.checkOrder({...orderFromRow(row), recoverInstructions: false});
@@ -927,7 +972,7 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
 
     async checkout(caller, data) {
       checkRateLimit(caller.uid, "checkout", 20, 60);
-      const allowedKeys = new Set(["kind", "requestId", "expectedGateway", "expectedPrice", "tierId", "method"]);
+      const allowedKeys = new Set(["kind", "requestId", "expectedGateway", "expectedPrice", "expectedQuoteId", "replacesTransactionId", "tierId", "method"]);
       if (
         !data ||
         typeof data !== "object" ||
@@ -941,17 +986,23 @@ export function createBillingStore({ dbPath, catalogPath, axiom, logger = consol
         typeof data.expectedPrice !== "number" ||
         !Number.isSafeInteger(data.expectedPrice) ||
         data.expectedPrice <= 0 ||
+        (data.expectedQuoteId !== undefined && (typeof data.expectedQuoteId !== 'string' || !/^[a-f0-9]{64}$/.test(data.expectedQuoteId))) ||
+        (data.replacesTransactionId !== undefined && (!data.expectedQuoteId || typeof data.replacesTransactionId !== 'string' ||
+          !/^[a-f0-9]{40}$/.test(data.replacesTransactionId))) ||
         Object.keys(data).some((k) => !allowedKeys.has(k))
       ) {
         throw new ApiError("invalid-argument", "invalid_checkout", 400);
       }
       const id = sha256(JSON.stringify([caller.uid, data.requestId])).slice(0, 40);
       const existing = db.prepare('SELECT 1 FROM payment_transactions WHERE id = ?').get(id);
-      const {fresh} = reserveInvoice(caller.uid, data, id, existing ? null : await axiom.availability());
-      if (fresh) await issueInvoice(id);
-      const row = ownerInvoiceRow(caller.uid, id);
+      const reservation = reserveInvoice(caller.uid, data, id, existing ? null : await axiom.availability());
+      if (reservation.fresh) await issueInvoice(reservation.id);
+      const row = ownerInvoiceRow(caller.uid, reservation.id);
       return {
-        transactionId: id,
+        transactionId: reservation.id,
+        tierId: row.tier_id,
+        quoteId: invoiceQuoteId(row),
+        entitlementApplied: row.entitlement_applied === 1,
         gateway: row.gateway,
         method: row.method,
         kind: row.kind,

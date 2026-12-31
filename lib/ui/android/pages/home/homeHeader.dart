@@ -147,27 +147,21 @@ class _Notifications extends StatelessWidget {
           valueListenable: FriendRequestListener.latest,
           builder: (context, sender, _) {
             if (sender == null) return const SizedBox.shrink();
-            return NovaNameplate(
-              uid: sender.uid,
-              child: FluentTile(
-                leading: FluentAvatar(
-                  avatar: sender.avatar,
-                  name: sender.nickname,
-                  userId: sender.uid,
-                  size: 40,
-                ),
-                title: '${loc.friendsTitle} · ${loc.friendsRequestsTab}',
-                description: sender.nickname,
-                onTap: () {
-                  nav.pop();
-                  nav.push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          const AndroidFriendsPage(showRequests: true),
-                    ),
-                  );
-                },
+            return FluentTile(
+              leading: FluentAvatar(
+                avatar: sender.avatar,
+                name: sender.nickname,
+                userId: sender.uid,
+                size: 40,
               ),
+              title: '${loc.friendsTitle} · ${loc.friendsRequestsTab}',
+              description: sender.nickname,
+              onTap: () {
+                nav.pop();
+                nav.push(MaterialPageRoute<void>(
+                  builder: (_) => const AndroidFriendsPage(showRequests: true),
+                ));
+              },
             );
           },
         ),
@@ -240,7 +234,7 @@ class _HomeSearch extends StatelessWidget {
                 child: Text(
                   MediaQuery.textScalerOf(context).scale(16) > 22
                       ? loc.searchTitle
-                      : loc.homeSearchHint,
+                      : loc.nvSearch,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: context.appColors.typography.body.copyWith(
@@ -289,6 +283,8 @@ class _Shortcuts extends StatelessWidget {
     void open(Widget page) => AndroidRoutes.push(context, page);
     final items = <(Object, String, VoidCallback?)>[
       (AppIcons.film01, loc.filmTitle, () => open(const AndroidFilmPage())),
+      (AppIcons.playCircle, loc.dramaTitle, () => open(const NovaContentPage.drama())),
+      (AppIcons.bookmark01, loc.nvComics, () => open(const NovaContentPage.comics())),
       (
         AppIcons.grid,
         loc.discoverGenres,
@@ -354,10 +350,12 @@ class _Shortcuts extends StatelessWidget {
             builder: (context, box) {
               final palette = context.appColors;
               final scale = MediaQuery.textScalerOf(context).scale(12);
-              final columns = box.maxWidth >= 8 * scale * 6.6
-                  ? 8
-                  : box.maxWidth >= 4 * (scale * 5 + AppSpacing.sm)
-                  ? 4
+              final columns = box.maxWidth >= items.length * scale * 6.6
+                  ? items.length
+                  : box.maxWidth >= 5 * (scale * 5 + AppSpacing.sm)
+                  ? 5
+                  : box.maxWidth >= 3 * (scale * 5 + AppSpacing.sm)
+                  ? 3
                   : 2;
               final inline =
                   box.maxWidth / columns >=

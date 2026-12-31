@@ -49,6 +49,33 @@ test('untranslated episodes select the actual English edition rather than manufa
   assert.match(unit.thumbnail, /low-res\/en_Pepper-and-Carrot/);
 });
 
+test('missing localized index keeps translated pages, original episode IDs and gaps, not a fabricated chapter', async () => {
+  const ctx = pepperContext();
+  const local = `${site}/id/webcomics/peppercarrot.html`;
+  const third = 'ep03_The-Secret-Ingredients';
+  const catalog = ctx.responses.get(local).replace('/id/', '/en/');
+  ctx.responses.set(`${site}/en/webcomics/peppercarrot.html`, catalog + catalog.replace(name, third)
+    .replace('Episode 1: Ramuan terbang', 'Episode 3: The Secret Ingredients').replace('2014-05-10', '2014-06-12'));
+  const read = ctx.text;
+  ctx.text = async url => {
+    if (url === local) throw Object.assign(new Error('Unavailable'), {code: 'not-found'});
+    return read.call(ctx, url);
+  };
+  ctx.json = async () => [{name, total_pages: 4, translated_languages: ['en', 'id']},
+    {name: third, total_pages: 5, translated_languages: ['en']}];
+  const item = await pepper.detail(ctx);
+  assert.deepEqual(item.units.map(unit => [unit.id, unit.language]), [['1', 'id'], ['3', 'en']]);
+  assert.equal(item.latestChapter, 3);
+  assert.equal(item.latestChapterDate, '2014-06-12');
+  assert.equal((await pepper.resolve(ctx)).pages[0], images[0]);
+  await assert.rejects(pepper.resolve({...ctx, unitId: '2'}), {code: 'not-found'});
+  ctx.text = async url => {
+    if (url === local) throw Object.assign(new Error('Denied'), {code: 'permission-denied'});
+    return read.call(ctx, url);
+  };
+  await assert.rejects(pepper.resolve(ctx), {code: 'permission-denied'});
+});
+
 test('withdrawn permission, missing translator credits, substituted pages and unknown chapters never resolve', async () => {
   const ctx = pepperContext();
   ctx.responses.set(episode, imageTags);
@@ -118,4 +145,76 @@ test('Korean one-shot uses its single licensed original image rather than a PDF 
   assert.equal(unit.language, 'ko');
   assert.equal(unit.release, '1909-06-07');
   assert.deepEqual(unit.pages, [url]);
+});
+
+function translatedContext() {
+  const source = require('./content_engine/providers/comics/indonesian.cjs');
+  const pages = source.flatMap(book => book.images.map(([pageid, sha1, path]) => {
+    const share = book.rights === 'cc-by-sa-3.0';
+    const template = share ? 'Template:Cc-by-sa-3.0' : 'Template:Attribution';
+    const extmetadata = book.rights === 'pd' ? cleared : {
+      LicenseShortName: {value: share ? 'CC BY-SA 3.0' : 'Attribution'}, Restrictions: {value: ''},
+      ...(share && {License: {value: 'cc-by-sa-3.0'}, Copyrighted: {value: 'True'}}),
+    };
+    return {ns: 6, pageid, templates: [{title: template}], imageinfo: [{sha1, extmetadata,
+      descriptionurl: `https://commons.wikimedia.org/wiki/File:${path.split('/').at(-1)}`,
+      url: `https://upload.wikimedia.org/wikipedia/commons/${path}?utm_source=commons.wikimedia.org`}]};
+  })).reverse();
+  return {id: 'encyclopedia-girls', locale: 'id', unitId: '1', pages,
+    async json() {return {query: {pages}};}};
+}
+
+test('Japanese one-shot: localized aliases, exact genres, recommendations and ordered Indonesian dialogue', async () => {
+  const ctx = translatedContext();
+  const filters = {country: 'JP', language: 'id', genres: ['Comedy', 'Slice of Life'], playable: true};
+  const search = await commons.search({...ctx, kind: 'manga', query: 'Wikipe-tan', filters});
+  assert.deepEqual(search.items.map(row => row.id), ['commonsmanga:encyclopedia-girls']);
+  const book = normalize(commons, {...ctx, action: 'detail'}, await commons.detail(ctx));
+  assert.equal(book.languageCode, 'id');
+  assert.equal(book.originalLanguage, 'ja');
+  assert.equal(book.chapterCount, 1);
+  assert.equal(book.units[0].pageCount, 4);
+  assert.equal(book.units[0].pageCaptions, undefined);
+  assert.equal(book.related[0].id, 'commonsmanga:tagosaku-mokube');
+  assert.ok(book.related.every(row => row.id !== book.id && row.playable));
+  const chapter = normalize(commons, {...ctx, action: 'resolve'}, await commons.resolve(ctx));
+  assert.deepEqual(chapter.pages.map(url => url.split('/').at(-1)),
+    [1, 2, 3, 4].map(n => `Wikipe-tan_manga_page${n}.jpg`));
+  assert.match(chapter.license, /Kasuga.*CC BY-SA 3.0.*Terjemahan Indonesia/);
+  assert.match(chapter.pageCaptions[1], /tetrapod/);
+  assert.match(chapter.pageCaptions[3], /Tamat/);
+  assert.equal(chapter.downloadable, true);
+  await assert.rejects(commons.resolve({...ctx, unitId: '2'}), {code: 'not-found'});
+});
+
+test('a withdrawn page removes the whole translated edition, not other verified works', async () => {
+  for (const change of [
+    page => {page.templates = [];},
+    page => {page.imageinfo[0].extmetadata.License.value = 'cc-by-nc-3.0';},
+    page => {page.imageinfo[0].extmetadata.Restrictions.value = 'Restricted';},
+    page => {page.imageinfo[0].sha1 = 'new edition';},
+    page => {page.imageinfo[0].url = page.imageinfo[0].url.replace('page3', 'page4');},
+    page => {page.imageinfo = [];},
+  ]) {
+    const ctx = translatedContext();
+    change(ctx.pages.find(page => page.pageid === 34696841));
+    await assert.rejects(commons.resolve(ctx), {code: 'permission-denied'});
+    const search = await commons.search({...ctx, kind: 'manga', filters: {language: 'id'}});
+    assert.deepEqual(search.items.map(row => row.id), ['commonsmanga:tagosaku-mokube']);
+  }
+});
+
+test('Taiwanese attribution grant and public-domain Korean manhwa remain distinct', async () => {
+  const ctx = {...translatedContext(), id: 'hualien'};
+  const chapter = normalize(commons, {...ctx, action: 'resolve'}, await commons.resolve(ctx));
+  assert.match(chapter.license, /Military News Agency.*mna.gpwb.gov.tw/);
+  assert.match(chapter.pages[1], /_02.jpg$/);
+  assert.equal(chapter.pageCaptions.length, 2);
+  const second = ctx.pages.find(page => page.pageid === 66429213);
+  second.templates = [];
+  await assert.rejects(commons.resolve(ctx), {code: 'permission-denied'});
+  const school = await commons.resolve({...ctx, id: 'evening-school'});
+  assert.match(school.license, /Public domain/);
+  assert.match(school.pageCaptions[0], /Yu Gil-jun/);
+  assert.equal(school.language, 'id');
 });

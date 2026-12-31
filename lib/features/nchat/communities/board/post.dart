@@ -83,15 +83,11 @@ class _PostState extends State<_Post> {
     );
     if (!mounted || reason == null || reason.trim().isEmpty || board.uid != SocialService.instance.memberUid)
       return;
-    final key = comment ? '${widget.parent}/${widget.ref.id}' : widget.ref.id;
     await applySpaceAction(
       context,
       board.room,
       'report',
-      data: {
-        'target': board.room.participants.contains(data['uid']) ? data['uid'] : '',
-        'reason': 'board/$key: ${reason.trim()}',
-      },
+      data: {...target, 'reason': reason.trim()},
       success: loc.msgReportSent,
     );
   }
@@ -148,8 +144,11 @@ class _PostState extends State<_Post> {
               confirmLabel: loc.msgDelete,
               cancelLabel: loc.ncCancel,
               danger: true,
-            ))
-              await _act('remove');
+            ) && mounted) {
+              final reason = mine ? '' : await roomModerationReason(context);
+              if (!mounted || reason == null || board.uid != SocialService.instance.memberUid) return;
+              await _act('remove', {if (reason.isNotEmpty) 'reason': reason});
+            }
           },
         ),
     ];
@@ -179,19 +178,19 @@ class _PostState extends State<_Post> {
           Row(
             children: [
               Expanded(
-                child: NovaNameplate(
-                  uid: uid,
-                  inChat: false,
-                  child: Row(
-                    children: [
-                      FluentAvatar(avatar: data['avatar'] as String, name: name, userId: uid, size: 32),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            NovaIdentityName(
+                child: Row(
+                  children: [
+                    FluentAvatar(avatar: data['avatar'] as String, name: name, userId: uid, size: 32),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          NovaIdentityName(
+                            uid: uid,
+                            child: NovaNameplate(
                               uid: uid,
+                              inChat: true,
                               child: Text(
                                 name,
                                 maxLines: 1,
@@ -199,15 +198,15 @@ class _PostState extends State<_Post> {
                                 style: colors.typography.bodyStrong,
                               ),
                             ),
-                            Text(
-                              _stamp(context, (data['createdAt'] as Timestamp).toDate()),
-                              style: colors.typography.caption,
-                            ),
-                          ],
-                        ),
+                          ),
+                          Text(
+                            _stamp(context, (data['createdAt'] as Timestamp).toDate()),
+                            style: colors.typography.caption,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               if (data['pinnedAt'] != null)

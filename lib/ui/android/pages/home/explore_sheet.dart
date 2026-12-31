@@ -57,7 +57,8 @@ class _ExploreState extends State<NovaExploreSheet> {
       context,
       switch (kind) {
         'drama' => NovaContentPage.drama(query: query),
-        'manga' || 'comic' => NovaContentPage.comics(query: query, kind: kind),
+        'manga' || 'comic' || 'manhwa' || 'manhua' =>
+          NovaContentPage.comics(query: query, kind: kind),
         _ => NovaContentPage(
           query: query,
           kind: kind,
@@ -159,6 +160,8 @@ class _ExploreState extends State<NovaExploreSheet> {
         ]),
         section(loc.cbRead, [
           (AppIcons.bookmark01, loc.nvComics, 'manga'),
+          (AppIcons.layers01, loc.cbManhwa, 'manhwa'),
+          (AppIcons.layers01, loc.cbManhua, 'manhua'),
           (AppIcons.layers01, loc.nvWebcomics, 'comic'),
         ]),
         _admin(loc),

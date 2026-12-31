@@ -58,6 +58,8 @@ class SubscriptionTier {
   final bool highlight;
   final int sort;
   final TierGrants grants;
+  final String? quoteId;
+  final String? replacesTransactionId;
 
   const SubscriptionTier({
     required this.id,
@@ -71,20 +73,47 @@ class SubscriptionTier {
     required this.highlight,
     required this.sort,
     this.grants = const TierGrants(),
+    this.quoteId,
+    this.replacesTransactionId,
   });
+
+  SubscriptionTier forReplacement(String transactionId) => SubscriptionTier(
+    id: id,
+    name: name,
+    description: description,
+    price: price,
+    period: period,
+    durationDays: durationDays,
+    benefits: benefits,
+    entitlement: entitlement,
+    highlight: highlight,
+    sort: sort,
+    grants: grants,
+    quoteId: quoteId,
+    replacesTransactionId: transactionId,
+  );
 
   static SubscriptionTier? fromMap(Map<String, dynamic> m, int index) {
     final id = MonetizationRead.str(m['id']).trim();
     if (!RegExp(r'^[a-zA-Z0-9_-]{1,40}$').hasMatch(id)) return null;
-    final price = MonetizationRead.nonNeg(m['price']);
-    if (price <= 0 || !MonetizationRead.flag(m['active'], true)) return null;
+    final price = m['price'];
+    final period = MonetizationRead.str(m['period'], 'monthly');
+    final days = m['durationDays'] ?? 30;
+    if (price is! int || price <= 0 || price > 10000000 ||
+        days is! int || days < 0 || days > 3650 ||
+        (days == 0) != (period == 'lifetime') ||
+        (m.containsKey('active') && m['active'] != true) ||
+        (m.containsKey('quoteId') && !_validQuote(m['quoteId']))) {
+      return null;
+    }
     return SubscriptionTier(
       id: id,
       name: MonetizationRead.str(m['name'], id),
       description: MonetizationRead.str(m['description']),
       price: price,
-      period: MonetizationRead.str(m['period'], 'monthly'),
-      durationDays: MonetizationRead.nonNeg(m['durationDays'], 30),
+      period: period,
+      durationDays: days,
+      quoteId: m['quoteId'] as String?,
       benefits: MonetizationRead.strings(m['benefits']),
       entitlement: MonetizationRead.str(m['entitlement'], id),
       highlight: MonetizationRead.flag(m['highlight']),
@@ -93,6 +122,9 @@ class SubscriptionTier {
     );
   }
 }
+
+bool _validQuote(Object? value) =>
+    value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
 
 class SubscriptionCatalog {
   final String currency;
@@ -125,14 +157,19 @@ class SubscriptionCatalog {
     final reason = supported ? _paymentIssue(m['unavailableReason']) : null;
     final available =
         supported &&
-        reason == null &&
+        m['unavailableReason'] == null &&
         MonetizationRead.list(m['methods']).contains('qris');
     final tiers = <SubscriptionTier>[];
+    final seen = <String>{};
+    final duplicates = <String>{};
     final list = MonetizationRead.list(m['tiers']);
     for (var i = 0; i < list.length; i++) {
       final tier = SubscriptionTier.fromMap(MonetizationRead.map(list[i]), i);
-      if (tier != null) tiers.add(tier);
+      if (tier == null) continue;
+      if (!seen.add(tier.id)) duplicates.add(tier.id);
+      tiers.add(tier);
     }
+    if (duplicates.isNotEmpty) tiers.removeWhere((t) => duplicates.contains(t.id));
     tiers.sort((a, b) => a.sort.compareTo(b.sort));
     return SubscriptionCatalog(
       currency: currency,
@@ -187,6 +224,7 @@ class PaymentTransaction {
   final DateTime? paidAt;
   final List<StatusChange> history;
   final String requestId;
+  final String? quoteId;
   final String method;
   final int fee;
   final DateTime? expiresAt;
@@ -209,6 +247,7 @@ class PaymentTransaction {
     required this.paidAt,
     required this.history,
     this.requestId = '',
+    this.quoteId,
     this.method = '',
     this.fee = 0,
     this.expiresAt,
@@ -253,12 +292,13 @@ class PaymentTransaction {
       gateway: gateway,
       status: status,
       requestId: MonetizationRead.str(m['requestId']),
+      quoteId: _validQuote(m['quoteId']) ? m['quoteId'] as String : null,
       method: method,
       fee: MonetizationRead.nonNeg(m['fee']),
       expiresAt: expiresAt,
       activeFrom: MonetizationRead.date(m['activeFrom']),
       activeUntil: MonetizationRead.date(m['activeUntil']),
-      entitlementApplied: MonetizationRead.flag(m['entitlementApplied']),
+      entitlementApplied: status == PaymentStatus.paid && m['entitlementApplied'] == true,
       issue: _paymentIssue(m['issue']),
       payload: m['kind'] == 'subscription'
           ? _paymentPayload(
@@ -370,14 +410,15 @@ class Entitlement {
   final bool _active;
   final ({DateTime time, Stopwatch elapsed})? _clock;
 
-  bool get active {
-    if (!_active) return false;
+  Duration? get remaining {
     final clock = _clock;
-    return lifetime ||
-        clock == null ||
-        (activeUntil != null &&
-            activeUntil!.isAfter(clock.time.add(clock.elapsed.elapsed)));
+    final until = activeUntil;
+    if (!_active || lifetime || clock == null || until == null) return null;
+    return until.difference(clock.time) - clock.elapsed.elapsed;
   }
+
+  bool get active => _active && (lifetime || (activeUntil != null &&
+      (_clock == null || remaining! > Duration.zero)));
 
   const Entitlement({
     required this.tierId,
@@ -415,7 +456,7 @@ class Entitlement {
           tierId: MonetizationRead.str(m['tierId']),
           tierName: MonetizationRead.str(m['tierName']),
           activeUntil: MonetizationRead.date(m['activeUntil']),
-          lifetime: MonetizationRead.flag(m['lifetime']),
+          lifetime: m['lifetime'] == true,
           supporter: MonetizationRead.flag(m['supporter']),
           totalDonated: MonetizationRead.nonNeg(m['totalDonated']),
           subscriberRole: MonetizationRead.str(m['subscriberRole']),
@@ -426,7 +467,8 @@ class Entitlement {
           nextActiveUntil: MonetizationRead.date(m['nextActiveUntil']),
           active:
               m['active'] == true &&
-              MonetizationRead.str(m['tierId']).isNotEmpty,
+              m['sandbox'] != true &&
+              MonetizationRead.str(m['tierId']).trim().isNotEmpty,
           clock: (time: serverTime, elapsed: Stopwatch()..start()),
         );
 }

@@ -217,10 +217,7 @@ void main() {
         find.byWidgetPredicate((w) => w is Hero && w.tag == 'profile-avatar'),
         findsNothing,
       );
-      expect(
-        tester.widget<NovaNameplate>(find.byType(NovaNameplate)).animate,
-        isFalse,
-      );
+      expect(find.byType(NovaNameplate), findsNothing);
       expect(find.text('Mikey'), findsNothing);
       expect(find.text('Member'), findsOneWidget);
       expect(find.text('MEMBER'), findsNothing);
@@ -393,6 +390,7 @@ void main() {
     };
     await tester.pumpWidget(_host(_layout(repo, owner, actions.add)));
     await _settleArt(tester);
+    expect(find.byType(NovaNameplate), findsNothing);
     final avatar = tester.getRect(find.byType(WraithAvatarDecoration));
     final cover = tester.getRect(find.byType(NovaProfileBanner));
     expect(cover.topLeft, Offset.zero);
@@ -653,7 +651,7 @@ void main() {
   );
 
   testWidgets(
-    'leaving the header stops the entrance without replaying it on scroll back',
+    'the profile keeps its avatar and name without a chat plate after scrolling',
     (tester) async {
       await _screen(tester, width: 360);
       final actions = <ProfileCommand>[];
@@ -678,7 +676,7 @@ void main() {
       );
       final plate = find.byType(NovaNameplate);
       expect(avatar, findsOneWidget);
-      expect(tester.widget<NovaNameplate>(plate).animate, isTrue);
+      expect(plate, findsNothing);
       final scroll = tester.state<ScrollableState>(
         find
             .descendant(
@@ -689,10 +687,10 @@ void main() {
       );
       scroll.position.jumpTo(240);
       await tester.pumpAndSettle();
-      expect(tester.widget<NovaNameplate>(plate).animate, isFalse);
+      expect(plate, findsNothing);
       scroll.position.jumpTo(0);
       await tester.pumpAndSettle();
-      expect(tester.widget<NovaNameplate>(plate).animate, isFalse);
+      expect(plate, findsNothing);
       expect(find.text('Michael Jackson'), findsOneWidget);
     },
   );

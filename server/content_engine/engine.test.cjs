@@ -168,6 +168,20 @@ test('conditional refresh, upstream cooldown and timeout are bounded per origin'
   assert.equal(monitor.stats(source.id).status, 'online');
 });
 
+test('minimum rating is inclusive, excludes unrated titles and composes with region', () => {
+  const input = parseInput({action: 'search', kind: 'series', filters: {minRating: 7.5, country: 'JP'}});
+  const items = [
+    {...page('Match'), rating: 7.5},
+    {...page('Low'), rating: 7.4},
+    {...page('Elsewhere'), countryCode: 'KR', rating: 9},
+    page('Unknown'),
+  ];
+  assert.deepEqual(aggregate([{items}], input).items.map(row => row.title), ['Match']);
+  for (const minRating of [-1, 11, '7', null, NaN]) {
+    assert.throws(() => parseInput({action: 'search', filters: {minRating}}), {code: 'invalid-argument'});
+  }
+});
+
 test('filters, aliases and strong IDs deduplicate without combining different works or licenses', () => {
   const title = page('Dawn');
   const other = {...page('暁', 'db:1'), aliases: ['Dawn'], playable: true};

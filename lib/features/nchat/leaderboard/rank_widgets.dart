@@ -269,7 +269,7 @@ class NovaLeaderboardTile extends StatelessWidget {
           spacing: AppSpacing.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(entry.name, style: type.bodyStrong),
+            _playerPlate(entry, user, Text(entry.name, style: type.bodyStrong)),
             if (user)
               NovaBadgeRow(uid: entry.id, verified: entry.verified, size: 24)
             else if (entry.verified)
@@ -343,7 +343,7 @@ class NovaLeaderboardTile extends StatelessWidget {
     );
     return Material(
       color: entry.mine ? colors.accentSoft : colors.layer,
-      child: _playerPlate(entry, user, row),
+      child: row,
     );
   }
 }

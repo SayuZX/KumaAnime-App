@@ -36,10 +36,10 @@ test('stable app reservations honor the planned release day without reusing a bu
   const eve = new Date('2026-12-31T23:00:00Z');
   assert.equal(reserveVersion({...env, NOVA_RELEASE_CHANNEL: 'beta'}, eve).displayVersion, '5.0.261231.01');
   const first = reserveVersion(env, eve);
-  assert.equal(first.displayVersion, '5.0.270101.03');
-  assert.equal(first.androidCode, 270101030);
-  assert.equal(reserveVersion(env, new Date('2027-01-01')).displayVersion, '5.0.270101.04');
-  assert.equal(reserveVersion({...env, NOVA_VERSION_FLOOR: '27010104'}, eve).displayVersion, '5.0.270101.05');
+  assert.equal(first.displayVersion, '5.0.270101.07');
+  assert.equal(first.androidCode, 270101070);
+  assert.equal(reserveVersion(env, new Date('2027-01-01')).displayVersion, '5.0.270101.08');
+  assert.equal(reserveVersion({...env, NOVA_VERSION_FLOOR: '27010109'}, eve).displayVersion, '5.0.270101.10');
   assert.equal(reserveVersion(env, new Date('2027-01-02')).displayVersion, '5.0.270102.01');
 });
 

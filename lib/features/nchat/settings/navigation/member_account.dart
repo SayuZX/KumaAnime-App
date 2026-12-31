@@ -9,7 +9,6 @@ import 'package:kumaanime/features/profile/badge_collection_tile.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/account/androidFriendsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dart';
@@ -368,56 +367,51 @@ class _AccountIdentity extends StatelessWidget {
       tonal: true,
     );
     return NovaProfileCard(
-      child: NovaNameplate(
-        uid: uid,
-        inChat: false,
-        animate: !NChatTokens.reduceMotion,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = AppSpacing.sm;
-            const action = AppSpacing.touchTarget + gap;
-            final available =
-                constraints.maxWidth - avatarSize - AppSpacing.md - action;
-            final stacked =
-                available < MediaQuery.textScalerOf(context).scale(14) * 8;
-            return Stack(
-              alignment: stacked
-                  ? AlignmentDirectional.topEnd
-                  : AlignmentDirectional.centerEnd,
-              children: [
-                Semantics(
-                  button: true,
-                  hint: l.ncViewProfile,
-                  child: InkWell(
-                    onTap: onProfile,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                    child: stacked
-                        ? SizedBox(
-                            width: double.infinity,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                avatar,
-                                const SizedBox(height: gap),
-                                identity,
-                              ],
-                            ),
-                          )
-                        : Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = AppSpacing.sm;
+          const action = AppSpacing.touchTarget + gap;
+          final available =
+              constraints.maxWidth - avatarSize - AppSpacing.md - action;
+          final stacked =
+              available < MediaQuery.textScalerOf(context).scale(14) * 8;
+          return Stack(
+            alignment: stacked
+                ? AlignmentDirectional.topEnd
+                : AlignmentDirectional.centerEnd,
+            children: [
+              Semantics(
+                button: true,
+                hint: l.ncViewProfile,
+                child: InkWell(
+                  onTap: onProfile,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  child: stacked
+                      ? SizedBox(
+                          width: double.infinity,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               avatar,
-                              const SizedBox(width: AppSpacing.md),
-                              Expanded(child: identity),
-                              const SizedBox(width: action),
+                              const SizedBox(height: gap),
+                              identity,
                             ],
                           ),
-                  ),
+                        )
+                      : Row(
+                          children: [
+                            avatar,
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(child: identity),
+                            const SizedBox(width: action),
+                          ],
+                        ),
                 ),
-                edit,
-              ],
-            );
-          },
-        ),
+              ),
+              edit,
+            ],
+          );
+        },
       ),
     );
   }

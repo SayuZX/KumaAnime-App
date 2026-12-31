@@ -17,6 +17,7 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/member_account.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -179,6 +180,7 @@ void main() {
           actions: actions,
         ),
       );
+      expect(find.byType(NovaNameplate), findsNothing);
       final avatar = find.byType(NovaAvatarDecoration);
       final images = find.descendant(of: avatar, matching: find.byType(Image));
       for (final element in images.evaluate()) {

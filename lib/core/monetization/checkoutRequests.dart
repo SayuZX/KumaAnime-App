@@ -21,7 +21,16 @@ class CheckoutRequests {
 
   Future<String> reserve(String uid, SubscriptionTier tier) =>
       _update(uid, (orders) {
-        final quote = jsonEncode(['axiom', 'qris', tier.id, tier.price]);
+        final terms = ['axiom', 'qris', tier.id, tier.price];
+        final legacy = jsonEncode(terms);
+        if (tier.replacesTransactionId == null && orders.containsKey(legacy)) {
+          return orders[legacy]!;
+        }
+        final quote = tier.quoteId == null ? legacy : jsonEncode([
+          ...terms,
+          tier.quoteId,
+          if (tier.replacesTransactionId != null) tier.replacesTransactionId,
+        ]);
         return orders.putIfAbsent(
           quote,
           () =>
@@ -34,10 +43,9 @@ class CheckoutRequests {
         .where(
           (t) =>
               t.status.terminal &&
+              !t.needsAccessSync &&
               t.requestId.isNotEmpty &&
-              t.kind == 'subscription' &&
-              t.gateway == 'axiom' &&
-              t.method == 'qris',
+              t.isQris,
         )
         .map((t) => t.requestId)
         .toSet();

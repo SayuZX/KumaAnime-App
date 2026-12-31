@@ -17,6 +17,9 @@ abstract final class ProfileDecorationFlags {
   static final effects = Listenable.merge([
     _base,
     _settings.changes('disableProfileEffects'),
+  ]);
+  static final nameplates = Listenable.merge([
+    _base,
     _settings.changes('showNameplatesInChat'),
   ]);
 }

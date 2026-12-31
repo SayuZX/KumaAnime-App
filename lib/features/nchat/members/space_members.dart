@@ -8,7 +8,6 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/social/clanModels.dart' show ClanMemberRole;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart';
 import 'package:kumaanime/features/nchat/moderation/space_actions.dart';
 import 'package:kumaanime/features/nchat/performance/performance.dart';
@@ -223,88 +222,84 @@ class _NovaMemberTileState extends State<NovaMemberTile>
         ),
       ),
     );
-    return NovaNameplate(
-      uid: id,
-      inChat: false,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              widget.trailing == null ? AppSpacing.md : 0,
-              AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Semantics(
-                  label: handle.isEmpty || presence.isEmpty ? null : presence,
-                  excludeSemantics: true,
-                  child: FluentAvatar(
-                    avatar: member['avatar'] ?? '',
-                    name: name,
-                    userId: id,
-                    online: widget.online == true,
-                    decorationId: member['decoration'] ?? '',
-                    frameId: member['frame'] ?? '',
-                    size: 40,
-                  ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            widget.trailing == null ? AppSpacing.md : 0,
+            AppSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              Semantics(
+                label: handle.isEmpty || presence.isEmpty ? null : presence,
+                excludeSemantics: true,
+                child: FluentAvatar(
+                  avatar: member['avatar'] ?? '',
+                  name: name,
+                  userId: id,
+                  online: widget.online == true,
+                  decorationId: member['decoration'] ?? '',
+                  frameId: member['frame'] ?? '',
+                  size: 40,
                 ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final em = MediaQuery.textScalerOf(context).scale(12);
-                      final stacked =
-                          constraints.maxWidth < em * 17 ||
-                          role.characters.length > 12;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (role.isEmpty || stacked) ...[
-                            identity,
-                            if (role.isNotEmpty) roleBadge(),
-                          ] else
-                            Row(
-                              children: [
-                                Expanded(child: identity),
-                                const SizedBox(width: AppSpacing.sm),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: constraints.maxWidth * .39,
-                                  ),
-                                  child: roleBadge(),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final em = MediaQuery.textScalerOf(context).scale(12);
+                    final stacked =
+                        constraints.maxWidth < em * 17 ||
+                        role.characters.length > 12;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (role.isEmpty || stacked) ...[
+                          identity,
+                          if (role.isNotEmpty) roleBadge(),
+                        ] else
+                          Row(
+                            children: [
+                              Expanded(child: identity),
+                              const SizedBox(width: AppSpacing.sm),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth * .39,
                                 ),
-                              ],
-                            ),
-                          if (canExpand)
-                            AppAnimatedSize(
-                              duration: NChatTokens.normal,
-                              alignment: AlignmentDirectional.topStart,
-                              child: _expanded
-                                  ? Padding(
-                                      padding: const EdgeInsets.only(
-                                        top: AppSpacing.xs,
-                                      ),
-                                      child: Text(
-                                        widget.roleDetails,
-                                        style: colors.typography.bodySub,
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
+                                child: roleBadge(),
+                              ),
+                            ],
+                          ),
+                        if (canExpand)
+                          AppAnimatedSize(
+                            duration: NChatTokens.normal,
+                            alignment: AlignmentDirectional.topStart,
+                            child: _expanded
+                                ? Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: AppSpacing.xs,
+                                    ),
+                                    child: Text(
+                                      widget.roleDetails,
+                                      style: colors.typography.bodySub,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-                if (widget.trailing != null) widget.trailing!,
-              ],
-            ),
+              ),
+              if (widget.trailing != null) widget.trailing!,
+            ],
           ),
         ),
       ),

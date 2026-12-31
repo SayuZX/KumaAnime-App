@@ -159,6 +159,109 @@ test('detail links an official distributor trailer and related actor credits wit
   assert.equal((await detail('https://www.youtube.com/@NetflixMY_Fan')).trailer, '');
 });
 
+test('trending ranks recently aired titles by demand and excludes unaired titles', async () => {
+  const row = (id, weight, date) => ({id: id * 10, number: 1, season: 1,
+    show: {...show, id, weight, name: `Show ${id}`, network: {country: {code: 'KR'}}, externals: {}},
+    airstamp: date, _links: {show: {href: `${api}/shows/${id}`}}});
+  const json = async url => {
+    assert.ok(url.startsWith(`${api}/schedule`));
+    return [row(2, 55, '2024-02-02T00:00:00Z'), row(3, 89, '2024-02-01T00:00:00Z'),
+      row(4, 99, '2099-01-01T00:00:00Z')];
+  };
+  const base = {...context('asian-drama', 'KR'), json};
+  assert.deepEqual((await search({...base, sort: 'trending'})).map(row => row.id), ['tvmaze:3', 'tvmaze:2']);
+  assert.deepEqual((await search({...base, sort: 'latest'})).map(row => row.id), ['tvmaze:2', 'tvmaze:3']);
+});
+
+test('failed Wikidata index falls back to regional broadcasts and preserves combined filters', async () => {
+  const ctx = context('asian-drama', 'TH');
+  Object.assign(ctx.filters, {minRating: 7.8, year: 2021, genres: ['Drama', 'Thriller']});
+  const json = async url => {
+    if (!url.startsWith(`${api}/schedule`)) throw Object.assign(Error('timeout'), {code: 'deadline-exceeded'});
+    return [7.8, 7.7, null, 8.5].map((average, i) => ({id: i + 1, number: 2, season: 1,
+      show: {...show, id: i + 1, language: 'Thai', name: `Drama ${i}`, rating: {average}, externals: {},
+        network: {country: {code: 'TH'}}, premiered: i === 3 ? '2019-12-01' : show.premiered},
+      airstamp: '2024-02-01T00:00:00Z', _links: {show: {href: `${api}/shows/${i + 1}`}}}));
+  };
+  assert.deepEqual((await search({...ctx, json})).map(row => row.id), ['tvmaze:1']);
+});
+
+test('TVmaze outage preserves exact series identity through Wikidata but never synthesizes releases or video', async () => {
+  const record = {...squid, labels: {en: {value: 'Squid Game'}}, claims: {...squid.claims,
+    P31: [claim({id: 'Q5398426'})], P1113: [claim({amount: '+22'})], P582: [claim({time: '+2025-06-27T00:00:00Z'})]}};
+  const json = async url => {
+    if (url.startsWith(api)) throw Object.assign(Error('offline'), {code: 'unavailable'});
+    return wikidata(url, [record]);
+  };
+  const [entry] = await search({...context('asian-drama', 'KR'), json});
+  assert.equal(entry.id, 'tvmaze:43687');
+  const matches = await search({...context('asian-drama', 'KR'), query: 'Squid Game', json});
+  assert.deepEqual(matches.map(item => item.id), [entry.id]);
+  const unrelated = await search({...context('asian-drama', 'KR'), query: 'Unrelated', json});
+  assert.deepEqual(unrelated, []);
+  const ctx = {...parseInput({action: 'detail', id: entry.id}), json};
+  const detail = normalize(tvmaze, ctx, await tvmaze.detail(ctx));
+  assert.equal(detail.metadataUrl, 'https://www.wikidata.org/wiki/Q106582931');
+  assert.equal(detail.title, 'Squid Game');
+  assert.equal(detail.playable, false);
+  assert.equal(detail.episodeCount, undefined);
+  assert.deepEqual(detail.units, []);
+  assert.deepEqual(detail.sources, []);
+  await assert.rejects(tvmaze.detail({...ctx, id: '1'}), {code: 'unavailable'});
+  record.claims.P136 = [claim({id: 'Q202866'})];
+  await assert.rejects(tvmaze.detail(ctx), {code: 'unavailable'});
+});
+
+test('verified distributor links and linked episode records do not become media grants or borrow another series', async () => {
+  const ctx = parseInput({action: 'detail', id: 'tvmaze:43687'});
+  const detail = async officialSite => {
+    const json = async url => {
+      if (url.startsWith(`${api}/shows/43687?`)) return {...show, officialSite, _links: {
+        previousepisode: {href: `${api}/episodes/101`}, nextepisode: {href: `${api}/episodes/102`}}};
+      if (url.startsWith(`${api}/episodes/`)) {
+        const id = Number(url.split('/').pop());
+        return {id, number: 2, season: 3, airstamp: '2025-06-27T07:00:00Z',
+          _links: {show: {href: `${api}/shows/${id === 101 ? 43687 : 1}`}}};
+      }
+      return wikidata(url, []);
+    };
+    return normalize(tvmaze, ctx, await tvmaze.detail({...ctx, json}));
+  };
+  const official = 'https://www.netflix.com/title/81040344';
+  const item = await detail(`${official}?ref=tracking`);
+  assert.equal(item.officialUrl, official);
+  assert.equal(item.previousEpisode.release, '2025-06-27T07:00:00Z');
+  assert.equal(item.previousEpisode.number, 2);
+  assert.equal(item.nextEpisode, undefined);
+  assert.equal(item.playable, false);
+  assert.deepEqual(item.sources, []);
+  for (const url of ['https://www.netflix.com/login', 'https://www.netflix.com.evil.test/title/81040344',
+    'https://user@www.netflix.com/title/81040344', 'https://www.netflix.com/watch/81040344']) {
+    assert.equal((await detail(url)).officialUrl, '');
+  }
+});
+
+test('Indonesian intertitles are discoverable only on the reviewed edition; quality fallback survives an unavailable rendition', async () => {
+  const name = 'Laborer%27s_Love_%281922%29.webm';
+  const root = 'https://upload.wikimedia.org/wikipedia/commons';
+  const variant = height => ({height, transcodekey: `${height}p.vp9.webm`, bandwidth: height * 1000,
+    src: `${root}/transcoded/1/14/${name}/${name}.${height}p.vp9.webm`});
+  const ctx = context('asian-drama', 'CN');
+  ctx.filters.sub = 'id';
+  const data = {pageid: 33151090, title: "File:Laborer's Love (1922).webm", videoinfo: [{...file,
+    sha1: 'ce85fad3337f06573dfc5f35031a24fff375fd19', url: `${root}/1/14/${name}`, height: 720,
+    descriptionurl: `https://commons.wikimedia.org/wiki/File:${name}`, derivatives: [variant(480), variant(240)],
+    metadata: [{name: 'video'}, {name: 'playtime_seconds', value: 1324.16}]}]};
+  const json = async () => ({query: {pages: [data, ...(await page()()).query.pages]}});
+  const items = await search({...ctx, json}, commonsdrama);
+  assert.deepEqual(items.map(row => row.id), ['commonsdrama:33151090']);
+  const result = await commonsdrama.resolve({...ctx, id: '33151090', unitId: 'film', json,
+    text: async url => url === variant(480).src ? 'Unavailable' : ebml});
+  assert.deepEqual(result.sources.map(source => source.height), [240, 720]);
+  assert.equal(result.sources[0].bitrate, 240000);
+  assert.deepEqual(result.sources[0].subtitles, []);
+});
+
 const slug = 'Red_Heroine_%E7%BA%A2%E4%BE%A0_%281929%29_-_episode_6.webm';
 const file = {
   mime: 'video/webm', sha1: 'a0393fdbac0fab991884a9d2e96c9753e0f71cd0', size: 1125278059, height: 480,

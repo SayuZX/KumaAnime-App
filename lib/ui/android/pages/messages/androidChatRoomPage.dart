@@ -721,7 +721,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
                   ? (widget.peerInfo['avatar'] ?? '')
                   : (_conversation?.avatar ?? widget.peerInfo['avatar'] ?? ''),
               userId: requesterId.isEmpty ? null : requesterId,
-              verified: _conversation?.verified ?? true,
+              verified: requesterId.isEmpty && (_conversation?.verified ?? true),
               onBack: () => Navigator.of(context).maybePop(),
             ),
             Expanded(
@@ -1010,6 +1010,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
 
   Map<String, dynamic>? _peerPresence;
   Map<String, String>? _livePeer;
+  RoomSender? _ownSender;
   Map<String, String> get _peer => _livePeer ?? widget.peerInfo;
   Conversation _conversation = const Conversation(id: '', participants: []);
 
@@ -1086,6 +1087,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       if (user == null || user.isAnonymous || user.uid != _myUid) _revoke();
     });
     _roomPreferences.addListener(_onSettings);
+    if (!_group) SocialService.instance.profileNotifier.addListener(_ownChanged);
     DeviceProtection.instance.addListener(_syncVisibility);
     unawaited(_restoreDelivery());
     _restoreDraft();
@@ -1110,6 +1112,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       _headerChanged.value++;
       if (_failed) _retry();
     }
+  }
+
+  void _ownChanged() {
+    if (!_current) return;
+    _ownSender = null;
+    setState(() => _styleVersion++);
   }
 
   void _onSettings() {
@@ -1215,7 +1223,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             final previous = _peer;
             _livePeer = card;
             if (previous['nickname'] != card['nickname'] ||
-                previous['username'] != card['username']) {
+                previous['username'] != card['username'] ||
+                previous['verified'] != card['verified'] ||
+                previous['clanTag'] != card['clanTag'] ||
+                previous['avatar'] != card['avatar'] ||
+                previous['frame'] != card['frame'] ||
+                previous['decoration'] != card['decoration']) {
               _styleVersion++;
               setState(() {});
             }
@@ -1232,6 +1245,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             if (!_current) return;
             _peerPresence = null;
             _livePeer = {'uid': _peerUid, 'nickname': _peerName};
+            setState(() => _styleVersion++);
             _headerChanged.value++;
           },
         );
@@ -1308,6 +1322,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     _auth?.cancel();
     _unsubscribe();
     _roomPreferences.removeListener(_onSettings);
+    if (!_group) SocialService.instance.profileNotifier.removeListener(_ownChanged);
     DeviceProtection.instance.removeListener(_syncVisibility);
     _recordingPulse?.cancel();
     _restriction?.cancel();
@@ -3524,9 +3539,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       senderName: senderName,
       roomSender: sender,
       conversationId: widget.conversationId,
-      showSender: _group && !layout.continuesSender(index),
+      showSender: !layout.continuesSender(index),
       mentions: _members.directory.value.byHandle,
-      onProfile: enabled && _group ? _openSenderProfile : null,
+      onProfile: enabled ? _openSenderProfile : null,
       onLinkTap: enabled ? _openLink : null,
       nameOf: _displayNameOf,
       onVotePoll: canInteract
@@ -3587,22 +3602,28 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
   }
 
-  RoomSender? _roomSender(ChatMessage message, AppLocalizations loc) => _group
-      ? RoomSender.resolve(
-          _conversation,
-          message.senderId,
-          _members[message.senderId] ?? const {},
-          loc,
-        )
-      : null;
+  RoomSender _roomSender(ChatMessage message, AppLocalizations loc) {
+    final uid = message.senderId;
+    if (_group) {
+      return RoomSender.resolve(_conversation, uid, _members[uid] ?? const {}, loc);
+    }
+    if (uid != _myUid) return RoomSender.direct(uid == _peerUid ? _peer : const {});
+    if (_ownSender case final sender?) return sender;
+    final document = SocialService.instance.accountDocument;
+    return _ownSender = RoomSender.direct({
+      'verified': UserIdentity.isVerified(document).toString(),
+      if (UserRead.str(document, 'clanId').isNotEmpty)
+        'clanTag': UserRead.str(document, 'clanTag'),
+    });
+  }
 
   String _senderLabelFor(ChatMessage message) {
     final live = _members[message.senderId]?['nickname']?.trim() ?? '';
     if (live.isNotEmpty) return live;
     if (message.senderId == _myUid) return SocialService.instance.nickname;
+    if (!_group && message.senderId == _peerUid) return _peerName;
     final stored = message.extras['senderName']?.toString().trim() ?? '';
     if (stored.isNotEmpty) return stored;
-    if (!_group && message.senderId == _peerUid) return _peerName;
     final resolved =
         _mediaSenderProfiles[message.senderId]?['nickname']?.trim() ?? '';
     if (resolved.isNotEmpty) return resolved;
@@ -4259,9 +4280,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           album: album,
           canPlayVoice: false,
           mine: true,
-          showSender: _group && !continuesSender,
+          showSender: !continuesSender,
           roomSender: _roomSender(item.message, loc),
-          senderName: _group ? _senderLabelFor(item.message) : '',
+          senderName: _senderLabelFor(item.message),
           delivery: album.length > 1 ? NChatDelivery.sending : _pendingStatus(item),
           replyName: reply == null ? '' : item.replyName,
           replyText: reply != null
@@ -4270,7 +4291,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
               ? ''
               : loc.roomMissingReply,
           mentions: _members.directory.value.byHandle,
-          onProfile: _group ? _openSenderProfile : null,
+          onProfile: _openSenderProfile,
           onLinkTap: _openLink,
         ),
         if (item.localPath.isEmpty && (item.failed || item.waiting))

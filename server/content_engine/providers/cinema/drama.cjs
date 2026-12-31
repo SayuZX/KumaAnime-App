@@ -2,7 +2,7 @@
 
 const {failure} = require('../../core/request.cjs');
 const {regions, countryCode, unique, wiki} = require('./common.cjs');
-const {host, qid, searchIds, fetchRows, links, names, values} = require('./wikidata.cjs');
+const {host, qid, searchIds, fetchRows, links, names, values, enrich: wikiRecords} = require('./wikidata.cjs');
 
 const countries = ['KR', 'CN', 'JP', 'TH', 'ID', 'TW'];
 const collections = ['asian-drama', 'short-drama', 'variety-show'];
@@ -101,6 +101,30 @@ async function mappings(ctx, items) {
   return keys?.length ? fetchRows(ctx, keys) : [];
 }
 
+// Keep the original TVmaze identifier so bookmarks, follow state and episode
+// requests still point to the same series after the primary service recovers.
+async function fallback(ctx, rows, detail = false) {
+  if (!rows) rows = await mappings(ctx, [{externalIds: {tvmaze: ctx.id}}]);
+  const matched = rows.filter(row => {
+    const ids = values(row, 'P8600');
+    return ids.length === 1 && /^[1-9]\d{0,9}$/.test(ids[0]) && (!detail || ids[0] === ctx.id) &&
+      links(row, 'P31').some(id => ['Q5398426', 'Q1259759'].includes(id)) &&
+      !links(row, 'P31').includes('Q581714') && !links(row, 'P136').includes('Q202866') &&
+      links(row, 'P495').some(id => countries.includes(countryOf.get(id)));
+  });
+  if (detail && matched.length !== 1) return [];
+  const records = await wikiRecords(ctx, matched, true, detail);
+  return records.map(record => {
+    const id = record.externalIds.tvmaze;
+    const claims = matched.find(row => row.id === record.externalIds.wikidata);
+    const type = links(claims, 'P136').find(id => ['Q336181', 'Q182415', 'Q846662', 'Q622812', 'Q3421644'].includes(id));
+    const collections = ['asian-drama'];
+    if (type) collections.push('variety-show');
+    return {...record, id: `tvmaze:${id}`, provider: 'tvmaze', metadataUrl: record.url,
+      url: `https://www.tvmaze.com/shows/${id}`, collections, metadataFallback: true};
+  });
+}
+
 // Only surface an external watch page for an identified official distributor.
 // A Wikidata video statement alone is neither a trailer nor a playback grant.
 async function trailer(ctx, item, row) {
@@ -144,4 +168,4 @@ async function enrich(ctx, items, detail = false) {
   }
 }
 
-module.exports = {countries, isDrama, classify, candidates, merge, enrich, optional};
+module.exports = {countries, isDrama, classify, candidates, merge, enrich, optional, fallback};

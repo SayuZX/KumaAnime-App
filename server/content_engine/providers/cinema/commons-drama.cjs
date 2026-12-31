@@ -16,6 +16,7 @@ const editions = {
   },
   33151090: {
     sha1: 'ce85fad3337f06573dfc5f35031a24fff375fd19', wikidata: 'Q6467330', captions: true,
+     bundledCaptions: ['id'],
     title: "Laborer's Love", originalTitle: '勞工之愛情', aliases: ['劳工之爱情', 'Romance of a Fruit Peddler'],
     year: 1922, country: 'CN', format: 'short', collections: ['asian-drama', 'short-drama'],
     genres: ['Comedy', 'Romance'], authors: ['Zhang Shichuan', 'Zheng Zhengqiu'], directors: ['Zhang Shichuan'],
@@ -25,6 +26,7 @@ const editions = {
   },
   157394252: {
     sha1: '389e4b684807430a4addb33c519f099b6c1c0e4f', wikidata: 'Q3633631', captions: true,
+     bundledCaptions: ['id'],
     title: 'A Straightforward Boy', originalTitle: '突貫小僧', aliases: ['Tokkan Kozō'],
     year: 1929, country: 'JP', format: 'short', collections: ['asian-drama', 'short-drama'],
     genres: ['Comedy', 'Crime'], authors: ['Yasujirō Ozu', 'Tadao Ikeda'], directors: ['Yasujirō Ozu'],

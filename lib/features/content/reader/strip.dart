@@ -61,6 +61,7 @@ class ReaderStripState extends State<ReaderStrip> {
     );
     if ((next - pos.pixels).abs() < .5) return false;
     _restoring = false;
+    _pending = null;
     if (AppAnimations.disabled(context)) {
       _scroll.jumpTo(next);
     } else {
@@ -131,7 +132,10 @@ class ReaderStripState extends State<ReaderStrip> {
     final buffer = widget.height * widget.budget.buffer;
     return NotificationListener<ScrollStartNotification>(
       onNotification: (n) {
-        if (n.dragDetails != null) _restoring = false;
+        if (n.dragDetails != null) {
+          _restoring = false;
+          _pending = null;
+        }
         return false;
       },
       child: SingleChildScrollView(

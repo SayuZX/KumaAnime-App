@@ -368,7 +368,6 @@ class _NewCallState extends State<NewCall> {
     final username = person.card['username'] ?? '';
     final colors = context.appColors;
     return NChatInboxRow(
-      userId: history.decorations ? person.uid : null,
       avatarSize: 44,
       avatar: CallAvatar(
         name: person.name,
@@ -382,11 +381,14 @@ class _NewCallState extends State<NewCall> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  person.name,
-                  style: colors.typography.bodyStrong,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                NChatInboxName(
+                  uid: history.decorations ? person.uid : null,
+                  child: Text(
+                    person.name,
+                    style: colors.typography.bodyStrong,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 if (username.isNotEmpty)
                   Text(

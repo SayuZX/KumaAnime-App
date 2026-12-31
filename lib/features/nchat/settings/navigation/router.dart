@@ -10,7 +10,6 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/app_icons/app_icons.dart';
-import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/backup/backup.dart';
 import 'package:kumaanime/features/nchat/notifications/notification_center.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
@@ -27,7 +26,6 @@ import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidSupportPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidGeneralPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidLogsPage.dart';
@@ -231,71 +229,66 @@ class IdentityHeader extends StatelessWidget {
     if (uid == null) return const SizedBox.shrink();
     final profile = social.profile;
     final tag = 'nchat.settings.$uid';
-    return NovaNameplate(
-      uid: uid,
-      inChat: false,
-      animate: !NChatTokens.reduceMotion,
-      child: Row(
-        children: [
-          Semantics(
-            label: l.ncProfile,
-            button: true,
-            child: InkResponse(
-              onTap: onAvatar,
-              child: Hero(
-                tag: tag,
-                child: FluentAvatar(
-                  avatar: social.avatar,
-                  name: social.nickname,
-                  userId: uid,
-                  onProfile: true,
-                  size: AppSpacing.navBarHeight,
-                ),
+    return Row(
+      children: [
+        Semantics(
+          label: l.ncProfile,
+          button: true,
+          child: InkResponse(
+            onTap: onAvatar,
+            child: Hero(
+              tag: tag,
+              child: FluentAvatar(
+                avatar: social.avatar,
+                name: social.nickname,
+                userId: uid,
+                onProfile: true,
+                size: AppSpacing.navBarHeight,
               ),
             ),
           ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: InkWell(
-              onTap: onProfile,
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: AppSpacing.touchTarget,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    NovaIdentityName(
-                      uid: uid,
-                      size: 20,
-                      child: Text(
-                        social.nickname,
-                        style: context.appColors.typography.subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: InkWell(
+            onTap: onProfile,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppSpacing.touchTarget,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  NovaIdentityName(
+                    uid: uid,
+                    size: 20,
+                    child: Text(
+                      social.nickname,
+                      style: context.appColors.typography.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    if (profile.username.isNotEmpty)
-                      Text(
-                        '@${profile.username}',
-                        style: context.appColors.typography.bodySub,
-                      ),
-                  ],
-                ),
+                  ),
+                  if (profile.username.isNotEmpty)
+                    Text(
+                      '@${profile.username}',
+                      style: context.appColors.typography.bodySub,
+                    ),
+                ],
               ),
             ),
           ),
-          AppIconButton(
-            icon: AppIcons.userEdit01,
-            tooltip: l.accountEditProfile,
-            onPressed: onEdit,
-            tonal: true,
-          ),
-        ],
-      ),
+        ),
+        AppIconButton(
+          icon: AppIcons.userEdit01,
+          tooltip: l.accountEditProfile,
+          onPressed: onEdit,
+          tonal: true,
+        ),
+      ],
     );
   }
 }

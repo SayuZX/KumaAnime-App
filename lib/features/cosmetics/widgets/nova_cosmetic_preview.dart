@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
@@ -82,6 +83,7 @@ class _NameplatePreviewState extends State<NameplatePreview> {
   final _social = SocialService.instance;
   MemberPlacement get _placement => widget.placement;
   Stream<List<ClanMember>>? _roster;
+  final _stamp = DateTime.now();
   String? _clan;
 
   Stream<List<ClanMember>> _ranking(String clanId) {
@@ -145,9 +147,44 @@ class _NameplatePreviewState extends State<NameplatePreview> {
                   final clan = UserRead.str(document, 'clanId');
                   final owner = _social.memberUid;
                   final ranked = _placement == MemberPlacement.leaderboard;
+                  if (!ranked) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        member(),
+                        const Divider(height: 1),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.sm,
+                          ),
+                          child: Row(
+                            children: [
+                              FluentAvatar(
+                                name: loc.naPreviewName,
+                                avatar: '',
+                                size: AppSpacing.buttonHeight,
+                                draftPhoto: true,
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(loc.naPreviewName, style: context.appColors.typography.bodyStrong),
+                                    Text(loc.msgOnline, style: context.appColors.typography.bodySub),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                    child: !ranked || clan.isEmpty || owner == null
+                    child: clan.isEmpty || owner == null
                         ? member()
                         : StreamBuilder<List<ClanMember>>(
                             key: ValueKey((owner, clan)),
@@ -176,7 +213,28 @@ class _NameplatePreviewState extends State<NameplatePreview> {
                   );
                 }
                 final look = NChatLook.of(context);
-                final status = widget.profile.visibleStatus;
+                final clock = DateFormat.Hm(loc.localeName);
+                Widget bubble(bool mine, String text, DateTime time) {
+                  final colors = look.bubble(mine);
+                  return MessageBubbleSurface(
+                    mine: mine,
+                    joinedAbove: false,
+                    showTail: true,
+                    selected: false,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    child: Wrap(
+                      spacing: AppSpacing.sm,
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      children: [
+                        Text(text, style: look.colors.typography.body.copyWith(color: colors.text)),
+                        Text(clock.format(time), style: look.colors.typography.caption.copyWith(color: colors.timestamp)),
+                      ],
+                    ),
+                  );
+                }
                 return NChatBackdrop(
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.lg),
@@ -189,22 +247,12 @@ class _NameplatePreviewState extends State<NameplatePreview> {
                             start: look.avatarSize + AppSpacing.md,
                             top: AppSpacing.xs,
                           ),
-                          child: MessageBubbleSurface(
-                            mine: false,
-                            joinedAbove: false,
-                            showTail: true,
-                            selected: false,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.md,
-                              vertical: AppSpacing.sm,
-                            ),
-                            child: Text(
-                              status.isNotEmpty ? status : loc.epPreview,
-                              style: look.colors.typography.body.copyWith(
-                                color: look.bubble(false).text,
-                              ),
-                            ),
-                          ),
+                          child: bubble(false, loc.naPreviewIn, _stamp.subtract(const Duration(minutes: 1))),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: bubble(true, loc.naPreviewOut, _stamp),
                         ),
                       ],
                     ),

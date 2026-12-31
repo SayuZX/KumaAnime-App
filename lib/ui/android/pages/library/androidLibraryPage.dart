@@ -7,6 +7,7 @@ import 'package:kumaanime/core/data/downloadHistory.dart';
 import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/content/browse/destinations.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart'
     show ProfileRepository, ProfileWishlist;
 import 'package:kumaanime/ui/models/widgets/cards/historyPoster.dart';
@@ -116,6 +117,7 @@ class _AndroidLibraryPageState extends State<AndroidLibraryPage>
                 ],
               ),
             ),
+            const CatalogDestinations.library(),
             TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
