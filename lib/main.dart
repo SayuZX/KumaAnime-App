@@ -60,7 +60,6 @@ import 'package:kumaanime/features/requests/requests.dart' show RequestNotifier;
 import 'package:kumaanime/core/auth/repositories/auth_repository_impl.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 
-import 'package:kumaanime/core/anime/providers/animeonsen.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
@@ -99,6 +98,7 @@ import 'package:kumaanime/ui/android/shell/androidShell.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/settings/controllers/settings_cache_policy.dart';
 import 'package:kumaanime/features/startup/startup.dart';
+import 'package:kumaanime/features/startup/controllers/startup_tasks.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:fvp/fvp.dart' as fvp;
 
@@ -124,23 +124,18 @@ void _applyEdgeToEdge() {
   );
 }
 
-void main(List<String> args) async {
+void main(List<String> args) {
   final startupWatch = Stopwatch()..start();
-  WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isIOS) await NotificationController.bindAppleActions();
-  if (Platform.isAndroid || Platform.isIOS) {
-    FirebaseMessaging.onBackgroundMessage(kumaBackgroundMessageHandler);
-  }
-
-  HttpOverrides.global = _HttpOverrides();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    Logs.app.log("[ERROR] ${details.exceptionAsString()}");
+    StartupReport.record('flutter', details.exception, details.stack ?? StackTrace.current);
   };
-  WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
-    Logs.app.log("[ERROR] ${error.toString()}");
+  binding.platformDispatcher.onError = (error, stack) {
+    StartupReport.record('unhandled', error, stack);
     return true;
   };
+  HttpOverrides.global = _HttpOverrides();
   _applyEdgeToEdge();
 
   runApp(
@@ -182,35 +177,55 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
     _identity = next;
     if (auth.isAnonymous) DailyLogin.instance.clear();
     final revision = ++_revision;
-    MessageNotifier.instance.stop();
-    RequestNotifier.instance.stop();
-    CallService.instance.stop();
-    NChatService.instance.reset();
-    MediaSession.instance.detach();
-    NChatSettings.instance.detach();
+    if (revision > 1) {
+      MessageNotifier.instance.stop();
+      RequestNotifier.instance.stop();
+      CallService.instance.stop();
+      NChatService.instance.reset();
+      MediaSession.instance.detach();
+      NChatSettings.instance.detach();
+    }
     unawaited(_restartAccountServices(revision));
   }
 
   Future<void> _restartAccountServices(int revision) async {
-    try {
-      await SocialService.instance.init();
-      if (!mounted || revision != _revision) return;
-      await _restoreNChat();
-      if (!mounted || revision != _revision) return;
-      unawaited(DailyLogin.instance.sync(_authProvider));
-      MediaSession.instance.start(KumaAnime.navigatorKey,_revealed.future);
-      AndroidShell.shellKey.currentState?.refreshNChatNav();
-      _notifications.start();
-      await CallService.instance.start();
-    } on Exception catch (error) {
-      Logs.app.log('[SESSION] Account services failed: ${error.runtimeType}');
-    }
+    bool current() => mounted && revision == _revision;
+    unawaited(startService('daily-login', () => DailyLogin.instance.sync(_authProvider)));
+    if (!await startService('social', () => SocialService.instance.init()) || !current()) return;
+    if (!await startService('chat', _restoreNChat) || !current()) return;
+    unawaited(startService('media', () => MediaSession.instance.start(KumaAnime.navigatorKey, _revealed.future)));
+    AndroidShell.shellKey.currentState?.refreshNChatNav();
+    await _revealed.future;
+    if (!current()) return;
+    unawaited(startService('inbox', _notifications.start));
+    await startService('calls', () async {
+      final calls = CallService.instance;
+      calls.onPresent = (controller) {
+        final incoming = !controller.isCaller && controller.phase == CallPhase.ringing;
+        KumaAnime.navigatorKey.currentState?.push(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => NChatLockGate(
+            child: incoming
+                ? AndroidIncomingCallPage(call: controller)
+                : AndroidCallPage(controller: controller),
+          ),
+        ));
+      };
+      await calls.start();
+      final pending = CallService.pendingNotificationAction;
+      if (current() && pending != null) {
+        CallService.pendingNotificationAction = null;
+        await calls.handleNotificationAction(pending['action'] ?? '', pending);
+      }
+    });
   }
 
   @override
   void initState() {
     super.initState();
-    _initialize();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_initialize());
+    });
   }
 
   @override
@@ -219,6 +234,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
     MediaSession.instance.detach();
     _authProvider?.removeListener(_sessionChanged);
     _authProvider?.dispose();
+    SecurityInit.dispose();
     RequestNotifier.instance.stop();
     super.dispose();
   }
@@ -246,17 +262,14 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
           '[STARTUP] First app frame rendered in '
           '${widget.startupWatch.elapsedMilliseconds}ms',
         );
-        if (!mounted) return;
-        unawaited(
-          _initBackgroundServices(_authProvider, _revealed.future, () {
-            if (!mounted || _authProvider == null) return;
-            _identity = (_authProvider!.user?.uid, _authProvider!.isAnonymous);
-            _authProvider!.addListener(_sessionChanged);
-          }),
-        );
+        if (!mounted || attempt != _attempt) return;
+        final auth = _authProvider;
+        auth?.addListener(_sessionChanged);
+        _sessionChanged();
+        unawaited(_initBackgroundServices(auth, _revealed.future));
       });
     } catch (error, stack) {
-      Logs.app.log('[STARTUP] Critical initialization failed: $error');
+      Logs.app.log('[STARTUP] Critical initialization failed: ${error.runtimeType}');
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -292,13 +305,20 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
   Future<void> _initializeCriticalPath(int attempt) async {
     final securityReady = await SecurityInit.initialize();
     Logs.app.log('[STARTUP] Security verification: $securityReady');
+    if (!securityReady) throw const _VerificationFailed();
 
     // The local preference read starts the settle independently of the
     // package-info channel. Only the reveal needs every dependency ready.
     await Future.wait([AppVersion.init(), _loadPreferences(attempt)]);
     if (!mounted || attempt != _attempt) return;
     if (FirebaseBootstrap.supportsMobile) {
-      final firebaseReady = await FirebaseBootstrap.ensureInitialized();
+      unawaited(startService('messaging-handler', () {
+        FirebaseMessaging.onBackgroundMessage(kumaBackgroundMessageHandler);
+      }));
+      if (Platform.isIOS) {
+        unawaited(startService('apple-actions', NotificationController.bindAppleActions));
+      }
+      final firebaseReady = await _firebaseReady();
       if (!mounted || attempt != _attempt) return;
       if (firebaseReady) {
         _authProvider?.dispose();
@@ -378,9 +398,9 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
                   ChangeNotifierProvider(
                     lazy: false,
                     create: (_) {
-                      unawaited(DownloadHistory.initBox());
-                      unawaited(ResumeSession.load());
-                      return MainNavProvider()..init();
+                      final home = MainNavProvider();
+                      unawaited(startService('home', home.init));
+                      return home;
                     },
                   ),
                   ChangeNotifierProvider(create: (context) => AudioProvider()),
@@ -404,109 +424,66 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
           (platform == Brightness.dark ? AppColors.dark : AppColors.light),
       locale: locale == null ? null : Locale(locale),
       timedOut: _error is TimeoutException,
+      verificationFailed: _error is _VerificationFailed,
       retrying: _retrying,
       onRetry: _initialize,
     );
   }
 }
 
-Future<void> _initBackgroundServices(
-  AuthProvider? authProvider,
-  Future<void> revealed,
-  VoidCallback onRestored,
-) async {
-  final bgWatch = Stopwatch()..start();
+class _VerificationFailed implements Exception {
+  const _VerificationFailed();
+}
+
+Future<bool> _firebaseReady() async {
   try {
-    // Non-blocking asset and font loading
-    unawaited(EmojiFontService.instance.load());
+    return await FirebaseBootstrap.ensureInitialized().timeout(const Duration(seconds: 4));
+  } on TimeoutException catch (error, stack) {
+    StartupReport.record('firebase', error, stack);
+    return FirebaseBootstrap.initialized;
+  }
+}
 
-    unawaited(SpatialAudioService.instance.init());
-    unawaited(AudioFxService.instance.init());
-    await RuntimeKeys.load();
-
-    final firebaseReady = await FirebaseBootstrap.ensureInitialized();
-    if (FirebaseBootstrap.supportsMobile && firebaseReady) {
-      AppIconController.instance.start();
-      BadgeController.instance.start();
-      if (authProvider != null) {
-        await authProvider.initialize();
-        Logs.app.log(
-          "[STARTUP] Auth restored (guest: ${authProvider.isAnonymous})",
-        );
-      }
-    } else if (firebaseReady) {
-      await FirebaseBootstrap.ensureSignedIn();
-    }
-
-    onRestored();
-    unawaited(DailyLogin.instance.sync(authProvider));
-    unawaited(WatchQuotaService.instance.init());
-    unawaited(NewsNotificationService.instance.syncSubscription());
-    await SocialService.instance.init();
-    await _restoreNChat();
-    NChatUsage.instance.start();
-    NChatDownloads.instance.start();
-    MediaSession.instance.start(KumaAnime.navigatorKey,revealed);
-    ContentTracking.instance.start();
-    ContentDownloads.instance.start();
-    AndroidShell.shellKey.currentState?.refreshNChatNav();
-    await revealed;
-    await NotificationService().init(requestPermission: false);
-
-    _notifications.start();
-
-    if (FirebaseBootstrap.supportsMobile && firebaseReady) {
-      CallService.instance.onPresent = (controller) {
-        final incoming =
-            !controller.isCaller && controller.phase == CallPhase.ringing;
-        KumaAnime.navigatorKey.currentState?.push(
-          MaterialPageRoute(
-            fullscreenDialog: true,
-            builder: (context) => NChatLockGate(
-              child: incoming
-                  ? AndroidIncomingCallPage(call: controller)
-                  : AndroidCallPage(controller: controller),
-            ),
-          ),
-        );
-      };
-      unawaited(
-        CallService.instance.start().then((_) {
-          final pendingCall = CallService.pendingNotificationAction;
-          if (pendingCall == null) return;
-          CallService.pendingNotificationAction = null;
-          unawaited(
-            CallService.instance.handleNotificationAction(
-              pendingCall['action'] ?? '',
-              pendingCall,
-            ),
-          );
-        }),
-      );
-    }
-
-    if (firebaseReady && (Platform.isAndroid || Platform.isIOS)) {
-      await PushNotificationService.instance.start(onOpen: _notifications.open);
-    }
-
-    if (firebaseReady) {
-      await RemoteFlags.instance.init();
-      SubscriptionAccess.instance.start();
-      ReferralService.instance.start();
-    }
-
-    AnimeOnsen().checkAndUpdateToken();
-
-    final sm = SourceManager.instance;
-    sm
-      ..addSources(sm.inbuiltSources)
-      ..loadProviders(clearBeforeLoading: false);
-
-    Logs.app.log(
-      '[STARTUP] Background services ready in ${bgWatch.elapsedMilliseconds}ms',
-    );
-  } catch (err) {
-    Logs.app.log('[STARTUP] Background service initialization error: $err');
+Future<void> _initBackgroundServices(AuthProvider? auth, Future<void> revealed) async {
+  unawaited(startService('runtime-keys', RuntimeKeys.load));
+  unawaited(startService('emoji', () => EmojiFontService.instance.load()));
+  unawaited(startService('history', DownloadHistory.initBox));
+  unawaited(startService('resume', ResumeSession.load));
+  unawaited(startService('sources', () async {
+    final manager = SourceManager.instance;
+    manager.addSources(manager.inbuiltSources);
+    await manager.loadProviders(clearBeforeLoading: false);
+  }));
+  if (auth != null) {
+    unawaited(startService('auth', auth.initialize, timeout: const Duration(seconds: 30)));
+  } else if (!FirebaseBootstrap.supportsMobile) {
+    await startService('desktop-login', () async {
+      if (await _firebaseReady()) await FirebaseBootstrap.ensureSignedIn();
+    });
+    await startService('social', () => SocialService.instance.init());
+    await startService('chat', _restoreNChat);
+    unawaited(startService('media', () => MediaSession.instance.start(KumaAnime.navigatorKey, revealed)));
+    unawaited(startService('inbox', _notifications.start));
+  }
+  await revealed;
+  unawaited(startService('spatial-audio', () => SpatialAudioService.instance.init()));
+  unawaited(startService('audio-effects', () => AudioFxService.instance.init()));
+  unawaited(startService('watch-quota', () => WatchQuotaService.instance.init()));
+  unawaited(startService('chat-usage', () => NChatUsage.instance.start()));
+  unawaited(startService('downloads', () => NChatDownloads.instance.start()));
+  unawaited(startService('tracking', () => ContentTracking.instance.start()));
+  unawaited(startService('content-downloads', () => ContentDownloads.instance.start()));
+  unawaited(startService('notifications', () => NotificationService().init(requestPermission: false)));
+  if (auth != null) {
+    unawaited(startService('app-icon', () => AppIconController.instance.start()));
+    unawaited(startService('badges', () => BadgeController.instance.start()));
+    unawaited(startService('news', () => NewsNotificationService.instance.syncSubscription()));
+    unawaited(startService('push', () => PushNotificationService.instance.start(onOpen: _notifications.open)));
+  }
+  if (FirebaseBootstrap.initialized) {
+    await startService('remote-flags', () => RemoteFlags.instance.init());
+    unawaited(startService('subscription', () => SubscriptionAccess.instance.start()));
+    unawaited(startService('referrals', () => ReferralService.instance.start()));
   }
 }
 
@@ -554,9 +531,11 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
     _listenDeepLinks();
 
     if (Platform.isAndroid || Platform.isIOS) {
-      AwesomeNotifications().setListeners(
-        onActionReceivedMethod: NotificationController.onActionReceivedMethod,
-      );
+      unawaited(startService('notification-listeners', () async {
+        await AwesomeNotifications().setListeners(
+          onActionReceivedMethod: NotificationController.onActionReceivedMethod,
+        );
+      }));
     }
 
     if (Platform.isAndroid && !kDebugMode) {

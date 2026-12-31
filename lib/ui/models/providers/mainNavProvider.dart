@@ -72,9 +72,13 @@ class MainNavProvider extends ChangeNotifier {
 
   Future<bool> isConnectedToInternet() async {
     try {
-      final result = await InternetAddress.lookup('google.com');
+      final result = await InternetAddress.lookup('google.com').timeout(
+        const Duration(seconds: 3),
+      );
       return result.firstOrNull?.rawAddress.isNotEmpty ?? false;
     } on SocketException {
+      return false;
+    } on TimeoutException {
       return false;
     }
   }
@@ -119,7 +123,11 @@ class MainNavProvider extends ChangeNotifier {
       return;
     }
 
-    await _restoreProfile(request);
+    try {
+      await _restoreProfile(request).timeout(const Duration(seconds: 6));
+    } on Exception catch (error) {
+      Logs.app.log('[HOME] Profile unavailable: ${error.runtimeType}');
+    }
     if (request != _homeRequest) return;
     final name = _profile?.name;
     currentlyAiring.state = plannedList.state = LoadingState.loading;
@@ -185,7 +193,7 @@ class MainNavProvider extends ChangeNotifier {
     Future<List<T>> Function() load,
   ) async {
     try {
-      return await load();
+      return await load().timeout(const Duration(seconds: 10));
     } catch (error) {
       Logs.app.log('Error fetching $label list. $error');
       return null;
