@@ -51,6 +51,8 @@ def excluded(path):
             name.endswith(('.apk', '.symbols', '.kuma', '.jks', '.keystore', '.pem', '.p12', '.ed25519',
                            '.ed25519-private', '.key')) or
             '/.kuma/' in asset or '/assets/config/' in asset or
+            '/assets/decorations/' in asset or '/assets/cosmetics/' in asset or
+            '/assets/profile_effects/' in asset or '/assets/nameplates/' in asset or
             ('/assets/img/' in asset and '/assets/img/profile_decorations/' not in asset and
              asset != '/assets/img/nova-2027-mobile.webp' and
              not re.search(r'/assets/img/(?:bunny|greetings)/[a-z0-9_-]+\.webp$', asset)))

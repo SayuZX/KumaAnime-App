@@ -261,14 +261,20 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
 
 tasks.matching { it.name.startsWith('copyFlutterAssets') }.configureEach { task ->
     inputs.property('novaEngine', novaEngine)
+    if (task.name.endsWith('Release')) {
+        doLast {
+            task.fileSystemOperations.delete { spec ->
+                spec.delete(task.destinationDir.dir('flutter_assets/assets/decorations'))
+            }
+        }
+    }
     if (task.name.endsWith('Release') && !packedAbi) {
         doLast {
             def root = task.destinationDir.get().dir('flutter_assets')
             task.fileSystemOperations.delete { spec ->
                 spec.delete(root.asFileTree.matching {
                     include 'assets/config/**', '**/*.kuma', '**/.DS_Store', '**/*.tmp', '**/*.bak',
-                            '**/*.map', '**/*.symbols', '**/*.apk', 'assets/decorations/animated/**',
-                            'assets/decorations/bunny.png', 'assets/launcher_icons/*.png',
+                            '**/*.map', '**/*.symbols', '**/*.apk', 'assets/launcher_icons/*.png',
                             'assets/img/profile_decorations/*.png',
                             'lib/assets/sealed/kuma_res_01.bin'
                 })
