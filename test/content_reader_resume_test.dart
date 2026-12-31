@@ -46,6 +46,32 @@ class _Chapters extends ContentRepository {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('reader skips catalog-only chapters but keeps locally granted siblings', () {
+    ContentUnit chapter(int n, Map<String, dynamic> extra) => ContentUnit.fromMap({
+      'id': '$n', 'number': n, 'provider': 'archive', 'license': 'CC0', ...extra,
+    });
+    final units = [
+      chapter(1, {'resolvable': true}),
+      chapter(2, {'resolvable': false}),
+      chapter(3, {'resolvable': true, 'drm': true}),
+      chapter(4, {'resolvable': true}),
+    ];
+    final item = ContentItem.fromMap({
+      'kind': 'manga', 'id': 'archive:book', 'provider': 'archive', 'playable': true,
+    });
+    final online = NovaReaderController(item: item, unit: units.first, units: units);
+    addTearDown(online.dispose);
+    expect(online.chapters.map((u) => u.id), ['1', '4']);
+    final saved = [for (final n in [1, 4]) chapter(n, {'downloadable': true})];
+    final offline = NovaReaderController(
+      item: ContentItem.fromMap({'kind': 'manga', 'id': item.id, 'provider': 'archive', 'offline': true}),
+      unit: saved.first,
+      units: saved,
+    );
+    addTearDown(offline.dispose);
+    expect(offline.chapters.map((u) => u.id), ['1', '4']);
+  });
+
   test('reader restores page, offset, mode and bookmark and traverses overlapping API pages', () async {
     final root = await Directory.systemTemp.createTemp('nova-resume-');
     final paths = PathProviderPlatform.instance;

@@ -6,11 +6,19 @@ import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/data/hive.dart';
 
+import '../browse/catalog.dart' show playableUnit;
 import '../content.dart';
 import '../downloads/downloads.dart';
 import '../playback/policy.dart' show protectedMedia;
 import '../tracking/tracking.dart';
 import 'reading.dart';
+
+bool _canRead(ContentItem item, ContentUnit unit) =>
+    !protectedMedia(unit.data) &&
+    (unit.provider.isEmpty || unit.provider == item.provider) &&
+    (item.data['offline'] == true
+        ? unit.downloadable && unit.license.isNotEmpty
+        : playableUnit(item, unit));
 
 class NovaReaderController extends ChangeNotifier {
   NovaReaderController({
@@ -21,7 +29,10 @@ class NovaReaderController extends ChangeNotifier {
     this.nextPage,
   }) : _repository = repository ?? ContentRepository.instance,
        requested = unit,
-       chapters = orderedChapters([...units, unit]),
+       chapters = orderedChapters([
+         ...units.where((row) => _canRead(item, row)),
+         unit,
+       ]),
        settings = ReaderSettings(item.kind, null),
        owner = ContentTracking.instance.owner;
 
@@ -45,7 +56,6 @@ class NovaReaderController extends ChangeNotifier {
   Timer? _save, _expiry;
   Completer<void>? _abort;
   Completer<void>? _restoring;
-  final _leave = Completer<void>();
   Box? _box;
   void Function()? onSaveError;
   int get count => active?.pages.length ?? 0;
@@ -218,16 +228,20 @@ class NovaReaderController extends ChangeNotifier {
         final result = await _repository.units(
           item.id,
           page: page,
-          abortTrigger: _leave.future,
+          abortTrigger: current?.future,
         );
         if (!_valid || current != _abort) return;
         nextPage = result.more && page < 10000 ? page + 1 : null;
-        chapters = orderedChapters([...chapters, ...result.items]);
+        chapters = orderedChapters([
+          ...chapters,
+          ...result.items.where((row) => _canRead(item, row)),
+        ]);
         chapterIndex = chapters.indexWhere((u) => u.id == requested.id);
         if (!seekNext || nextPage == null || chapterIndex + 1 < chapters.length) {
           break;
         }
-        if (!seen.add(_digest([for (final u in result.items) u.id]))) {
+        if (seen.length >= 7 ||
+            !seen.add(_digest([for (final u in result.items) u.id]))) {
           moreFailed = true;
           break;
         }
@@ -456,7 +470,6 @@ class NovaReaderController extends ChangeNotifier {
     _setPresence(false);
     _expiry?.cancel();
     _abort?.complete();
-    _leave.complete();
     super.dispose();
   }
 }

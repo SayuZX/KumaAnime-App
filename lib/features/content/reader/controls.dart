@@ -4,6 +4,7 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../admin/admin.dart';
+import '../browse/catalog.dart' show unitOrdinal;
 import '../browse/presentation.dart';
 import '../content.dart';
 import '../tracking/tracking.dart';
@@ -11,8 +12,13 @@ import 'controller.dart';
 import 'page_image.dart';
 import 'reading.dart';
 
+String _chapterNumber(AppLocalizations loc, ContentUnit unit) =>
+    unitOrdinal(unit) == unit.number
+    ? loc.unitTitle(unit, true)
+    : loc.cbExtraChapter(unitOrdinal(unit).toString());
+
 String chapterTitle(AppLocalizations loc, ContentUnit unit) =>
-    unit.title.isNotEmpty ? unit.title : loc.unitTitle(unit, true);
+    unit.title.isNotEmpty ? unit.title : _chapterNumber(loc, unit);
 
 class ReaderDrawer extends StatefulWidget {
   const ReaderDrawer({super.key, required this.reader, required this.onJump});
@@ -44,7 +50,7 @@ class _ReaderDrawerState extends State<ReaderDrawer> {
               .where(
                 (u) =>
                     u.title.toLowerCase().contains(_query) ||
-                    '${u.number}'.contains(_query),
+                    unitOrdinal(u).toString().contains(_query),
               )
               .toList();
     return Drawer(
@@ -141,6 +147,16 @@ class _ReaderDrawerState extends State<ReaderDrawer> {
                 ),
               ),
             ),
+            if (chapters.isEmpty && !reader.loadingMore)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: AppSpacing.cardInsets,
+                  child: Text(
+                    reader.nextPage == null ? loc.cbNoUnits : loc.cbNotLoaded,
+                    style: colors.typography.bodySub,
+                  ),
+                ),
+              ),
             SliverList.builder(
               itemCount: chapters.length,
               itemBuilder: (context, index) {
@@ -151,7 +167,21 @@ class _ReaderDrawerState extends State<ReaderDrawer> {
                   unit.id,
                 );
                 final title = chapterTitle(loc, unit);
-                final subtitle = loc.unitTitle(unit, true);
+                final number = _chapterNumber(loc, unit);
+                final page = selected && reader.active != null
+                    ? reader.index + 1
+                    : ContentTracking.instance.position(reader.item.id, unit.id);
+                final total = unit.integer('pageCount');
+                final subtitle = [
+                  if (number != title) number,
+                  if (unit.language.isNotEmpty) unit.language.toUpperCase(),
+                  if (read)
+                    loc.cbReadDone
+                  else if (page > 0)
+                    total >= page
+                        ? loc.readerProgress(page, total)
+                        : loc.cbPage(page),
+                ].join(' · ');
                 return ListTile(
                   selected: selected,
                   selectedTileColor: colors.accentSoft,
@@ -160,7 +190,7 @@ class _ReaderDrawerState extends State<ReaderDrawer> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: subtitle == title ? null : Text(subtitle),
+                  subtitle: subtitle.isEmpty ? null : Text(subtitle),
                   leading: AppIcon(
                     selected
                         ? AppIcons.bookmark01

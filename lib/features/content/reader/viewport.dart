@@ -41,6 +41,7 @@ class ReaderViewportState extends State<ReaderViewport> {
   final _transform = TransformationController();
   final _touches = <int, Offset>{};
   final _decoded = <int>{};
+  final _captions = <int, ScrollPosition>{};
   bool _zoomed = false;
   double _pull = 0;
   Offset _doubleTap = Offset.zero;
@@ -99,6 +100,26 @@ class ReaderViewportState extends State<ReaderViewport> {
         widget.onBoundary(delta);
       return;
     }
+    final start = _selected ~/ _step * _step;
+    for (var n = 0; n < _step; n++) {
+      // Read the rest of a long translation before turning the page.
+      final i = start + (delta > 0 ? n : _step - n - 1);
+      final text = _captions[i];
+      if (text == null || !text.hasContentDimensions) continue;
+      final next = (text.pixels + text.viewportDimension * .88 * delta)
+          .clamp(0.0, text.maxScrollExtent);
+      if ((next - text.pixels).abs() < .5) continue;
+      if (AppAnimations.disabled(context)) {
+        text.jumpTo(next);
+      } else {
+        text.animateTo(
+          next,
+          duration: AppAnimations.normal,
+          curve: AppAnimations.curve,
+        );
+      }
+      return;
+    }
     final page = (_selected ~/ _step + delta) * _step;
     if (page < 0 || page > _last) {
       widget.onBoundary(delta);
@@ -141,13 +162,26 @@ class ReaderViewportState extends State<ReaderViewport> {
   }
 
   void _seen() {
-    if (!mounted || !_decoded.contains(_selected)) return;
+    if (!mounted ||
+        !_decoded.contains(_selected) ||
+        !_pager.hasClients ||
+        _pager.position.isScrollingNotifier.value) {
+      return;
+    }
     final first = _selected ~/ _step * _step;
-    final done =
-        first + _step > _last &&
-        _decoded.contains(first) &&
-        _decoded.contains(_last);
-    widget.reader.viewed(_selected, 0, atEnd: done);
+    var done = first + _step > _last;
+    for (var i = first; i < first + _step && i <= _last; i++) {
+      if (!_decoded.contains(i)) done = false;
+      if (widget.reader.caption(i).isEmpty) continue;
+      final text = _captions[i];
+      if (text == null || !text.hasContentDimensions) return;
+      if (text.extentAfter > .5) done = false;
+    }
+    final selected = _captions[_selected];
+    final fraction = selected == null || selected.maxScrollExtent == 0
+        ? 0.0
+        : (selected.pixels / selected.maxScrollExtent).clamp(0.0, 1.0);
+    widget.reader.viewed(_selected, fraction, atEnd: done);
   }
 
   bool _scroll(ScrollNotification event) {
@@ -158,6 +192,9 @@ class ReaderViewportState extends State<ReaderViewport> {
         _touches.length < 2) {
       _pull += event.overscroll;
     } else if (event is ScrollEndNotification) {
+      if (_settings.mode.paged) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _seen());
+      }
       if (_pull.abs() > 44) {
         final direction = _pull.sign.toInt();
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -193,9 +230,19 @@ class ReaderViewportState extends State<ReaderViewport> {
         Expanded(child: image),
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: _size.height * .45),
-          child: SingleChildScrollView(
-            primary: false,
-            child: ReaderCaption(caption),
+          child: _CaptionPane(
+            text: caption,
+            fraction: i == widget.reader.index ? widget.reader.fraction : 0,
+            onAttach: (position) => _captions[i] = position,
+            onDetach: (position) {
+              if (identical(_captions[i], position)) _captions.remove(i);
+            },
+            onRead: () {
+              if (mounted && i ~/ _step == _selected ~/ _step) {
+                _selected = i;
+                _seen();
+              }
+            },
           ),
         ),
       ],
@@ -219,7 +266,7 @@ class ReaderViewportState extends State<ReaderViewport> {
       itemCount: _last ~/ _step + 1,
       onPageChanged: (group) {
         setState(() => _selected = group * _step);
-        _decoded.removeWhere((i) => (i ~/ _step - group).abs() > 1);
+        _decoded.removeWhere((i) => i ~/ _step != group);
         WidgetsBinding.instance.addPostFrameCallback((_) => _seen());
       },
       itemBuilder: (context, group) => Padding(
@@ -308,5 +355,65 @@ class ReaderViewportState extends State<ReaderViewport> {
         ),
       );
     },
+  );
+}
+
+/// Captions can be longer than the artwork viewport, especially in landscape.
+/// Keep their scroll position local to the mounted page, including in spreads.
+class _CaptionPane extends StatefulWidget {
+  const _CaptionPane({
+    required this.text,
+    required this.fraction,
+    required this.onAttach,
+    required this.onDetach,
+    required this.onRead,
+  });
+  final String text;
+  final double fraction;
+  final ValueChanged<ScrollPosition> onAttach, onDetach;
+  final VoidCallback onRead;
+
+  @override
+  State<_CaptionPane> createState() => _CaptionPaneState();
+}
+
+class _CaptionPaneState extends State<_CaptionPane> {
+  late final _controller = ScrollController(
+    keepScrollOffset: false,
+    onAttach: widget.onAttach,
+    onDetach: widget.onDetach,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_read);
+    if (widget.fraction > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.hasClients) return;
+        final position = _controller.position;
+        if (position.maxScrollExtent > 0) {
+          _controller.jumpTo(position.maxScrollExtent * widget.fraction);
+        }
+      });
+    }
+  }
+
+  void _read() => widget.onRead();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+    controller: _controller,
+    thumbVisibility: true,
+    child: SingleChildScrollView(
+      controller: _controller,
+      child: ReaderCaption(widget.text),
+    ),
   );
 }
