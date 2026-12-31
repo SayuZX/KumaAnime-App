@@ -2,7 +2,7 @@
 
 const {realpath} = require('node:fs/promises');
 const {join} = require('node:path');
-const {registeredStickers} = require('../functions/lib/src/nchat/greetings.js');
+const {registeredStickers, greetingMetadata} = require('../functions/lib/src/nchat/greetings.js');
 
 const prefix = '/v2/stickers/art';
 const assets = new Map();
@@ -22,6 +22,12 @@ for (const {stickerId, packId, version, fileName} of registeredStickers) {
 
 function mountStickerAssets(api, {root = process.env.NOVA_STICKER_ROOT || join(__dirname, '../assets/stickers')} = {}) {
   let directory;
+  const manifest = JSON.stringify({version: 1, stickers: registeredStickers.map(({stickerId}) => ({
+    type: 'sticker', ...greetingMetadata(stickerId), image: `art/${stickerId}.webp`, thumbnail: `art/${stickerId}.png`,
+  }))});
+  api.get('/v2/stickers/manifest.json', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=300, must-revalidate').type('json').send(manifest);
+  });
   api.use(prefix, async (req, res) => {
     if (req.originalUrl.includes('?')) return res.status(400).end();
     const asset = assets.get(req.originalUrl);

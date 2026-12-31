@@ -5,7 +5,7 @@ import {sha256} from "../core/hash";
 import {asMap, asMillis, asNonNegInt, asString, asStringList, DAY_MS, Json} from "../core/values";
 import {calculateLevel} from "../watch/watchLogic";
 import {integer} from "../world/worldLogic";
-import {isNovaGreeting, registeredStickers} from "./greetings";
+import {greetingMetadata, registeredStickers} from "./greetings";
 import {prepareBadgeActivity, prepareReaction} from "../quests/badgeActivity";
 import {contribute, guildFor} from "./guild";
 import {publishDirectory} from "./directory";
@@ -32,16 +32,51 @@ function body(value: unknown, required = false) {
   return result;
 }
 
-function attachment(raw: Json, payload: DocumentData) {
-  const url = text(raw.mediaUrl ?? "", 4096);
-  if (isNovaGreeting(url)) {
-    if (raw.mediaUrl !== url || payload.type !== "sticker" || payload.text || raw.subtype || raw.albumId || raw.fileName ||
-        raw.fileSize !== undefined || raw.duration !== undefined || raw.waveform !== undefined) invalid();
-    payload.mediaUrl = url;
+const stickerFormats = ["webp", "png", "jpg", "gif", "lottie", "tgs", "webm"];
+const telegramId = /^tg:[\w-]{1,512}$/;
+
+function stickerFields(raw: Json, url: string, payload: DocumentData) {
+  const telegram = telegramId.test(url);
+  if (raw.stickerId === undefined) {
+    if (telegram) payload.stickerId = url;
     return;
   }
+  const id = asString(raw.stickerId);
+  if (telegram ? id !== url && !/^[\w-]{1,256}$/.test(id) : !/^[\w.-]{1,256}$/.test(id) || id.startsWith("nchat.")) invalid();
+  // Older Telegram packs have a durable file ID but no descriptor.
+  payload.stickerId = id;
+  if (telegram && raw.packId === undefined && id === url) return;
+  const packId = asString(raw.packId);
+  const format = asString(raw.format);
+  if (!(telegram ? /^[\w-]{1,64}$/ : /^[\w.-]{1,128}$/).test(packId) ||
+      (!telegram && ["bunny", "greeting", ".", ".."].includes(packId)) ||
+      !stickerFormats.includes(format) || !integer(raw.assetVersion, 1, 2147483647) || typeof raw.animated !== "boolean" ||
+      !integer(raw.width, 1, 4096) || !integer(raw.height, 1, 4096)) invalid();
+  Object.assign(payload, {packId, format, assetVersion: raw.assetVersion, animated: raw.animated});
+  if (raw.thumbnail !== undefined) {
+    const thumb = asString(raw.thumbnail);
+    if (telegram ? !telegramId.test(thumb) : thumb.length > 4096 || !URL.canParse(thumb) ||
+        !URL.canParse(url) || new URL(thumb).origin !== new URL(url).origin ||
+        new URL(thumb).username || new URL(thumb).password) invalid();
+    payload.thumbnail = thumb;
+  }
+}
+
+function attachment(raw: Json, payload: DocumentData) {
+  const sticker = payload.type === "sticker";
+  const id = sticker ? asString(raw.stickerId) : "";
+  const url = text(raw.mediaUrl ?? (telegramId.test(id) || greetingMetadata(id) ? id : ""), 4096);
+  const local = greetingMetadata(url);
+  if (local) {
+    if ((raw.mediaUrl !== undefined && raw.mediaUrl !== url) || !sticker || payload.text || raw.subtype || raw.albumId || raw.fileName ||
+        raw.fileSize !== undefined || raw.duration !== undefined || raw.waveform !== undefined || raw.thumbnail !== undefined) invalid();
+    for (const [key, value] of Object.entries(local)) if (raw[key] !== undefined && raw[key] !== value) invalid();
+    Object.assign(payload, local, {mediaUrl: url});
+    return;
+  }
+  if (sticker) stickerFields(raw, url, payload);
   if (url) {
-    if (!(payload.type === "sticker" && /^tg:[\w-]+$/.test(url))) {
+    if (!(sticker && telegramId.test(url))) {
       if (!URL.canParse(url)) invalid();
       const parsed = new URL(url);
       if (parsed.protocol !== "https:" || parsed.username || parsed.password) invalid();

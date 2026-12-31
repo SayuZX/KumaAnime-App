@@ -66,6 +66,21 @@ async function assertRejected(response, status) {
   assert.equal(await response.text(), '');
 }
 
+test('each versioned manifest entry resolves to one public animation and one still', async t => {
+  const get = await origin(t);
+  const {version, stickers} = await (await get('../manifest.json')).json();
+  assert.equal(version, 1);
+  assert.deepEqual(stickers.map(s => s.stickerId).sort(), Object.keys(bunny).map(id => `nchat.bunny.${id}.v1`).sort());
+  for (const item of stickers) {
+    assert.deepEqual([item.type, item.packId, item.assetVersion, item.format, item.animated], ['sticker', 'bunny', 1, 'webp', true]);
+    for (const name of [item.image, item.thumbnail]) {
+      const file = await get(`../${name}`, {method: 'HEAD'});
+      assert.equal(file.status, 200);
+      assertPublic(file);
+    }
+  }
+});
+
 test('the four public Bunny IDs serve original looping WebP and transparent PNG bytes', async t => {
   const get = await origin(t);
   for (const [gesture, fileName] of Object.entries(bunny)) {

@@ -11,11 +11,19 @@ export const registeredStickers = [
   }),
 ];
 
-const greetings = new Set([
+const classics = [
   "nova:greeting/waving", "nova:greeting/hello", "nova:greeting/happy", "nova:greeting/peek", "nova:greeting/heart",
-  ...registeredStickers.map(sticker => sticker.stickerId),
-]);
+];
+const byId = new Map(registeredStickers.map(item => [item.stickerId, item]));
+
+export function greetingMetadata(stickerId: string) {
+  const item = byId.get(stickerId);
+  if (!item && !classics.includes(stickerId)) return null;
+  const size = item ? 256 : 512;
+  return {stickerId, packId: item?.packId ?? "greeting", assetVersion: item?.version ?? 1,
+    format: "webp", animated: true, width: size, height: size};
+}
 
 export function isNovaGreeting(reference: unknown): boolean {
-  return typeof reference === "string" && greetings.has(reference);
+  return typeof reference === "string" && (byId.has(reference) || classics.includes(reference));
 }

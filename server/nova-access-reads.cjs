@@ -17,7 +17,8 @@ const clanFields = columns('id name nameKey tag iconUrl bannerUrl description mo
 const commentFields = columns('uid nickname avatar text createdAt editedAt replyToId replyToName replyToText rootId depth replyCount likeCount shareCount deleted pinned');
 const questFields = columns('title sponsor bannerUrl thumbUrl description multiplier reward endsAt sponsorVerified');
 const decorationFields = columns('id validUntil effectId effectValidUntil nameplateId nameplateValidUntil');
-const stickerFields = columns('fileUniqueId emoji format url thumbUrl order');
+const stickerFields = columns('fileUniqueId emoji format url thumbUrl order assetVersion animated width height');
+const stickerMessageFields = columns('stickerId packId assetVersion format animated thumbnail');
 const publicConfig = new Set(['clans', 'avatar_decorations', 'subscription_catalog', 'referral_event']);
 const privateChildren = new Map([
   ['friends', ['status', 'since']], ['blocks', ['createdAt']], ['spaceInvites', ['expiresAt']],
@@ -104,6 +105,7 @@ async function chatGrant(ctx, keys, kind) {
           return tombstone;
         }
         const row = pick(data, messageFields);
+        if (row.type === 'sticker') Object.assign(row, pick(data, stickerMessageFields));
         if (data.thumbnailUrl && ['image', 'video', 'gif'].includes(row.type) &&
             https(data.thumbnailUrl, 8192) && https(row.mediaUrl, 8192)) {
           const preview = new URL(data.thumbnailUrl);
