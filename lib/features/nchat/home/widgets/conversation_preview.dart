@@ -22,21 +22,22 @@ class ConversationPreview extends StatefulWidget {
   State<ConversationPreview> createState() => _ConversationPreviewState();
 }
 
-class _ConversationPreviewState extends State<ConversationPreview>
-    with SingleTickerProviderStateMixin {
+class _ConversationPreviewState extends State<ConversationPreview> {
   Timer? _expiry;
-  AnimationController? _dots;
+  Timer? _dots;
+  ValueNotifier<int>? _count;
   bool _motion = false;
+  bool _enabled = false;
   bool get recording => widget.recordingUntil?.isAfter(DateTime.now()) == true;
   static final _ellipsis = RegExp(r'[.…]+$');
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _motion =
+    _enabled = TickerMode.valuesOf(context).enabled;
+    _motion = _enabled &&
         !MediaQuery.disableAnimationsOf(context) &&
-        !NChatTokens.reduceMotion &&
-        TickerMode.valuesOf(context).enabled;
+        !NChatTokens.reduceMotion;
     _sync();
   }
 
@@ -50,26 +51,27 @@ class _ConversationPreviewState extends State<ConversationPreview>
 
   void _sync() {
     _expiry?.cancel();
-    if (recording) {
+    if (_enabled && recording) {
       _expiry = Timer(
         widget.recordingUntil!.difference(DateTime.now()),
         () => setState(_sync),
       );
     }
     if (_motion && (widget.typing || recording)) {
-      _dots ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1050),
-      );
-      if (!_dots!.isAnimating) _dots!.repeat();
+      final count = _count ??= ValueNotifier<int>(1);
+      _dots ??= Timer.periodic(const Duration(milliseconds: 350), (_) {
+        count.value = count.value % 3 + 1;
+      });
     } else {
-      _dots?.stop();
+      _dots?.cancel();
+      _dots = null;
     }
   }
 
   @override
   void dispose() {
-    _dots?.dispose();
+    _dots?.cancel();
+    _count?.dispose();
     _expiry?.cancel();
     super.dispose();
   }
@@ -109,10 +111,9 @@ class _ConversationPreviewState extends State<ConversationPreview>
           : Semantics(
               label: value,
               excludeSemantics: true,
-              child: AnimatedBuilder(
-                animation: _dots!,
-                builder: (_, _) {
-                  final count = 1 + (_dots!.value * 3).floor() % 3;
+              child: ValueListenableBuilder<int>(
+                valueListenable: _count!,
+                builder: (_, count, _) {
                   return Text.rich(
                     TextSpan(
                       text: '$label${'.' * count}',

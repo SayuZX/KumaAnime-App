@@ -46,7 +46,8 @@ class MessageNotifier {
       },
     );
     unawaited(chat.updatePresence(true));
-    _heartbeat = Timer.periodic(const Duration(seconds: 40), (timer) {
+    // Presence expires after 100 seconds. Leave 40 seconds for a slow radio.
+    _heartbeat = Timer.periodic(const Duration(minutes: 1), (timer) {
       if (uid != chat.uid) {
         timer.cancel();
         return;

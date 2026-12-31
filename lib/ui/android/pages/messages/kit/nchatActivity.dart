@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
-import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/home/controllers/inbox_presence.dart';
+import 'package:material_ui/material_ui.dart';
 
 class NChatActivity extends StatefulWidget {
   const NChatActivity({
@@ -11,118 +10,101 @@ class NChatActivity extends StatefulWidget {
     required this.conversation,
     required this.myUid,
     required this.builder,
-    this.onCard,
+    this.presence,
   });
   final Conversation conversation;
   final String myUid;
-  final ValueChanged<Map<String, String>>? onCard;
+  final InboxPresence? presence;
   final Widget Function(BuildContext context, bool typing, bool online) builder;
 
   @override
   State<NChatActivity> createState() => _NChatActivityState();
 }
 
-class _NChatActivityState extends State<NChatActivity>
-    with WidgetsBindingObserver {
-  StreamSubscription<Map<String, dynamic>?>? _subscription;
+class _NChatActivityState extends State<NChatActivity> {
   String? _peer;
   Timer? _expiry;
-  DateTime? _until;
+  DateTime? _until, _scheduled;
   bool _enabled = false;
-  bool _foreground = true;
-  bool _tickerEnabled = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    final state = WidgetsBinding.instance.lifecycleState;
-    _foreground = state == null || state == AppLifecycleState.resumed;
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final foreground = state == AppLifecycleState.resumed;
-    if (_foreground == foreground) return;
-    _foreground = foreground;
-    setState(_sync);
-  }
+  bool _online = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _enabled = TickerMode.valuesOf(context).enabled;
     _sync();
   }
 
   @override
   void didUpdateWidget(NChatActivity oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.presence != widget.presence) {
+      _detach(oldWidget.presence);
+    } else if (oldWidget.myUid == widget.myUid &&
+        identical(oldWidget.conversation, widget.conversation)) {
+      return;
+    }
     _sync();
   }
 
+  void _detach(InboxPresence? presence) {
+    final peer = _peer;
+    if (peer != null) presence?.detach(peer, _received);
+    _peer = null;
+    _until = null;
+    _online = false;
+  }
+
   void _sync() {
-    _enabled = _foreground && _tickerEnabled;
     final c = widget.conversation;
-    final peer = _enabled && c.kind == 'direct'
+    final peer = _enabled && c.kind == 'direct' && widget.presence != null
         ? c.otherParticipant(widget.myUid)
         : null;
     if (peer != _peer) {
-      _subscription?.cancel();
-      _peer = peer;
-      _until = null;
+      _detach(widget.presence);
       if (peer != null && peer.isNotEmpty && peer != widget.myUid) {
-        _subscription = ChatService.instance
-            .watchPresence(
-              peer,
-              onCard: (card) {
-                if (mounted && peer == _peer) widget.onCard?.call(card);
-              },
-            )
-            .listen(
-              (data) {
-                if (!mounted || peer != _peer) return;
-                final wasOnline = _online;
-                _until = nchatOnlineUntil(data);
-                if (wasOnline != _online) setState(() {});
-                _schedule();
-              },
-              onError: (Object error) {
-                if (mounted && peer == _peer) setState(() => _until = null);
-              },
-            );
+        _peer = peer;
+        _until = widget.presence!.attach(peer, _received);
       }
     }
     _schedule();
   }
 
-  bool get _online => _until?.isAfter(DateTime.now()) ?? false;
+  void _received(DateTime? until) {
+    final wasOnline = _online;
+    _until = until;
+    _schedule();
+    if (_online != wasOnline) setState(() {});
+  }
 
   void _schedule() {
-    _expiry?.cancel();
-    if (!_enabled) return;
     final now = DateTime.now();
+    _online = _enabled && (_until?.isAfter(now) ?? false);
     DateTime? next = _online ? _until : null;
-    widget.conversation.typing.forEach((id, time) {
-      if (id == widget.myUid ||
-          widget.conversation.mutedMembers.contains(id) ||
-          !widget.conversation.participants.contains(id))
-        return;
-      final end = time.add(const Duration(seconds: 6));
-      if (end.isAfter(now) && (next == null || end.isBefore(next!))) next = end;
-    });
+    if (_enabled) {
+      final room = widget.conversation;
+      room.typing.forEach((id, time) {
+        if (id == widget.myUid || room.mutedMembers.contains(id) ||
+            !room.participants.contains(id)) return;
+        final end = time.add(const Duration(seconds: 6));
+        if (end.isAfter(now) && (next == null || end.isBefore(next!))) next = end;
+      });
+    }
+    if (_scheduled == next) return;
+    _expiry?.cancel();
+    _scheduled = next;
     if (next != null) {
       _expiry = Timer(next!.difference(now), () {
-        if (mounted) setState(_schedule);
+        _scheduled = null;
+        setState(_schedule);
       });
     }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _expiry?.cancel();
-    _subscription?.cancel();
+    _detach(widget.presence);
     super.dispose();
   }
 

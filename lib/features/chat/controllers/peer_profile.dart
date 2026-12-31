@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 
 /// A profile can be replaced in place in the desktop split view. Discard the
 /// previous peer's data immediately, including any pending presence expiry.
@@ -22,7 +23,7 @@ mixin PeerProfile<T extends StatefulWidget> on State<T> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _enabled = TickerMode.valuesOf(context).enabled;
+    _enabled = NChatPerformance.active(context);
     _bind();
   }
 

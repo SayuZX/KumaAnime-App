@@ -11,6 +11,7 @@ import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
 import 'package:kumaanime/features/nchat/controllers/inbox_spaces.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatInbox.dart';
 
@@ -583,7 +584,11 @@ class HomeSearchController extends ChangeNotifier {
     final before = state.hits.length;
     final limit = _settings.flag('lowBandwidth') || _settings.flag('dataSaver')
         ? 1
-        : 4;
+        : switch (NChatPerformance.tier.value) {
+            NChatTier.lite => 1,
+            NChatTier.balanced => 2,
+            NChatTier.high => 4,
+          };
     for (var i = 0; i < limit && current && !run.isCompleted; i++) {
       await _page(source, state, run);
       if ((source != 'messages' && source != 'saved') ||
