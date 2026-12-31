@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kumaanime/core/monetization/monetizationBackend.dart';
+import 'package:kumaanime/core/monetization/paymentRepository.dart';
 import 'package:kumaanime/core/monetization/subscriptionModels.dart';
 import 'package:kumaanime/core/monetization/subscriptionService.dart';
 
@@ -117,6 +118,65 @@ void main() {
         );
       }),
     );
+  });
+
+  test('regeneration checks same-price terms and binds the exact expired invoice', () async {
+    final repo = PaymentRepository(SubscriptionService.instance);
+    final first = 'a' * 64;
+    final id = 'b' * 40;
+    final payment = {
+      'id': id, 'kind': 'subscription', 'currency': 'IDR', 'gateway': 'axiom',
+      'method': 'qris', 'tierId': 'weekly', 'amount': 15000, 'status': 'expired',
+      'quoteId': first,
+    };
+    final expired = PaymentTransaction.fromMap(id, payment);
+    var currentQuote = 'f' * 64;
+    final orders = <Map>[];
+    await http.runWithClient(() async {
+      await expectLater(repo.regenerate(expired, current: () => true), throwsA(
+        isA<MonetizationException>().having((e) => e.reason, 'reason', 'price_changed'),
+      ));
+      expect(orders, isEmpty);
+      currentQuote = first;
+      expect(await repo.regenerate(expired, current: () => true), 'invoice-2');
+      expect(orders.single['expectedQuoteId'], first);
+      expect(orders.single['replacesTransactionId'], id);
+    }, () => MockClient((request) async {
+      if (request.url.pathSegments.last == 'subscriptionGetState') {
+        return http.Response(jsonEncode({
+          'serverTimeMs': 1800000000000,
+          'access': {'visible': true},
+          'catalog': {
+            'currency': 'IDR', 'gateway': 'axiom', 'methods': ['qris'],
+            'tiers': [{'id': 'weekly', 'price': 15000, 'quoteId': currentQuote}],
+          },
+          'transactions': [payment],
+        }), 200);
+      }
+      orders.add(jsonDecode(request.body) as Map);
+      return http.Response(jsonEncode({
+        ...payment, 'transactionId': 'invoice-2', 'status': 'pending',
+        'serverTimeMs': 1800000000000,
+      }), 200);
+    }));
+  });
+
+  test('another device cannot substitute a different plan at checkout', () async {
+    final tier = SubscriptionTier.fromMap({'id': 'day', 'price': 15000}, 0)!;
+    final action = http.runWithClient(
+      () => PaymentRepository(SubscriptionService.instance).checkout(tier, current: () => true),
+      () => MockClient((request) async {
+        if (request.url.pathSegments.last == 'subscriptionCheckout') {
+          return http.Response(jsonEncode({'code': 'failed-precondition', 'reason': 'payment_in_progress'}), 409);
+        }
+        return http.Response(jsonEncode({'transactions': [{
+          'id': 'other-invoice', 'kind': 'subscription', 'status': 'pending',
+          'currency': 'IDR', 'gateway': 'axiom', 'method': 'qris', 'amount': 15000, 'tierId': 'weekly',
+        }]}), 200);
+      }),
+    );
+    await expectLater(action, throwsA(isA<MonetizationException>().having(
+        (error) => error.reason, 'reason', 'payment_in_progress')));
   });
 
   test('cancel accepts settlement winning the race but refuses a mismatched or open invoice', () async {
