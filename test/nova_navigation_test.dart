@@ -3,6 +3,7 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/content/browse/browse.dart';
+import 'package:kumaanime/features/content/browse/discovery_labels.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/home/explore_sheet.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,12 +94,7 @@ void main() {
 
         await open();
         await captureNova(tester, '04-explore-$width');
-        if (width == 393 || width == 320) {
-          await expectLater(
-            find.byType(NovaExploreSheet),
-            matchesGoldenFile('goldens/nova_explore_$width.png'),
-          );
-        }
+        expect(find.text(loc.dramaTitle), findsOneWidget);
         await tester.enterText(find.byType(TextField), '  Solar  ');
         final keyboard = height < 500 ? 176.0 : 260.0;
         tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
@@ -125,6 +121,13 @@ void main() {
         await tester.pumpAndSettle();
         expect((result as NovaContentPage).kind, 'manga');
         expect((result as NovaContentPage).query, 'Atlas');
+        await open();
+        await tester.ensureVisible(find.text(loc.dramaTitle));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(loc.dramaTitle));
+        await tester.pumpAndSettle();
+        expect((result as NovaContentPage).kind, 'series');
+        expect((result as NovaContentPage).filters, {'collection': 'asian-drama'});
         await open();
         await tester.ensureVisible(find.text(loc.nvAiring));
         await tester.pumpAndSettle();

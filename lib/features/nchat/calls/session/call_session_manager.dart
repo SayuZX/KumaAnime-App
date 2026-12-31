@@ -174,7 +174,12 @@ final class CallSessionLease {
     _owner._changed();
   }
 
-  void restore(NavigatorState navigator) {
+  Widget Function(({String contentId, String unitId}) seed)? watchPage;
+
+  void restore(
+    NavigatorState navigator, {
+    ({String contentId, String unitId})? watchSeed,
+  }) {
     if (!current || !_minimized || phase == CallPhase.ending) return;
     restorePageShown();
     final builder = _groupPage;
@@ -184,7 +189,11 @@ final class CallSessionLease {
       unawaited(
         NChatRoutes.push<void>(
           navigator.overlay!.context,
-          NChatLockGate(child: Builder(builder: builder)),
+          NChatLockGate(
+            child: watchSeed == null
+                ? Builder(builder: builder)
+                : watchPage?.call(watchSeed) ?? Builder(builder: builder),
+          ),
           fullscreenDialog: true,
         ),
       );

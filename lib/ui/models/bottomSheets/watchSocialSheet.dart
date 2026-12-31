@@ -497,22 +497,24 @@ class _WatchCommentsViewState extends State<WatchCommentsView> {
               Row(
                 children: [
                   Flexible(
-                    child: Text(
-                      mine
-                          ? AppLocalizations.of(context)
-                              .wssCommentAuthorYou(comment.nickname)
-                          : comment.nickname,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: AppTokens.text,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
+                    child: NovaIdentityName(
+                      uid: comment.uid,
+                      size: 16,
+                      child: Text(
+                        mine
+                            ? AppLocalizations.of(context)
+                                .wssCommentAuthorYou(comment.nickname)
+                            : comment.nickname,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppTokens.text,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  NChatSubscriberBadgeForUser(uid: comment.uid, size: 12),
                   if (comment.createdAt != null) ...[
                     const SizedBox(width: 8),
                     Text(_relativeTime(comment.createdAt!),

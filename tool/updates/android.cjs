@@ -2,6 +2,9 @@
 
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
+const {mkdtempSync, rmSync, writeFileSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const {join} = require('node:path');
 const {lstat} = require('node:fs/promises');
 const {fileHash} = require('./verify.cjs');
 const {check, digest, suffixes} = require('../../server/updates-manifest.cjs');
@@ -10,6 +13,21 @@ const applicationId = 'app.kumaanime';
 const {PATH, JAVA_HOME, HOME, TMPDIR} = process.env;
 const env = {PATH, JAVA_HOME, HOME, TMPDIR, LC_ALL: 'C'};
 const text = {encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, env};
+
+function checkStartupLibrary(file, abi) {
+  const temp = mkdtempSync(join(tmpdir(), 'nova-abi-'));
+  try {
+    const binary = join(temp, 'libkuma_security.so');
+    writeFileSync(binary, execFileSync('unzip', ['-p', file, `lib/${abi}/libkuma_security.so`], {env}));
+    const symbols = execFileSync(process.env.NOVA_READELF || 'readelf', ['--dyn-syms', '--wide', binary], text);
+    const exported = new Set([...symbols.matchAll(/\bFUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+(kuma_\w+)/g)].map(m => m[1]));
+    for (const name of ['integrity_ok', 'self_checksum', 'copyright_hash', 'copyright', 'session_token', 'validate_token', 'anti_debug']) {
+      check(exported.has(`kuma_${name}`), `Incomplete startup library (${abi}): missing kuma_${name}`);
+    }
+  } finally {
+    rmSync(temp, {recursive: true, force: true});
+  }
+}
 
 async function checkRedistribution(file, paths) {
   check(!/\.apk$/im.test(paths), 'Embedded Android packages are not distributable; see NOTICE');
@@ -93,7 +111,12 @@ async function inspectSet(parts, expected = {}, redistribute = false) {
         /A: android:name(?:\([^)]*\))?="(?:app\.kumaanime)?\.NovaInstallReceiver"/.test(attrs) &&
         /A: android:exported(?:\([^)]*\))?=\(type 0x12\)0x0\b/.test(attrs));
     }
-    if (redistribute) await checkRedistribution(file, paths);
+    if (redistribute) {
+      await checkRedistribution(file, paths);
+      for (const abi of abis) {
+        if (paths.includes(`lib/${abi}/libapp.so`)) checkStartupLibrary(file, abi);
+      }
+    }
   }
   checkSplitRequirements(requirements);
   const architecture = abis.size === 1 ? abis.values().next().value : 'universal';

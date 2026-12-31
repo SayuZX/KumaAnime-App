@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -97,6 +94,852 @@ abstract class AppLocalizations {
     Locale('en'),
     Locale('id'),
   ];
+
+  /// No description provided for @ntNativeCaptureBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop screen sharing or recording to view this screen.'**
+  String get ntNativeCaptureBlocked;
+
+  /// No description provided for @ntRoomAudioWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio from other apps may be shared too. Muting your microphone or incoming audio also mutes shared audio.'**
+  String get ntRoomAudioWarning;
+
+  /// No description provided for @ntRoomAppleCapture.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the Nova app is shared. Protected video stays hidden.'**
+  String get ntRoomAppleCapture;
+
+  /// No description provided for @ntRoomAndroidCapture.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your entire screen or a single app in the system prompt, where supported.'**
+  String get ntRoomAndroidCapture;
+
+  /// No description provided for @ntRoomFullHd.
+  ///
+  /// In en, this message translates to:
+  /// **'Full HD'**
+  String get ntRoomFullHd;
+
+  /// No description provided for @ntRoomUltra.
+  ///
+  /// In en, this message translates to:
+  /// **'Ultra'**
+  String get ntRoomUltra;
+
+  /// No description provided for @ntRoomEffects.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your device’s video and microphone effects to change this setting.'**
+  String get ntRoomEffects;
+
+  /// No description provided for @ntEntryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova Together'**
+  String get ntEntryTitle;
+
+  /// No description provided for @ntEntryWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Together'**
+  String get ntEntryWatch;
+
+  /// No description provided for @ntEntryParty.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule a watch party'**
+  String get ntEntryParty;
+
+  /// No description provided for @ntEntryMovie.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a title'**
+  String get ntEntryMovie;
+
+  /// No description provided for @ntEntryPicked.
+  ///
+  /// In en, this message translates to:
+  /// **'Title selected · tap to change'**
+  String get ntEntryPicked;
+
+  /// No description provided for @ntEntryLock.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova Premium required'**
+  String get ntEntryLock;
+
+  /// No description provided for @ntEntryPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone who creates or joins a room needs active Nova Premium. Personal voice and video calls stay free.'**
+  String get ntEntryPolicy;
+
+  /// No description provided for @ntEntryManage.
+  ///
+  /// In en, this message translates to:
+  /// **'View plans and manage Premium'**
+  String get ntEntryManage;
+
+  /// No description provided for @ntEntryRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Check access again'**
+  String get ntEntryRefresh;
+
+  /// No description provided for @ntEntryBenefit.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice rooms, group video, screen sharing and Watch Together'**
+  String get ntEntryBenefit;
+
+  /// No description provided for @ntEntryWatchPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an episode and watch in sync. Vote on what to play next.'**
+  String get ntEntryWatchPreview;
+
+  /// No description provided for @ntEntryCallsPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Talk in a clan channel or switch on video in a private room.'**
+  String get ntEntryCallsPreview;
+
+  /// No description provided for @ntEntrySharePreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Present your screen and choose a quality that suits your connection.'**
+  String get ntEntrySharePreview;
+
+  /// No description provided for @ntEntryRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a room'**
+  String get ntEntryRoom;
+
+  /// No description provided for @ntEntryPrivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Private room'**
+  String get ntEntryPrivate;
+
+  /// No description provided for @ntEntryPrivateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only invited chat members can join, even with the link.'**
+  String get ntEntryPrivateHint;
+
+  /// No description provided for @ntEntryMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'All Premium members of this chat can join.'**
+  String get ntEntryMembers;
+
+  /// No description provided for @ntEntryLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Participant limit, including you'**
+  String get ntEntryLimit;
+
+  /// No description provided for @ntEntryOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove invitees or raise the participant limit.'**
+  String get ntEntryOver;
+
+  /// No description provided for @ntEntryAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Access granted. Share the room link with your invitees.'**
+  String get ntEntryAdded;
+
+  /// No description provided for @ntEntryFull.
+  ///
+  /// In en, this message translates to:
+  /// **'All invitation slots are taken.'**
+  String get ntEntryFull;
+
+  /// No description provided for @ntEntryWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Room wallpaper'**
+  String get ntEntryWallpaper;
+
+  /// No description provided for @ntEntryDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get ntEntryDefault;
+
+  /// No description provided for @ntEntryAurora.
+  ///
+  /// In en, this message translates to:
+  /// **'Aurora'**
+  String get ntEntryAurora;
+
+  /// No description provided for @ntEntrySunset.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunset'**
+  String get ntEntrySunset;
+
+  /// No description provided for @ntEntryOcean.
+  ///
+  /// In en, this message translates to:
+  /// **'Ocean'**
+  String get ntEntryOcean;
+
+  /// No description provided for @ntEntryLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Live'**
+  String get ntEntryLive;
+
+  /// No description provided for @ntEntryOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get ntEntryOpen;
+
+  /// No description provided for @ntEntryReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to room'**
+  String get ntEntryReturn;
+
+  /// No description provided for @ntEntryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t send the room link. Try again.'**
+  String get ntEntryFailed;
+
+  /// No description provided for @ntEntryPartyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a title now or start Watch Together after joining.'**
+  String get ntEntryPartyHint;
+
+  /// No description provided for @ntEntryAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Invitees'**
+  String get ntEntryAccess;
+
+  /// No description provided for @ntNativeRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room call'**
+  String get ntNativeRoom;
+
+  /// No description provided for @ntNativeMicOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone on'**
+  String get ntNativeMicOn;
+
+  /// No description provided for @ntRtcSharePremium.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen sharing requires Nova Premium.'**
+  String get ntRtcSharePremium;
+
+  /// No description provided for @ntRoomGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid view'**
+  String get ntRoomGrid;
+
+  /// No description provided for @ntRoomSpeaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Active speaker'**
+  String get ntRoomSpeaker;
+
+  /// No description provided for @ntRoomFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Full screen'**
+  String get ntRoomFullscreen;
+
+  /// No description provided for @ntRoomExitFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit full screen'**
+  String get ntRoomExitFullscreen;
+
+  /// No description provided for @ntRoomPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin for me'**
+  String get ntRoomPin;
+
+  /// No description provided for @ntRoomUnpin.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin'**
+  String get ntRoomUnpin;
+
+  /// No description provided for @ntRoomNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next participant'**
+  String get ntRoomNext;
+
+  /// No description provided for @ntRoomPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous participant'**
+  String get ntRoomPrevious;
+
+  /// No description provided for @ntRoomDeafen.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute incoming audio'**
+  String get ntRoomDeafen;
+
+  /// No description provided for @ntRoomListen.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore incoming audio'**
+  String get ntRoomListen;
+
+  /// No description provided for @ntRoomDeafened.
+  ///
+  /// In en, this message translates to:
+  /// **'Incoming audio muted'**
+  String get ntRoomDeafened;
+
+  /// No description provided for @ntRoomSensitivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone sensitivity'**
+  String get ntRoomSensitivity;
+
+  /// No description provided for @ntRoomIsolation.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice isolation'**
+  String get ntRoomIsolation;
+
+  /// No description provided for @ntRoomVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Participant volume'**
+  String get ntRoomVolume;
+
+  /// No description provided for @ntRoomSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Room controls'**
+  String get ntRoomSettings;
+
+  /// No description provided for @ntRoomBlur.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur background'**
+  String get ntRoomBlur;
+
+  /// No description provided for @ntRoomTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Make host'**
+  String get ntRoomTransfer;
+
+  /// No description provided for @ntRoomTransferConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Give this person host controls? You’ll no longer be the host.'**
+  String get ntRoomTransferConfirm;
+
+  /// No description provided for @ntRoomKick.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from room'**
+  String get ntRoomKick;
+
+  /// No description provided for @ntRoomKickConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this person from the live room?'**
+  String get ntRoomKickConfirm;
+
+  /// No description provided for @ntRoomQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen share quality'**
+  String get ntRoomQuality;
+
+  /// No description provided for @ntRoomAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Include device audio'**
+  String get ntRoomAudio;
+
+  /// No description provided for @ntRoomAudioHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only apps that allow audio capture will be heard.'**
+  String get ntRoomAudioHint;
+
+  /// No description provided for @ntRoomPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'People in this room can see what you share, including notifications. Hide private content first.'**
+  String get ntRoomPrivacy;
+
+  /// No description provided for @ntRoomPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause sharing'**
+  String get ntRoomPause;
+
+  /// No description provided for @ntRoomResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume sharing'**
+  String get ntRoomResume;
+
+  /// No description provided for @ntRoomPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen sharing paused'**
+  String get ntRoomPaused;
+
+  /// No description provided for @ntRoomUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen sharing isn’t available on this device or while privacy protection is active.'**
+  String get ntRoomUnavailable;
+
+  /// No description provided for @ntRoomWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Together'**
+  String get ntRoomWatch;
+
+  /// No description provided for @ntRoomWatchLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Join Watch Together'**
+  String get ntRoomWatchLive;
+
+  /// No description provided for @ntRoomWallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'My background'**
+  String get ntRoomWallpaper;
+
+  /// No description provided for @ntRoomDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Room default'**
+  String get ntRoomDefault;
+
+  /// No description provided for @ntRoomSunset.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunset'**
+  String get ntRoomSunset;
+
+  /// No description provided for @ntRoomAurora.
+  ///
+  /// In en, this message translates to:
+  /// **'Aurora'**
+  String get ntRoomAurora;
+
+  /// No description provided for @ntRoomOcean.
+  ///
+  /// In en, this message translates to:
+  /// **'Ocean'**
+  String get ntRoomOcean;
+
+  /// No description provided for @ntRoomPrivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Private room'**
+  String get ntRoomPrivate;
+
+  /// No description provided for @ntRoomShareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen sharing didn’t start. Allow screen capture and try again.'**
+  String get ntRoomShareFailed;
+
+  /// No description provided for @ntRoomPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating preview'**
+  String get ntRoomPreview;
+
+  /// No description provided for @ntRoomHold.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold to talk'**
+  String get ntRoomHold;
+
+  /// No description provided for @ntRoomTalking.
+  ///
+  /// In en, this message translates to:
+  /// **'Release to mute'**
+  String get ntRoomTalking;
+
+  /// No description provided for @ntRoomHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to pin. Double-tap for full screen.'**
+  String get ntRoomHint;
+
+  /// No description provided for @ntRoomChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Room chat'**
+  String get ntRoomChat;
+
+  /// No description provided for @ntRoomHidePreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide preview'**
+  String get ntRoomHidePreview;
+
+  /// No description provided for @ntRoomShowPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Show preview'**
+  String get ntRoomShowPreview;
+
+  /// No description provided for @ntWatchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Together'**
+  String get ntWatchTitle;
+
+  /// No description provided for @ntWatchCatalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get ntWatchCatalog;
+
+  /// No description provided for @ntWatchQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue'**
+  String get ntWatchQueue;
+
+  /// No description provided for @ntWatchHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get ntWatchHistory;
+
+  /// No description provided for @ntWatchRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Now watching'**
+  String get ntWatchRoom;
+
+  /// No description provided for @ntWatchStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch now'**
+  String get ntWatchStart;
+
+  /// No description provided for @ntWatchJoin.
+  ///
+  /// In en, this message translates to:
+  /// **'Join playback'**
+  String get ntWatchJoin;
+
+  /// No description provided for @ntWatchReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the call'**
+  String get ntWatchReturn;
+
+  /// No description provided for @ntWatchReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get ntWatchReady;
+
+  /// No description provided for @ntWatchWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the host'**
+  String get ntWatchWaiting;
+
+  /// No description provided for @ntWatchWaitingMember.
+  ///
+  /// In en, this message translates to:
+  /// **'Not ready'**
+  String get ntWatchWaitingMember;
+
+  /// No description provided for @ntWatchBuffering.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffering'**
+  String get ntWatchBuffering;
+
+  /// No description provided for @ntWatchCountdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Start in 3 seconds'**
+  String get ntWatchCountdown;
+
+  /// No description provided for @ntWatchEnqueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to queue'**
+  String get ntWatchEnqueue;
+
+  /// No description provided for @ntWatchVote.
+  ///
+  /// In en, this message translates to:
+  /// **'Vote'**
+  String get ntWatchVote;
+
+  /// No description provided for @ntWatchUnvote.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove vote'**
+  String get ntWatchUnvote;
+
+  /// No description provided for @ntWatchEmptyQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a title from the catalog. The most votes play first.'**
+  String get ntWatchEmptyQueue;
+
+  /// No description provided for @ntWatchEmptyHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles watched in this room will appear here.'**
+  String get ntWatchEmptyHistory;
+
+  /// No description provided for @ntWatchNoSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a title to watch with this room.'**
+  String get ntWatchNoSelection;
+
+  /// No description provided for @ntWatchNoHostChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a title from the catalog or vote in the queue.'**
+  String get ntWatchNoHostChoice;
+
+  /// No description provided for @ntWatchError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t update playback. Check your connection and try again.'**
+  String get ntWatchError;
+
+  /// No description provided for @ntWatchChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback changed. Try again from the latest position.'**
+  String get ntWatchChanged;
+
+  /// No description provided for @ntWatchNoUnits.
+  ///
+  /// In en, this message translates to:
+  /// **'No playable episodes are available for this title.'**
+  String get ntWatchNoUnits;
+
+  /// No description provided for @ntWatchEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End for everyone'**
+  String get ntWatchEnd;
+
+  /// No description provided for @ntWatchAdvance.
+  ///
+  /// In en, this message translates to:
+  /// **'Play next in queue'**
+  String get ntWatchAdvance;
+
+  /// No description provided for @ntWatchSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search movies, dramas and anime'**
+  String get ntWatchSearch;
+
+  /// No description provided for @ntWatchDrama.
+  ///
+  /// In en, this message translates to:
+  /// **'Drama'**
+  String get ntWatchDrama;
+
+  /// No description provided for @ntWatchDucking.
+  ///
+  /// In en, this message translates to:
+  /// **'Lower media volume during speech'**
+  String get ntWatchDucking;
+
+  /// No description provided for @ntWatchVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Media volume'**
+  String get ntWatchVolume;
+
+  /// No description provided for @ntWatchCinema.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinema mode'**
+  String get ntWatchCinema;
+
+  /// No description provided for @ntWatchExitCinema.
+  ///
+  /// In en, this message translates to:
+  /// **'Show room controls'**
+  String get ntWatchExitCinema;
+
+  /// No description provided for @ntWatchBubbles.
+  ///
+  /// In en, this message translates to:
+  /// **'Show participants'**
+  String get ntWatchBubbles;
+
+  /// No description provided for @ntWatchEnlarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Enlarge participants'**
+  String get ntWatchEnlarge;
+
+  /// No description provided for @ntWatchShrink.
+  ///
+  /// In en, this message translates to:
+  /// **'Shrink participants'**
+  String get ntWatchShrink;
+
+  /// No description provided for @ntWatchHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide participants'**
+  String get ntWatchHide;
+
+  /// No description provided for @ntWatchSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync to room'**
+  String get ntWatchSync;
+
+  /// No description provided for @ntWatchAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically play next'**
+  String get ntWatchAuto;
+
+  /// No description provided for @ntWatchOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback settings'**
+  String get ntWatchOptions;
+
+  /// No description provided for @ntWatchRewind.
+  ///
+  /// In en, this message translates to:
+  /// **'Back 10 seconds'**
+  String get ntWatchRewind;
+
+  /// No description provided for @ntWatchForward.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward 10 seconds'**
+  String get ntWatchForward;
+
+  /// No description provided for @ntWatchRestricted.
+  ///
+  /// In en, this message translates to:
+  /// **'The host and co-hosts control playback.'**
+  String get ntWatchRestricted;
+
+  /// No description provided for @ntWatchSelections.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected title'**
+  String get ntWatchSelections;
+
+  /// No description provided for @ntWatchLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Only on your device'**
+  String get ntWatchLocal;
+
+  /// No description provided for @ntWatchChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Room chat'**
+  String get ntWatchChat;
+
+  /// No description provided for @ntWatchOpenChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Open conversation'**
+  String get ntWatchOpenChat;
+
+  /// No description provided for @ntWatchLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing playback…'**
+  String get ntWatchLoading;
+
+  /// No description provided for @ntWatchPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get ntWatchPlay;
+
+  /// No description provided for @ntWatchPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get ntWatchPause;
+
+  /// No description provided for @ntWatchPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous episode'**
+  String get ntWatchPrevious;
+
+  /// No description provided for @ntWatchNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next episode'**
+  String get ntWatchNext;
+
+  /// No description provided for @ntWatchFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Fullscreen'**
+  String get ntWatchFullscreen;
+
+  /// No description provided for @ntWatchExitFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit fullscreen'**
+  String get ntWatchExitFullscreen;
+
+  /// No description provided for @ntWatchMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get ntWatchMore;
+
+  /// No description provided for @ntWatchClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get ntWatchClose;
+
+  /// No description provided for @ntWatchControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback controls'**
+  String get ntWatchControls;
 
   /// No description provided for @musicCatalogConnect.
   ///
@@ -2587,12 +3430,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Participants'**
   String get grParticipants;
-
-  /// No description provided for @nsFestiveCombined.
-  ///
-  /// In en, this message translates to:
-  /// **'Combined'**
-  String get nsFestiveCombined;
 
   /// No description provided for @nsPreviewLimit.
   ///
@@ -5441,7 +6278,7 @@ abstract class AppLocalizations {
   /// No description provided for @nsSeasonal.
   ///
   /// In en, this message translates to:
-  /// **'Seasonal card decorations'**
+  /// **'National day badges'**
   String get nsSeasonal;
 
   /// No description provided for @nsDataLimit.
@@ -5450,53 +6287,11 @@ abstract class AppLocalizations {
   /// **'Disabled by data saving settings'**
   String get nsDataLimit;
 
-  /// No description provided for @nsChristmas.
+  /// No description provided for @nsNova2027.
   ///
   /// In en, this message translates to:
-  /// **'Christmas'**
-  String get nsChristmas;
-
-  /// No description provided for @nsNewYear.
-  ///
-  /// In en, this message translates to:
-  /// **'New Year'**
-  String get nsNewYear;
-
-  /// No description provided for @nsRamadan.
-  ///
-  /// In en, this message translates to:
-  /// **'Ramadan'**
-  String get nsRamadan;
-
-  /// No description provided for @nsEid.
-  ///
-  /// In en, this message translates to:
-  /// **'Eid Mubarak'**
-  String get nsEid;
-
-  /// No description provided for @nsHalloween.
-  ///
-  /// In en, this message translates to:
-  /// **'Halloween'**
-  String get nsHalloween;
-
-  /// No description provided for @nsValentine.
-  ///
-  /// In en, this message translates to:
-  /// **'Valentine’s Day'**
-  String get nsValentine;
-
-  /// No description provided for @nsAnniversary.
-  ///
-  /// In en, this message translates to:
-  /// **'Nova anniversary'**
-  String get nsAnniversary;
-
-  /// No description provided for @nsEventPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'{event} · {start} – {end}'**
-  String nsEventPreview(String event, DateTime start, DateTime end);
+  /// **'Nova 2027'**
+  String get nsNova2027;
 
   /// No description provided for @nsChat.
   ///
@@ -6451,6 +7246,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nova user ID'**
   String get ahUid;
+
+  /// No description provided for @ahPerformanceAccessibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance & Accessibility'**
+  String get ahPerformanceAccessibility;
+
+  /// No description provided for @ahPerformanceSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance mode, text size, motion and touch feedback'**
+  String get ahPerformanceSummary;
+
+  /// No description provided for @ahPerformanceMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance mode'**
+  String get ahPerformanceMode;
+
+  /// No description provided for @ahPerformanceDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Only on this device. Your accessibility settings always take priority.'**
+  String get ahPerformanceDevice;
+
+  /// No description provided for @ahPerformanceAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjusts effects and media loading to memory, battery and frame rate.'**
+  String get ahPerformanceAuto;
+
+  /// No description provided for @ahPerformanceActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Current mode: {mode}'**
+  String ahPerformanceActive(String mode);
+
+  /// No description provided for @ahLite.
+  ///
+  /// In en, this message translates to:
+  /// **'Lite'**
+  String get ahLite;
+
+  /// No description provided for @ahLiteHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to play stickers. Use static decorations and load less media in advance.'**
+  String get ahLiteHelp;
+
+  /// No description provided for @ahBalanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get ahBalanced;
+
+  /// No description provided for @ahBalancedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Play visible stickers and limit decorative effects.'**
+  String get ahBalancedHelp;
+
+  /// No description provided for @ahHighHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Show full effects and load more media in advance.'**
+  String get ahHighHelp;
 
   /// No description provided for @ahDisableAnimations.
   ///
@@ -16697,31 +17558,49 @@ abstract class AppLocalizations {
   /// No description provided for @appIconTitle.
   ///
   /// In en, this message translates to:
-  /// **'App icon'**
+  /// **'App Icon'**
   String get appIconTitle;
 
   /// No description provided for @appIconDescription.
   ///
   /// In en, this message translates to:
-  /// **'Choose the Nova icon on your Android home screen.'**
+  /// **'Choose how Nova looks on your home screen.'**
   String get appIconDescription;
 
   /// No description provided for @appIconDefault.
   ///
   /// In en, this message translates to:
-  /// **'Original'**
+  /// **'Default'**
   String get appIconDefault;
+
+  /// No description provided for @appIconPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Home screen preview'**
+  String get appIconPreview;
+
+  /// No description provided for @appIconApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply Icon'**
+  String get appIconApply;
+
+  /// No description provided for @appIconRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore Default'**
+  String get appIconRestore;
 
   /// No description provided for @appIconSubscriberOnly.
   ///
   /// In en, this message translates to:
-  /// **'Chibi launcher icons are included with an active subscription.'**
+  /// **'Preview any icon. You need Nova Premium to use a locked icon.'**
   String get appIconSubscriberOnly;
 
   /// No description provided for @appIconSubscriberActive.
   ///
   /// In en, this message translates to:
-  /// **'Subscription active. All app icons are available.'**
+  /// **'Nova Premium is active. All icons are available.'**
   String get appIconSubscriberActive;
 
   /// No description provided for @appIconApplied.
@@ -16739,8 +17618,32 @@ abstract class AppLocalizations {
   /// No description provided for @appIconChanged.
   ///
   /// In en, this message translates to:
-  /// **'App icon updated'**
+  /// **'App Icon Updated'**
   String get appIconChanged;
+
+  /// No description provided for @appIconChangedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new Nova icon has been applied.'**
+  String get appIconChangedBody;
+
+  /// No description provided for @appIconExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Premium expired'**
+  String get appIconExpired;
+
+  /// No description provided for @appIconRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Your app icon has been restored to default.'**
+  String get appIconRestored;
+
+  /// No description provided for @appIconUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device doesn’t support changing the app icon.'**
+  String get appIconUnsupported;
 
   /// No description provided for @appIconVerifyFailed.
   ///
@@ -16775,13 +17678,13 @@ abstract class AppLocalizations {
   /// No description provided for @appIconSubscribe.
   ///
   /// In en, this message translates to:
-  /// **'View subscription'**
+  /// **'View Nova Premium'**
   String get appIconSubscribe;
 
   /// No description provided for @appIconLocked.
   ///
   /// In en, this message translates to:
-  /// **'Subscriber icon'**
+  /// **'Locked, requires Nova Premium'**
   String get appIconLocked;
 
   /// No description provided for @settingsGroupSystem.
@@ -17354,12 +18257,6 @@ abstract class AppLocalizations {
   /// **'Tilt the decorations as you touch or move the pointer.'**
   String get epParallaxDetail;
 
-  /// No description provided for @epKeepFrame.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep the frame after the animation'**
-  String get epKeepFrame;
-
   /// No description provided for @epEffectSettings.
   ///
   /// In en, this message translates to:
@@ -17837,8 +18734,44 @@ abstract class AppLocalizations {
   /// No description provided for @msgEmptyChatGreeting.
   ///
   /// In en, this message translates to:
-  /// **'No messages yet.\nSay hi to {name}! 👋'**
+  /// **'Say hi to {name} by tapping the sticker below.'**
   String msgEmptyChatGreeting(String name);
+
+  /// No description provided for @msgEmptyChatHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the sticker below to say hi.'**
+  String get msgEmptyChatHint;
+
+  /// No description provided for @msgSendGreeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Send {name} sticker'**
+  String msgSendGreeting(String name);
+
+  /// No description provided for @msgBunnyWave.
+  ///
+  /// In en, this message translates to:
+  /// **'Waving Bunny'**
+  String get msgBunnyWave;
+
+  /// No description provided for @msgBunnyJump.
+  ///
+  /// In en, this message translates to:
+  /// **'Jumping Bunny'**
+  String get msgBunnyJump;
+
+  /// No description provided for @msgBunnyWink.
+  ///
+  /// In en, this message translates to:
+  /// **'Winking Bunny'**
+  String get msgBunnyWink;
+
+  /// No description provided for @msgBunnyPeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Peek-a-boo Bunny'**
+  String get msgBunnyPeek;
 
   /// No description provided for @msgGifDisabled.
   ///
@@ -22135,12 +23068,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'General'**
   String get ncGroupGeneral;
-
-  /// No description provided for @ncAppIcon.
-  ///
-  /// In en, this message translates to:
-  /// **'App icon'**
-  String get ncAppIcon;
 
   /// No description provided for @ncAdvanced.
   ///

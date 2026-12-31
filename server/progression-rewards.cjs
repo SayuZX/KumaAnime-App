@@ -9,7 +9,7 @@ const {FieldValue, allow, exact, fail, integer, map, only, roleOf, valid} = requ
 
 const rules = db.doc('app_config/progression_rewards');
 const decorations = db.doc('app_config/avatar_decorations');
-const dailyXp = 250;
+const {maxDailyXp: dailyXp, xpPolicy} = require('../functions/lib/src/quests/xp.js');
 const frames = new Set(['sakura', 'ember', 'neon']);
 const schema = 1;
 
@@ -56,7 +56,8 @@ async function configure(tx, uid, user, input, definitions, now) {
   return {revision: config.revision, enabled: config.enabled};
 }
 
-async function rewards(tx, uid, definitions, now) {
+async function rewards(tx, uid, definitions, now, badgeConfig) {
+  const {multiplier} = xpPolicy(badgeConfig, now);
   const [plan, snapshot] = await tx.getAll(rules, walletRef(uid));
   const config = plan.data();
   let catalog, active = false;
@@ -70,7 +71,7 @@ async function rewards(tx, uid, definitions, now) {
     const cosmetic = rule?.cosmetic ?? '';
     const slot = cosmetic ? approved(catalog, item.name, cosmetic, now).slot : '';
     const key = rule ? `${item.key}_v${config.revision}` : item.key;
-    return {key, reward: {xp: item.xp, orbs: rule?.orbs ?? 0, badge: item.badge, cosmetic, slot}};
+    return {key, reward: {xp: Math.round(item.xp * multiplier), orbs: rule?.orbs ?? 0, badge: item.badge, cosmetic, slot}};
   }
   async function pay(item, offer, ref, profile, user) {
     const {reward, key} = offer;

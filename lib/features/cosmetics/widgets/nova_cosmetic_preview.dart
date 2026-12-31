@@ -1,330 +1,267 @@
+import 'package:intl/intl.dart';
+import 'package:kumaanime/core/social/clanModels.dart';
+import 'package:kumaanime/core/social/clanService.dart';
+import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/profile/profile.dart';
-import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
+import 'package:kumaanime/features/chat/widgets/message_bubble_surface.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
+import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../avatar_decoration/models/decoration_product.dart';
 import '../animation/cosmetic_art.dart';
-import '../controllers/decoration_controller.dart';
 import 'nova_avatar_decoration.dart';
-import 'nova_nameplate.dart';
-import 'nova_profile_effect_overlay.dart';
 
+/// The catalog only decodes thumbnails. A live preview uses the same profile
+/// or member renderer as the destination rather than scaling up a card.
 class NovaCosmeticPreview extends StatelessWidget {
   const NovaCosmeticPreview({
     super.key,
     required this.item,
     required this.imageUrl,
     required this.name,
-    this.live = false,
-    this.animated = true,
-    this.replay = 0,
   });
 
   final DecorationProduct item;
   final String imageUrl, name;
-  final bool live, animated;
-  final int replay;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final controller = DecorationController.instance;
-    final prefs = controller.preferences;
-    final profile = SocialService.instance.profile;
-    final settings = profile.profileEffect;
-    final motion =
-        live &&
-        animated &&
-        !AppAnimations.disabled(context) &&
-        !prefs.reduceMotion &&
-        !prefs.batterySaver &&
-        !settings.reducedMotion;
-    final remote = item.remote;
-    final previewName = name.trim().isEmpty ? profile.resolvedName : name;
-    if (!live && remote != null && item.slot != DecorationSlot.avatar) {
-      return CosmeticArt(item: remote, thumbnail: true);
+    if (item.slot != DecorationSlot.avatar) {
+      return CosmeticArt(item: item.remote!, thumbnail: true);
     }
-    final avatarId = item.slot == DecorationSlot.avatar
-        ? item.id
-        : controller.selectedId;
-    Widget avatar(double size) => NovaAvatarDecoration(
-      key: ValueKey((avatarId, replay)),
-      imageUrl: imageUrl,
-      name: previewName,
-      size: size,
-      decorationId: avatarId,
-      animated: motion && item.slot == DecorationSlot.avatar,
-      preview: true,
-      onProfile: true,
-      thumbnail: !live && size * MediaQuery.devicePixelRatioOf(context) <= 144,
-    );
-    if (!live && item.slot == DecorationSlot.avatar) {
-      return LayoutBuilder(
-        builder: (_, bounds) =>
-            Center(child: avatar(bounds.biggest.shortestSide * .86)),
-      );
-    }
-    final effectId = item.slot == DecorationSlot.effect
-        ? item.id
-        : controller.selectedEffectId;
-    final plateId = controller.selectedNameplateId;
-    final banner = live ? fluentImageProvider(profile.banner) : null;
-    final detail = profile.visibleStatus.isNotEmpty
-        ? profile.visibleStatus
-        : (profile.username.isEmpty ? '' : '@${profile.username}');
-    final playId = (item.id, replay);
-    final profilePreview = live && item.slot == DecorationSlot.effect;
-    final preview = NovaProfileEffectOverlay(
-      effectId: effectId,
-      playId: playId,
-      keepFrame: !live || settings.keepFrame,
-      interactive: motion && settings.parallax,
-      intensity: live ? settings.intensity : 1,
-      duration: motion && item.slot == DecorationSlot.effect
-          ? Duration(seconds: settings.seconds)
-          : Duration.zero,
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final size = bounds.biggest.shortestSide;
-          return ColoredBox(
-            color: colors.layerAlt,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: profilePreview ? 130 : bounds.maxHeight * .42,
-                  child: live
-                      ? NovaBannerArt(
-                          image: banner,
-                          fallback: NovaBannerGenerator(
-                            uid: SocialService.instance.uid ?? '',
-                            profile: profile,
-                            avatar: imageUrl,
-                          ),
-                        )
-                      : Image.asset(
-                          item.collection.artwork,
-                          fit: BoxFit.cover,
-                          excludeFromSemantics: true,
-                        ),
-                ),
-                if (profilePreview) ...[
-                  Positioned(left: 20, top: 82, child: avatar(88)),
-                  Positioned(
-                    left: 20,
-                    right: 20,
-                    top: 180,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        NovaNameplate.preview(
-                          previewId: plateId,
-                          playId: playId,
-                          animate: false,
-                          child: Text(
-                            previewName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: colors.typography.title,
-                          ),
-                        ),
-                        if (detail.isNotEmpty)
-                          Text(
-                            detail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: colors.typography.bodySub,
-                          ),
-                      ],
-                    ),
-                  ),
-                ] else if (!live) ...[
-                  avatar(size * .54),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 8,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        previewName,
-                        maxLines: 1,
-                        style: colors.typography.bodyStrong,
-                      ),
-                    ),
-                  ),
-                ] else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: NovaNameplate.preview(
-                      previewId: plateId,
-                      playId: playId,
-                      animate: false,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Row(
-                          children: [
-                            avatar((size * .41).clamp(46.0, 96.0)),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    previewName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: colors.typography.title.copyWith(
-                                      shadows: [
-                                        Shadow(
-                                          color: colors.background,
-                                          blurRadius: 6,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (detail.isNotEmpty)
-                                    Text(
-                                      detail,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: colors.typography.bodySub,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    if (!profilePreview) return preview;
-    return FittedBox(
-      fit: BoxFit.contain,
-      child: SizedBox(width: 360, height: 704, child: preview),
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final size = bounds.biggest.shortestSide * .86;
+        return Center(
+          child: NovaAvatarDecoration(
+            imageUrl: imageUrl,
+            name: name,
+            size: size,
+            decorationId: item.id,
+            animated: false,
+            preview: true,
+            onProfile: true,
+            thumbnail: size * MediaQuery.devicePixelRatioOf(context) <= 144,
+          ),
+        );
+      },
     );
   }
 }
 
-class NameplatePreview extends StatelessWidget {
+class NameplatePreview extends StatefulWidget {
   const NameplatePreview({
     super.key,
+    required this.profile,
+    required this.avatarId,
     required this.plateId,
-    required this.name,
-    required this.imageUrl,
+    required this.placement,
+    required this.onPlacement,
     required this.animate,
     required this.replay,
+    required this.dark,
   });
 
-  final String plateId, name, imageUrl;
-  final bool animate;
+  final UserProfile profile;
+  final String avatarId, plateId;
+  final MemberPlacement placement;
+  final ValueChanged<MemberPlacement> onPlacement;
+  final bool animate, dark;
   final int replay;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final id = Localizations.localeOf(context).languageCode == 'id';
-    final profile = SocialService.instance.profile;
-    final display = name.trim().isEmpty ? profile.resolvedName : name;
-    final handle = profile.username.isEmpty ? '' : '@${profile.username}';
-    final avatarId = DecorationController.instance.selectedId;
-    Widget identity(
-      String subtitle, {
-      bool mini = false,
-      bool conversation = false,
-    }) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.layer,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        child: NovaNameplate.preview(
-          previewId: plateId,
-          animate: mini && animate,
-          playId: (plateId, replay),
-          child: Padding(
-            padding: EdgeInsets.all(mini ? 16 : 12),
-            child: Row(
-              children: [
-                NovaAvatarDecoration(
-                  imageUrl: imageUrl,
-                  name: display,
-                  size: mini ? 64 : 44,
-                  decorationId: avatarId,
-                  preview: true,
-                  animated: false,
-                  thumbnail: true,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (mini)
-                        ProfileDisplayName(profile: profile, name: display)
-                      else
-                        Text(
-                          display,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: colors.typography.bodyStrong,
-                        ),
-                      if (subtitle.isNotEmpty)
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: colors.typography.bodySub,
-                        ),
-                      if (mini && profile.visibleStatus.isNotEmpty)
-                        Text(
-                          profile.visibleStatus,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: colors.typography.caption,
-                        ),
-                    ],
-                  ),
-                ),
-                if (!mini)
-                  AppIcon(
-                    conversation ? AppIcons.message01 : AppIcons.userGroup,
-                    size: 18,
-                    color: colors.textSub,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+  State<NameplatePreview> createState() => _NameplatePreviewState();
+}
 
+class _NameplatePreviewState extends State<NameplatePreview> {
+  final _social = SocialService.instance;
+  MemberPlacement get _placement => widget.placement;
+  Stream<List<ClanMember>>? _roster;
+  final _stamp = DateTime.now();
+  String? _clan;
+
+  Stream<List<ClanMember>> _ranking(String clanId) {
+    if (_clan != clanId || _roster == null) {
+      _clan = clanId;
+      _roster = ClanService.instance.watchMembers(clanId);
+    }
+    return _roster!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final chat = _placement == MemberPlacement.groupChat ||
+        _placement == MemberPlacement.clanChat;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FluentOverline(id ? 'Percakapan' : 'Conversations'),
-        identity(
-          profile.visibleStatus.isEmpty ? handle : profile.visibleStatus,
-          conversation: true,
+        Wrap(
+          spacing: AppSpacing.xs,
+          children: [
+            for (final placement in MemberPlacement.values)
+              FluentChip(
+                label: switch (placement) {
+                  MemberPlacement.groupChat => loc.previewGroupChat,
+                  MemberPlacement.clanChat => loc.previewClanChat,
+                  MemberPlacement.groupMembers => loc.previewGroupMembers,
+                  MemberPlacement.clanMembers => loc.previewClanMembers,
+                  MemberPlacement.leaderboard => loc.rankingTitle,
+                },
+                selected: _placement == placement,
+                onTap: () {
+                  if (placement == _placement) return;
+                  _roster = null;
+                  widget.onPlacement(placement);
+                },
+              ),
+          ],
         ),
-        FluentOverline(id ? 'Daftar teman' : 'Friends'),
-        identity(handle),
-        FluentOverline(id ? 'Profil chat' : 'Chat profile'),
-        identity(handle, mini: true),
+        const SizedBox(height: AppSpacing.md),
+        AppSurface(
+          child: NChatAppearanceScope(
+            previewDark: widget.dark,
+            child: ValueListenableBuilder<UserProfile>(
+              valueListenable: _social.profileNotifier,
+              builder: (context, _, _) {
+                final document = _social.accountDocument;
+                Widget member([int? rank, int? contribution]) => MemberIdentity.preview(
+                  uid: _social.uid,
+                  profile: widget.profile,
+                  document: document,
+                  avatarId: widget.avatarId,
+                  nameplateId: widget.plateId,
+                  animate: widget.animate,
+                  playId: (widget.plateId, _placement, widget.replay),
+                  placement: _placement,
+                  rank: rank,
+                  contribution: contribution,
+                );
+                if (!chat) {
+                  final clan = UserRead.str(document, 'clanId');
+                  final owner = _social.memberUid;
+                  final ranked = _placement == MemberPlacement.leaderboard;
+                  if (!ranked) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        member(),
+                        const Divider(height: 1),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.sm,
+                          ),
+                          child: Row(
+                            children: [
+                              FluentAvatar(
+                                name: loc.naPreviewName,
+                                avatar: '',
+                                size: AppSpacing.buttonHeight,
+                                draftPhoto: true,
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(loc.naPreviewName, style: context.appColors.typography.bodyStrong),
+                                    Text(loc.msgOnline, style: context.appColors.typography.bodySub),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                    child: clan.isEmpty || owner == null
+                        ? member()
+                        : StreamBuilder<List<ClanMember>>(
+                            key: ValueKey((owner, clan)),
+                            stream: _ranking(clan),
+                            builder: (context, snapshot) {
+                              final roster = snapshot.data;
+                              final index = roster?.indexWhere((row) => row.uid == owner) ?? -1;
+                              if (index >= 0) return member(index + 1, roster![index].xp);
+                              return Column(
+                                children: [
+                                  member(),
+                                  if (snapshot.connectionState == ConnectionState.waiting)
+                                    const AppLoading(size: AppIconSize.sm)
+                                  else if (snapshot.hasError) ...[
+                                    Text(loc.novaRankLoadFailed, style: context.appColors.typography.bodySub),
+                                    AppButton.text(
+                                      label: loc.retry,
+                                      onPressed: () => setState(() => _roster = null),
+                                    ),
+                                  ] else
+                                    Text(loc.novaRankMissing, style: context.appColors.typography.bodySub),
+                                ],
+                              );
+                            },
+                          ),
+                  );
+                }
+                final look = NChatLook.of(context);
+                final clock = DateFormat.Hm(loc.localeName);
+                Widget bubble(bool mine, String text, DateTime time) {
+                  final colors = look.bubble(mine);
+                  return MessageBubbleSurface(
+                    mine: mine,
+                    joinedAbove: false,
+                    showTail: true,
+                    selected: false,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    child: Wrap(
+                      spacing: AppSpacing.sm,
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      children: [
+                        Text(text, style: look.colors.typography.body.copyWith(color: colors.text)),
+                        Text(clock.format(time), style: look.colors.typography.caption.copyWith(color: colors.timestamp)),
+                      ],
+                    ),
+                  );
+                }
+                return NChatBackdrop(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        member(),
+                        Padding(
+                          padding: EdgeInsetsDirectional.only(
+                            start: look.avatarSize + AppSpacing.md,
+                            top: AppSpacing.xs,
+                          ),
+                          child: bubble(false, loc.naPreviewIn, _stamp.subtract(const Duration(minutes: 1))),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: bubble(true, loc.naPreviewOut, _stamp),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
       ],
     );
   }

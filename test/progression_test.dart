@@ -20,6 +20,26 @@ void main() {
     await repository.updates.close();
   });
 
+  test('new and legacy ladders preserve XP and distinguish seasonal history', () {
+    final modern = ProgressState(progressData()
+      ..['seasonRank'] = 9
+      ..['seasonXp'] = 250000
+      ..['seasonHistory'] = [
+        {'rank': 9, 'xp': 250000, 'at': stamp, 'seasonId': 'nova-41'},
+      ]
+      ..['thresholds'] = [...thresholds.take(9), 240000]);
+    expect(modern.seasonRank, NovaRank.god);
+    expect(modern.thresholds.last, 240000);
+    expect(modern.seasonHistory.single.rank, NovaRank.god);
+    expect(modern.history.single.rank, NovaRank.gold);
+    final data = progressData()..remove('thresholds');
+    (data['ranks'] as List).removeLast();
+    final legacy = ProgressState(data);
+    expect(legacy.thresholds, thresholds.take(9));
+    expect(legacy.seasonHistory, isEmpty);
+    expect(legacy.xp, modern.xp);
+  });
+
   test('seasonal mission and achievement claim keys are independent and taps are single-flight', () async {
     await controller.refresh();
     final mission = controller.state!.missions.single;
@@ -134,7 +154,8 @@ void main() {
     for (final input in [
       progressData(uid: 'other'),
       progressData(pinned: ['anime']),
-      progressData()..['rank'] = 9,
+      progressData()..['rank'] = 10,
+      progressData()..['thresholds'] = [0, 800, 800],
       progressData()..['nextLevelXp'] = 0,
       progressData()..['resetAt'] = stamp,
       progressData()..['claims'] = [<String, dynamic>{}],

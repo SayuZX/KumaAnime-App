@@ -8,10 +8,12 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'device_protection.dart';
 import 'session_client.dart';
 import 'totp.dart';
 
 String securityError(AppLocalizations loc, Object error) {
+  if (error is ScreenCaptureActive) return loc.ntNativeCaptureBlocked;
   final code = switch (error) {
     FirebaseAuthException e => e.code,
     NovaMemberException e => e.code,
@@ -43,18 +45,29 @@ Future<bool> verifyIdentity(
   bool credentials = false,
 }) async {
   if (NChatSessionClient.instance.owner != uid) return false;
-  return await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => _VerifyIdentity(
-              uid: uid,
-              reason: reason,
-              change: passwordChange,
-              credentials: credentials || passwordChange,
-            ),
-          ) ==
-          true &&
-          (passwordChange || NChatSessionClient.instance.owner == uid);
+  final message = AppLocalizations.of(context).ntNativeCaptureBlocked;
+  return DeviceProtection.instance.sensitive(() async {
+    if (!context.mounted || NChatSessionClient.instance.owner != uid) {
+      return false;
+    }
+    ModalRoute<dynamic>? route;
+    final verified = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (overlay) {
+        route = ModalRoute.of(overlay);
+        return _VerifyIdentity(
+          uid: uid,
+          reason: reason,
+          change: passwordChange,
+          credentials: credentials || passwordChange,
+        );
+      },
+    );
+    await route?.completed;
+    return verified == true &&
+        (passwordChange || NChatSessionClient.instance.owner == uid);
+  }, captureMessage: message);
 }
 
 class _VerifyIdentity extends StatefulWidget {

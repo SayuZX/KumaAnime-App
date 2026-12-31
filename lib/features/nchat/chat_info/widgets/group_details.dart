@@ -3,6 +3,7 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
@@ -64,8 +65,8 @@ class NovaGroupHeader extends StatelessWidget {
       actions: [
         if (onCall != null)
           NChatQuickAction(
-            icon: AppIcons.call,
-            label: loc.ncCall,
+            icon: AppIcons.headphones,
+            label: loc.ntEntryTitle,
             onTap: onCall!,
           ),
       ],
@@ -113,7 +114,7 @@ class NovaGroupHeader extends StatelessWidget {
               ),
               if (room.verified) ...[
                 const SizedBox(width: AppSpacing.xs),
-                const NChatVerifiedBadge(size: AppSpacing.lg),
+                const NChatVerifiedBadge(size: 22),
               ],
             ],
           ),
@@ -192,7 +193,7 @@ class _GroupDetailsState extends State<GroupDetails> {
   }
 
   void _sync() {
-    if (!TickerMode.valuesOf(context).enabled) {
+    if (!NChatPerformance.active(context)) {
       _pins = null;
       _owner = null;
       return;
@@ -303,7 +304,10 @@ class _GroupDetailsState extends State<GroupDetails> {
           ),
           AppAnimatedSize(
             alignment: Alignment.topCenter,
-            duration: NChatTokens.normal,
+            duration: NChatTokens.reduceMotion || AppAnimations.disabled(context) ||
+                    NChatPerformance.watch(context) == NChatTier.lite
+                ? Duration.zero
+                : NChatTokens.normal,
             child: !_open
                 ? const SizedBox.shrink()
                 : Column(
@@ -329,10 +333,20 @@ class _GroupDetailsState extends State<GroupDetails> {
                           builder: (context, snapshot) {
                             final card =
                                 snapshot.data?[owner] ?? {'uid': owner};
-                            return FluentNavTile(
+                            return FluentTile(
                               icon: AppIcons.crown,
                               title: loc.ncOwnerRowLabel,
-                              description: card['nickname'] ?? owner,
+                              supporting: NovaIdentityName(
+                                uid: owner,
+                                verified: card['verified'] == 'true',
+                                child: Text(
+                                  card['nickname'] ?? owner,
+                                  style: colors.typography.bodySub,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
                               onTap: () => AndroidUserProfileSheet.show(
                                 context,
                                 peerUid: owner,

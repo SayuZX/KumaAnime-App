@@ -41,9 +41,14 @@
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>BGTaskSchedulerPermittedIdentifiers</key>
+		<array>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).launcher-icon</string>
+		</array>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>audio</string>
+			<string>fetch</string>
 			<string>remote-notification</string>
 		</array>
 		<key>NSUserActivityTypes</key>
@@ -53,6 +58,8 @@
 		</array>
 		<key>NSFaceIDUsageDescription</key>
 		<string>Unlock Nova and protected chats.</string>
+		<key>NSCameraPortraitEffectEnabled</key>
+		<true/>
 		<key>NSCameraUsageDescription</key>
 		<string>Nova uses the camera for video calls and to capture photos and videos for chat.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>

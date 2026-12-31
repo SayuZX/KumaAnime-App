@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:kumaanime/core/app/launcherIconService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
+import 'package:kumaanime/features/app_icons/app_icons.dart';
 import 'package:kumaanime/features/audio/audio_text.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -19,6 +19,7 @@ enum SettingsTarget {
   request,
   subscription,
   appearance,
+  appIcon,
   personalization,
   language,
   accessibility,
@@ -39,6 +40,7 @@ enum SettingsTarget {
     login ||
     edit ||
     avatarDecoration ||
+    appIcon ||
     ranking ||
     request ||
     subscription ||
@@ -215,17 +217,21 @@ List<SettingsGroup> buildSettingsGroups(
           l.uiThemes,
           l.apAccentColor,
           l.apFont,
-          if (android && LauncherIconService.supported) ...[
-            l.appIconTitle,
-            l.appIconDescription,
-            'launcher',
-            'apk',
-          ],
           l.apResetAppearance,
           ...AppTypography.families,
           for (final theme in ThemePreset.values) theme.label,
         ],
       ),
+      if (LauncherIconService.supported)
+        SettingsEntry(
+          SettingsTarget.appIcon,
+          AppIcons.image01,
+          _accent,
+          l.appIconTitle,
+          description: l.appIconDescription,
+          terms: [l.settingsAppearance, l.ahPremium, 'launcher'],
+          searchOnly: true,
+        ),
       SettingsEntry(
         SettingsTarget.personalization,
         AppIcons.slidersHorizontal,

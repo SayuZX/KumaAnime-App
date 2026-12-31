@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:kumaanime/core/app/logging.dart';
-import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
+import 'package:kumaanime/features/nova_together/services/audio_session_service.dart';
 
 import 'room_repository.dart';
 
@@ -16,6 +16,9 @@ typedef RoomMember = ({
   bool mic,
   bool camera,
   bool sharing,
+  bool sharePaused,
+  int shareQuality,
+  bool deafened,
   bool speaking,
   RoomPresence presence,
 });
@@ -27,6 +30,9 @@ RoomMember roomMember(Map<String, dynamic> data) => (
   mic: data['mic'] == true,
   camera: data['camera'] == true,
   sharing: data['sharing'] == true,
+  sharePaused: data['paused'] == true,
+  shareQuality: (data['quality'] as int? ?? 1).clamp(0, 4),
+  deafened: data['deafened'] == true,
   speaking: data['speaking'] == true,
   presence: roomPresence(data),
 );
@@ -40,7 +46,10 @@ Future<void> releaseMedia(Future<void> Function() work) async {
 }
 
 final class RoomDownlink {
-  RoomDownlink(this.signal, this.changed, this.failed);
+  RoomDownlink(this.signal, this.audio, this.changed, this.failed);
+  final RoomAudioSession audio;
+  final _audioTracks = <String, MediaStreamTrack>{};
+  Map<String, int> _audioBindings = const {};
   final RoomSignal signal;
   final VoidCallback changed, failed;
   final _videos = <String, RTCVideoRenderer>{};
@@ -52,6 +61,33 @@ final class RoomDownlink {
   Timer? _disconnect, _sample;
   bool _measuring = false;
   bool _disposed = false;
+
+  String? _uid(int? feed) {
+    for (final member in participants) {
+      if (member.feed == feed) return member.uid;
+    }
+    return null;
+  }
+
+  double volume(int feed) {
+    final uid = _uid(feed);
+    return uid == null ? 1 : audio.volume(uid);
+  }
+
+  Future<void> setVolume(int feed, double gain) async {
+    final uid = _uid(feed);
+    if (uid == null) return;
+    audio.setVolume(uid, gain);
+    await refreshAudio(feed);
+  }
+
+  Future<void> refreshAudio([int? feed]) => Future.wait([
+    for (final entry in _audioTracks.entries)
+      if (feed == null || _audioBindings[entry.key] == feed)
+        releaseMedia(
+          () => audio.apply(entry.value, _uid(_audioBindings[entry.key])),
+        ),
+  ]);
 
   RTCVideoRenderer? renderer(int feed) {
     for (final binding in _bindings.entries) {
@@ -66,7 +102,13 @@ final class RoomDownlink {
         .cast<Map<String, dynamic>>()
         .map(roomMember)
         .toList(growable: false);
-    if (!listEquals(participants, roster)) {
+    final rosterChanged = !listEquals(participants, roster);
+    final feedsChanged =
+        rosterChanged &&
+        _audioTracks.isNotEmpty &&
+        (roster.length != participants.length ||
+            roster.any((member) => member.uid != _uid(member.feed)));
+    if (rosterChanged) {
       participants = roster;
       if (_bindings.isNotEmpty) {
         final current = roster.map((member) => member.feed).toSet();
@@ -81,10 +123,20 @@ final class RoomDownlink {
     }
     if (update['clear'] == true && _pc != null) await _close();
     final offer = update['offer'];
-    if (offer is! String || _disposed) return;
+    if (_disposed) return;
+    if (offer is! String) {
+      final bindings = (update['audioBindings'] as Map?)?.cast<String, int>();
+      if (bindings != null && !mapEquals(_audioBindings, bindings)) {
+        _audioBindings = bindings;
+        await refreshAudio();
+      } else if (feedsChanged) {
+        await refreshAudio();
+      }
+      return;
+    }
     if (update['fresh'] == true) {
       await _close();
-      final servers = await CallService.instance.iceServers();
+      final servers = await signal.ice();
       if (_disposed) return;
       final connection = await createPeerConnection({
         'iceServers': servers,
@@ -97,11 +149,22 @@ final class RoomDownlink {
       }
       _pc = connection;
       connection.onTrack = (event) {
-        if (_pc != connection ||
-            event.track.kind != 'video' ||
-            event.streams.isEmpty)
-          return;
-        unawaited(_video(connection, event));
+        if (_pc != connection) return;
+        if (event.track.kind == 'audio') {
+          final mid = event.transceiver?.mid;
+          if (mid == null) {
+            event.track.enabled = false;
+            return;
+          }
+          _audioTracks[mid] = event.track;
+          unawaited(
+            releaseMedia(
+              () => audio.apply(event.track, _uid(_audioBindings[mid])),
+            ),
+          );
+        } else if (event.track.kind == 'video' && event.streams.isNotEmpty) {
+          unawaited(_video(connection, event));
+        }
       };
       _disconnect = Timer(const Duration(seconds: 22), failed);
       connection.onConnectionState = (state) {
@@ -124,6 +187,10 @@ final class RoomDownlink {
     final pc = _pc;
     if (_disposed || pc == null) return;
     _bindings = (update['bindings'] as Map).cast<String, int>();
+    _audioBindings =
+        (update['audioBindings'] as Map?)?.cast<String, int>() ?? const {};
+    if (_audioTracks.isNotEmpty) await refreshAudio();
+    if (pc != _pc) return;
     changed();
     final ready = Completer<void>();
     pc.onIceGatheringState = (state) {
@@ -182,7 +249,7 @@ final class RoomDownlink {
           signal.repository.owner,
           up: 0,
           down: stats.down,
-          kind: signal.room.video ? TrafficKind.video : TrafficKind.voice,
+          kind: _bindings.isNotEmpty ? TrafficKind.video : TrafficKind.voice,
         );
       }
       if (previous != stats.quality) changed();
@@ -200,6 +267,8 @@ final class RoomDownlink {
     _disconnect?.cancel();
     _sample?.cancel();
     _bindings = const {};
+    _audioBindings = const {};
+    _audioTracks.clear();
     _tracks.clear();
     stats = CallStats();
     final videos = _videos.values

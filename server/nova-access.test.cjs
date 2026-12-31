@@ -44,6 +44,19 @@ function setup(t) {
   return {db, seed, read, get, commit};
 }
 
+test('profile timing syncs to visitors without allowing an effect grant in the profile', async t => {
+  const {seed, get, commit} = setup(t);
+  await seed('users/alice', member('alice'));
+  await seed('users/bob', member('bob'));
+  const profileEffect = {seconds: 6, intensity: 0.6, reducedMotion: false, parallax: true, keepFrame: false};
+  const save = value => commit(alice, [update('users/alice', {profileEffect: value})]);
+  await save(profileEffect);
+  assert.deepEqual((await get('users/alice', bob)).data.profileEffect, profileEffect);
+  for (const changes of [{seconds: 7}, {seconds: 0}, {effectId: 'effect_unowned'}]) {
+    await assert.rejects(save({...profileEffect, ...changes}), {code: 'invalid-argument'});
+  }
+});
+
 test('guest registration, claim ownership, private login and atomic cooldown-protected rename', async t => {
   const {db, seed, get, commit} = setup(t);
   const guestAlice = {...visitor, uid: 'alice'};
@@ -380,8 +393,8 @@ test('support greetings accept only built-in stickers with matching previews and
   await seed('users/alice', member('alice'));
   await seed('users/bob', member('bob', {role: 'moderator'}));
   await commit(alice, [set(room, supportRoom())]);
-  const greeting = override => {
-    const writes = sendSupport(alice, 'greeting', false, {kind: 'sticker', mediaUrl: 'nova:greeting/heart'});
+  const greeting = (override, id = 'greeting') => {
+    const writes = sendSupport(alice, id, false, {kind: 'sticker', mediaUrl: 'nova:greeting/heart'});
     writes[0].data.lastMessage = 'sticker';
     Object.assign(writes[1].data, {text: ''}, override);
     return writes;
@@ -394,6 +407,9 @@ test('support greetings accept only built-in stickers with matching previews and
   const received = (await get(`${room}/messages/greeting`, bob)).data;
   assert.deepEqual([received.type, received.mediaUrl, received.text], ['sticker', 'nova:greeting/heart', '']);
   assert.equal((await get(room, bob)).data.lastMessageType, 'sticker');
+  await commit(alice, greeting({mediaUrl: 'nchat.bunny.jump.v1'}, 'bunny'));
+  const animated = (await get(`${room}/messages/bunny`, bob)).data;
+  assert.deepEqual([animated.type, animated.mediaUrl, animated.fileSize], ['sticker', 'nchat.bunny.jump.v1', 0]);
 });
 
 test('support preserves voice metadata only on a matching audio upload', async t => {

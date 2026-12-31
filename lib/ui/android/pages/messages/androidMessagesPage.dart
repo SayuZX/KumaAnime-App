@@ -266,7 +266,9 @@ class _AndroidMessagesPageState extends State<AndroidMessagesPage>
     super.build(context);
     final loc = AppLocalizations.of(context);
     final page = _page(loc);
-    if (_state == ChatEntry.ready) return AppEntrance(child: page);
+    if (_state == ChatEntry.ready) {
+      return widget.workspaceBuilder == null ? page : AppEntrance(child: page);
+    }
     if (widget.onBack == null ||
         _state == ChatEntry.guest ||
         _state == ChatEntry.welcome ||
@@ -455,7 +457,9 @@ class _NChatSupportInboxPageState extends State<NChatSupportInboxPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    final foreground = state == AppLifecycleState.resumed;
+    if (_foreground == foreground) return;
+    setState(() => _foreground = foreground);
     if (_foreground) {
       _listen();
     } else {
@@ -548,7 +552,9 @@ class _NChatSupportInboxPageState extends State<NChatSupportInboxPage>
       appBar: FluentAppBar(title: loc.ncSupport),
       body: SafeArea(
         top: false,
-        child: RefreshIndicator(
+        child: TickerMode(
+          enabled: _foreground,
+          child: RefreshIndicator(
           onRefresh: _retry,
           notificationPredicate: (notification) =>
               !_sessionChanged && notification.depth == 0,
@@ -613,6 +619,7 @@ class _NChatSupportInboxPageState extends State<NChatSupportInboxPage>
                   },
                 ),
             ],
+          ),
           ),
         ),
       ),

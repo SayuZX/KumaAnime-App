@@ -3,12 +3,18 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/chat/controllers/conversation_layout.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/message_list.dart';
 import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/leaderboard/rank_repository.dart';
+import 'package:kumaanime/features/nchat/leaderboard/rank_widgets.dart';
 import 'package:kumaanime/features/nchat/models/mention.dart';
 import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
@@ -143,6 +149,9 @@ void main() {
       expect(find.text('@bayu'), findsNothing);
       await tester.enterText(find.byType(TextField), 'Hi @ar');
       await tester.pump();
+      final suggestion = tester.widget<NovaNameplate>(find.byType(NovaNameplate));
+      expect(suggestion.uid, 'a');
+      expect(suggestion.inChat, isFalse);
       await tester.tap(find.text('@nia.k'));
       await tester.pump();
       expect(input.text, 'Hi @nia.k ');
@@ -284,6 +293,131 @@ void main() {
       expect(opened, ['a']);
     },
   );
+
+  testWidgets('clan and DM senders stay above a run through outbox handoff', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    const room = Conversation(
+      id: 'group',
+      kind: 'group',
+      clanId: 'moon',
+      participants: ['a', 'b'],
+    );
+    const card = {'clanId': 'moon', 'clanTag': 'LUN', 'clanRole': 'leader'};
+    final time = DateTime(2026, 10, 17, 15);
+    final pending = PendingText.fromMap({
+      'id': 'third',
+      'body': ChatMessage(id: 'third', senderId: 'a', text: 'Third', createdAt: time).toMap(),
+      'name': '',
+      'path': '',
+      'duration': 0,
+      'uploaded': '',
+    });
+    final rows = [
+      ChatMessage(id: 'second', senderId: 'a', text: 'Second', createdAt: time),
+      ChatMessage(id: 'first', senderId: 'a', text: 'First', createdAt: time.subtract(const Duration(minutes: 6))),
+      ChatMessage(id: 'peer', senderId: 'b', text: 'Hi', createdAt: time.subtract(const Duration(minutes: 7))),
+    ];
+    Widget timeline({required bool group, required bool acknowledged}) {
+      final messages = [if (acknowledged) pending.message, ...rows];
+      final layout = ConversationLayout(messages, '');
+      return _screen(Builder(builder: (context) {
+        Widget bubble(ChatMessage message, bool continues) {
+          final mine = message.senderId == 'a';
+          return NChatBubble(
+            message: message,
+            mine: mine,
+            senderName: mine ? 'Arum' : 'Bayu',
+            roomSender: RoomSender.resolve(
+              group ? room : const Conversation(id: 'dm', participants: ['a', 'b']),
+              message.senderId,
+              mine ? card : const {},
+              AppLocalizations.of(context),
+            ),
+            showSender: !continues,
+            delivery: NChatDelivery.sent,
+          );
+        }
+        return NChatMessageList(
+          room: room.id,
+          owner: 'a',
+          controller: scroll,
+          messages: messages,
+          pending: acknowledged ? const [] : [pending],
+          loading: false,
+          indexOf: (id) {
+            final index = messages.indexWhere((m) => m.id == id);
+            return index < 0 ? null : index;
+          },
+          pendingBuilder: (item, _, continues) => bubble(item.message, continues),
+          builder: (index, _) => bubble(messages[index], layout.continuesSender(index)),
+          signature: (index, _) => (group, layout.continuesSender(index)),
+          removing: const {},
+          anchors: {},
+          unread: '',
+          selecting: false,
+        );
+      }), width: 320, scale: 1.6);
+    }
+    for (final acknowledged in [false, true]) {
+      await tester.pumpWidget(timeline(group: true, acknowledged: acknowledged));
+      await tester.pumpAndSettle();
+      expect(find.text('LUN'), findsOneWidget);
+      final loc = AppLocalizations.of(tester.element(find.byType(NChatMessageList)));
+      expect(find.byTooltip(loc.clanRoleLeader), findsOneWidget);
+      expect(find.text('Arum'), findsOneWidget);
+      expect(find.text('Bayu'), findsOneWidget);
+      final plates = tester.widgetList<NovaNameplate>(find.byType(NovaNameplate));
+      expect(plates.map((p) => (p.uid, p.chatEntryId)), unorderedEquals([('a', 'first'), ('b', 'peer')]));
+      expect(plates.every((p) => p.inChat && p.animate), isTrue);
+      final own = find.ancestor(of: find.text('Arum'), matching: find.byType(NovaNameplate));
+      final surface = find.ancestor(of: find.text('First', findRichText: true), matching: find.byType(MessageBubbleSurface));
+      expect(tester.getRect(own).bottom, lessThanOrEqualTo(tester.getRect(surface).top));
+      expect(tester.getRect(own).right, lessThanOrEqualTo(tester.getRect(surface).right));
+      expect(tester.getRect(own).overlaps(tester.getRect(find.text('LUN'))), isFalse);
+      expect(find.byType(MessageBubbleSurface), findsNWidgets(4));
+    }
+    for (final acknowledged in [false, true]) {
+      await tester.pumpWidget(timeline(group: false, acknowledged: acknowledged));
+      await tester.pumpAndSettle();
+      final plates = tester.widgetList<NovaNameplate>(find.byType(NovaNameplate));
+      expect(plates.map((p) => (p.uid, p.chatEntryId)), unorderedEquals([('a', 'first'), ('b', 'peer')]));
+      expect(find.text('Arum'), findsOneWidget);
+      expect(find.text('Bayu'), findsOneWidget);
+      expect(find.byType(MessageBubbleSurface), findsNWidgets(4));
+      final loc = AppLocalizations.of(tester.element(find.byType(NChatMessageList)));
+      expect(find.byTooltip(loc.clanRoleLeader), findsNothing);
+    }
+  });
+
+  testWidgets('rank identity decorates players, never aggregate clan IDs', (tester) async {
+    final entry = RankEntry({
+      'id': 'member',
+      'name': 'Arum',
+      'level': 6,
+      'position': 83,
+      'value': 1250,
+      'clanTag': 'LUN',
+      'avatarVisible': false,
+    });
+    Widget tile(bool player) => _screen(NovaLeaderboardTile(
+      entry: entry,
+      user: player,
+      digits: NumberFormat.decimalPattern('en'),
+      onOpen: () {},
+    ), width: 320, scale: 1.6);
+    await tester.pumpWidget(tile(true));
+    final plate = tester.widget<NovaNameplate>(find.byType(NovaNameplate));
+    expect(plate.uid, entry.id);
+    expect(plate.inChat, isFalse);
+    expect(plate.animate, isFalse);
+    expect(tester.widget<FluentAvatar>(find.byType(FluentAvatar)).userId, isNull);
+    final loc = AppLocalizations.of(tester.element(find.byType(NovaLeaderboardTile)));
+    expect(find.text(loc.ncLevel(6)), findsOneWidget);
+    expect(find.text('#83'), findsOneWidget);
+    await tester.pumpWidget(tile(false));
+    expect(find.byType(NovaNameplate), findsNothing);
+  });
 
   test('member replacements retire stale identities, heartbeats avoid row invalidation', () async {
     final streams = <StreamController<Map<String, Map<String, String>>>>[];

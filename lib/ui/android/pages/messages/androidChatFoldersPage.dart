@@ -21,6 +21,7 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
 class AndroidChatFoldersPage extends StatefulWidget {
   const AndroidChatFoldersPage({super.key});
@@ -1138,54 +1139,57 @@ class _FolderPickRow extends StatelessWidget {
         onTap: onTap,
         splashColor: NChatTokens.accent.withValues(alpha: 0.08),
         highlightColor: NChatTokens.accent.withValues(alpha: 0.05),
-        child: NovaNameplate(
-          uid: userId,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xl,
-              vertical: AppSpacing.sm + 2,
-            ),
-            child: Row(
-              children: [
-                FluentAvatar(
-                  avatar: avatar,
-                  name: name,
-                  userId: userId,
-                  inChat: true,
-                  size: 42,
-                  online: online,
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: palette.typography.bodyStrong.copyWith(
-                          fontSize: 14.5,
-                        ),
-                      ),
-                      if (preview.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: Text(
-                            preview,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: palette.typography.caption,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xl,
+            vertical: AppSpacing.sm + 2,
+          ),
+          child: Row(
+            children: [
+              FluentAvatar(
+                avatar: avatar,
+                name: name,
+                userId: userId,
+                inChat: true,
+                size: 42,
+                online: online,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NovaIdentityName(
+                      uid: userId,
+                      child: NovaNameplate(
+                        uid: userId,
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: palette.typography.bodyStrong.copyWith(
+                            fontSize: 14.5,
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                    ),
+                    if (preview.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Text(
+                          preview,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: palette.typography.caption,
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.md),
-                _FolderCheck(checked: checked),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              _FolderCheck(checked: checked),
+            ],
           ),
         ),
       ),

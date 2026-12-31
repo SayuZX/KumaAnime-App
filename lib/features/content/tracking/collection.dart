@@ -35,6 +35,9 @@ List<String> _tags(List<String> values) => values
 ContentData librarySnapshot(ContentItem item) => {
   'id': item.id,
   'kind': item.kind.name,
+  if (item.kind == ContentKind.series &&
+      item.strings('collections').contains('asian-drama'))
+    'collections': const ['asian-drama'],
   'title': item.title,
   'poster': item.poster.startsWith('https://') && item.poster.length <= 2048
       ? item.poster
@@ -67,11 +70,15 @@ class TrackingCollection {
   final _pending = <String, ContentData>{};
   int after = 0;
   int _clock = 0;
+  bool? _extendedProgress;
 
   bool get enabled => prefs['enabled'] == true;
   bool get personalized => prefs['personalized'] == true;
   bool get share => prefs['share'] == true;
   bool get pending => _pending.isNotEmpty;
+  bool get canSend => _extendedProgress != false
+      ? pending
+      : _pending.values.any((change) => change['key'] != 'bookmark');
   List<String> get genres => _time(prefs, 'genres') > _reset
       ? (prefs['genres'] as List?)?.cast<String>() ?? const []
       : const [];
@@ -154,6 +161,7 @@ class TrackingCollection {
     // Remote profile edits may be ahead of the device clock. A later local
     // edit must win both after a live merge and after restoring from disk.
     if (row['at'] case final int at) _clock = math.max(_clock, at);
+    if (row['marksAt'] case final int at) _clock = math.max(_clock, at);
     if (row['times'] case final Map times) {
       for (final time in times.values.cast<int>()) {
         _clock = math.max(_clock, time);
@@ -170,8 +178,15 @@ class TrackingCollection {
     }
   }
 
-  String _changeKey(ContentData change) =>
-      'q:${change['key']}:${_rowKey(change['item']?['id'], change['key'] == 'progress' ? change['value']['unitId'] : null)}';
+  String _changeKey(ContentData change) {
+    final key = change['key'];
+    final id = change['item']?['id'] as String?;
+    final unitId = key == 'progress' || key == 'bookmark'
+        ? change['value']['unitId'] as String
+        : null;
+    final page = key == 'bookmark' ? ':${change['value']['page']}' : '';
+    return 'q:$key:${_rowKey(id, unitId)}$page';
+  }
   void _sortPending() {
     final queue = _pending.entries.toList()
       ..sort((a, b) => (a.value['at'] as int).compareTo(b.value['at']));
@@ -224,6 +239,22 @@ class TrackingCollection {
     final value = change['value'];
     final snapshot = change['item'] as ContentData?;
     final id = snapshot?['id'] as String?;
+    if (key == 'bookmark') {
+      final unitId = value['unitId'] as String;
+      final chapter = unit(id!, unitId) ??
+          <String, dynamic>{'type': 'unit', 'id': id, 'unitId': unitId};
+      final page = value['page'].toString();
+      final marks = chapter['marks'] as ContentData? ?? const {};
+      if ((marks[page] as int? ?? 0).abs() >= at) return;
+      chapter['marks'] = <String, dynamic>{
+        ...marks,
+        page: value['marked'] == true ? at : -at,
+      };
+      chapter['marksAt'] = math.max(chapter['marksAt'] as int? ?? 0, at);
+      _put(chapter);
+      writes[_rowKey(id, unitId)] = jsonEncode(chapter);
+      return;
+    }
     final row = id == null
         ? prefs
         : items.putIfAbsent(
@@ -237,6 +268,11 @@ class TrackingCollection {
     }
 
     if (id != null && at >= _at(row)) {
+      if (snapshot?['kind'] == 'series' &&
+          snapshot?['collections'] == null &&
+          row['item']?['collections'] != null) {
+        snapshot!['collections'] = row['item']['collections'];
+      }
       row['item'] = snapshot;
       row['metaAt'] = at;
       _models.remove(id);
@@ -253,6 +289,8 @@ class TrackingCollection {
         final unitRow = <String, dynamic>{
           'type': 'unit',
           'id': id,
+          'marks': ?old?['marks'],
+          'marksAt': ?old?['marksAt'],
           'at': at,
           ...(value as ContentData),
         };
@@ -268,9 +306,41 @@ class TrackingCollection {
     writes[_rowKey(id)] = jsonEncode(row);
   }
 
-  List<ContentData> batch() => _pending.values.take(4).toList(growable: false);
+  List<ContentData> batch() {
+    final changes = _extendedProgress == false
+        ? _pending.values.where((change) => change['key'] != 'bookmark')
+        : _pending.values;
+    final batch = changes.take(4).toList(growable: false);
+    // A cold start may have queued offline progress. Negotiate once before
+    // sending a field that older servers reject with the entire batch.
+    if (_extendedProgress == null && batch.any(_extended)) return const [];
+    return batch;
+  }
+
+  static bool _extended(ContentData change) =>
+      change['key'] == 'bookmark' ||
+      change['item']?['collections'] != null ||
+      change['key'] == 'progress' && change['value']['fraction'] != null;
+
+  List<ContentData> payload(List<ContentData> batch) {
+    if (_extendedProgress != false || !batch.any(_extended)) return batch;
+    return [
+      for (final change in batch)
+        if (_extended(change))
+          {
+            ...change,
+            if (change['item']?['collections'] != null)
+              'item': Map<String, dynamic>.of(change['item'])..remove('collections'),
+            if (change['key'] == 'progress' && change['value']['fraction'] != null)
+              'value': Map<String, dynamic>.of(change['value'])..remove('fraction'),
+          }
+        else
+          change,
+    ];
+  }
 
   Map<String, dynamic> merge(ContentData result, List<ContentData> sent) {
+    _extendedProgress = result['extendedProgress'] == true;
     after = result['after'] as int;
     final writes = <String, dynamic>{'cursor': after};
     for (final change in sent) {
@@ -290,6 +360,13 @@ class TrackingCollection {
           row['updatedAt'] != null &&
           sent.isEmpty)
         continue;
+      // A page-only server echoes only its known fields. Retain the local
+      // classification without restoring media or another device's offset.
+      if (_extendedProgress == false &&
+          row['item']?['kind'] == 'series' &&
+          old?['item']?['collections'] != null) {
+        row['item']['collections'] = old!['item']['collections'];
+      }
       _put(row);
       writes[_rowKey(id, unitId)] = jsonEncode(row);
     }
@@ -298,7 +375,7 @@ class TrackingCollection {
     for (final change in _pending.values) {
       final id = change['item']?['id'] as String?;
       if (writes.containsKey(_rowKey(id)) ||
-          change['key'] == 'progress' &&
+          (change['key'] == 'progress' || change['key'] == 'bookmark') &&
               writes.containsKey(_rowKey(id, change['value']['unitId']))) {
         _apply(change, writes);
       }

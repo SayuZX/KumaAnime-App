@@ -11,6 +11,7 @@ import 'package:kumaanime/features/nchat/communities/space_board.dart';
 import 'package:kumaanime/features/nchat/moderation/space_activity.dart';
 import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
@@ -50,7 +51,8 @@ class AndroidClanDetailPage extends StatefulWidget {
   State<AndroidClanDetailPage> createState() => _AndroidClanDetailPageState();
 }
 
-class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
+class _AndroidClanDetailPageState extends State<AndroidClanDetailPage>
+    with WidgetsBindingObserver {
   final _service = ClanService.instance;
   final _owner = ClanService.instance.uid;
   StreamSubscription<User?>? _auth;
@@ -58,6 +60,12 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
   bool get _active =>
       mounted && !_ended && _owner != null && _service.uid == _owner;
   final _cards = RoomMembers(ChatService.instance.watchMemberCards);
+  final _applicants = RoomMembers(ChatService.instance.watchMemberCards);
+  bool _ticker = false;
+  bool _foreground = true;
+  bool get _visible => _ticker && _foreground;
+  List<String> _memberIds = const [];
+  List<String> _applicantIds = const [];
   late Stream<List<ClanJoinRequest>> _requests = _service.watchRequests(
     widget.clanId,
   );
@@ -82,6 +90,9 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     if (_service.available) {
       _auth = FirebaseAuth.instance.authStateChanges().listen((user) {
         if (!mounted ||
@@ -91,6 +102,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
         setState(() {
           _ended = true;
           _cards.sync(const [], active: false);
+          _applicants.sync(const [], active: false);
         });
       });
     }
@@ -127,10 +139,36 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
                 _config.capacityFor(clan.totalXp),
       );
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _ticker) return;
+    _ticker = visible;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_active) _syncRoster();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (!_active || foreground == _foreground) return;
+    _foreground = foreground;
+    _syncRoster();
+  }
+
+  void _syncRoster() {
+    _cards.sync(_memberIds, active: _visible);
+    _applicants.sync(_applicantIds, active: _visible && _applicantIds.isNotEmpty);
+  }
+
   Stream<ClanMemberRole?> _watchRole() =>
       _service.watchMembers(widget.clanId).map((members) {
-        if (!mounted) return null;
+        if (!_active) return null;
         _roster.value = members;
+        _memberIds = members.map((member) => member.uid).toList()..sort();
+        _syncRoster();
         for (final member in members) {
           if (member.uid == _me) return member.role;
         }
@@ -139,8 +177,10 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_auth?.cancel());
     _cards.dispose();
+    _applicants.dispose();
     _progress.dispose();
     _roster.dispose();
     _scroll.dispose();
@@ -149,17 +189,11 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
 
   String get _me => _service.uid ?? '';
 
-  Widget _directory(Iterable<String> users, Widget Function() build) {
-    final ids = users.toList()..sort();
-    _cards.sync(ids, active: TickerMode.valuesOf(context).enabled);
-    return ListenableBuilder(
-      listenable: _cards.directory,
-      builder: (_, _) => build(),
-    );
-  }
+  Widget _directory(RoomMembers cards, Widget Function() build) =>
+      ListenableBuilder(listenable: cards.directory, builder: (_, _) => build());
 
   String _nameOf(String uid, [Map<String, String>? fallback]) {
-    final card = _cards[uid] ?? fallback;
+    final card = _cards[uid] ?? _applicants[uid] ?? fallback;
     final nick = card?['nickname'] ?? '';
     if (nick.isNotEmpty) return nick;
     final user = card?['username'] ?? '';
@@ -278,7 +312,10 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
         _ClanTab.requests,
     ];
     final tab = tabs.contains(_selectedTab) ? _selectedTab! : tabs.first;
-    if (tab == _ClanTab.guild) _cards.sync(const [], active: false);
+    if (tab != _ClanTab.requests && _applicantIds.isNotEmpty) {
+      _applicantIds = const [];
+      _applicants.sync(_applicantIds, active: false);
+    }
     final toolbar = NovaProfileMetrics.toolbar(context);
     final strip = Material(
       color: context.appColors.background,
@@ -366,16 +403,17 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
             ),
             _ => ValueListenableBuilder<List<ClanMember>>(
               valueListenable: _roster,
-              builder: (context, members, _) => _directory(members.map((m) => m.uid), () {
-                final rows = tab == _ClanTab.ranking
-                    ? members
-                    : ([...members]..sort((a, b) {
-                        final byRole = b.role.rank.compareTo(a.role.rank);
-                        if (byRole != 0) return byRole;
-                        return _nameOf(a.uid)
-                            .toLowerCase()
-                            .compareTo(_nameOf(b.uid).toLowerCase());
-                      }));
+              builder: (context, members, _) => _directory(_cards, () {
+                final rows = tab == _ClanTab.ranking ? members : [...members];
+                if (tab == _ClanTab.members) {
+                  final names = {
+                    for (final member in members) member.uid: _nameOf(member.uid).toLowerCase(),
+                  };
+                  rows.sort((a, b) {
+                    final rank = b.role.rank.compareTo(a.role.rank);
+                    return rank == 0 ? names[a.uid]!.compareTo(names[b.uid]!) : rank;
+                  });
+                }
                 return SliverList.builder(
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
@@ -586,46 +624,28 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
   ) {
     final card = _cards[member.uid] ?? const <String, String>{};
     final username = card['username'] ?? '';
-    return NovaNameplate(
-      uid: member.uid,
-      child: FluentTile(
-        onTap: () => _memberSheet(clan, perms, member),
-        leading: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (rank != null) ...[
-              SizedBox(
-                width: 26,
-                child: Text(
-                  '#$rank',
-                  textAlign: TextAlign.center,
-                  style: context.appColors.typography.bodyStrong.copyWith(
-                    color: rank == 1
-                        ? context.appColors.warning
-                        : context.appColors.textSub,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-            ],
-            FluentAvatar(
-              avatar: card['avatar'] ?? '',
-              name: _nameOf(member.uid),
-              userId: member.uid,
-              inChat: true,
-              size: 40,
-              decorationId: card['decoration'] ?? '',
-              frameId: card['frame'] ?? '',
-            ),
-          ],
+    final name = _nameOf(member.uid);
+    return InkWell(
+      onTap: () => _memberSheet(clan, perms, member),
+      child: MemberIdentity.row(
+        uid: member.uid,
+        name: name,
+        avatar: FluentAvatar(
+          avatar: card['avatar'] ?? '',
+          name: name,
+          userId: member.uid,
+          size: AppSpacing.buttonHeight,
+          decorationId: card['decoration'] ?? '',
+          frameId: card['frame'] ?? '',
         ),
-        title: _nameOf(member.uid),
-        description: rank != null
+        verified: card['verified'] == 'true',
+        clanTag: clan.tag,
+        rank: rank,
+        level: int.tryParse(card['level'] ?? '') ?? 0,
+        subtitle: rank != null || username.isEmpty
             ? loc.clanContribution(member.xp)
-            : (username.isNotEmpty
-                  ? '@$username'
-                  : loc.clanContribution(member.xp)),
-        trailing: rank != null ? null : ClanRolePill(role: member.role),
+            : '@$username',
+        role: rank == null ? ClanRolePill(role: member.role) : null,
       ),
     );
   }
@@ -643,7 +663,8 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
         if (snap.connectionState == ConnectionState.waiting)
           return const Center(child: AppLoading());
         if (requests.isEmpty) {
-          _cards.sync(const [], active: false);
+          _applicantIds = const [];
+          _applicants.sync(_applicantIds, active: false);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
             child: Center(
@@ -654,26 +675,31 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
             ),
           );
         }
-        return _directory(requests.map((r) => r.uid), () => _group([
+        _applicantIds = requests.map((r) => r.uid).toList()..sort();
+        _applicants.sync(_applicantIds, active: _visible);
+        return _directory(_applicants, () => _group([
           for (final req in requests)
             FluentTile(
               leading: FluentAvatar(
-                avatar: _cards[req.uid]?['avatar'] ?? '',
+                avatar: _applicants[req.uid]?['avatar'] ?? '',
                 name: _nameOf(req.uid),
                 userId: req.uid,
-                inChat: true,
                 size: 40,
               ),
               title: _nameOf(req.uid),
-              titleBuilder: (title) =>
-                  NovaNameplate(uid: req.uid, child: title),
+              titleBuilder: (title) => NovaIdentityName(
+                uid: req.uid,
+                verified: _applicants[req.uid]?['verified'] == 'true',
+                clanTag: _applicants[req.uid]?['clanTag'] ?? '',
+                child: NovaNameplate(uid: req.uid, child: title),
+              ),
               description: req.createdAt == null
                   ? null
                   : clanFormatDate(context, req.createdAt!),
               onTap: () => AndroidUserProfileSheet.show(
                 context,
                 peerUid: req.uid,
-                peerInfo: _cards[req.uid] ?? {'uid': req.uid},
+                peerInfo: _applicants[req.uid] ?? {'uid': req.uid},
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1099,6 +1125,13 @@ class _UserPicker extends StatefulWidget {
 
 class _UserPickerState extends State<_UserPicker> {
   List<Map<String, String>> _results = const [];
+  final _searchText = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchText.dispose();
+    super.dispose();
+  }
   bool _loading = false;
   int _generation = 0;
 
@@ -1113,7 +1146,7 @@ class _UserPickerState extends State<_UserPicker> {
     }
     setState(() => _loading = true);
     final results = await ChatService.instance.searchUsers(query);
-    if (!mounted || generation != _generation) return;
+    if (!mounted || generation != _generation || _searchText.text != query) return;
     setState(() {
       _results = results;
       _loading = false;
@@ -1128,6 +1161,7 @@ class _UserPickerState extends State<_UserPicker> {
       children: [
         AppSearchField(
           hint: loc.clanAddMemberHint,
+          controller: _searchText,
           autofocus: true,
           margin: EdgeInsets.zero,
           onChanged: _search,
@@ -1148,12 +1182,14 @@ class _UserPickerState extends State<_UserPicker> {
                   avatar: user['avatar'] ?? '',
                   name: nick.isNotEmpty ? nick : username,
                   userId: user['uid'],
-                  inChat: true,
                   size: 40,
                 ),
                 title: nick.isNotEmpty ? nick : '@$username',
-                titleBuilder: (title) =>
-                    NovaNameplate(uid: user['uid'], child: title),
+                titleBuilder: (title) => NovaIdentityName(
+                  uid: user['uid'],
+                  verified: user['verified'] == 'true',
+                  child: NovaNameplate(uid: user['uid'], child: title),
+                ),
                 description: username.isNotEmpty ? '@$username' : null,
                 enabled: clanTag.isEmpty,
                 trailing: clanTag.isEmpty

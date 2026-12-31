@@ -230,28 +230,21 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.xs,
-                      children: [
-                        Text(
+                    NovaIdentityName(
+                      uid: _uid,
+                      verified: UserIdentity.isVerified(data),
+                      clanTag: UserRead.str(data, 'clanId').isEmpty
+                          ? ''
+                          : UserRead.str(data, 'clanTag'),
+                      child: NovaNameplate(
+                        uid: _uid,
+                        child: Text(
                           name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: colors.typography.bodyStrong,
                         ),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: NChatIdentityBadges(
-                            verified: UserIdentity.isVerified(data),
-                            role: UserRead.str(data, UserFields.role),
-                            subscriberRole: nchatSubscriberRoleFrom(data),
-                            clanTag: UserRead.str(data, 'clanId').isEmpty
-                                ? ''
-                                : UserRead.str(data, 'clanTag'),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                     Text(
                       [
@@ -296,41 +289,38 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: AppSurface(
         border: false,
-        child: NovaNameplate(
-          uid: _uid,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.xs,
-              AppSpacing.xs,
-              AppSpacing.xs,
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final controls = _controls(loc);
-                final width = _status == 'incoming'
-                    ? 152
-                    : _status == 'accepted' || _status == 'blocked'
-                    ? 48
-                    : 96;
-                if (constraints.maxWidth - width <
-                    86 + MediaQuery.textScalerOf(context).scale(80)) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      identity,
-                      Align(alignment: Alignment.centerRight, child: controls),
-                    ],
-                  );
-                }
-                return Row(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.xs,
+            AppSpacing.xs,
+            AppSpacing.xs,
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final controls = _controls(loc);
+              final width = _status == 'incoming'
+                  ? 152
+                  : _status == 'accepted' || _status == 'blocked'
+                  ? 48
+                  : 96;
+              if (constraints.maxWidth - width <
+                  86 + MediaQuery.textScalerOf(context).scale(80)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: identity),
-                    controls,
+                    identity,
+                    Align(alignment: Alignment.centerRight, child: controls),
                   ],
                 );
-              },
-            ),
+              }
+              return Row(
+                children: [
+                  Expanded(child: identity),
+                  controls,
+                ],
+              );
+            },
           ),
         ),
       ),

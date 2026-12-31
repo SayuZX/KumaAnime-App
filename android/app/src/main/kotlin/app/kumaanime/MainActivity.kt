@@ -54,6 +54,8 @@ class MainActivity: FlutterFragmentActivity() {
     private var privacy: MethodChannel? = null
     private var callPip = false
     private var inCallPip = false
+    private val secureWindow: Boolean
+        get() = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
 
     private lateinit var channel: MethodChannel
     private var novaWorldWindowChannel: MethodChannel? = null
@@ -316,8 +318,14 @@ class MainActivity: FlutterFragmentActivity() {
         privacy = MethodChannel(messenger, "nova/nchat/privacy").also { privacyChannel ->
             privacyChannel.setMethodCallHandler { call, result ->
                 if (call.method == "secure" && call.arguments is Boolean) {
-                    if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    if (call.arguments == true) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        if (pipAutoEnter) updatePipAutoEnter(false)
+                        callPip = false
+                        if (inCallPip) moveTaskToBack(true)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
                     result.success(true)
                 } else result.notImplemented()
             }
@@ -346,12 +354,12 @@ class MainActivity: FlutterFragmentActivity() {
                     }
                     "supportsPip" -> result.success(pipSupported)
                     "autoPip" -> {
-                        callPip = pipSupported && call.arguments == true
+                        callPip = pipSupported && !secureWindow && call.arguments == true
                         updatePipAutoEnter(callPip, 3, 4)
                         result.success(pipSupported)
                     }
                     "enterPip" -> {
-                        val entered = if (pipSupported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val entered = if (pipSupported && !secureWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             try {
                                 inCallPip = true
                                 enterPictureInPictureMode(PictureInPictureParams.Builder()
@@ -361,7 +369,13 @@ class MainActivity: FlutterFragmentActivity() {
                         if (!entered) inCallPip = false
                         result.success(entered)
                     }
-                    "foreground" -> CallForegroundService.start(this, call, result)
+                    "foreground" -> {
+                        if (call.argument<Boolean>("projection") == true && secureWindow) {
+                            result.success(false)
+                        } else {
+                            CallForegroundService.start(this, call, result)
+                        }
+                    }
                     "update", "avatar" -> result.success(CallForegroundService.update(call))
                     "stop" -> {
                         val stopped = CallForegroundService.stop(this, call.argument<String>("id"))
@@ -388,6 +402,7 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        TogetherMedia(this, flutterEngine)
         flutterEngine.renderer.addIsDisplayingFlutterUiListener(frameListener)
         configureCalls(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nova/auth").setMethodCallHandler { call, result ->
@@ -595,14 +610,14 @@ class MainActivity: FlutterFragmentActivity() {
                     val numerator = call.argument<Int>("numerator") ?: 16
                     val denominator = call.argument<Int>("denominator") ?: 9
                     runOnUiThread {
-                        if (!callPip) updatePipAutoEnter(enabled, numerator, denominator)
+                        if (!callPip) updatePipAutoEnter(enabled && !secureWindow, numerator, denominator)
                     }
                     result.success(null)
                 }
                 "supportsPip" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
                 "enterPip" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (!secureWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         try {
                             val params = PictureInPictureParams.Builder()
                                 .setAspectRatio(Rational(16, 9))
@@ -632,7 +647,7 @@ class MainActivity: FlutterFragmentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Android 12+ owns the home gesture via setAutoEnterEnabled.
-        if (pipAutoEnter && Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S && !isInPictureInPictureMode) {
+        if (pipAutoEnter && !secureWindow && Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S && !isInPictureInPictureMode) {
             try {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(if (callPip) Rational(3, 4) else Rational(16, 9))
@@ -640,6 +655,8 @@ class MainActivity: FlutterFragmentActivity() {
                 enterPictureInPictureMode(params)
             } catch (_: IllegalStateException) {
                 // The activity may already have stopped during the transition.
+            } catch (_: SecurityException) {
+                // The system can revoke PiP access independently of device support.
             }
         }
     }
@@ -676,6 +693,8 @@ class MainActivity: FlutterFragmentActivity() {
         nchatLocation = null
         readerBridge?.dispose()
         readerBridge = null
+        launcherIconManager?.dispose()
+        launcherIconManager = null
         updates?.dispose()
         updates = null
         super.cleanUpFlutterEngine(flutterEngine)

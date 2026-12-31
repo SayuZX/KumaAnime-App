@@ -308,6 +308,9 @@ class _NativeGameState extends State<_NativeGame> {
       saver: isLowBattery,
     );
     final bridge = NovaWorldBridge(
+      player: launch.guest
+          ? null
+          : (uid: launch.uid!, locale: Localizations.localeOf(context).languageCode),
       sharePhoto: (bytes) => shareWorldPhoto(context, bytes),
       refreshToken: () => launch.token(refresh: true),
       onSummary: _summary.update,

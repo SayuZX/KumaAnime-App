@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nova_together/presentation/watch_together/watch_launch.dart';
 
 /// The header grows with the title and the user's text size, independently of
 /// the artwork. Only the navigation bar follows the scroll position.
@@ -104,6 +105,11 @@ class _DetailViewState extends State<DetailView> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Opacity(opacity: opacity, child: title),
+                      ),
+                      WatchLaunch(
+                        title: widget.title,
+                        backgroundColor: opacity > .5 ? palette.layer : NovaPalette.mediaScrim,
+                        color: opacity > .5 ? palette.text : AppTokens.overlayIcon,
                       ),
                       if (widget.onSaveBanner != null)
                         AppIconButton(

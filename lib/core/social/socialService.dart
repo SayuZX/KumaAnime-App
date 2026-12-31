@@ -237,6 +237,7 @@ class SocialService {
       'xp',
       'clanId',
       'clanTag',
+      'clanRole',
       'online',
       'onlineUntil',
       'lastSeen',

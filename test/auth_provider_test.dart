@@ -172,6 +172,32 @@ void main() {
     expect(repo.guestAttempts, 0);
   });
 
+  testWidgets('slow guest authentication leaves local navigation usable and accepts late credentials', (tester) async {
+    // Create the session stream and its completers in the widget clock's zone.
+    final slow = _Repository()..guest = Completer<void>();
+    final local = AuthProvider(slow);
+    addTearDown(() async {
+      local.dispose();
+      await slow.identities.close();
+      await slow.profiles.close();
+    });
+    final pending = local.initialize();
+    slow.switchTo(null);
+    await tester.pump();
+    expect(slow.guestAttempts, 1);
+    await tester.pump(const Duration(seconds: 5));
+    expect(local.isRestoring, isFalse);
+    expect(local.isLoggedIn, isFalse);
+    expect(local.user, isNull);
+    final retry = local.retryGuest();
+    expect(slow.guestAttempts, 1);
+    slow.guest!.complete();
+    await tester.pump();
+    await Future.wait([pending, retry]);
+    expect(local.user?.uid, 'visitor');
+    expect(slow.guestAttempts, 1);
+  });
+
   test('offline startup is a local guest and can later accept a session', () async {
     repo.guestError = Exception('offline');
     await restore();

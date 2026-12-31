@@ -10,6 +10,453 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get ntNativeCaptureBlocked =>
+      'Stop screen sharing or recording to view this screen.';
+
+  @override
+  String get ntRoomAudioWarning =>
+      'Audio from other apps may be shared too. Muting your microphone or incoming audio also mutes shared audio.';
+
+  @override
+  String get ntRoomAppleCapture =>
+      'Only the Nova app is shared. Protected video stays hidden.';
+
+  @override
+  String get ntRoomAndroidCapture =>
+      'Choose your entire screen or a single app in the system prompt, where supported.';
+
+  @override
+  String get ntRoomFullHd => 'Full HD';
+
+  @override
+  String get ntRoomUltra => 'Ultra';
+
+  @override
+  String get ntRoomEffects =>
+      'Use your device’s video and microphone effects to change this setting.';
+
+  @override
+  String get ntEntryTitle => 'Nova Together';
+
+  @override
+  String get ntEntryWatch => 'Watch Together';
+
+  @override
+  String get ntEntryParty => 'Schedule a watch party';
+
+  @override
+  String get ntEntryMovie => 'Choose a title';
+
+  @override
+  String get ntEntryPicked => 'Title selected · tap to change';
+
+  @override
+  String get ntEntryLock => 'Nova Premium required';
+
+  @override
+  String get ntEntryPolicy =>
+      'Everyone who creates or joins a room needs active Nova Premium. Personal voice and video calls stay free.';
+
+  @override
+  String get ntEntryManage => 'View plans and manage Premium';
+
+  @override
+  String get ntEntryRefresh => 'Check access again';
+
+  @override
+  String get ntEntryBenefit =>
+      'Voice rooms, group video, screen sharing and Watch Together';
+
+  @override
+  String get ntEntryWatchPreview =>
+      'Pick an episode and watch in sync. Vote on what to play next.';
+
+  @override
+  String get ntEntryCallsPreview =>
+      'Talk in a clan channel or switch on video in a private room.';
+
+  @override
+  String get ntEntrySharePreview =>
+      'Present your screen and choose a quality that suits your connection.';
+
+  @override
+  String get ntEntryRoom => 'Create a room';
+
+  @override
+  String get ntEntryPrivate => 'Private room';
+
+  @override
+  String get ntEntryPrivateHint =>
+      'Only invited chat members can join, even with the link.';
+
+  @override
+  String get ntEntryMembers => 'All Premium members of this chat can join.';
+
+  @override
+  String get ntEntryLimit => 'Participant limit, including you';
+
+  @override
+  String get ntEntryOver => 'Remove invitees or raise the participant limit.';
+
+  @override
+  String get ntEntryAdded =>
+      'Access granted. Share the room link with your invitees.';
+
+  @override
+  String get ntEntryFull => 'All invitation slots are taken.';
+
+  @override
+  String get ntEntryWallpaper => 'Room wallpaper';
+
+  @override
+  String get ntEntryDefault => 'Default';
+
+  @override
+  String get ntEntryAurora => 'Aurora';
+
+  @override
+  String get ntEntrySunset => 'Sunset';
+
+  @override
+  String get ntEntryOcean => 'Ocean';
+
+  @override
+  String get ntEntryLive => 'Live';
+
+  @override
+  String get ntEntryOpen => 'Open';
+
+  @override
+  String get ntEntryReturn => 'Return to room';
+
+  @override
+  String get ntEntryFailed => 'Couldn’t send the room link. Try again.';
+
+  @override
+  String get ntEntryPartyHint =>
+      'Choose a title now or start Watch Together after joining.';
+
+  @override
+  String get ntEntryAccess => 'Invitees';
+
+  @override
+  String get ntNativeRoom => 'Room call';
+
+  @override
+  String get ntNativeMicOn => 'Microphone on';
+
+  @override
+  String get ntRtcSharePremium => 'Screen sharing requires Nova Premium.';
+
+  @override
+  String get ntRoomGrid => 'Grid view';
+
+  @override
+  String get ntRoomSpeaker => 'Active speaker';
+
+  @override
+  String get ntRoomFullscreen => 'Full screen';
+
+  @override
+  String get ntRoomExitFullscreen => 'Exit full screen';
+
+  @override
+  String get ntRoomPin => 'Pin for me';
+
+  @override
+  String get ntRoomUnpin => 'Unpin';
+
+  @override
+  String get ntRoomNext => 'Next participant';
+
+  @override
+  String get ntRoomPrevious => 'Previous participant';
+
+  @override
+  String get ntRoomDeafen => 'Mute incoming audio';
+
+  @override
+  String get ntRoomListen => 'Restore incoming audio';
+
+  @override
+  String get ntRoomDeafened => 'Incoming audio muted';
+
+  @override
+  String get ntRoomSensitivity => 'Microphone sensitivity';
+
+  @override
+  String get ntRoomIsolation => 'Voice isolation';
+
+  @override
+  String get ntRoomVolume => 'Participant volume';
+
+  @override
+  String get ntRoomSettings => 'Room controls';
+
+  @override
+  String get ntRoomBlur => 'Blur background';
+
+  @override
+  String get ntRoomTransfer => 'Make host';
+
+  @override
+  String get ntRoomTransferConfirm =>
+      'Give this person host controls? You’ll no longer be the host.';
+
+  @override
+  String get ntRoomKick => 'Remove from room';
+
+  @override
+  String get ntRoomKickConfirm => 'Remove this person from the live room?';
+
+  @override
+  String get ntRoomQuality => 'Screen share quality';
+
+  @override
+  String get ntRoomAudio => 'Include device audio';
+
+  @override
+  String get ntRoomAudioHint =>
+      'Only apps that allow audio capture will be heard.';
+
+  @override
+  String get ntRoomPrivacy =>
+      'People in this room can see what you share, including notifications. Hide private content first.';
+
+  @override
+  String get ntRoomPause => 'Pause sharing';
+
+  @override
+  String get ntRoomResume => 'Resume sharing';
+
+  @override
+  String get ntRoomPaused => 'Screen sharing paused';
+
+  @override
+  String get ntRoomUnavailable =>
+      'Screen sharing isn’t available on this device or while privacy protection is active.';
+
+  @override
+  String get ntRoomWatch => 'Watch Together';
+
+  @override
+  String get ntRoomWatchLive => 'Join Watch Together';
+
+  @override
+  String get ntRoomWallpaper => 'My background';
+
+  @override
+  String get ntRoomDefault => 'Room default';
+
+  @override
+  String get ntRoomSunset => 'Sunset';
+
+  @override
+  String get ntRoomAurora => 'Aurora';
+
+  @override
+  String get ntRoomOcean => 'Ocean';
+
+  @override
+  String get ntRoomPrivate => 'Private room';
+
+  @override
+  String get ntRoomShareFailed =>
+      'Screen sharing didn’t start. Allow screen capture and try again.';
+
+  @override
+  String get ntRoomPreview => 'Floating preview';
+
+  @override
+  String get ntRoomHold => 'Hold to talk';
+
+  @override
+  String get ntRoomTalking => 'Release to mute';
+
+  @override
+  String get ntRoomHint => 'Tap to pin. Double-tap for full screen.';
+
+  @override
+  String get ntRoomChat => 'Room chat';
+
+  @override
+  String get ntRoomHidePreview => 'Hide preview';
+
+  @override
+  String get ntRoomShowPreview => 'Show preview';
+
+  @override
+  String get ntWatchTitle => 'Watch Together';
+
+  @override
+  String get ntWatchCatalog => 'Catalog';
+
+  @override
+  String get ntWatchQueue => 'Queue';
+
+  @override
+  String get ntWatchHistory => 'History';
+
+  @override
+  String get ntWatchRoom => 'Now watching';
+
+  @override
+  String get ntWatchStart => 'Watch now';
+
+  @override
+  String get ntWatchJoin => 'Join playback';
+
+  @override
+  String get ntWatchReturn => 'Back to the call';
+
+  @override
+  String get ntWatchReady => 'Ready';
+
+  @override
+  String get ntWatchWaiting => 'Waiting for the host';
+
+  @override
+  String get ntWatchWaitingMember => 'Not ready';
+
+  @override
+  String get ntWatchBuffering => 'Buffering';
+
+  @override
+  String get ntWatchCountdown => 'Start in 3 seconds';
+
+  @override
+  String get ntWatchEnqueue => 'Add to queue';
+
+  @override
+  String get ntWatchVote => 'Vote';
+
+  @override
+  String get ntWatchUnvote => 'Remove vote';
+
+  @override
+  String get ntWatchEmptyQueue =>
+      'Add a title from the catalog. The most votes play first.';
+
+  @override
+  String get ntWatchEmptyHistory =>
+      'Titles watched in this room will appear here.';
+
+  @override
+  String get ntWatchNoSelection => 'Choose a title to watch with this room.';
+
+  @override
+  String get ntWatchNoHostChoice =>
+      'Suggest a title from the catalog or vote in the queue.';
+
+  @override
+  String get ntWatchError =>
+      'Couldn’t update playback. Check your connection and try again.';
+
+  @override
+  String get ntWatchChanged =>
+      'Playback changed. Try again from the latest position.';
+
+  @override
+  String get ntWatchNoUnits =>
+      'No playable episodes are available for this title.';
+
+  @override
+  String get ntWatchEnd => 'End for everyone';
+
+  @override
+  String get ntWatchAdvance => 'Play next in queue';
+
+  @override
+  String get ntWatchSearch => 'Search movies, dramas and anime';
+
+  @override
+  String get ntWatchDrama => 'Drama';
+
+  @override
+  String get ntWatchDucking => 'Lower media volume during speech';
+
+  @override
+  String get ntWatchVolume => 'Media volume';
+
+  @override
+  String get ntWatchCinema => 'Cinema mode';
+
+  @override
+  String get ntWatchExitCinema => 'Show room controls';
+
+  @override
+  String get ntWatchBubbles => 'Show participants';
+
+  @override
+  String get ntWatchEnlarge => 'Enlarge participants';
+
+  @override
+  String get ntWatchShrink => 'Shrink participants';
+
+  @override
+  String get ntWatchHide => 'Hide participants';
+
+  @override
+  String get ntWatchSync => 'Sync to room';
+
+  @override
+  String get ntWatchAuto => 'Automatically play next';
+
+  @override
+  String get ntWatchOptions => 'Playback settings';
+
+  @override
+  String get ntWatchRewind => 'Back 10 seconds';
+
+  @override
+  String get ntWatchForward => 'Forward 10 seconds';
+
+  @override
+  String get ntWatchRestricted => 'The host and co-hosts control playback.';
+
+  @override
+  String get ntWatchSelections => 'Selected title';
+
+  @override
+  String get ntWatchLocal => 'Only on your device';
+
+  @override
+  String get ntWatchChat => 'Room chat';
+
+  @override
+  String get ntWatchOpenChat => 'Open conversation';
+
+  @override
+  String get ntWatchLoading => 'Syncing playback…';
+
+  @override
+  String get ntWatchPlay => 'Play';
+
+  @override
+  String get ntWatchPause => 'Pause';
+
+  @override
+  String get ntWatchPrevious => 'Previous episode';
+
+  @override
+  String get ntWatchNext => 'Next episode';
+
+  @override
+  String get ntWatchFullscreen => 'Fullscreen';
+
+  @override
+  String get ntWatchExitFullscreen => 'Exit fullscreen';
+
+  @override
+  String get ntWatchMore => 'Load more';
+
+  @override
+  String get ntWatchClose => 'Close';
+
+  @override
+  String get ntWatchControls => 'Playback controls';
+
+  @override
   String get musicCatalogConnect =>
       'Reconnect your YouTube account and allow Nova to view your playlists.';
 
@@ -1398,9 +1845,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get grParticipants => 'Participants';
-
-  @override
-  String get nsFestiveCombined => 'Combined';
 
   @override
   String get nsPreviewLimit => 'Allow previews across chats';
@@ -3052,41 +3496,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get nsSeasonal => 'Seasonal card decorations';
+  String get nsSeasonal => 'National day badges';
 
   @override
   String get nsDataLimit => 'Disabled by data saving settings';
 
   @override
-  String get nsChristmas => 'Christmas';
-
-  @override
-  String get nsNewYear => 'New Year';
-
-  @override
-  String get nsRamadan => 'Ramadan';
-
-  @override
-  String get nsEid => 'Eid Mubarak';
-
-  @override
-  String get nsHalloween => 'Halloween';
-
-  @override
-  String get nsValentine => 'Valentine’s Day';
-
-  @override
-  String get nsAnniversary => 'Nova anniversary';
-
-  @override
-  String nsEventPreview(String event, DateTime start, DateTime end) {
-    final intl.DateFormat startDateFormat = intl.DateFormat.yMMMd(localeName);
-    final String startString = startDateFormat.format(start);
-    final intl.DateFormat endDateFormat = intl.DateFormat.yMMMd(localeName);
-    final String endString = endDateFormat.format(end);
-
-    return '$event · $startString – $endString';
-  }
+  String get nsNova2027 => 'Nova 2027';
 
   @override
   String get nsChat => 'Chat settings';
@@ -3603,6 +4019,46 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ahUid => 'Nova user ID';
+
+  @override
+  String get ahPerformanceAccessibility => 'Performance & Accessibility';
+
+  @override
+  String get ahPerformanceSummary =>
+      'Performance mode, text size, motion and touch feedback';
+
+  @override
+  String get ahPerformanceMode => 'Performance mode';
+
+  @override
+  String get ahPerformanceDevice =>
+      'Only on this device. Your accessibility settings always take priority.';
+
+  @override
+  String get ahPerformanceAuto =>
+      'Adjusts effects and media loading to memory, battery and frame rate.';
+
+  @override
+  String ahPerformanceActive(String mode) {
+    return 'Current mode: $mode';
+  }
+
+  @override
+  String get ahLite => 'Lite';
+
+  @override
+  String get ahLiteHelp =>
+      'Tap to play stickers. Use static decorations and load less media in advance.';
+
+  @override
+  String get ahBalanced => 'Balanced';
+
+  @override
+  String get ahBalancedHelp =>
+      'Play visible stickers and limit decorative effects.';
+
+  @override
+  String get ahHighHelp => 'Show full effects and load more media in advance.';
 
   @override
   String get ahDisableAnimations => 'Disable animations';
@@ -9212,22 +9668,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsGroupPreferences => 'Preferences & Media';
 
   @override
-  String get appIconTitle => 'App icon';
+  String get appIconTitle => 'App Icon';
 
   @override
-  String get appIconDescription =>
-      'Choose the Nova icon on your Android home screen.';
+  String get appIconDescription => 'Choose how Nova looks on your home screen.';
 
   @override
-  String get appIconDefault => 'Original';
+  String get appIconDefault => 'Default';
+
+  @override
+  String get appIconPreview => 'Home screen preview';
+
+  @override
+  String get appIconApply => 'Apply Icon';
+
+  @override
+  String get appIconRestore => 'Restore Default';
 
   @override
   String get appIconSubscriberOnly =>
-      'Chibi launcher icons are included with an active subscription.';
+      'Preview any icon. You need Nova Premium to use a locked icon.';
 
   @override
   String get appIconSubscriberActive =>
-      'Subscription active. All app icons are available.';
+      'Nova Premium is active. All icons are available.';
 
   @override
   String get appIconApplied => 'Currently in use';
@@ -9236,7 +9700,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appIconApplying => 'Changing icon…';
 
   @override
-  String get appIconChanged => 'App icon updated';
+  String get appIconChanged => 'App Icon Updated';
+
+  @override
+  String get appIconChangedBody => 'Your new Nova icon has been applied.';
+
+  @override
+  String get appIconExpired => 'Premium expired';
+
+  @override
+  String get appIconRestored => 'Your app icon has been restored to default.';
+
+  @override
+  String get appIconUnsupported =>
+      'This device doesn’t support changing the app icon.';
 
   @override
   String get appIconVerifyFailed =>
@@ -9258,10 +9735,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appIconChecking => 'Checking subscription…';
 
   @override
-  String get appIconSubscribe => 'View subscription';
+  String get appIconSubscribe => 'View Nova Premium';
 
   @override
-  String get appIconLocked => 'Subscriber icon';
+  String get appIconLocked => 'Locked, requires Nova Premium';
 
   @override
   String get settingsGroupSystem => 'System & Info';
@@ -9565,9 +10042,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tilt the decorations as you touch or move the pointer.';
 
   @override
-  String get epKeepFrame => 'Keep the frame after the animation';
-
-  @override
   String get epEffectSettings => 'Profile animation';
 
   @override
@@ -9828,8 +10302,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String msgEmptyChatGreeting(String name) {
-    return 'No messages yet.\nSay hi to $name! 👋';
+    return 'Say hi to $name by tapping the sticker below.';
   }
+
+  @override
+  String get msgEmptyChatHint => 'Tap the sticker below to say hi.';
+
+  @override
+  String msgSendGreeting(String name) {
+    return 'Send $name sticker';
+  }
+
+  @override
+  String get msgBunnyWave => 'Waving Bunny';
+
+  @override
+  String get msgBunnyJump => 'Jumping Bunny';
+
+  @override
+  String get msgBunnyWink => 'Winking Bunny';
+
+  @override
+  String get msgBunnyPeek => 'Peek-a-boo Bunny';
 
   @override
   String get msgGifDisabled => 'GIF search is not available in this build';
@@ -12150,9 +12644,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ncGroupGeneral => 'General';
-
-  @override
-  String get ncAppIcon => 'App icon';
 
   @override
   String get ncAdvanced => 'Advanced';

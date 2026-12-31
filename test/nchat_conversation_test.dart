@@ -49,6 +49,14 @@ void main() {
     expect(layout.joinedBelow(7), isFalse);
     expect(layout.showsDate(6), isTrue);
     expect(layout.showsDate(5), isFalse);
+    expect(layout.continuesSender(0), isFalse); // different sender
+    expect(layout.continuesSender(1), isTrue);
+    expect(layout.continuesSender(2), isFalse); // unread divider
+    expect(layout.continuesSender(3), isFalse); // event
+    expect(layout.continuesSender(4), isFalse);
+    expect(layout.continuesSender(5), isTrue); // split tails, one author
+    expect(layout.continuesSender(6), isFalse); // date divider
+    expect(layout.continuesSender(7), isFalse); // oldest row
   });
 
   Widget app(Widget body, {double scale = 1, bool reduced = false}) =>

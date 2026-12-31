@@ -16,7 +16,6 @@ void main() {
           intensity: 0.25,
           parallax: false,
           reducedMotion: true,
-          keepFrame: false,
         );
         final profile = UserProfile(
           profileEffect: effect,
@@ -55,7 +54,9 @@ void main() {
         'parallax': 'false',
       });
       expect(effect.toMap(), isNot(contains('id')));
-      expect(effect.seconds, 3);
+      expect(effect.seconds, 6);
+      expect(ProfileEffectSettings.fromMap({'seconds': 1}).seconds, 2);
+      expect(ProfileEffectSettings.fromMap({'keepFrame': true}).toMap()['keepFrame'], isFalse);
       expect(effect.intensity, 1);
       expect(effect.reducedMotion, isTrue);
       expect(effect.parallax, isTrue);

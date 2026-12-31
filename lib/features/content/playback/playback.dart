@@ -29,6 +29,7 @@ class NovaPlaybackPage extends StatefulWidget {
     required this.units,
     this.nextPage,
     this.season,
+    this.repository,
     this.partySync,
     this.onPartyState,
   });
@@ -36,6 +37,7 @@ class NovaPlaybackPage extends StatefulWidget {
   final ContentUnit unit;
   final List<ContentUnit> units;
   final int? nextPage, season;
+  final ContentRepository? repository;
   final ValueListenable<PartyClock>? partySync;
   final PartyPublisher? onPartyState;
   @override
@@ -79,6 +81,7 @@ class _PlaybackState extends State<NovaPlaybackPage>
       episodes: widget.units,
       nextPage: widget.nextPage,
       season: widget.season,
+      repository: widget.repository,
       strings: AppLocalizations.of(context),
       sync: widget.partySync,
       publish: widget.onPartyState,
@@ -217,6 +220,12 @@ class _Preparing extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
+                      if (s.item.silentEdition)
+                        Text(
+                          l.nvpAudioEmpty,
+                          textAlign: TextAlign.center,
+                          style: style.body.copyWith(color: AppTokens.overlayIcon),
+                        ),
                       Semantics(
                         liveRegion: true,
                         child: Text(
@@ -252,21 +261,14 @@ class _Preparing extends StatelessWidget {
   }
 }
 
-class _Failure extends StatelessWidget {
-  const _Failure(this.s, {super.key});
-  final CatalogSession s;
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final colors = context.appColors;
-    final message = switch (s.failure) {
+String playbackFailureMessage(AppLocalizations l, String? failure, {bool offline = false}) => switch (failure) {
       'unauthenticated' => l.nvpInterrupted,
       'quota' => l.watchQuotaExhausted,
       'standing_restricted' => l.standingRestricted,
       'standing_unavailable' => l.ncStandingFailed,
       'early' => l.nvpEarly,
       'access' => l.watchQuotaUnavailableBody,
-      'expired' when s.offlineOnly => l.nvpNoCopy,
+      'expired' when offline => l.nvpNoCopy,
       'expired' => l.nvpExpired,
       'offline' => l.nvpNoCopy,
       'region' || 'geo-restricted' => l.nvpRegion,
@@ -277,6 +279,15 @@ class _Failure extends StatelessWidget {
       'deadline-exceeded' => l.nvpTimeout,
       _ => l.nvpUnavailable,
     };
+
+class _Failure extends StatelessWidget {
+  const _Failure(this.s, {super.key});
+  final CatalogSession s;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = context.appColors;
+    final message = playbackFailureMessage(l, s.failure, offline: s.offlineOnly);
     return SizedBox.expand(
       child: ColoredBox(
         color: colors.background,
@@ -376,6 +387,7 @@ class _Failure extends StatelessWidget {
                       NovaProviderSelector(
                         sources: s.choices,
                         active: s.active,
+                        providerName: s.providerName,
                         onSelected: (source) =>
                             s.open(s.unit, selected: source),
                       ),

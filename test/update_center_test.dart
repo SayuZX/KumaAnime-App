@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
@@ -762,6 +763,83 @@ void main() {
     expect(find.text('What’s new'), findsOneWidget);
     expect(find.text(_core.notes), findsOneWidget);
     expect(updates.actions, ['auto']);
+  });
+
+  testWidgets('the New Year release is readable through the last section on a small screen', (tester) async {
+    final notes = (await rootBundle.loadString('assets/release_notes/stable/5.0.270101.txt')).trim();
+    final updates = _Updates()
+      ..modules = [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261230.19',
+          latestVersion: '5.0.270101.01',
+          status: UpdateStatus.available,
+          notes: notes,
+        ),
+      ];
+    await _show(tester, updates, prompt: true, size: const Size(375, 812));
+    await _tap(tester, 'Changelog');
+    expect(find.textContaining('5.0.270101.01'), findsOneWidget);
+    final first = find.text('Nova Together — Premium Experience');
+    final second = find.text('Initial Rollout');
+    Finder card(Finder title) => find.ancestor(of: title, matching: find.byType(AppCard));
+    expect(card(first), findsOneWidget);
+    expect(card(second), findsOneWidget);
+    final firstCard = tester.widget<AppCard>(card(first));
+    final secondCard = tester.widget<AppCard>(card(second));
+    final bottom = tester.getBottomLeft(find.byWidget(firstCard.child)).dy;
+    final top = tester.getTopLeft(find.byWidget(secondCard.child)).dy;
+    expect(top - bottom, greaterThanOrEqualTo(AppSpacing.md));
+    expect(find.descendant(of: card(first), matching: second), findsNothing);
+    await captureNova(tester, 'nova-new-year-notes');
+    final end = find.text('Check for updates');
+    await tester.scrollUntilVisible(end, 420, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    expect(find.text('General Improvements'), findsOneWidget);
+    expect(find.textContaining('made offline sticker playback'), findsOneWidget);
+    expect(end.hitTestable(), findsOneWidget);
+    expect(updates.actions, ['auto']);
+    await captureNova(tester, 'nova-new-year-notes-end');
+  });
+
+  testWidgets('current release separates startup, nameplates and Update Center on a compact phone', (tester) async {
+    final notes = await rootBundle.loadString('assets/release_notes/stable/5.0.270101.06.txt');
+    final updates = _Updates()..modules = [
+      ModuleState(id: 'core', installedVersion: '5.0.270101.06', notes: notes),
+    ];
+    await _show(tester, updates, dark: true, size: const Size(360, 800));
+    await _tap(tester, 'What’s new');
+    expect(find.text('Startup and recovery'), findsOneWidget);
+    expect(find.text('NChat nameplates'), findsOneWidget);
+    expect(find.textContaining('5.0.270101.06'), findsOneWidget);
+    await captureNova(tester, 'release-topics');
+    final end = find.text('Check for updates');
+    await tester.scrollUntilVisible(end, 360, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('a separate card for each topic'), findsOneWidget);
+    await captureNova(tester, 'release-topics-end');
+  });
+
+  testWidgets('history keeps CRLF topics separate and preserves unstructured module notes', (tester) async {
+    final updates = _Updates()..history = [
+      UpdateRecord(
+        id: 'core', version: '5.0.270101.06', date: DateTime(2027, 1, 1),
+        notes: 'Chat\r\n- Faster replies\r\n\r\n## Reader\r\n- Save progress',
+      ),
+      UpdateRecord(
+        id: 'world.maps', version: '1.0.270101.02', date: DateTime(2027, 1, 1),
+        notes: 'A longer coastal path.\nReturn to town from the pier.',
+      ),
+    ];
+    await _show(tester, updates);
+    await _tap(tester, 'Update history');
+    final chat = find.ancestor(of: find.text('Chat'), matching: find.byType(AppCard));
+    final reader = find.ancestor(of: find.text('Reader'), matching: find.byType(AppCard));
+    expect(find.descendant(of: chat, matching: find.text('Faster replies')), findsOneWidget);
+    expect(find.descendant(of: chat, matching: find.text('Save progress')), findsNothing);
+    expect(find.descendant(of: reader, matching: find.text('Save progress')), findsOneWidget);
+    expect(find.text('A longer coastal path.\nReturn to town from the pier.'), findsOneWidget);
+    expect(updates.actions, isEmpty);
   });
 
   testWidgets('history shows module-specific status and release notes', (

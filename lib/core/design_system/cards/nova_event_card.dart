@@ -8,8 +8,6 @@ class NovaEventCard extends NovaCard {
     super.onLongPress,
     super.padding,
     super.margin,
-    super.decoration,
     super.color,
-    super.seasonal,
   }) : super(variant: NovaCardVariant.event);
 }

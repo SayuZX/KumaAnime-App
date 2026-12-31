@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
@@ -10,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../history/call_history.dart';
 import '../history/call_record.dart';
+import '../widgets/call_clock.dart';
 import 'call_actions.dart';
 import 'call_display.dart';
 
@@ -250,43 +249,17 @@ Widget _entry(BuildContext context, String label, String value) => Padding(
   ),
 );
 
-class _Elapsed extends StatefulWidget {
+class _Elapsed extends StatelessWidget {
   const _Elapsed({super.key, required this.row, required this.display});
   final CallRecord row;
   final CallDisplay display;
 
   @override
-  State<_Elapsed> createState() => _ElapsedState();
-}
-
-class _ElapsedState extends State<_Elapsed> {
-  Timer? _ticker;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _ticker?.cancel();
-    if (TickerMode.valuesOf(context).enabled) {
-      _ticker = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => setState(() {}),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final elapsed = widget.row.duration(now: DateTime.now()) ?? Duration.zero;
-    return _entry(
+  Widget build(BuildContext context) => CallClock(
+    builder: (context) => _entry(
       context,
-      widget.display.loc.chHistoryDuration,
-      widget.display.duration(elapsed),
-    );
-  }
+      display.loc.chHistoryDuration,
+      display.duration(row.duration(now: DateTime.now()) ?? Duration.zero),
+    ),
+  );
 }

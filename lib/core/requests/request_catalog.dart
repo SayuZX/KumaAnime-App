@@ -188,7 +188,7 @@ class RequestCatalog {
       if (!item.readable) return media(unit.sources);
       if (unit.pages.isEmpty) return false;
       try {
-        validateChapter(unit, id: unit.id, local: false, license: '', now: now);
+        validateChapter(unit, id: unit.id, local: false, now: now);
         return true;
       } on ContentFailure {
         return false;

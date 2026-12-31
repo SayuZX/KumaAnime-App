@@ -3,6 +3,7 @@
 const {filterItems} = require('../core/catalog.cjs');
 const {failure} = require('../core/request.cjs');
 const {wiki, publicDomain, origin, thumbnail: wikiThumbnail, regions, languages} = require('./cinema/common.cjs');
+const translated = require('./comics/indonesian.cjs');
 
 const pepper = 'https://www.peppercarrot.com';
 const commons = 'https://commons.wikimedia.org';
@@ -13,6 +14,7 @@ const cc = 'https://creativecommons.org/licenses';
 const commonsCredit = 'Public domain · Wikimedia Commons';
 const episodeIndex = `${pepper}/0_sources/episodes.json`;
 const strip = 'miniFantasyTheater';
+const rempah = 163274651;
 const comics = [
   {key: 'peppercarrot', title: 'Pepper&Carrot', aliases: ['Pepper and Carrot', 'Pepper Carrot'],
     license: `Pepper&Carrot © ${revoy} · CC BY 4.0 ${cc}/by/4.0/`, year: 2014},
@@ -77,35 +79,41 @@ async function pepperBook(ctx, book, allowed) {
   if (!allowed[book.key]) throw failure('permission-denied', 'unverified_comic_license');
   const mini = book.key === strip;
   const locale = !mini && ctx.locale === 'id' ? 'id' : 'en';
-  const url = `${pepper}/${locale}/webcomics/${book.key}.html`;
-  // RSS is a rolling window; the publisher's chapter index also contains earlier titles and dates.
-  const [html, index] = await Promise.all([ctx.text(url), mini ? null : editions(ctx)]);
-  const prefix = `${pepper}/${locale}/${mini ? strip : 'webcomic'}/`;
+  // A missing localized index should not hide translations in the authoritative episode index.
+  async function chapterIndex(language) {
+    const url = `${pepper}/${language}/webcomics/${book.key}.html`;
+    try {
+      return {html: await ctx.text(url), url, language};
+    } catch (error) {
+      if (language !== 'id' || !['not-found', 'unavailable', 'deadline-exceeded'].includes(error.code)) throw error;
+      return chapterIndex('en');
+    }
+  }
+  const [{html, url, language}, index] = await Promise.all([chapterIndex(locale), mini ? null : editions(ctx)]);
+  const prefix = `${pepper}/${language}/${mini ? strip : 'webcomic'}/`;
   const units = [];
+  const available = new Set();
   const captions = /<figcaption>\s*<a href="([^"]+)\.html">([^<]+)<\/a>\s*<br\s*\/?><span class="caption-smaller">[^<]*?(\d{4}-\d{2}-\d{2})\.?<\/span>/g;
   for (const [, href, label, release] of html.matchAll(captions)) {
     if (!href.startsWith(prefix)) continue;
     const name = href.slice(prefix.length);
     if (mini && !/^\d{3,4}$/.test(name)) continue;
     const unit = pepperUnit(book, {name, title: plain(label), release}, locale, index);
-    if (unit) units.push(unit);
+    if (!unit) continue;
+    units.push(unit);
+    const supported = index?.get(name).translated_languages ?? [unit.language];
+    for (const code of ['en', 'id']) if (supported.includes(code)) available.add(code);
   }
   units.sort((a, b) => a.number - b.number);
-  requireData(units.length && units.every((unit, i) => unit.number === i + 1));
-  const languageCodes = ['en'];
-  if (index) {
-    for (const row of index.values()) {
-      if (!row.translated_languages.includes('id')) continue;
-      languageCodes.push('id');
-      break;
-    }
-  }
-  const description = !mini && locale === 'id' ? html.match(/<meta name="description" content="([^"]+)"/) :
+  requireData(units.length && units.every((unit, i) => unit.number > (units[i - 1]?.number ?? 0)));
+  const languageCodes = [...available];
+  const description = !mini && language === 'id' ? html.match(/<meta name="description" content="([^"]+)"/) :
     html.match(/<span class="text-glow">([^<]+)<\/span>/);
-  const languageCode = units[0].language;
+  const languageCode = available.has(locale) ? locale : units[0].language;
   return {...book, url, synopsis: plain(description?.[1] ?? ''), languageCode, language: languages[languageCode][1],
     languageCodes, languages: languageCodes.map(code => languages[code][1]),
     releaseDate: units[0].release, updatedAt: units.at(-1).release,
+    latestChapter: units.at(-1).number, latestChapterDate: units.at(-1).release,
     poster: mini ? `${pepper}/data/opengraph_img/webcomics--miniFantasyTheater__html.jpg` : units[0].thumbnail,
     chapterCount: units.length, units};
 }
@@ -134,8 +142,37 @@ async function pepperPages(ctx, book, unit) {
   return {...unit, pages, license: `${book.license} · ${attribution}`};
 }
 
+const translations = new Map(translated.map(book => [book.key, book]));
+const localizedImages = new Map(translated.flatMap(book => book.images.map(([id, sha1, path]) =>
+  [id, {sha1, path, rights: book.rights}])));
+
+function approvedImage(page, info, image) {
+  if (info?.sha1 !== image.sha1 || origin(info.url, 'upload.wikimedia.org').split('?')[0] !==
+      `https://upload.wikimedia.org/wikipedia/commons/${image.path}` ||
+      info.descriptionurl !== `${commons}/wiki/File:${image.path.split('/').at(-1)}`) return false;
+  const tags = info.extmetadata;
+  if (!tags || tags.Restrictions?.value) return false;
+  switch (image.rights) {
+    case 'pd': return publicDomain(info);
+    case 'cc-by-sa-3.0':
+      return tags.License?.value === image.rights && tags.LicenseShortName?.value === 'CC BY-SA 3.0' &&
+        tags.Copyrighted?.value === 'True' && page.templates?.some(t => t.title === 'Template:Cc-by-sa-3.0');
+    case 'attribution':
+      return !tags.License && tags.LicenseShortName?.value === 'Attribution' &&
+        page.templates?.some(t => t.title === 'Template:Attribution');
+    default: return false;
+  }
+}
+
 // Stable Commons file page IDs, in volume order (not upload order). Never accept a client-selected file.
 const books = [
+  ...translated.map(({images, captions, rights, ...book}) => ({...book, language: 'id', files: images.map(([id]) => id),
+    license: book.license ?? [book.author, commonsCredit, 'Teks Indonesia / Indonesian text: Nova'].filter(Boolean).join(' · ')})),
+  {key: 'awalnya-karena-rempah', kind: 'comic', title: 'Awalnya karena Rempah',
+    author: 'Aji Prasetyo', country: 'ID', language: 'id', year: 2020, format: 'One-shot',
+    genres: ['Historical', 'Educational', 'Full Color'], files: [rempah],
+    synopsis: 'A conversation at a food stall follows the spice trade through Indonesian history, from sailors and kingdoms to colonial rule.',
+    synopsisId: 'Obrolan di warung menelusuri jejak perdagangan rempah dalam sejarah Nusantara, dari pelayaran dan kerajaan hingga penjajahan.'},
   {key: 'hokusai', kind: 'manga', title: 'Hokusai Manga', originalTitle: '北斎漫画', year: 1814,
     aliases: ['The Sketchbooks of Hokusai', '北齋漫畫'], author: hokusai, country: 'JP', language: 'ja',
     genres: ['Art', 'Historical'], format: 'Sketchbook',
@@ -157,10 +194,12 @@ const books = [
     synopsisId: 'Kartun politik yang menggambarkan pengaruh kekuatan asing di Tiongkok. Versi ini berasal dari sekitar tahun 1900.'},
 ].map(book => ({genres: ['Historical', 'Political Cartoon'], format: 'One-shot', ...book,
   id: `commonsmanga:${book.key}`, provider: 'commonsmanga', status: 'completed', playable: true,
-  authors: [book.author], artists: [book.author], license: `${book.author} · ${commonsCredit}`,
+  authors: book.author ? [book.author] : [], artists: book.author ? [book.author] : [],
+  license: book.license ?? `${book.author} · ${commonsCredit}`,
   externalIds: {commons: String(book.files[0])}}));
 // A replacement upload is a new edition and needs a fresh rights review.
 const revisions = {
+  [rempah]: '49dc85c291223925ac7d5f974a6aaecf76d0f6e1',
   7069341: '7880e7f41e9d37abb5ce7a6fd9fd6b5fd6d96316',
   9648495: '497dda674e517d0482a084d54be9ae8da1376350',
   98512249: '4c382d72addc9c90d418f254fa71db7cc80bdf29',
@@ -180,7 +219,8 @@ const revisions = {
   146667291: '15d75ca59a404d7466721dfb4a5757d41ba74709',
   146667297: '12fd6e40353120aa02130fef49d3a34e8bcac9fb',
 };
-const imageQuery = {action: 'query', prop: 'imageinfo', iiprop: 'url|size|sha1|extmetadata',
+const imageQuery = {action: 'query', prop: 'imageinfo|templates', iiprop: 'url|size|sha1|extmetadata',
+  tltemplates: 'Template:PD-IDGov|Template:Attribution|Template:Cc-by-sa-3.0', tllimit: 50,
   iiextmetadatafilter: 'LicenseShortName|License|Copyrighted|Restrictions', iiurlwidth: 960,
   pageids: books.flatMap(book => book.files).join('|')};
 
@@ -190,38 +230,55 @@ async function commonsFiles(ctx) {
   const files = new Map();
   for (const page of result.query.pages) {
     const info = page.imageinfo?.[0];
-    if (!publicDomain(info) || !info.sha1 || revisions[page.pageid] !== info.sha1) continue;
-    if (page.ns !== 6 || !info.descriptionurl?.startsWith(`${commons}/wiki/File:`)) continue;
+    if (page.ns !== 6 || !info?.descriptionurl?.startsWith(`${commons}/wiki/File:`)) continue;
+    const image = localizedImages.get(page.pageid);
+    if (image ? !approvedImage(page, info, image) :
+        !publicDomain(info) || !info.sha1 || revisions[page.pageid] !== info.sha1) continue;
+    if (page.pageid === rempah && (!page.templates?.some(t => t.title === 'Template:PD-IDGov') ||
+        info.descriptionurl !== `${commons}/wiki/File:Awalnya_karena_Rempah.pdf` || info.pagecount !== 23)) continue;
     files.set(page.pageid, info);
   }
   return files;
 }
 
 function commonsBook(ctx, {files: ids, synopsisId, ...book}, files) {
-  const volume = ids.length > 1;
+  const translation = translations.get(book.key);
+  const volume = !translation && ids.length > 1;
   const units = [];
+  // Images for a translated strip are pages of one work, not independent volumes.
+  if (translation && (!ids.every(id => files.has(id)) || ids.length !== translation.captions.length)) return null;
   for (const [i, id] of ids.entries()) {
     const file = files.get(id);
     if (!file) continue;
-    const thumbnail = volume ? wikiThumbnail(file) : origin(file.url, 'upload.wikimedia.org').split('?')[0];
-    if (volume) {
+    const pdf = volume || id === rempah;
+    const thumbnail = pdf ? wikiThumbnail(file) : origin(file.url, 'upload.wikimedia.org').split('?')[0];
+    if (id === rempah) {
+      if (!/^https:\/\/thumb\.wikimedia\.org\/wikipedia\/commons\/thumb\/3\/3b\/Awalnya_karena_Rempah\.pdf\/page1-(500|960)px-Awalnya_karena_Rempah\.pdf\.jpg$/.test(thumbnail)) continue;
+    } else if (volume) {
       if (!Number.isInteger(file.pagecount) || file.pagecount < 1 || file.pagecount > 3000 ||
           !/^https:\/\/thumb\.wikimedia\.org\/wikipedia\/commons\/thumb\/[a-f0-9]\/[a-f0-9]{2}\/(Hokusai_manga_-[\w%]+\.pdf)\/page1-(500|960)px-\1\.jpg$/.test(thumbnail)) continue;
-    } else if (!/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[\w%-]+\.jpg$/.test(thumbnail)) continue;
+    } else if (!translation && !/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[\w%-]+\.jpg$/.test(thumbnail)) continue;
     const number = i + 1;
     units.push({id: String(number), number, title: volume ? `${book.title} ${number}` : book.title,
-      url: file.descriptionurl, thumbnail, pageCount: volume ? file.pagecount : 1,
+      url: file.descriptionurl, thumbnail, pageCount: translation ? ids.length : pdf ? file.pagecount : 1,
       language: book.language, provider: book.provider, license: book.license, release: book.releaseDate,
       resolvable: true, downloadable: true});
+    if (translation) break;
   }
   if (!units.length) return null;
   return {...book, synopsis: ctx.locale === 'id' ? synopsisId : book.synopsis,
     languageCode: book.language, language: languages[book.language][1],
     countryCode: book.country, country: regions[book.country][1],
+    ...(book.releaseDate && {latestChapter: units.at(-1).number, latestChapterDate: book.releaseDate}),
     url: units[0].url, poster: units[0].thumbnail, chapterCount: units.length, units};
 }
 
 function commonsPages(ctx, book, unit) {
+  const translation = translations.get(book.key);
+  if (translation) {
+    const pages = translation.images.map(([, , path]) => `https://upload.wikimedia.org/wikipedia/commons/${path}`);
+    return {...unit, pages, pageCaptions: translation.captions};
+  }
   const pages = Array.from({length: unit.pageCount}, (_, i) => unit.thumbnail.replace('/page1-', `/page${i + 1}-`));
   return {...unit, pages};
 }
@@ -238,15 +295,25 @@ function provider(config, catalog, load, materialize, resolvePages) {
     const item = await materialize(ctx, book, data);
     if (!item) throw failure('permission-denied', 'unverified_comic_license');
     if (related) {
-      const sameAuthor = catalog.filter(row => row !== book && row.authors[0] === book.authors[0]);
-      const others = await Promise.allSettled(sameAuthor.map(row => materialize(ctx, row, data)));
-      item.related = others.filter(r => r.status === 'fulfilled' && r.value).map(r => summary(r.value));
+      const candidates = catalog.filter(row => row !== book &&
+        (row.kind === book.kind || row.genres.some(genre => book.genres.includes(genre))));
+      const others = await Promise.allSettled(candidates.map(row => materialize(ctx, row, data)));
+      const score = row => (row.authors.some(author => book.authors.includes(author)) ? 12 : 0) +
+        (row.kind === book.kind ? 8 : 0) + (row.languageCode === ctx.locale ? 2 : 0) +
+        row.genres.filter(genre => book.genres.includes(genre)).length;
+      item.related = others.filter(r => r.status === 'fulfilled' && r.value).map(r => summary(r.value))
+        .sort((a, b) => score(b) - score(a)).slice(0, 6);
     }
     return item;
   }
   return {...config, detail: ctx => lookup(ctx, true),
     async search(ctx) {
-      const selected = ctx.page > 1 ? [] : filterItems(catalog, {kind: ctx.kind ?? 'all', query: ctx.query, filters: {}});
+      if (ctx.page > 1 || ctx.sort === 'weekly' || ctx.sort === 'trending' || ctx.filters?.collection) {
+        return {items: [], more: false};
+      }
+      const country = ctx.filters?.country;
+      const selected = filterItems(catalog, {kind: ctx.kind ?? 'all', query: ctx.query, sort: ctx.sort,
+        filters: country?.length === 2 ? {country} : {}});
       if (!selected.length) return {items: [], more: false};
       const data = await load(ctx);
       const results = await Promise.allSettled(selected.map(book => materialize(ctx, book, data)));
@@ -254,7 +321,7 @@ function provider(config, catalog, load, materialize, resolvePages) {
       if (!items.length && results.some(r => r.status === 'rejected')) {
         throw results.find(r => r.status === 'rejected').reason;
       }
-      return {items, more: false};
+      return {items: filterItems(items, {kind: 'all', filters: {}, ...ctx}), more: false};
     },
     async units(ctx) {
       const items = ctx.page > 1 ? [] : (await lookup(ctx)).units;
@@ -279,11 +346,14 @@ module.exports = [
     },
   }, comics, rights, pepperBook, pepperPages),
   provider({id: 'commonsmanga', name: 'Wikimedia Commons', site: commons, hosts: ['commons.wikimedia.org'],
-    mediaHosts: ['thumb.wikimedia.org', 'upload.wikimedia.org'], kinds: ['manga', 'manhwa', 'manhua'],
-    priority: 15, minIntervalMs: 1000, minIntervalMinutes: 720, ttlMs: 86400000, minTtlMinutes: 720, license: commonsCredit,
+    mediaHosts: ['thumb.wikimedia.org', 'upload.wikimedia.org'], kinds: ['manga', 'manhwa', 'manhua', 'comic'],
+    priority: 15, minIntervalMs: 1000, minIntervalMinutes: 720, ttlMs: 86400000, minTtlMinutes: 720,
+    license: `${commonsCredit} · CC BY-SA 3.0 · Military News Agency attribution`,
     async health(ctx) {
       const files = await commonsFiles(ctx);
-      return books.every(book => commonsBook(ctx, book, files)?.chapterCount === book.files.length);
+      return books.every(book => commonsBook(ctx, book, files)?.chapterCount ===
+        (translations.has(book.key) ? 1 : book.files.length));
     },
   }, books, commonsFiles, commonsBook, commonsPages),
+  require('./comics/letsread.cjs'),
 ];

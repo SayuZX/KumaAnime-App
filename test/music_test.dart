@@ -23,6 +23,7 @@ import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
 import 'package:kumaanime/features/music/player/music_art_design.dart';
 import 'package:kumaanime/ui/pages/music/youtubePlayer.dart';
 import 'package:kumaanime/features/music/services/daily_mixes.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/models/widgets/tabStage.dart';
@@ -38,6 +39,9 @@ import 'music/music_fixtures.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await SeasonalCalendar.load();
+  });
   late Directory dir;
   late Box box;
   late MusicController controller;
@@ -1271,6 +1275,8 @@ void main() {
             ...GlobalMaterialLocalizations.delegates,
           ],
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              NovaEventScope(now: () => DateTime.utc(2027, 1, 1), child: child!),
           home: const Scaffold(
             body: MusicPage(),
             bottomNavigationBar: MusicMiniPlayer(),
@@ -1389,6 +1395,7 @@ void main() {
         tester.view.physicalSize = Size(width, 852);
         await tester.pumpAndSettle();
         final title = tester.getRect(find.text('Better in Blue'));
+        expect(find.byType(SeasonalBannerDecoration), findsNothing);
         expect(title.left, greaterThanOrEqualTo(0));
         expect(title.right, lessThanOrEqualTo(width));
         expect(

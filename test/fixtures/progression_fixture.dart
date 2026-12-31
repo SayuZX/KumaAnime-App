@@ -4,6 +4,7 @@ import 'package:kumaanime/features/progression/progress_state.dart';
 import 'package:kumaanime/features/progression/progression_repository.dart';
 
 final stamp = DateTime.utc(2026, 11, 23, 14).millisecondsSinceEpoch;
+const thresholds = [0, 500, 1500, 3500, 7500, 15000, 30000, 60000, 100000, 200000];
 const categories = [
   'start',
   'anime',
@@ -56,9 +57,7 @@ Map<String, dynamic> progressItem(
       ? 'Kumpulkan XP untuk naik pangkat.'
       : 'Tonton sepuluh episode dari koleksimu.',
   'reward': {'xp': 35, 'orbs': 1, 'slot': '', 'cosmetic': '', 'badge': id},
-  'target': tier == null
-      ? 10
-      : [0, 100, 400, 900, 1600, 2500, 4900, 8100, 14400][tier],
+  'target': tier == null ? 10 : thresholds[tier],
   'progress': tier != null
       ? 2310
       : completed
@@ -89,11 +88,12 @@ Map<String, dynamic> progressData({
   'level': 5,
   'levelStartXp': 1600,
   'nextLevelXp': 2500,
-  'rank': 4,
+  'rank': 2,
+  'thresholds': thresholds,
   'seasonId': 'nova-41',
   'seasonEnd': stamp + 86400000 * 12,
   'seasonXp': 460,
-  'seasonRank': 2,
+  'seasonRank': 0,
   'streak': 7,
   'privacy': privacy,
   'balance': 90,
@@ -116,12 +116,12 @@ Map<String, dynamic> progressData({
         'rank_$i',
         category: 'rank',
         tier: i,
-        completed: i <= 4,
-        claimed: i < 4,
+        completed: i <= 2,
+        claimed: i < 2,
       ),
   ],
   'history': [
-    {'rank': 4, 'xp': 1600, 'at': stamp, 'seasonId': 'nova-41'},
+    {'rank': 2, 'xp': 1600, 'at': stamp, 'seasonId': 'nova-41'},
   ],
   'claimsMore': false,
   'claims': [

@@ -8,6 +8,8 @@ import 'package:kumaanime/ui/android/pages/film/androidFilmPoster.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../content.dart';
+import 'detail_loader.dart';
+import 'discovery_labels.dart';
 import 'presentation.dart';
 
 class NovaContentCard extends StatelessWidget {
@@ -35,7 +37,7 @@ class NovaContentCard extends StatelessWidget {
       ].join(' · '),
       metaIcon: icon,
       rating: item.rating > 0 ? l.score(item.rating) : null,
-      badge: switch (item.text('relation').toLowerCase()) {
+      badge: item.silentEdition ? l.silentFilm : switch (item.text('relation').toLowerCase()) {
         'prequel' => l.cbPrequel,
         'sequel' => l.cbSequel,
         _ => badge(l),
@@ -210,9 +212,20 @@ class NovaContentBanner extends StatelessWidget {
     final colors = context.appColors;
     return LayoutBuilder(
       builder: (context, box) {
-        final width = (box.maxWidth * .28).clamp(70.0, 146.0);
-        final backHeight = (box.maxWidth * .46).clamp(120.0, 300.0);
+        final drama = item.isDrama;
+        final collections = drama ? item.data['collections'] as List : const [];
+        final compact = drama && MediaQuery.sizeOf(context).height < 500;
+        final width = (box.maxWidth * .28).clamp(70.0, compact ? 96.0 : 146.0);
+        final backHeight = compact
+            ? (MediaQuery.sizeOf(context).height * .33)
+                  .clamp(84.0, 156.0)
+                  .roundToDouble()
+            : (box.maxWidth * (drama ? .56 : .46))
+                  .clamp(120.0, 300.0)
+                  .roundToDouble();
         final hasBanner = item.banner.isNotEmpty || item.poster.isNotEmpty;
+        final showCover = !drama || item.poster.isNotEmpty;
+        final overlap = hasBanner && showCover ? width * .5 : 0.0;
         return Stack(
           children: [
             if (hasBanner)
@@ -236,7 +249,9 @@ class NovaContentBanner extends StatelessWidget {
                             colors.background.withValues(alpha: 0),
                             colors.background,
                           ],
-                          stops: const [.3, 1],
+                          stops: drama
+                              ? [colors.isDark ? .28 : .16, .98]
+                              : const [.3, 1],
                         ),
                       ),
                     ),
@@ -246,22 +261,24 @@ class NovaContentBanner extends StatelessWidget {
             Padding(
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.lg,
-                hasBanner ? backHeight - width * .5 : AppSpacing.md,
+                hasBanner ? backHeight - overlap : AppSpacing.md,
                 AppSpacing.lg,
                 0,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: width,
-                    height: width * 1.5,
-                    child: _Cover(item, heroTag: heroTag),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
+                  if (showCover) ...[
+                    SizedBox(
+                      width: width,
+                      height: width * 1.5,
+                      child: _Cover(item, heroTag: heroTag),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                  ],
                   Expanded(
                     child: Padding(
-                      padding: EdgeInsets.only(top: hasBanner ? width * .5 : 0),
+                      padding: EdgeInsets.only(top: overlap),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -279,7 +296,21 @@ class NovaContentBanner extends StatelessWidget {
                               style: colors.typography.bodySub,
                             ),
                           const SizedBox(height: AppSpacing.sm),
-                          Text(l.label(item), style: colors.typography.bodySub),
+                          Text(
+                            drama
+                                ? [
+                                    if (item.year > 0) item.year,
+                                    if (item.country.isNotEmpty) item.country,
+                                    if (collections.contains('short-drama'))
+                                      l.dramaCategory('short-drama')
+                                    else if (collections.contains('variety-show'))
+                                      l.dramaCategory('variety-show')
+                                    else
+                                      l.cbSeries,
+                                  ].join(' · ')
+                                : l.label(item),
+                            style: colors.typography.bodySub,
+                          ),
                           if (item.rating > 0)
                             Row(
                               children: [

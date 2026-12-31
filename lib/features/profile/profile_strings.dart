@@ -1,9 +1,40 @@
+import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 import 'nova_banner_generator.dart';
 
 extension ProfileMediaStrings on AppLocalizations {
   bool get _id => localeName == 'id';
+
+  String get profileCredits => _id ? 'Pengakuan akun' : 'Account recognition';
+
+  String profileCredit(UserBadge badge) => !_id ? badge.displayLabel : switch (badge) {
+    UserBadge.founding => 'Anggota pendiri',
+    UserBadge.betaTester => 'Penguji beta',
+    UserBadge.contributor => 'Kontributor',
+    UserBadge.developer => 'Pengembang',
+    UserBadge.translator => 'Penerjemah',
+    UserBadge.earlySupporter => 'Pendukung awal',
+    UserBadge.donator => 'Donatur',
+    UserBadge.moderator || UserBadge.vip => badge.displayLabel,
+  };
+
+  String profileSubscription(String id) => switch (id.toUpperCase()) {
+    'EARLY_ACCESS' => _id ? 'Akses awal' : 'Early Access',
+    'SUPPORTER' => _id ? 'Pendukung' : 'Supporter',
+    'PREMIUM' => ahPremium,
+    _ => id.replaceAll('_', ' '),
+  };
+
+  String profileRole(String role) => switch (role) {
+    'founder' => _id ? 'Pendiri' : ncFounder,
+    'member' => _id ? 'Anggota' : clanRoleMember,
+    'moderator' => nciModerator,
+    'developer' => _id ? 'Pengembang' : aiSectionDeveloper,
+    'contributor' => _id ? 'Kontributor' : 'Contributor',
+    'owner' => _id ? 'Pemilik' : 'Owner',
+    _ => role.isEmpty ? '' : role[0].toUpperCase() + role.substring(1),
+  };
 
   String get restoreDefaultAvatar =>
       _id ? 'Pulihkan Avatar Bawaan' : 'Restore Default Avatar';

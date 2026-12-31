@@ -1,9 +1,9 @@
 'use strict';
 
-const {allow, valid, bool, exact, only, text, list, integer, FieldValue} = require('../nova-access-common.cjs');
+const {allow, valid, bool, only, text, list, integer, FieldValue} = require('../nova-access-common.cjs');
 const {digest} = require('./core/request.cjs');
 const {parseInput, kinds, safeUrl} = require('./core/catalog.cjs');
-const {readingProgress} = require('../progression-activity.cjs');
+const {readingProgress, collectCinema} = require('../progression-activity.cjs');
 
 const pageSize = 48;
 const preferences = new Set(['enabled', 'personalized', 'share', 'reset', 'genres']);
@@ -17,7 +17,10 @@ const tags = value => list(value, 24) && value.every(t => text(t, 80) && t.trim(
 const timestamp = value => integer(value, 1, Number.MAX_SAFE_INTEGER);
 
 function validateItem(item) {
-  valid(exact(item, ['id', 'kind', 'title', 'poster', 'genres', 'authors', 'studios', 'episodeCount', 'chapterCount', 'status', 'year']));
+  valid(only(item, ['id', 'kind', 'title', 'poster', 'genres', 'authors', 'studios', 'episodeCount', 'chapterCount', 'status', 'year', 'collections']));
+  if (Object.hasOwn(item, 'collections')) {
+    valid(item.kind === 'series' && list(item.collections, 1) && item.collections[0] === 'asian-drama');
+  }
   parseInput({action: 'detail', id: item.id});
   valid(kinds.has(item.kind) && text(item.title, 512) && item.title.trim() &&
     (item.poster === '' || text(item.poster, 2048) && safeUrl(item.poster)) &&
@@ -44,7 +47,14 @@ function validate(change) {
   if (key === 'rating') return valid(integer(value, 0, 10));
   if (key === 'review') return valid(text(value, 1000));
   if (key === 'status') return validateStatus(item.kind, value);
-  valid(key === 'progress' && exact(value, ['unitId', 'position', 'total', 'complete']));
+  if (key === 'bookmark') {
+    valid(readable.has(item.kind) && only(value, ['unitId', 'page', 'marked']) &&
+      integer(value.page, 1, 3000) && bool(value.marked));
+    parseInput({action: 'resolve', id: item.id, unitId: value.unitId});
+    return;
+  }
+  valid(key === 'progress' && only(value, ['unitId', 'position', 'total', 'complete', 'fraction']));
+  if (Object.hasOwn(value, 'fraction')) valid(readable.has(item.kind) && integer(value.fraction, 0, 1000000));
   parseInput({action: 'resolve', id: item.id, unitId: value.unitId});
   valid(integer(value.total, 0, 2147483647) && integer(value.position, readable.has(item.kind) ? 1 : 0, value.total || 2147483647) &&
     bool(value.complete) && (!value.complete || value.total > 0));
@@ -111,6 +121,7 @@ async function projectWish(ctx, row, {metadata, progressChanged}) {
   if (!metadata && old.progress === progress && old.total === total) return false;
   const shared = {type: 'nova', ref: item.id, source: item.kind, title: item.title, poster: item.poster, url: ''};
   const now = Date.now();
+  if (metadata && item.kind === 'movie') await collectCinema(ctx, shared, old?.collection, now);
   tx.set(ref, {
     createdAt: now, privacy: 'private', collection: '', total, progress,
     ...old, ...(progressChanged && old?.privacy === 'private' ? {progress, total} : {}), shared,
@@ -181,6 +192,19 @@ async function tracking(ctx, data) {
       continue;
     }
     const id = item.id, itemKey = idOf(id);
+    if (key === 'bookmark') {
+      // A private, explicit bookmark is not permission to record reading
+      // history. Keep per-page tombstones so stale offline adds cannot win.
+      const ukey = unitKey(id, value.unitId);
+      const unit = await log.load(ukey, {id, type: 'unit', unitId: value.unitId});
+      const marks = unit.marks ??= {};
+      if (at > Math.abs(marks[value.page] ?? 0)) {
+        marks[value.page] = value.marked ? at : -at;
+        unit.marksAt = Math.max(unit.marksAt ?? 0, at);
+        log.dirty.add(ukey);
+      }
+      continue;
+    }
     const row = await log.load(itemKey, {id, type: 'item', times: {}});
     if (row.item) valid(row.item.kind === item.kind);
     if ((key === 'viewed' || key === 'progress') && (!prefs.enabled || at < prefs.times.enabled)) continue;
@@ -190,7 +214,11 @@ async function tracking(ctx, data) {
       if (at <= (unit.at ?? 0)) continue;
       const delta = Number(value.complete) - Number(unit.complete === true);
       Object.assign(unit, value, {at});
-      if (readable.has(item.kind)) (chapters ??= new Map()).set(ukey, {item, value});
+      if (readable.has(item.kind)) {
+        // Page-only clients cannot preserve the previous device's strip offset.
+        unit.fraction = value.fraction ?? 0;
+        (chapters ??= new Map()).set(ukey, {item, value});
+      }
       log.dirty.add(ukey);
       set(row, 'last', at, value.unitId);
       if (delta) {
@@ -204,7 +232,11 @@ async function tracking(ctx, data) {
       if (key === 'listed' && !value) set(row, 'status', at, '');
       if (['listed', 'favorite', 'status'].includes(key)) markWish(id, 'metadata');
     }
-    if (!row.item || at >= row.metaAt) Object.assign(row, {item, metaAt: at});
+    if (!row.item || at >= row.metaAt) {
+      const collections = item.collections ?? row.item?.collections;
+      row.item = collections && !item.collections ? {...item, collections} : item;
+      row.metaAt = at;
+    }
     log.dirty.add(itemKey);
   }
   if (chapters) await readingProgress(ctx, chapters, now);
@@ -225,7 +257,7 @@ async function tracking(ctx, data) {
     rows.set(key, row);
     if (!more) cursor = Math.max(cursor, row.updatedAt);
   }
-  return {rows: [...rows.values()], after: cursor, more};
+  return {rows: [...rows.values()], after: cursor, more, extendedProgress: true};
 }
 
 module.exports = {tracking, editTrackedWish, trackedWishId, validateStatus};

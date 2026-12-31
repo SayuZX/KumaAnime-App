@@ -11,11 +11,13 @@ class StartupFailure extends StatelessWidget {
     required this.timedOut,
     required this.retrying,
     required this.onRetry,
+    this.verificationFailed = false,
   });
 
   final AppColors colors;
   final Locale? locale;
   final bool timedOut;
+  final bool verificationFailed;
   final bool retrying;
   final VoidCallback onRetry;
 
@@ -45,7 +47,7 @@ class StartupFailure extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       AppIcon(
-                        Icons.error_outline,
+                        verificationFailed ? Icons.shield : Icons.error_outline,
                         color: ink.danger,
                         size: AppIconSize.lg,
                       ),
@@ -57,7 +59,9 @@ class StartupFailure extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        timedOut
+                        verificationFailed
+                            ? strings.musicUnverifiedInstall
+                            : timedOut
                             ? strings.startupTimedOutHelp
                             : strings.startupFailedHelp,
                         style: ink.typography.bodySub,

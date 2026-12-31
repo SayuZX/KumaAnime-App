@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/anime/providers/lk21Types.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/ui/models/widgets/cards/catalogSpotlight.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/film/androidFilmCard.dart';
@@ -100,6 +101,7 @@ class FilmHero extends StatelessWidget {
     if (films.isEmpty) return const SizedBox.shrink();
     final loc = AppLocalizations.of(context);
     return CatalogCarousel(
+      decoration: const SeasonalBannerDecoration(),
       controller: controller,
       page: page,
       count: films.length,
@@ -109,6 +111,7 @@ class FilmHero extends StatelessWidget {
         final film = films[i];
         final meta = filmMetaLine(film);
         return CatalogSpotlight(
+          posterOnly: true,
           title: film.title,
           eyebrow: meta.isEmpty ? loc.filmTitle : meta,
           details: film.genres.take(3).toList(),

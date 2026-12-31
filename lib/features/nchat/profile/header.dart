@@ -7,8 +7,10 @@ import 'package:kumaanime/core/social/userIdentity.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/profile/nova_banner_generator.dart';
+import 'package:kumaanime/features/profile_customization/models/preview_motion.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
@@ -16,6 +18,7 @@ import 'package:kumaanime/ui/pages/messages/messageWidgets/chatCommon.dart';
 
 import 'decoration_flags.dart';
 import 'immersive.dart';
+import 'overview.dart' show ProfileBio;
 
 export 'immersive.dart';
 
@@ -28,6 +31,8 @@ class NChatProfileHeader extends StatefulWidget {
     this.actions,
     this.heroTag,
     this.selection,
+    this.previewPlayId,
+    this.onReplay,
     this.onPhoto,
     this.onBanner,
     this.fallbackName,
@@ -40,7 +45,8 @@ class NChatProfileHeader extends StatefulWidget {
   final Widget? actions;
   final Object? heroTag;
   final String Function(DecorationSlot)? selection;
-  final VoidCallback? onPhoto, onBanner;
+  final Object? previewPlayId;
+  final VoidCallback? onPhoto, onBanner, onReplay;
   final String? fallbackName;
   final Alignment focalPoint;
 
@@ -51,10 +57,15 @@ class NChatProfileHeader extends StatefulWidget {
 class _NChatProfileHeaderState extends State<NChatProfileHeader> {
   String? _banner;
   ImageProvider? _image;
-  int _replay = 0;
   bool _entranceEnded = false;
   Timer? _presenceExpiry;
   DateTime? _onlineUntil;
+
+  @override
+  void didUpdateWidget(NChatProfileHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) _entranceEnded = false;
+  }
 
   @override
   void dispose() {
@@ -75,6 +86,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
   final _avatarTag = Object(), _coverTag = Object();
   late final _preferences = Listenable.merge([
     ProfileDecorationFlags.effects,
+    ProfileDecorationFlags.avatar,
     DecorationController.instance.settings,
   ]);
 
@@ -120,7 +132,8 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     final doc = widget.document;
     final profile = widget.profile ?? UserProfile.fromMap(doc);
     final preview = widget.selection != null;
-    final name = preview && profile.displayName.isEmpty
+    final editing = widget.onPhoto != null || widget.onBanner != null;
+    final name = editing && profile.displayName.isEmpty
         ? loc.epPreview
         : profile.resolvedName.isNotEmpty
         ? profile.resolvedName
@@ -137,47 +150,31 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         !prefs.reduceMotion &&
         !prefs.batterySaver &&
         !flags.flag('dataSaver');
-    if (!preview && (!motion || !TickerMode.valuesOf(context).enabled)) {
+    final active = NChatPerformance.active(context);
+    if (!preview && (!motion || !active)) {
       _entranceEnded = true;
     }
     final animate = motion && (preview || !_entranceEnded);
-    final effects =
-        !flags.flag('disableDecorations') &&
-        !flags.flag('disableProfileEffects');
     final decoration =
         widget.selection?.call(DecorationSlot.avatar) ??
         profile.avatarDecorationId;
-    final plate = widget.selection?.call(DecorationSlot.nameplate);
-    final effect = widget.selection?.call(DecorationSlot.effect);
     final until = nchatOnlineUntil(doc);
     final online = until?.isAfter(DateTime.now()) == true;
-    _schedulePresence(
-      online && TickerMode.valuesOf(context).enabled ? until : null,
-    );
+    _schedulePresence(online && active ? until : null);
     final hero = widget.heroTag ?? _avatarTag;
-    final avatar = preview && decoration != 'none'
-        ? NovaAvatarDecoration(
-            name: name,
-            preview: true,
-            animated: motion,
-            showPresence: online,
-            isOnline: online,
-            onProfile: true,
-            size: diameter,
-            imageUrl: profile.avatar,
-            decorationId: decoration,
-          )
-        : FluentAvatar(
-            userId: preview || doc.isEmpty ? null : widget.uid,
-            name: name,
-            avatar: profile.avatar,
-            size: diameter,
-            onProfile: true,
-            draftPhoto: preview || doc.isEmpty,
-            frameId: profile.frame,
-            online: online,
-            decorationId: decoration,
-          );
+    final avatar = FluentAvatar(
+      key: preview ? ValueKey(widget.previewPlayId) : null,
+      userId: preview || doc.isEmpty ? null : widget.uid,
+      name: name,
+      avatar: profile.avatar,
+      size: diameter,
+      onProfile: true,
+      draftPhoto: preview || doc.isEmpty,
+      frameId: profile.frame,
+      online: online,
+      decorationId: decoration,
+      previewDecorationId: preview ? decoration : null,
+    );
     if (_banner != profile.banner) {
       _banner = profile.banner;
       _image = fluentImageProvider(_banner);
@@ -199,7 +196,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
           };
     final status = profile.visibleStatus;
     final inlineStatus =
-        !preview &&
+        !editing &&
         width >= 300 &&
         status.length <= 34 &&
         !status.contains('\n') &&
@@ -215,26 +212,17 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
       children: [
         Semantics(
           header: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: ProfileDisplayName(
-                  profile: profile,
-                  name: name,
-                  prominent: true,
-                  maxLines: 6,
-                ),
-              ),
-              if (verified) ...[
-                const SizedBox(width: AppSpacing.itemTight),
-                NChatVerifiedBadge(
-                  size: MediaQuery.textScalerOf(context)
-                      .scale(AppIconSize.md)
-                      .clamp(AppIconSize.md, 28),
-                ),
-              ],
-            ],
+          child: NovaIdentityName(
+            uid: widget.uid,
+            verified: verified,
+            size: 22,
+            reveal: animate && !preview,
+            child: ProfileDisplayName(
+              profile: profile,
+              name: name,
+              prominent: true,
+              maxLines: 6,
+            ),
           ),
         ),
         Wrap(
@@ -257,11 +245,11 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         ),
       ],
     );
-    final body = NovaProfileHeader(
+    return NovaProfileHeader(
       banner: NovaProfileBanner(
         image: image,
         fallback: NovaBannerGenerator(uid: widget.uid, profile: profile),
-        label: preview ? loc.epChangeBanner : loc.nsBannerPrivacy,
+        label: widget.onBanner != null ? loc.epChangeBanner : loc.nsBannerPrivacy,
         focalPoint: widget.focalPoint,
         accent: theme,
         tint: tint,
@@ -273,7 +261,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
                 ? null
                 : () => _expand(image, _coverTag, loc.clanBanner)),
       ),
-      coverAction: preview
+      coverAction: widget.onBanner != null
           ? NovaProfileAction(
               child: AppIconButton(
                 icon: AppIcons.image01,
@@ -315,7 +303,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
           child: motion ? Hero(tag: hero, child: avatar) : avatar,
         ),
       ),
-      trailing: preview
+      trailing: editing
           ? Wrap(
               spacing: AppSpacing.sm,
               children: [
@@ -325,11 +313,12 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
                   tooltip: loc.epUploadAvatar,
                   onPressed: widget.onPhoto,
                 ),
-                if (motion && effects && (effect != 'none' || plate != 'none'))
+                if (widget.onReplay != null && preview &&
+                    canReplayPreview(context, settings, widget.selection!))
                   AppIconButton(
                     icon: AppIcons.refresh,
                     tooltip: loc.epReplayPreview,
-                    onPressed: () => setState(() => _replay++),
+                    onPressed: widget.onReplay,
                   ),
               ],
             )
@@ -347,33 +336,23 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (preview)
-            NovaNameplate.preview(
-              previewId: plate,
-              playId: (plate, _replay),
-              animate: motion,
-              child: identity,
-            )
-          else if (doc.isEmpty)
-            identity
-          else
-            NovaNameplate(
-              uid: widget.uid,
-              inChat: false,
-              animate: animate,
-              child: identity,
-            ),
+          identity,
           if (statusText != null && !inlineStatus)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: statusText,
             ),
           if (preview) ...[
-            if (profile.bio.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.sm),
-                child: Text(profile.bio),
-              ),
+            if (profile.bio.isNotEmpty) ...[
+              if (!editing)
+                FluentOverline(
+                  loc.msgProfileAbout,
+                  padding: const EdgeInsets.only(top: AppSpacing.lg, bottom: AppSpacing.sm),
+                )
+              else
+                const SizedBox(height: AppSpacing.sm),
+              ProfileBio(text: profile.bio),
+            ],
             ProfileSocialLinks(profile: profile, preview: true),
           ],
           if (widget.actions case final actions?)
@@ -383,16 +362,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             ),
         ],
       ),
-    );
-    if (!preview) return body;
-    return NovaProfileEffectOverlay(
-      effectId: effects ? effect : null,
-      playId: (effect, _replay),
-      duration: motion ? Duration(seconds: settings.seconds) : Duration.zero,
-      intensity: settings.intensity,
-      interactive: motion && settings.parallax,
-      keepFrame: settings.keepFrame,
-      child: body,
     );
   }
 }

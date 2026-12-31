@@ -19,7 +19,7 @@ void main() {
     ...data,
   });
   void check(ContentUnit unit, {bool local = false}) =>
-      validateChapter(unit, id: 'a', local: local, license: '', now: now);
+      validateChapter(unit, id: 'a', local: local, now: now);
 
   test('rejects remote file injection, mixed local/remote and mismatched chapter responses', () {
     for (final pages in [
@@ -61,6 +61,28 @@ void main() {
       }
     },
   );
+  test('a local file still needs an explicit download grant', () {
+    final data = {
+      'pages': ['file:///private/downloads/page.jpg'],
+    };
+    expect(
+      () => check(chapter('a', 1, data: data), local: true),
+      throwsA(isA<ContentFailure>().having((e) => e.code, 'code', 'rights')),
+    );
+    check(chapter('a', 1, data: {...data, 'downloadable': true}), local: true);
+  });
+  test('illustrated editions reject mismatched text without shifting page captions', () {
+    for (final invalid in <Object>[
+      'not an array',
+      ['first', 'extra'],
+      [null],
+      ['x' * 2001],
+    ]) {
+      final unit = chapter('a', 1, data: {'pageCaptions': invalid});
+      expect(() => check(unit), throwsA(isA<ContentFailure>()));
+    }
+    check(chapter('a', 1, data: {'pageCaptions': ['']}));
+  });
   test('fractional chapter order matches the detail page', () {
     final chapters = orderedChapters([
       chapter('half', 1, data: {'number': 1.5}),
@@ -72,6 +94,7 @@ void main() {
     final data = {
       'expiresAt': now.add(const Duration(hours: 5)).toIso8601String(),
       'offlineExpiresAt': now.toIso8601String(),
+      'downloadable': true,
       'pages': ['file:///private/downloads/page1.jpg'],
     };
     final local = chapter('a', 1, data: data);

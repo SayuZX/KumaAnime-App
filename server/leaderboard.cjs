@@ -14,7 +14,7 @@ const {calculateLevel} = sdk('./lib/src/watch/watchLogic.js');
 const {guildLevel} = sdk('./lib/src/nchat/guild.js');
 const {windowAt, periods} = sdk('./lib/src/quests/progress.js');
 const {allow, canChat, integer, map, only, text, uidKey, valid} = require('./nova-access-common.cjs');
-const {rankAt} = require('./progression-catalog.cjs');
+const {rankAt, rankThresholds, maxLegacyRank} = require('./badge-rank.cjs');
 
 const weights = {
   user: {level: 100, xp: 1, achievements: 20, quests: 10, contribution: 3, world: 15, episodes: 0, seniority: 0},
@@ -161,7 +161,8 @@ function preview(config, kind, period) {
 
 async function leaderboard(tx, uid, input) {
   const {kind, metric, period, scope, query = '', offset = 0} = input;
-  valid(only(input, ['owner', 'kind', 'metric', 'period', 'scope', 'query', 'offset']) &&
+  valid(only(input, ['owner', 'kind', 'metric', 'period', 'scope', 'query', 'offset', 'rankVersion']) &&
+    (input.rankVersion === undefined || input.rankVersion === 2) &&
     typeof kind === 'string' && Object.hasOwn(weights, kind) && periods.includes(period) &&
     ['global', 'regional', 'friends'].includes(scope) && text(query, 80) && integer(offset, 0, 100000000) &&
     typeof metric === 'string' && (metric === 'score' || Object.hasOwn(weights[kind], metric)) &&
@@ -170,7 +171,10 @@ async function leaderboard(tx, uid, input) {
   const {start, end} = windowAt(period, now);
   const prior = start ? windowAt(period, start - 1) : {start: 0, end: windowAt('daily', now).start};
   const cutoff = start || prior.end;
-  const [viewer, options, clans] = await tx.getAll(users.doc(uid), db.doc('app_config/leaderboard'), db.doc('app_config/clans'));
+  const [viewer, options, clans, badges] = await tx.getAll(users.doc(uid), db.doc('app_config/leaderboard'),
+    db.doc('app_config/clans'), db.doc('app_config/nova_badges'));
+  const thresholds = rankThresholds(badges.data());
+  const maxRank = input.rankVersion === 2 ? thresholds.length - 1 : maxLegacyRank;
   allow(canChat(viewer.data()));
   const region = country(viewer.data());
   const config = options.data() ?? {};
@@ -255,7 +259,7 @@ async function leaderboard(tx, uid, input) {
     const name = string(data.displayName || data.nickname || data.username || data.name || data.title) || id;
     const handle = string(data.username || data.tag || data.publicSlug);
     const tierXp = user && period !== 'seasonal' ? number(data.xp) : values.xp ?? values.contribution;
-    items.push({id, name, handle, mine, showAvatar, rank: rankAt(tierXp), value, prior: previousValue, data});
+    items.push({id, name, handle, mine, showAvatar, rank: Math.min(rankAt(tierXp, thresholds), maxRank), value, prior: previousValue, data});
   }
   const old = new Map(rank(items, 'prior').map((row, index) => [row.id, index + 1]));
   const sorted = rank(items, 'value');

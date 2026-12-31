@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
@@ -34,7 +35,8 @@ class _ConversationListState extends State<ConversationList> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _duration =
-        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context)
+        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
+            NChatPerformance.watch(context) == NChatTier.lite
         ? Duration.zero
         : NChatTokens.normal;
   }
@@ -48,8 +50,6 @@ class _ConversationListState extends State<ConversationList> {
     final next = widget.rows.skip(widget.pinned).toList();
     final list = _key.currentState;
     if (list == null || _duration == Duration.zero) {
-      if (_items.length != next.length)
-        _key = GlobalKey<SliverAnimatedListState>();
       _items = next;
       return;
     }
@@ -128,7 +128,10 @@ class _ConversationListState extends State<ConversationList> {
         HeroMode(
           enabled: false,
           child: ExcludeSemantics(
-            child: IgnorePointer(child: widget.builder(room).build()),
+            child: TickerMode(
+              enabled: false,
+              child: IgnorePointer(child: widget.builder(room).build()),
+            ),
           ),
         ),
       );
@@ -214,7 +217,21 @@ class _ConversationListState extends State<ConversationList> {
             },
           ),
         ],
-        SliverAnimatedList(
+        if (_duration == Duration.zero)
+          SliverList.builder(
+            itemCount: _items.length,
+            findChildIndexCallback: (key) =>
+                _positions[(key as ValueKey<String>).value],
+            itemBuilder: (context, i) {
+              final room = _items[i];
+              return KeyedSubtree(
+                key: ValueKey(room.id),
+                child: _StableRow(snapshot: widget.builder(room)),
+              );
+            },
+          )
+        else
+          SliverAnimatedList(
           key: _key,
           initialItemCount: _items.length,
           findChildIndexCallback: (key) =>

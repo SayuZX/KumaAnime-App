@@ -41,6 +41,22 @@ void main() {
     }
   });
 
+  test('a voice-first Premium channel can present without starting the camera', () {
+    final channel = RoomInfo.fromMap({
+      ...room('Watch', channel: true),
+      'together': true,
+      'video': false,
+      'private': true,
+      'watchSeed': {'contentId': 'cinema:42', 'unitId': 's1:3'},
+    });
+    expect(channel.mediaVideo, isTrue);
+    expect(channel.video, isFalse);
+    expect(channel.watchSeed, (contentId: 'cinema:42', unitId: 's1:3'));
+    expect(channel.link.toString(), 'https://n.chat/call/$id');
+    expect(channel.invitees, isEmpty);
+    expect(RoomInfo.fromMap(room('Direct voice')).mediaVideo, isFalse);
+  });
+
   test('server time determines join and expiry boundaries independently of local timezone', () {
     final scheduled = RoomInfo.fromMap(room('Later', start: starts));
     final at = DateTime.fromMillisecondsSinceEpoch(starts, isUtc: true);

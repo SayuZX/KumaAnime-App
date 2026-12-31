@@ -29,6 +29,26 @@ extension BillingWords on AppLocalizations {
           episodes == 1 ? '1 episode a day' : '$episodes episodes a day',
         );
 
+  List<String> planBenefits(SubscriptionTier tier) {
+    if (tier.benefits.isNotEmpty) return tier.benefits;
+    final grants = tier.grants;
+    return [
+      if (grants.watchQuotaLimit != null) quota(grants.watchQuotaLimit!),
+      if (grants.watchQuotaBonus > 0)
+        billing(
+          '+${grants.watchQuotaBonus} episode per hari',
+          grants.watchQuotaBonus == 1
+              ? '+1 episode a day'
+              : '+${grants.watchQuotaBonus} episodes a day',
+        ),
+      ...grants.featureIds.map(MonoFormat.humanize),
+      if (grants.badgeIds.isNotEmpty)
+        '${billing('Lencana', 'Badges')}: ${grants.badgeIds.map(MonoFormat.humanize).join(', ')}',
+      if (grants.subscriberRole.isNotEmpty)
+        MonoFormat.humanize(grants.subscriberRole),
+    ];
+  }
+
   String methodName(PaymentTransaction tx) {
     if (tx.isQris) return 'QRIS via AXIOM';
     return switch (tx.method) {
@@ -382,33 +402,6 @@ class BillingNotice extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class PlanBenefits extends StatelessWidget {
-  const PlanBenefits(this.tier, {super.key});
-  final SubscriptionTier tier;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-    final grants = tier.grants;
-    return BenefitList([
-      ...tier.benefits,
-      if (tier.benefits.isEmpty) ...[
-        if (grants.watchQuotaLimit != null) loc.quota(grants.watchQuotaLimit!),
-        if (grants.watchQuotaBonus > 0)
-          loc.billing(
-            '+${grants.watchQuotaBonus} episode per hari',
-            '+${grants.watchQuotaBonus} episodes a day',
-          ),
-        ...grants.featureIds.map(MonoFormat.humanize),
-        if (grants.badgeIds.isNotEmpty)
-          '${loc.billing('Lencana', 'Badges')}: ${grants.badgeIds.map(MonoFormat.humanize).join(', ')}',
-        if (grants.subscriberRole.isNotEmpty)
-          MonoFormat.humanize(grants.subscriberRole),
-      ],
-    ]);
   }
 }
 

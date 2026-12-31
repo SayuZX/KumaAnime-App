@@ -39,7 +39,7 @@ import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/attachments/attachment_menu.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/composer/composer.dart';
-import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/empty_conversation.dart';
+import 'package:kumaanime/features/nchat/stickers/stickers.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart'
     show NChatMediaThumbnail;
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
@@ -155,7 +155,10 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
   ({String path, MessageType type, String id, String text})? _pendingAttachment;
   String? _pendingUpload;
   VoiceNoteTake? _pendingVoice;
-  NovaGreeting? _pendingGreeting;
+  final _greeting = GreetingStickerController();
+  final _delivery = RoomDelivery.instance;
+  RoomOutbox? _outbox;
+  bool _restoring = true;
   String _pendingText = '';
   String _pendingId = '';
   String _lastReadMessageId = '';
@@ -172,6 +175,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _sessionUid = _support.uid;
+    _bindDelivery();
     DeviceProtection.instance.addListener(_guardChanged);
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (!mounted || user?.uid == _sessionUid) return;
@@ -180,11 +184,13 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
           _conversation == null &&
           !_loaded) {
         _sessionUid = user.uid;
+        _bindDelivery();
         return;
       }
       _subscription?.cancel();
       _subscription = null;
       _deactivate();
+      _detachDelivery();
       setState(() {
         _sessionChanged = true;
         _messages.clear();
@@ -206,10 +212,39 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
     DeviceProtection.instance.removeListener(_guardChanged);
     _authSubscription?.cancel();
     _deactivate();
+    _detachDelivery();
     if (!_sending) unawaited(_pendingVoice?.discard());
     _scroll.dispose();
     _input.dispose();
     super.dispose();
+  }
+
+  void _bindDelivery() {
+    final owner = _sessionUid;
+    if (owner == null || _outbox != null) return;
+    _outbox = _delivery.box(owner, widget.conversationId)..addListener(_deliveryChanged);
+    unawaited(_delivery.resume().then((_) {
+      if (!mounted || _sessionChanged) return;
+      _delivery.acknowledge(_outbox!, _messages.values.toList());
+      setState(() => _restoring = false);
+    }));
+  }
+
+  void _deliveryChanged() {
+    setState(() {});
+    if (_stateError != null && _outbox?.snapshot.firstOrNull?.serverId != null) _listen();
+  }
+
+  void _detachDelivery() {
+    _outbox?.removeListener(_deliveryChanged);
+    if (_outbox != null) _delivery.detach(_sessionUid!, widget.conversationId);
+    _outbox = null;
+  }
+
+  Future<bool> _sendGreeting(StickerModel sticker) async {
+    if (_sending || _sessionChanged || !_unlocked || !_foreground ||
+        _sessionUid != _support.uid || _messages.isNotEmpty) return false;
+    return StickerSendService.enqueue(widget.conversationId, _sessionUid!, sticker);
   }
 
   Future<void> _openSupportAttachment(
@@ -302,6 +337,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
         previousLatest.isBefore(state.messages.last.createdAt!);
     setState(() {
       _sessionUid ??= _support.uid;
+      _bindDelivery();
       if (gap) _messages.clear();
       _conversation = state.conversation;
       for (final message in state.messages) {
@@ -314,13 +350,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
       _stateError = null;
     });
     final latest = state.messages.firstOrNull?.id ?? '';
-    if (_pendingGreeting != null && state.messages.any(
-      (m) => m.id == _pendingId && m.senderId == _sessionUid,
-    )) {
-      _pendingGreeting = null;
-      _pendingId = '';
-      _sendError = null;
-    }
+    if (_outbox case final box?) _delivery.acknowledge(box, state.messages);
     if (_pendingAttachment case final pending?
         when state.messages.any(
           (m) =>
@@ -407,7 +437,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
     }
   }
 
-  Future<void> _send([String? submitted, NovaGreeting? selected]) async {
+  Future<void> _send([String? submitted]) async {
     final attachment = _pendingAttachment;
     if (attachment != null) {
       await _sendSupportFile(
@@ -417,13 +447,10 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
       );
       return;
     }
-    if (selected != null && (!_unlocked || !_foreground || _messages.isNotEmpty)) return;
     final typed = submitted?.trim() ?? '';
-    final greeting = selected ?? (typed.isEmpty ? _pendingGreeting : null);
-    final text = greeting != null ? '' : typed.isNotEmpty ? typed : _pendingText;
-    if (_sending || _sessionChanged || (text.isEmpty && greeting == null)) return;
-    if (_pendingId.isEmpty || text != _pendingText || greeting != _pendingGreeting) {
-      _pendingGreeting = greeting;
+    final text = typed.isNotEmpty ? typed : _pendingText;
+    if (_sending || _sessionChanged || text.isEmpty) return;
+    if (_pendingId.isEmpty || text != _pendingText) {
       _pendingText = text;
       _pendingId =
           'support-${DateTime.now().microsecondsSinceEpoch}-'
@@ -438,14 +465,10 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
         widget.conversationId,
         clientMessageId: _pendingId,
         text: _pendingText,
-        type: greeting == null ? MessageType.text : MessageType.sticker,
-        greeting: greeting,
       );
       if (!mounted || _sessionChanged) return;
-      if (greeting == null) {
-        _pendingId = '';
-        _pendingText = '';
-      }
+      _pendingId = '';
+      _pendingText = '';
       _listen();
       if (_scroll.hasClients) _scroll.jumpTo(0);
     } catch (error) {
@@ -670,8 +693,11 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final messages = _messages.values.toList()
-      ..sort(SupportChatService.compareMessages);
+    final staged = _outbox?.snapshot.firstOrNull;
+    final messages = [
+      ..._messages.values,
+      if (staged != null && !staged.saving) staged.message,
+    ]..sort(SupportChatService.compareMessages);
     final requesterId = widget.peerInfo['requesterId'] ?? '';
     final attachment = _pendingAttachment;
     final title = requesterId.isNotEmpty
@@ -695,23 +721,23 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
                   ? (widget.peerInfo['avatar'] ?? '')
                   : (_conversation?.avatar ?? widget.peerInfo['avatar'] ?? ''),
               userId: requesterId.isEmpty ? null : requesterId,
-              verified: _conversation?.verified ?? true,
+              verified: requesterId.isEmpty && (_conversation?.verified ?? true),
               onBack: () => Navigator.of(context).maybePop(),
             ),
             Expanded(
               child: NChatConversationTransition(
-                child: !_loaded
+                child: !_loaded || (_restoring && _stateError == null && messages.isEmpty)
                     ? const ChatMessagesSkeleton()
                     : messages.isEmpty
-                    ? (_stateError != null
+                    ? (_stateError != null && _conversation == null
                         ? const SizedBox.shrink()
                         : NChatEmptyConversation(
+                            controller: _greeting,
+                            room: widget.conversationId,
+                            displayName: title,
                             haptics: NChatSettings.instance.flag('haptics', room: widget.conversationId),
                             onSend: _sessionChanged || _pendingAttachment != null ||
-                                    _pendingText.isNotEmpty ||
-                                    (_pendingGreeting != null && !_sending && _sendError == null)
-                                ? null
-                                : (greeting) => _send(null, greeting),
+                                    _pendingText.isNotEmpty || _sending ? null : _sendGreeting,
                           ))
                     : NChatVoiceQueue(
                       conversationId: widget.conversationId,
@@ -749,6 +775,21 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
                             );
                           }
                           final message = messages[index];
+                          if (staged != null && message == staged.message) {
+                            return NChatMessageAnimation(
+                              key: ValueKey(message.id), mine: true, enter: !staged.failed && !staged.waiting,
+                              removing: false,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  NChatBubble(message: message, conversationId: widget.conversationId,
+                                    mine: true, delivery: _pendingStatus(staged)),
+                                  if (staged.failed || staged.waiting)
+                                    _PendingActions(room: widget.conversationId, item: staged, canRetry: !_sessionChanged),
+                                ],
+                              ),
+                            );
+                          }
                           final mine = message.senderId == _sessionUid;
                           final sender =
                               message.extras['senderName']?.toString() ?? '';
@@ -772,7 +813,7 @@ class _AndroidSupportRoomState extends State<AndroidChatRoomPage>
                               NChatBubble(
                                 message: message,
                                 mine: mine,
-                                delivery: NChatDelivery.sent,
+                                delivery: nchatReceipt(_conversation!, message.senderId, message.createdAt),
                                 myUid: _sessionUid ?? '',
                                 conversationId: widget.conversationId,
                                 showSender: !mine,
@@ -869,6 +910,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   final _unread = ValueNotifier(0);
   final _delivery = RoomDelivery.instance;
   late final _outbox = _delivery.box(_myUid, widget.conversationId);
+  final _greeting = GreetingStickerController();
+  bool _restoring = true;
+  bool _cachedEmpty = false;
   final _settings = NChatSettings.instance;
   late final _roomPreferences = Listenable.merge([
     for (final key in const [
@@ -966,11 +1010,14 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
 
   Map<String, dynamic>? _peerPresence;
   Map<String, String>? _livePeer;
+  RoomSender? _ownSender;
   Map<String, String> get _peer => _livePeer ?? widget.peerInfo;
   Conversation _conversation = const Conversation(id: '', participants: []);
 
   bool get _loadingOlder => _timeline?.loading == true && _timeline!.loaded;
-  bool get _messagesLoaded => _failed || _timeline?.loaded == true;
+  bool get _emptyHistory => _timeline?.confirmedEmpty == true ||
+      _failed && _cachedEmpty && _timeline?.loaded == false &&
+      (_conversation.clearedFor(_myUid) || _conversation.lastMessageId.isEmpty && _conversation.lastSenderId.isEmpty);
   bool _blockedByPeer = false;
   bool _attachmentsOpen = false;
   final FocusNode _inputFocus = FocusNode();
@@ -990,18 +1037,22 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
 
   String get _peerName {
     final custom = _setting('nickname').trim();
-    return custom.isEmpty ? _peer['nickname'] ?? '?' : custom;
+    if (custom.isNotEmpty) return custom;
+    for (final key in const ['nickname', 'displayName', 'username']) {
+      final name = _peer[key]?.trim();
+      if (name != null && name.isNotEmpty) return name;
+    }
+    return '?';
   }
+
+  String get _roomTitle => _group && _setting('nickname').trim().isEmpty && _conversation.name.isNotEmpty
+      ? _conversation.name : _peerName;
 
   bool get _peerVerified => _peerPresence == null
       ? _peer['verified'] == 'true'
       : UserIdentity.isVerified(_peerPresence!);
 
   bool get _peerIsBot => _peerUid == VerifiedClaimService.botUid;
-
-  int get _peerLevel => _peerPresence == null
-      ? int.tryParse(_peer['level'] ?? '') ?? 0
-      : UserRead.integer(_peerPresence!, 'level');
 
   String get _peerClanTag {
     final data = _peerPresence;
@@ -1036,8 +1087,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       if (user == null || user.isAnonymous || user.uid != _myUid) _revoke();
     });
     _roomPreferences.addListener(_onSettings);
+    if (!_group) SocialService.instance.profileNotifier.addListener(_ownChanged);
     DeviceProtection.instance.addListener(_syncVisibility);
-    unawaited(_delivery.resume());
+    unawaited(_restoreDelivery());
     _restoreDraft();
     _subscribe();
   }
@@ -1060,6 +1112,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       _headerChanged.value++;
       if (_failed) _retry();
     }
+  }
+
+  void _ownChanged() {
+    if (!_current) return;
+    _ownSender = null;
+    setState(() => _styleVersion++);
   }
 
   void _onSettings() {
@@ -1165,7 +1223,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             final previous = _peer;
             _livePeer = card;
             if (previous['nickname'] != card['nickname'] ||
-                previous['username'] != card['username']) {
+                previous['username'] != card['username'] ||
+                previous['verified'] != card['verified'] ||
+                previous['clanTag'] != card['clanTag'] ||
+                previous['avatar'] != card['avatar'] ||
+                previous['frame'] != card['frame'] ||
+                previous['decoration'] != card['decoration']) {
               _styleVersion++;
               setState(() {});
             }
@@ -1182,6 +1245,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             if (!_current) return;
             _peerPresence = null;
             _livePeer = {'uid': _peerUid, 'nickname': _peerName};
+            setState(() => _styleVersion++);
             _headerChanged.value++;
           },
         );
@@ -1258,6 +1322,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     _auth?.cancel();
     _unsubscribe();
     _roomPreferences.removeListener(_onSettings);
+    if (!_group) SocialService.instance.profileNotifier.removeListener(_ownChanged);
     DeviceProtection.instance.removeListener(_syncVisibility);
     _recordingPulse?.cancel();
     _restriction?.cancel();
@@ -1281,6 +1346,29 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     _composer.dispose();
     _inputFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _restoreDelivery() async {
+    await _delivery.resume();
+    if (!_current) return;
+    _delivery.acknowledge(_outbox, _allMessages());
+    if (_restoring) {
+      setState(() => _restoring = false);
+    } else {
+      _messagesChanged.value++;
+    }
+  }
+
+  void _startTimeline(DateTime? cutoff) {
+    _timeline?.dispose();
+    _cachedEmpty = false;
+    final timeline = _timeline = _chat.timeline(widget.conversationId, clearedAt: cutoff);
+    timeline.addListener(_onTimeline);
+    timeline.start(cached: _chat.cachedMessages(widget.conversationId, onEmpty: () {
+      if (!_current || timeline != _timeline || timeline.loaded) return;
+      _cachedEmpty = true;
+      if (_failed) _messagesChanged.value++;
+    }));
   }
 
   Future<void> _restoreDraft() async {
@@ -1346,14 +1434,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
             final cutoff = conv.clearedAt[_myUid];
             final reset = _timeline == null || cutoff != _timeline!.clearedAt;
             if (reset) {
-              _timeline?.dispose();
-              _timeline = _chat.timeline(
-                widget.conversationId,
-                clearedAt: cutoff,
-              )..addListener(_onTimeline);
-              _timeline!.start(
-                cached: _chat.cachedMessages(widget.conversationId),
-              );
+              _startTimeline(cutoff);
               _unreadAnchorId = '';
               _initialUnread = conv.unread[_myUid] ?? 0;
             }
@@ -1397,6 +1478,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
               setState(() {});
             } else {
               if (membersChanged ||
+                  previous.name != conv.name ||
                   !maps.equals(previous.lastRead, conv.lastRead) ||
                   !maps.equals(previous.lastDelivered, conv.lastDelivered) ||
                   previous.ownerId != conv.ownerId ||
@@ -1464,13 +1546,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       return;
     _conversation = cached;
     _initialUnread = cached.unread[_myUid] ?? 0;
-    _timeline =
-        _chat.timeline(
-            widget.conversationId,
-            clearedAt: cached.clearedAt[_myUid],
-          )
-          ..addListener(_onTimeline)
-          ..start(cached: _chat.cachedMessages(widget.conversationId));
+    _startTimeline(cached.clearedAt[_myUid]);
     setState(() {});
   }
 
@@ -1498,19 +1574,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     });
   }
 
-  List<String> _missingQuotes(ChatTimeline timeline) {
-    final ids = <String>{};
-    for (final row in timeline.messages) {
-      final id = row.replyToId;
-      if (id.isNotEmpty &&
-          !row.deleted &&
-          !timeline.hidden(id) &&
-          timeline.indexOf(id) == null)
-        ids.add(id);
-    }
-    return ids.toList(growable: false);
-  }
-
   ChatMessage? _quote(String id) {
     if (id.isEmpty) return null;
     final local = _timeline?.find(id);
@@ -1527,7 +1590,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       _failures = 0;
     }
     _delivery.acknowledge(_outbox, timeline.messages);
-    _quoteIds = _missingQuotes(timeline);
+    if (timeline.messages.isEmpty && timeline.hasMore && !timeline.loading &&
+        !timeline.fromCache && timeline.failure == null) {
+      scheduleMicrotask(() {
+        if (_current && _timeline == timeline && timeline.messages.isEmpty) timeline.loadMore();
+      });
+    }
+    _quoteIds = timeline.missingReplyIds;
     _quotes.sync(
       _quoteIds,
       timeline.clearedAt,
@@ -1575,19 +1644,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       setState(() => _failed = offline);
     }
     if (_unreadAnchorId.isEmpty && _initialUnread > 0) {
-      final anchor = ConversationLayout.firstUnread(
-        timeline.messages,
-        _myUid,
-        _initialUnread,
-      );
-      if (!timeline.hasMore ||
-          timeline.messages
-                  .where((m) => m.senderId != _myUid)
-                  .take(_initialUnread)
-                  .length ==
-              _initialUnread) {
-        _unreadAnchorId = anchor;
-      }
+      _unreadAnchorId = timeline.firstUnread(_initialUnread);
     }
     _messagesChanged.value++;
     if (_failed) return;
@@ -1683,7 +1740,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
   Future<void> _retry() async {
     if (!_current) return;
     _reconnect?.cancel();
-    unawaited(_delivery.resume());
+    unawaited(_restoreDelivery());
     final timeline = _timeline;
     if (timeline != null && (timeline.failure != null || timeline.fromCache)) {
       timeline.start();
@@ -1776,13 +1833,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     return saved;
   }
 
-  Future<void> _sendGreeting(NovaGreeting greeting) async {
+  Future<bool> _sendGreeting(StickerModel sticker) async {
     if (!_active || !_canPost || _composer.sending || _composer.editing ||
-        _outbox.length != 0 || _allMessages().isNotEmpty) return;
-    await _stageMedia(MessageType.sticker, url: greeting.reference, includeReply: false);
+        !_emptyHistory || _allMessages().isNotEmpty) return false;
+    return StickerSendService.enqueue(widget.conversationId, _myUid, sticker);
   }
 
-  Future<void> _handleAttachment(MessageType type, String url) async {
+  Future<void> _handleAttachment(MessageType type, String url, {Map<String, dynamic>? sticker}) async {
     if (!_canPost || _composer.editing || _composer.sending) return;
     setState(() => _attachmentsOpen = false);
     if (url.startsWith('/') || url.startsWith('file:')) {
@@ -1792,12 +1849,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         original: true,
       );
     } else {
-      await _stageMedia(type, url: url);
+      await _stageMedia(type, url: url, sticker: sticker);
     }
   }
 
   Future<bool> _stageMedia(
     MessageType type, {
+    Map<String, dynamic>? sticker,
     String path = '',
     String url = '',
     String caption = '',
@@ -1830,6 +1888,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       replyName: replyName,
       extras: {
         ...dimensions,
+        if (type == MessageType.sticker) ...(sticker ?? StickerRegistry.metadata(url)),
         if (replyName.isNotEmpty)
           'replySenderName': String.fromCharCodes(replyName.runes.take(80)),
         if (quality != null) 'mediaQuality': quality,
@@ -2351,6 +2410,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     if (_current) _headerChanged.value++;
   }
 
+  bool get _canUseTogether =>
+      _group &&
+      _room.value != null &&
+      !_conversation.isDiscussion &&
+      const {'group', 'community'}.contains(_conversation.kind) &&
+      _conversation.canPost(_myUid);
+
   void _startCall(CallType type) {
     final loc = AppLocalizations.of(context);
     if (widget.kind != NChatKind.direct) {
@@ -2408,10 +2474,16 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       context,
       position: anchor,
       entries: [
+        if (_canUseTogether)
+          NChatMenuEntry(
+            icon: AppIcons.playCircle,
+            label: loc.ntEntryWatch,
+            onTap: () => CallRooms.open(context, conversationId: widget.conversationId),
+          ),
         if (voice)
           NChatMenuEntry(
             icon: AppIcons.call,
-            label: loc.ncCall,
+            label: _group ? loc.ntEntryTitle : loc.ncCall,
             onTap: () => _startCall(CallType.voice),
           ),
         if (video)
@@ -3424,14 +3496,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         ? loc.roomMissingReply
         : message.replyPreview;
     final selected = _highlightId == message.id;
-    final sender = _group && !mine
-        ? RoomSender.resolve(
-            _conversation,
-            message.senderId,
-            _members[message.senderId] ?? const {},
-            loc,
-          )
-        : null;
+    final sender = _roomSender(message, loc);
     final enabled = interactive && !_selecting;
     final canInteract = enabled && !_muted;
     final mixed = album.length > index + 1;
@@ -3474,9 +3539,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       senderName: senderName,
       roomSender: sender,
       conversationId: widget.conversationId,
-      showSender: _group && !mine,
+      showSender: !layout.continuesSender(index),
       mentions: _members.directory.value.byHandle,
-      onProfile: enabled && _group ? _openSenderProfile : null,
+      onProfile: enabled ? _openSenderProfile : null,
       onLinkTap: enabled ? _openLink : null,
       nameOf: _displayNameOf,
       onVotePoll: canInteract
@@ -3537,13 +3602,28 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
   }
 
+  RoomSender _roomSender(ChatMessage message, AppLocalizations loc) {
+    final uid = message.senderId;
+    if (_group) {
+      return RoomSender.resolve(_conversation, uid, _members[uid] ?? const {}, loc);
+    }
+    if (uid != _myUid) return RoomSender.direct(uid == _peerUid ? _peer : const {});
+    if (_ownSender case final sender?) return sender;
+    final document = SocialService.instance.accountDocument;
+    return _ownSender = RoomSender.direct({
+      'verified': UserIdentity.isVerified(document).toString(),
+      if (UserRead.str(document, 'clanId').isNotEmpty)
+        'clanTag': UserRead.str(document, 'clanTag'),
+    });
+  }
+
   String _senderLabelFor(ChatMessage message) {
-    if (message.senderId == _myUid) return SocialService.instance.nickname;
     final live = _members[message.senderId]?['nickname']?.trim() ?? '';
     if (live.isNotEmpty) return live;
+    if (message.senderId == _myUid) return SocialService.instance.nickname;
+    if (!_group && message.senderId == _peerUid) return _peerName;
     final stored = message.extras['senderName']?.toString().trim() ?? '';
     if (stored.isNotEmpty) return stored;
-    if (!_group && message.senderId == _peerUid) return _peerName;
     final resolved =
         _mediaSenderProfiles[message.senderId]?['nickname']?.trim() ?? '';
     if (resolved.isNotEmpty) return resolved;
@@ -3858,6 +3938,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                         onResult: _composer.editing || _composer.sending
                             ? null
                             : _handleAttachment,
+                        onCatalogSticker: (item) => _handleAttachment(
+                          MessageType.sticker, item.url, sticker: item.metadata,
+                        ),
                         onEmojiPicked: (emoji) {
                           if (!_canPost) return;
                           if (!_composer.applyPickerInput(emoji, maxLength: kChatTextLimit)) {
@@ -4046,9 +4129,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         _peerUid != _myUid &&
         !_blockedByPeer &&
         !_chat.blocked.contains(_peerUid);
-    final title = isDirect || _setting('nickname').trim().isNotEmpty
-        ? _peerName
-        : (_conversation.name.isNotEmpty ? _conversation.name : _peerName);
+    final title = _roomTitle;
     final showBoard = _group && _room.value != null && _conversation.isSpace;
     // Budget against the chat pane, not the full display in split view.
     final inset = width >= 600 ? AppSpacing.lg : AppSpacing.xs;
@@ -4063,7 +4144,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         44 -
         AppSpacing.sm -
         AppSpacing.touchTarget * (showBoard ? 2 : 1);
-    final canCall = !isDirect || directAllowed;
+    final canCall = _canUseTogether || directAllowed;
     final voice = canCall && space >= AppSpacing.touchTarget;
     if (voice) space -= AppSpacing.touchTarget;
     final video = directAllowed && space >= AppSpacing.touchTarget;
@@ -4087,10 +4168,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       decorationId: isDirect ? (_peer['decoration'] ?? '') : '',
       frameId: isDirect ? (_peer['frame'] ?? '') : '',
       verified: isDirect ? _peerVerified : _conversation.verified,
-      role: isDirect
-          ? (_peerPresence?[UserFields.role]?.toString() ?? _peer['role'] ?? '')
-          : '',
-      level: isDirect ? _peerLevel : 0,
       clanTag: isDirect ? _peerClanTag : '',
       onTapTitle: _openHeaderTitle,
       online: isDirect && nchatOnline(_peerPresence),
@@ -4120,8 +4197,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           ),
         if (voice)
           _HeaderAction(
-            icon: AppIcons.call,
-            label: loc.ncCall,
+            icon: _group ? AppIcons.headphones : AppIcons.call,
+            label: _group ? loc.ntEntryTitle : loc.ncCall,
             onTap: () => _startCall(CallType.voice),
           ),
         if (search)
@@ -4176,7 +4253,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     );
   }
 
-  Widget _pendingBubble(AppLocalizations loc, PendingText item, List<ChatMessage> album) {
+  Widget _pendingBubble(
+    AppLocalizations loc,
+    PendingText item,
+    List<ChatMessage> album,
+    bool continuesSender,
+  ) {
     final id = item.message.replyToId;
     final reply = _hiddenReply(id) || item.reply?.isExpired == true
         ? null
@@ -4198,9 +4280,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           album: album,
           canPlayVoice: false,
           mine: true,
-          delivery: item.serverId == null || album.length > 1
-              ? NChatDelivery.sending
-              : NChatDelivery.sent,
+          showSender: !continuesSender,
+          roomSender: _roomSender(item.message, loc),
+          senderName: _senderLabelFor(item.message),
+          delivery: album.length > 1 ? NChatDelivery.sending : _pendingStatus(item),
           replyName: reply == null ? '' : item.replyName,
           replyText: reply != null
               ? messagePreview(loc, reply)
@@ -4208,44 +4291,16 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
               ? ''
               : loc.roomMissingReply,
           mentions: _members.directory.value.byHandle,
-          onProfile: _group ? _openSenderProfile : null,
+          onProfile: _openSenderProfile,
           onLinkTap: _openLink,
         ),
         if (item.localPath.isEmpty && (item.failed || item.waiting))
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  item.waiting
-                      ? loc.roomOfflineQueued
-                      : switch (item.error) {
-                          'slow_mode' || 'message_rate' => loc.roomSlowMode,
-                          'spam_filtered' => loc.roomSpam,
-                          'too-large' => loc.ncFileTooBig,
-                          'storage' => loc.roomStorageFailed,
-                          _ => loc.msgSendFailed,
-                        },
-                  style: context.appColors.typography.caption.copyWith(
-                    color: item.waiting
-                        ? context.appColors.textSub
-                        : context.appColors.danger,
-                  ),
-                ),
-                AppButton.text(
-                  label: loc.retry,
-                  onPressed: _canPost
-                      ? () {
-                          if (item.failed || item.waiting)
-                            _delivery.retry(widget.conversationId, item);
-                        }
-                      : null,
-                ),
-                if (item.failed &&
-                    item.message.type == MessageType.text &&
-                    item.message.extras.isEmpty)
-                  ListenableBuilder(
+          _PendingActions(
+            room: widget.conversationId,
+            item: item,
+            canRetry: _canPost,
+            edit: item.failed && item.message.type == MessageType.text && item.message.extras.isEmpty
+                ? ListenableBuilder(
                     listenable: _retryChanges,
                     builder: (_, _) {
                       final edit =
@@ -4276,16 +4331,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                         },
                       );
                     },
-                  ),
-                AppIconButton(
-                  icon: AppIcons.delete02,
-                  tooltip: loc.ncDelete,
-                  onPressed: () {
-                    unawaited(_delivery.discard(widget.conversationId, item));
-                  },
-                ),
-              ],
-            ),
+                  ) : null,
           ),
       ],
     );
@@ -4300,10 +4346,11 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final grouped = NChatLook.of(context).groupMessages;
     final savingGreeting = staged.length == 1 && staged.first.saving &&
         staged.first.message.type == MessageType.sticker &&
-        NovaGreeting.fromReference(staged.first.message.mediaUrl) != null;
+        StickerRegistry.lookup(staged.first.message.mediaUrl) != null;
     if (all.isEmpty && (staged.isEmpty || savingGreeting)) {
-      if (!_messagesLoaded) return const ChatMessagesSkeleton();
-      if (_failed) {
+      if (_restoring) return const ChatMessagesSkeleton();
+      if (!_emptyHistory && !_failed) return const ChatMessagesSkeleton();
+      if (!_emptyHistory || !_delivery.restored(_myUid)) {
         return AndroidStateView.error(
           onAction: _retry,
           compact: true,
@@ -4318,6 +4365,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         );
       }
       return NChatEmptyConversation(
+        controller: _greeting,
+        room: widget.conversationId,
+        displayName: _roomTitle,
         onSend: _canPost ? _sendGreeting : null,
         haptics: _flag('haptics'),
       );
@@ -4338,7 +4388,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       removing: _removing,
       unread: unread,
       indexOf: (id) => _timeline?.indexOf(id),
-      pendingBuilder: (item, album) => _pendingBubble(loc, item, album),
+      onViewport: _timeline?.watchViewport,
+      pendingBuilder: (item, album, continuesSender) =>
+          _pendingBubble(loc, item, album, continuesSender),
       signature: (index, last) {
         final m = all[index];
         final card = _members[m.senderId];
@@ -4354,6 +4406,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           _members.directory.value,
           card,
           _conversation.memberRoles[m.senderId],
+          _conversation.customRoles[_conversation.memberRoles[m.senderId]],
           _conversation.roleNames[m.senderId],
           _conversation.admins.contains(m.senderId),
           _conversation.ownerId == m.senderId,
@@ -4361,6 +4414,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           _quote(m.replyToId),
           _hiddenReply(m.replyToId),
           layout.showsDate(index),
+          layout.continuesSender(index),
           layout.joinedBelow(index),
           layout.joinedBelow(index + 1),
           m.id == unread,
@@ -4465,6 +4519,48 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         ),
       ),
     );
+  }
+}
+
+NChatDelivery _pendingStatus(PendingText item) => item.failed
+    ? NChatDelivery.failed
+    : item.serverId == null ? NChatDelivery.sending : NChatDelivery.sent;
+
+class _PendingActions extends StatelessWidget {
+  const _PendingActions({required this.room, required this.item, required this.canRetry, this.edit});
+  final Widget? edit;
+  final String room;
+  final PendingText item;
+  final bool canRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final delivery = RoomDelivery.instance;
+    return Padding(
+            padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(item.waiting ? loc.roomOfflineQueued : switch (item.error) {
+                  'slow_mode' || 'message_rate' => loc.roomSlowMode,
+                  'spam_filtered' => loc.roomSpam,
+                  'too-large' => loc.ncFileTooBig,
+                  'storage' => loc.roomStorageFailed,
+                  _ => loc.msgSendFailed,
+                }, style: context.appColors.typography.caption.copyWith(
+                  color: item.waiting ? context.appColors.textSub : context.appColors.danger,
+                )),
+                AppButton.text(label: loc.retry, onPressed: canRetry ? () {
+                  if (item.failed || item.waiting) unawaited(delivery.retry(room, item));
+                } : null),
+                if (edit != null) edit!,
+                AppIconButton(icon: AppIcons.delete02, tooltip: loc.ncDelete,
+                  onPressed: () => delivery.discard(room, item)),
+              ],
+            ),
+          );
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:kumaanime/core/design_system/design_system.dart'
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,8 +27,9 @@ class NChatMediaPreview extends StatefulWidget {
 
 class _NChatMediaPreviewState extends State<NChatMediaPreview> {
   final _uid = ChatService.instance.uid;
-  Stream<NovaPage>? _stream;
+  Stream<List<ChatMessage>>? _stream;
   Timer? _expiry;
+  DateTime? _expiresAt;
   static const _count = 4;
 
   @override
@@ -35,9 +37,10 @@ class _NChatMediaPreviewState extends State<NChatMediaPreview> {
     super.didChangeDependencies();
     final uid = _uid;
     if (uid == null ||
-        !TickerMode.valuesOf(context).enabled ||
+        !NChatPerformance.active(context) ||
         !widget.room.participants.contains(uid)) {
       _stream = null;
+      _expiresAt = null;
       _expiry?.cancel();
       return;
     }
@@ -48,7 +51,10 @@ class _NChatMediaPreviewState extends State<NChatMediaPreview> {
         .where('type', whereIn: SpaceMediaTab.visuals.messageTypes!)
         .orderBy('createdAt', descending: true)
         .limit(_count * 2)
-        .snapshots();
+        .snapshots()
+        .map((page) => [
+          for (final row in page.docs) ChatMessage.fromMap(row.data(), row.id),
+        ]);
   }
 
   @override
@@ -62,31 +68,35 @@ class _NChatMediaPreviewState extends State<NChatMediaPreview> {
     final uid = _uid;
     if (_stream == null || uid == null || uid != ChatService.instance.uid)
       return const SizedBox.shrink();
-    return StreamBuilder<NovaPage>(
+    return StreamBuilder<List<ChatMessage>>(
       stream: _stream,
       builder: (context, snapshot) {
-        final docs = snapshot.data?.docs;
+        final docs = snapshot.data;
         if (docs == null) return const SizedBox.shrink();
         final room = widget.room;
         final items = sharedAttachments(
-          docs.map((row) => ChatMessage.fromMap(row.data(), row.id)),
+          docs,
           SpaceMediaTab.visuals,
           uid,
           room.clearedAt[uid],
         ).take(_count).toList(growable: false);
-        _expiry?.cancel();
-        if (items.isEmpty) return const SizedBox.shrink();
         DateTime? earliest;
         for (final item in items) {
           final at = item.message.expiresAt;
           if (at != null && (earliest == null || at.isBefore(earliest)))
             earliest = at;
         }
-        if (earliest != null)
-          _expiry = Timer(
-            earliest.difference(DateTime.now()),
-            () => setState(() {}),
-          );
+        if (earliest != _expiresAt) {
+          _expiry?.cancel();
+          _expiresAt = earliest;
+          if (earliest != null) {
+            _expiry = Timer(
+              earliest.difference(DateTime.now()),
+              () => setState(() => _expiresAt = null),
+            );
+          }
+        }
+        if (items.isEmpty) return const SizedBox.shrink();
         final label = AppLocalizations.of(context).nciMedia;
         final style = context.appColors.typography.bodyStrong;
         final em = MediaQuery.textScalerOf(context).scale(style.fontSize!);

@@ -31,8 +31,10 @@ type Boot = {
   highQuality?: boolean;
   spatial?: number[];
 };
+export type ProfileBadge = { name: string; webp: string };
 type Input =
   | Boot
+  | { type: 'badges'; badges: ProfileBadge[] }
   | { type: 'viewport'; insets: Record<'top' | 'right' | 'bottom' | 'left', number> }
   | { type: 'online'; online: Partial<Online> }
   | { type: 'pause' | 'resume' | 'back' }

@@ -20,6 +20,8 @@ class NChatSettings extends ChangeNotifier {
   final _device = <String, SettingsMap>{};
   final _effective = <String, SettingsMap>{};
   final _subscribers = <String, ValueNotifier<int>>{};
+  final _syncActivity = ValueNotifier(false);
+  ValueListenable<bool> get syncActivity => _syncActivity;
   final _sending = <String, Future<bool>>{};
   final _migrated = <String>{};
   final _muted = <String>{};
@@ -124,6 +126,12 @@ class NChatSettings extends ChangeNotifier {
       _watch(uid);
       _flush();
     }
+    // Before v2, the device's avatar switch also controlled nameplates.
+    // Seed only a missing account value, never overwrite another device's choice.
+    final legacy = box.get('avatarDecorationPreferences');
+    if (legacy is Map && legacy['version'] == null && legacy['showInChat'] is bool) {
+      unawaited(migrate({'showNameplatesInChat': legacy['showInChat']}));
+    }
   }
 
   void _watch(String uid) {
@@ -160,6 +168,7 @@ class NChatSettings extends ChangeNotifier {
   }
 
   void _notify(Set<String> keys) {
+    _syncActivity.value = syncing;
     if (keys.contains('muteUntil')) _updateMutes();
     for (final key in keys) {
       final value = _subscribers[key];
@@ -478,6 +487,7 @@ class NChatSettings extends ChangeNotifier {
   @override
   void dispose() {
     detach();
+    _syncActivity.dispose();
     for (final notifier in _subscribers.values) {
       notifier.dispose();
     }

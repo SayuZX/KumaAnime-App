@@ -5,6 +5,7 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 
 import '../controllers/settings.dart';
+import '../navigation/catalog.dart' show ChatDecorationStrings;
 import '../navigation/setting_anchor.dart';
 import '../widgets/preference.dart';
 
@@ -34,6 +35,7 @@ class NChatBehaviorPage extends StatelessWidget {
     };
     final inbox = {
       'showUnread': l.nsShowUnread,
+      'showNameplatesInChat': l.chatNameplates,
       'keepArchived': l.nsKeepArchived,
     };
     final swipe = {

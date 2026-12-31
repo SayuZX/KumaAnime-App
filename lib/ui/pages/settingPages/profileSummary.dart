@@ -4,7 +4,7 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/features/profile/profile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/cosmetics/cosmetics.dart' show NovaNameplate;
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 
 class ProfileSummary extends StatefulWidget {
@@ -104,15 +104,12 @@ class _ProfileSummaryState extends State<ProfileSummary> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      NovaNameplate(
+                      NovaIdentityName(
                         uid: widget.userId,
-                        inChat: false,
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: ProfileDisplayName(
-                            profile: profile,
-                            name: widget.name,
-                          ),
+                        size: 20,
+                        child: ProfileDisplayName(
+                          profile: profile,
+                          name: widget.name,
                         ),
                       ),
                       if (!widget.draftPhoto &&

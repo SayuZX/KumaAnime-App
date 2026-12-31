@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/security/checks/antiDebugCheck.dart';
 import 'package:kumaanime/core/security/checks/copyrightCheck.dart';
 import 'package:kumaanime/core/security/checks/integrityCheck.dart';
@@ -41,7 +42,8 @@ class SecurityInit {
         if (verified.value != cur) verified.value = cur;
       });
       return ok;
-    } catch (_) {
+    } catch (error, stack) {
+      _report(error, stack);
       verified.value = false;
       return false;
     }
@@ -56,9 +58,19 @@ class SecurityInit {
       if (!TokenCheck.verify()) return false;
       if (!AntiDebugCheck.verify()) return false;
       return true;
-    } catch (_) {
+    } catch (error, stack) {
+      _report(error, stack);
       return false;
     }
+  }
+
+  static void _report(Object error, StackTrace stack) {
+    Logs.app.log('[SECURITY] Native verification: ${error.runtimeType}', addToBuffer: true);
+    FlutterError.reportError(FlutterErrorDetails(
+      exception: error,
+      stack: stack,
+      library: 'Nova native verification',
+    ));
   }
 
   static void dispose() {

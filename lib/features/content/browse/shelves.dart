@@ -8,13 +8,23 @@ import '../tracking/tracking.dart';
 import 'cards.dart';
 import 'catalog.dart';
 import 'detail.dart';
+import 'discovery_sections.dart';
 import 'presentation.dart';
 
-void showContent(BuildContext context, ContentItem item, Object tag) =>
-    openBrowsePage(
-      context,
-      NovaContentDetailPage(id: item.id, initial: item, heroTag: tag),
-    );
+void showContent(
+  BuildContext context,
+  ContentItem item,
+  Object tag, {
+  ContentRepository? repository,
+}) => openBrowsePage(
+  context,
+  NovaContentDetailPage(
+    id: item.id,
+    initial: item,
+    heroTag: tag,
+    repository: repository,
+  ),
+);
 
 class ContentShelf extends StatelessWidget {
   const ContentShelf({
@@ -23,7 +33,9 @@ class ContentShelf extends StatelessWidget {
     required this.items,
     required this.scope,
     this.progress = false,
+    this.repository,
   });
+  final ContentRepository? repository;
   final String title, scope;
   final List<ContentItem> items;
   final bool progress;
@@ -50,7 +62,8 @@ class ContentShelf extends StatelessWidget {
             itemBuilder: (context, index) {
               final item = items[index];
               final tag = (scope, item.id, index);
-              void open() => showContent(context, item, tag);
+              void open() =>
+                  showContent(context, item, tag, repository: repository);
               if (!progress)
                 return SizedBox(
                   width: width,
@@ -92,7 +105,15 @@ class ContentShelf extends StatelessWidget {
 }
 
 class DiscoveryShelves extends StatelessWidget {
-  const DiscoveryShelves({super.key, required this.items, required this.kind});
+  const DiscoveryShelves({
+    super.key,
+    required this.items,
+    required this.kind,
+    required this.scope,
+    this.repository,
+  });
+  final ContentRepository? repository;
+  final DiscoveryScope scope;
   final List<ContentItem> items;
   final String kind;
   @override
@@ -100,7 +121,15 @@ class DiscoveryShelves extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final tracking = ContentTracking.instance;
     bool matches(ContentItem item) =>
-        (kind == 'all' || item.kind.name == kind) && !tracking.hidden(item.id);
+        !tracking.hidden(item.id) &&
+        switch (scope) {
+          DiscoveryScope.catalog => kind == 'all' || item.kind.name == kind,
+          DiscoveryScope.comics =>
+            item.readable && item.kind != ContentKind.novel,
+          DiscoveryScope.drama =>
+            item.kind == ContentKind.series &&
+                item.strings('collections').contains('asian-drama'),
+        };
     final continuing = tracking.continuing.where(matches);
     final seeds = tracking.because.where(matches);
     final seed = seeds.firstOrNull;
@@ -108,6 +137,7 @@ class DiscoveryShelves extends StatelessWidget {
       children: [
         for (final reading in [false, true])
           ContentShelf(
+            repository: repository,
             title: reading ? l.cbContinueReading : l.cbContinueWatching,
             scope: reading ? 'reading' : 'watching',
             items: continuing
@@ -119,12 +149,14 @@ class DiscoveryShelves extends StatelessWidget {
         if (tracking.enabled &&
             ContentKind.values.any((k) => k.readable && k.name == kind))
           ContentShelf(
+            repository: repository,
             title: l.cbHistoryReading,
             items: tracking.history.where(matches).take(10).toList(),
             scope: 'history',
           ),
         if (seed != null && tracking.personalized)
           ContentShelf(
+            repository: repository,
             title: seed.readable
                 ? l.cbBecauseRead(seed.title)
                 : l.cbBecauseWatched(seed.title),
@@ -139,6 +171,7 @@ class DiscoveryShelves extends StatelessWidget {
             seed == null &&
             tracking.library.isNotEmpty)
           ContentShelf(
+            repository: repository,
             title: l.cbRecommended,
             scope: 'recommended',
             items: tracking.recommend(items).take(8).toList(),
@@ -155,7 +188,9 @@ class WeekCalendar extends StatelessWidget {
     required this.day,
     required this.select,
     required this.loading,
+    this.repository,
   });
+  final ContentRepository? repository;
   final List<ContentItem> items;
   final DateTime day;
   final bool loading;
@@ -218,7 +253,10 @@ class WeekCalendar extends StatelessWidget {
                 dateOnly: dayOnly(unit),
                 label: l.unitTitle(unit, false),
               ),
-              onTap: () => showContent(context, item, ('calendar', item.id)),
+              onTap: () => showContent(context, item, (
+                'calendar',
+                item.id,
+              ), repository: repository),
             );
           },
         ),

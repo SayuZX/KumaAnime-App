@@ -10,7 +10,7 @@ import 'package:kumaanime/features/nchat/profile/actions.dart';
 import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/features/nchat/profile/repository.dart';
 import 'package:kumaanime/features/nchat/profile/surface.dart';
-import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/ui/models/widgets/profile/wraithAvatarDecoration.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -217,10 +217,7 @@ void main() {
         find.byWidgetPredicate((w) => w is Hero && w.tag == 'profile-avatar'),
         findsNothing,
       );
-      expect(
-        tester.widget<NovaNameplate>(find.byType(NovaNameplate)).animate,
-        isFalse,
-      );
+      expect(find.byType(NovaNameplate), findsNothing);
       expect(find.text('Mikey'), findsNothing);
       expect(find.text('Member'), findsOneWidget);
       expect(find.text('MEMBER'), findsNothing);
@@ -250,7 +247,7 @@ void main() {
     },
   );
 
-  testWidgets('renewal, expiry and redaction update an open badge collection', (
+  testWidgets('renewal and expiry update credits without auto-equipping legacy grants', (
     tester,
   ) async {
     await _screen(tester);
@@ -281,7 +278,8 @@ void main() {
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(find.text('Early Access'), findsOneWidget);
-    expect(find.byType(NChatSubscriptionBenefitBadge), findsNWidgets(2));
+    expect(find.byType(NovaBadge), findsNothing);
+    expect(find.text('Badge collection'), findsNothing);
     await show({
       ...benefits,
       'subscriptionActiveUntil': DateTime.utc(2000),
@@ -310,6 +308,47 @@ void main() {
     expect(find.text('Translator'), findsOneWidget);
   });
 
+  testWidgets('old account metadata never generates tenure or elevated roles', (
+    tester,
+  ) async {
+    await _screen(tester, width: 375);
+    final repo = _ProfileFixture();
+    final created = DateTime.now().subtract(const Duration(days: 90));
+    Future<void> show(String role, List<String> badges) async {
+      await tester.pumpWidget(
+        _host(_layout(repo, {
+          'displayName': 'Raihan Nugroho',
+          'role': role,
+          'badge': role,
+          'badges': badges,
+          'createdAt': created,
+          'achievementsVisible': true,
+        }, (_) {}, access: const {})),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show('member', ['FOUNDING', 'MEMBER_1M']);
+    expect(find.text('1 month member'), findsNothing);
+    expect(find.text('MEMBER_1M'), findsNothing);
+    expect(find.text('Member'), findsOneWidget);
+    expect(find.text('Founder'), findsNothing);
+    expect(find.byType(NovaBadge), findsNothing);
+    await show('founder', ['CONTRIBUTOR']);
+    expect(find.text('1 month member'), findsNothing);
+    expect(find.text('Founder'), findsOneWidget);
+    await show('founder', ['FOUNDING', 'DEVELOPER', 'CONTRIBUTOR', 'MEMBER']);
+    for (final label in ['Founding Member', 'Developer', 'Contributor']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.textContaining('(+'), findsNothing);
+    expect(find.text('1 month member'), findsNothing);
+    expect(find.text('MEMBER'), findsNothing);
+    await tester.ensureVisible(find.text('Contributor'));
+    await tester.pumpAndSettle();
+    await captureNova(tester, 'founder-badges-375');
+  });
+
   testWidgets('owner keeps banner, avatar and actions across Main and Board', (
     tester,
   ) async {
@@ -321,11 +360,11 @@ void main() {
     addTearDown(progression.updates.close);
     progression.data = {
       ...progressData(uid: repo.uid),
-      'xp': 157,
-      'level': 1,
-      'levelStartXp': 100,
-      'nextLevelXp': 400,
-      'rank': 1,
+      'xp': 14400,
+      'level': 12,
+      'levelStartXp': 14400,
+      'nextLevelXp': 16900,
+      'rank': 4,
     };
     repo.progression = progression;
     final actions = <ProfileCommand>[];
@@ -335,9 +374,11 @@ void main() {
       'username': 'rayh4ze_id',
       'verified': true,
       'role': 'founder',
-      'badge': 'FOUNDER',
-      'level': 1,
-      'xp': 157,
+      'badge': 'Founder',
+      'badges': ['FOUNDING', 'DEVELOPER', 'CONTRIBUTOR', 'MEMBER'],
+      'createdAt': DateTime.now().subtract(const Duration(days: 90)),
+      'level': 12,
+      'xp': 14400,
       'customStatus': 'Looking for a new series',
       'bio': 'Weekend watch parties and late-night playlists.',
       'bannerUrl': art('assets/decorations/banners/galaxy.webp'),
@@ -345,10 +386,11 @@ void main() {
       'subscriptionActive': true,
       'subscriberRole': 'early_access',
       'subscriptionBadgeIds': ['EARLY_ACCESS'],
-      'serverTag': 'otaku',
+      'serverTag': '',
     };
     await tester.pumpWidget(_host(_layout(repo, owner, actions.add)));
     await _settleArt(tester);
+    expect(find.byType(NovaNameplate), findsNothing);
     final avatar = tester.getRect(find.byType(WraithAvatarDecoration));
     final cover = tester.getRect(find.byType(NovaProfileBanner));
     expect(cover.topLeft, Offset.zero);
@@ -361,13 +403,26 @@ void main() {
       BoxFit.cover,
     );
     expect(avatar.center.dy, closeTo(cover.bottom, 4));
-    expect(find.text('Level 1  ·  157 XP'), findsOneWidget);
-    expect(find.text('243 XP to level 2'), findsOneWidget);
-    expect(find.text('Silver'), findsOneWidget);
+    expect(find.text('Level 12  ·  14,400 XP'), findsOneWidget);
+    expect(find.text('2,500 XP to level 13'), findsOneWidget);
+    expect(find.text('Nova Diamond'), findsOneWidget);
+    expect(find.text('otaku'), findsNothing);
     expect(find.text('The Paper Sky'), findsOneWidget);
     expect(find.text('Mutual friends'), findsNothing);
-    expect(find.byType(NChatVerifiedBadge), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is NovaBadge && w.verified), findsOneWidget);
+    expect(find.text('Badge collection'), findsOneWidget);
     await captureNova(tester, '10-owner-393');
+    final more = find.textContaining('(+1)');
+    await Scrollable.ensureVisible(tester.element(more), alignment: .6);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Early Access'), findsOneWidget);
+    expect(find.text('Founding Member'), findsOneWidget);
+    expect(find.text('1 month member'), findsNothing);
+    await captureNova(tester, 'founder-owner-badges-393');
+    tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!.jumpTo(0);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Edit Profile'));
     await tester.tap(find.byTooltip('Settings'));
     await tester.tap(find.byTooltip('Share profile'));
@@ -504,7 +559,7 @@ void main() {
         expect(
           tester.getRect(name).right,
           lessThanOrEqualTo(
-            tester.getRect(find.byType(NChatVerifiedBadge)).left,
+            tester.getRect(find.byWidgetPredicate((w) => w is NovaBadge && w.verified)).left,
           ),
         );
         expect(find.text('Private message'), findsNothing);
@@ -523,14 +578,14 @@ void main() {
         expect(tester.takeException(), isNull);
       }
       await captureNova(tester, '06-visitor-large-text-id-768');
-      expect(find.text('Early Supporter'), findsNothing);
+      expect(find.text('Pendukung awal'), findsNothing);
       final expand = find.textContaining('Selengkapnya');
       await Scrollable.ensureVisible(tester.element(expand), alignment: .6);
       await tester.pumpAndSettle();
       await tester.tap(expand);
       await tester.pumpAndSettle();
-      expect(find.text('Early Supporter'), findsOneWidget);
-      expect(find.text('Translator'), findsOneWidget);
+      expect(find.text('Pendukung awal'), findsOneWidget);
+      expect(find.text('Penerjemah'), findsOneWidget);
       expect(repo.reads, isEmpty);
     },
   );
@@ -596,7 +651,7 @@ void main() {
   );
 
   testWidgets(
-    'leaving the header stops the entrance without replaying it on scroll back',
+    'the profile keeps its avatar and name without a chat plate after scrolling',
     (tester) async {
       await _screen(tester, width: 360);
       final actions = <ProfileCommand>[];
@@ -621,7 +676,7 @@ void main() {
       );
       final plate = find.byType(NovaNameplate);
       expect(avatar, findsOneWidget);
-      expect(tester.widget<NovaNameplate>(plate).animate, isTrue);
+      expect(plate, findsNothing);
       final scroll = tester.state<ScrollableState>(
         find
             .descendant(
@@ -632,10 +687,10 @@ void main() {
       );
       scroll.position.jumpTo(240);
       await tester.pumpAndSettle();
-      expect(tester.widget<NovaNameplate>(plate).animate, isFalse);
+      expect(plate, findsNothing);
       scroll.position.jumpTo(0);
       await tester.pumpAndSettle();
-      expect(tester.widget<NovaNameplate>(plate).animate, isFalse);
+      expect(plate, findsNothing);
       expect(find.text('Michael Jackson'), findsOneWidget);
     },
   );

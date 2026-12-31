@@ -28,6 +28,7 @@ bool accountUnavailable(Object error) => const {
 
 bool needsPlanReview(Object error) => const {
   'price_changed',
+  'idempotency_conflict',
   'gateway_changed',
   'payment_in_progress',
   'method_unavailable',
@@ -65,10 +66,15 @@ class PaymentRepository {
       final open = page.transactions
           .where((tx) => tx.isQris && !tx.status.terminal)
           .firstOrNull;
-      if (open == null) rethrow;
+      if (!current()) throw accountChanged;
+      if (open == null || !_matches(open, tier)) rethrow;
       return open.id;
     }
   }
+
+  bool _matches(PaymentTransaction tx, SubscriptionTier tier) =>
+      tx.isQris && tx.tierId == tier.id && tx.amount == tier.price &&
+      tx.quoteId == tier.quoteId;
 
   Future<String> regenerate(
     PaymentTransaction expired, {
@@ -101,7 +107,6 @@ class PaymentRepository {
     if (!current()) throw accountChanged;
     if (latest.status != PaymentStatus.expired) return latest.id;
     final open = state.openInvoice;
-    if (open != null) return open.id;
     final member = state.entitlement;
     if (member.active && (member.lifetime || member.nextTierName.isNotEmpty)) {
       throw const MonetizationException(
@@ -112,9 +117,18 @@ class PaymentRepository {
     final tier = catalog.tiers.where((t) => t.id == expired.tierId).firstOrNull;
     if (tier == null)
       throw const MonetizationException('failed-precondition', 'unknown_tier');
-    if (tier.price != expired.amount || expired.currency != catalog.currency) {
+    if (!_matches(expired, tier) || !_matches(latest, tier)) {
       throw const MonetizationException('failed-precondition', 'price_changed');
     }
-    return checkout(tier, current: current);
+    if (open != null) {
+      if (!_matches(open, tier)) {
+        throw const MonetizationException('failed-precondition', 'payment_in_progress');
+      }
+      return open.id;
+    }
+    return checkout(
+      tier.quoteId == null ? tier : tier.forReplacement(expired.id),
+      current: current,
+    );
   }
 }

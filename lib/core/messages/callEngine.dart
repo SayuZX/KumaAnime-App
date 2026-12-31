@@ -4,13 +4,15 @@ import 'dart:io';
 
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart' show VoidCallback;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
+import 'package:kumaanime/features/nova_together/services/rtc_service.dart';
+import 'package:kumaanime/features/nova_together/services/screen_share_service.dart';
 
 class CallConfig {
   CallConfig._();
@@ -76,6 +78,14 @@ class CallEngine {
   MediaStream? _local;
   MediaStream? _cameraStream;
   MediaStream? _display;
+  final _projection = ScreenShareService();
+  bool _paused = false;
+  int _shareQuality = 1;
+  bool _preferSpeaker = false;
+  bool _publisherOnly = false;
+  bool get sharePaused => _paused;
+  bool get projectionRevoked => _projection.revoked;
+  Future<bool> requestShare() => _projection.request();
   RTCRtpSender? _videoSender;
   bool _disposed = false;
   bool _video = false;
@@ -119,9 +129,13 @@ class CallEngine {
     required bool video,
     bool publisherOnly = false,
     bool camera = true,
+    bool? preferSpeaker,
+    bool simulcast = false,
     List<Map<String, dynamic>>? iceServers,
   }) async {
     _video = video;
+    _publisherOnly = publisherOnly;
+    _preferSpeaker = preferSpeaker ?? video;
     _cameraOff = video && !camera;
     _front = _settings.text('cameraFacing') != 'environment';
     final servers = iceServers ?? await CallConfig.iceServers();
@@ -188,8 +202,40 @@ class CallEngine {
       await localRenderer.setSrcObject(stream: stream);
     }
     for (final track in stream.getTracks()) {
-      final sender = await pc.addTrack(track, stream);
-      if (track.kind == 'video') _videoSender = sender;
+      if (track.kind != 'video') {
+        await pc.addTrack(track, stream);
+        continue;
+      }
+      if (publisherOnly &&
+          simulcast &&
+          !_economy &&
+          _settings.number('cameraQuality') != 1) {
+        try {
+          final caps = await getRtpSenderCapabilities('video');
+          if (caps.codecs?.any(
+                (codec) => codec.mimeType.toLowerCase() == 'video/vp8',
+              ) ==
+              true) {
+            final transceiver = await pc.addTransceiver(
+              track: track,
+              init: RTCRtpTransceiverInit(
+                direction: TransceiverDirection.SendOnly,
+                streams: [stream],
+                sendEncodings: RtcService.simulcast(),
+              ),
+            );
+            _videoSender = transceiver.sender;
+          }
+        } on PlatformException catch (error) {
+          Logs.messages.log('RTC capabilities: ${error.code}');
+        } on String catch (error) {
+          // The native adapter reports unsupported transceivers as strings.
+          if (!error.startsWith('Unable to RTCPeerConnection::addTransceiver:'))
+            rethrow;
+          Logs.messages.log('RTC using single camera encoding');
+        }
+      }
+      _videoSender ??= await pc.addTrack(track, stream);
     }
     if (_cameraOff && publisherOnly) {
       final transceiver = await pc.addTransceiver(
@@ -213,21 +259,42 @@ class CallEngine {
     if (_disposed) return;
     for (final sender in senders) {
       final video = sender.senderId == _videoSender?.senderId;
-      if (!video && !economy) continue;
+      if (!video && !economy && !sharing) continue;
+      final screen = video && sharing
+          ? RtcService.adaptive(_shareQuality, stats.quality)
+          : null;
       final params = sender.parameters;
       final encodings = params.encodings;
       if (encodings == null || encodings.isEmpty) continue;
+      if (video) {
+        params.degradationPreference = screen == null
+            ? RTCDegradationPreference.BALANCED
+            : RTCDegradationPreference.MAINTAIN_RESOLUTION;
+      }
       for (final encoding in encodings) {
         if (!video) {
-          encoding.maxBitrate = 24000;
+          encoding.priority = RTCPriorityType.high;
+          encoding.maxBitrate = economy ? 24000 : 64000;
         } else {
-          encoding.maxBitrate = switch (stats.quality) {
-            CallQuality.poor => 240000,
-            CallQuality.fair => economy ? 360000 : 650000,
-            _ => economy ? 420000 : 1800000,
-          };
-          encoding.scaleResolutionDownBy =
-              !economy && stats.quality == CallQuality.poor ? 2.0 : 1.0;
+          final bitrate =
+              screen?.bitrate ??
+              switch (stats.quality) {
+                CallQuality.poor => 240000,
+                CallQuality.fair => economy ? 360000 : 650000,
+                _ => economy ? 420000 : 1800000,
+              };
+          final scale = screen != null
+              ? RtcService.profiles[_shareQuality].height / screen.height
+              : !economy && stats.quality == CallQuality.poor
+              ? 2.0
+              : 1.0;
+          RtcService.adaptEncoding(
+            encoding,
+            layered: encodings.length == 3,
+            bitrate: bitrate,
+            scale: scale,
+            fps: screen?.fps ?? (economy ? 15 : 30),
+          );
         }
       }
       if (await sender.setParameters(params) && video)
@@ -311,12 +378,12 @@ class CallEngine {
             preference,
             'wired-headset',
             'bluetooth',
-            if (_video) 'speaker',
+            if (_preferSpeaker) 'speaker',
             'earpiece',
             'speaker',
           ].firstWhere(
             available.contains,
-            orElse: () => _video ? 'speaker' : 'earpiece',
+            orElse: () => _preferSpeaker ? 'speaker' : 'earpiece',
           );
       if (Platform.isIOS) {
         if (await _apple.invokeMethod<bool>('routeCall', route) != true)
@@ -414,39 +481,67 @@ class CallEngine {
     _front = await Helper.switchCamera(_cameraStream!.getVideoTracks().first);
   }
 
-  Future<void> setSharing(bool enable) async {
+  Future<void> pauseShare() async {
+    if (_disposed || !sharing) return;
+    await _projection.pause(!_paused);
+    if (!_disposed && sharing) _paused = !_paused;
+  }
+
+  Future<void> setSharing(
+    bool enable, {
+    int quality = 1,
+    bool internalAudio = false,
+  }) async {
     if (_disposed || !_video || sharing == enable) return;
     if (enable) {
-      final screen = await navigator.mediaDevices.getDisplayMedia({
-        'audio': false,
-        'video': true,
-      });
+      _shareQuality = RtcService.quality(quality, 4, saver: _economy);
+      _projection.onStopped = () => onShareStopped?.call();
+      final screen = await _projection.start(_shareQuality, internalAudio);
+      var transferred = false;
       try {
-        if (_disposed) return;
-        final track = screen.getVideoTracks().first;
+        if (_disposed || _projection.revoked)
+          throw StateError('projection_revoked');
+        final track = screen.getVideoTracks().single;
         await _videoSender!.replaceTrack(track);
         if (_disposed) return;
         _display = screen;
-        track.onEnded = () => onShareStopped?.call();
+        transferred = true;
         await _releaseCamera();
-        if (!_disposed) await localRenderer.setSrcObject(stream: screen);
+        if (_disposed) return;
+        await localRenderer.setSrcObject(stream: screen);
+        await _safely(_capBandwidth);
+        if (_projection.revoked) throw StateError('projection_revoked');
+      } catch (_) {
+        if (!_disposed && _display == screen) await setSharing(false);
+        rethrow;
       } finally {
-        if (_display != screen) await _releaseStream(screen);
+        if (!transferred) await _releaseDisplay(screen);
       }
     } else {
       final screen = _display!;
       final resume = !_cameraOff;
       _display = null;
+      _paused = false;
       _cameraOff = true;
       try {
         await _videoSender!.replaceTrack(null);
       } finally {
-        await _releaseStream(screen);
+        await _releaseDisplay(screen);
       }
       if (_disposed) return;
       await localRenderer.setSrcObject(stream: null);
       if (resume && !_disposed) await _resumeCamera();
+      if (!_disposed) await _safely(_capBandwidth);
     }
+  }
+
+  Future<void> _releaseDisplay(MediaStream screen) async {
+    for (final track in screen.getVideoTracks()) {
+      track.onEnded = null;
+      await _safely(track.stop);
+    }
+    await _safely(_projection.stop);
+    await _safely(screen.dispose);
   }
 
   void monitor(String uid) {
@@ -466,7 +561,9 @@ class CallEngine {
             uid,
             up: stats.up,
             down: stats.down,
-            kind: _video ? TrafficKind.video : TrafficKind.voice,
+            kind: _video && (!_publisherOnly || !_cameraOff || sharing)
+                ? TrafficKind.video
+                : TrafficKind.voice,
           );
         }
         if (_video &&
@@ -515,7 +612,10 @@ class CallEngine {
     }
     final pc = _pc;
     if (pc != null) await _safely(pc.close);
-    await _releaseStream(_display);
+    final display = _display;
+    _display = null;
+    if (display != null) await _releaseDisplay(display);
+    await _safely(_projection.dispose);
     if (_cameraStream != _local) await _releaseStream(_cameraStream);
     await _releaseStream(_local);
     await _safely(localRenderer.dispose);

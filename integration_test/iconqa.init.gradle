@@ -1,0 +1,39 @@
+// Explicit -I only: never install over Nova, or point a QA session at production.
+gradle.beforeProject { p ->
+    if (p.path != ':app' || p.rootDir.name != 'android') return
+    def origin = 'NOVA_API_BASE_URL=https://nova.invalid'.bytes.encodeBase64().toString()
+    if (gradle.startParameter.taskNames != [':app:assembleDebug'] ||
+            p.findProperty('target') != 'integration_test/app_icons_device.dart' ||
+            p.findProperty('dart-defines') != origin) {
+        throw new GradleException('The isolated icon test requires a debug build and the local test origin')
+    }
+    p.layout.buildDirectory.set(p.rootProject.layout.buildDirectory.dir('icon-qa/app'))
+    p.pluginManager.withPlugin('com.android.application') {
+        p.androidComponents.finalizeDsl { android ->
+            android.defaultConfig.applicationId = 'app.kumaanime.iconqa'
+            android.defaultConfig.manifestPlaceholders.novaLabel = 'Nova QA'
+            def testManifest = p.layout.buildDirectory.file('icon/AndroidManifest.xml').get().asFile
+            testManifest.parentFile.mkdirs()
+            testManifest.text = p.file('src/main/AndroidManifest.xml').text.replace('<application\n',
+                '<application android:usesCleartextTraffic="true"\n').replace('</application>', '''
+        <meta-data android:name="firebase_data_collection_default_enabled" android:value="false" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+    </application>''')
+            android.sourceSets.main.manifest.srcFile(testManifest)
+            def values = p.layout.buildDirectory.dir('icon/res').get().asFile
+            def firebase = new File(values, 'values/demo.xml')
+            firebase.parentFile.mkdirs()
+            firebase.text = '''<resources>
+                <string name="google_app_id">1:123456789:android:123456789abcdef0</string>
+                <string name="google_api_key">demo-only</string>
+                <string name="gcm_defaultSenderId">123456789</string>
+                <string name="project_id">demo-nova-nchat</string>
+            </resources>'''
+            android.sourceSets.main.res.srcDir(values)
+        }
+        p.tasks.matching { it.name in ['processDebugGoogleServices', 'keepNovaDebug'] }.configureEach {
+            enabled = false
+        }
+    }
+}

@@ -26,23 +26,35 @@ class ConversationLayout {
     if (current == null) return false;
     if (index == messages.length - 1) return true;
     final older = messages[index + 1].createdAt;
-    return older != null && !DateUtils.isSameDay(current, older);
+    return older != null && !_sameDay(current, older);
   }
 
+  static bool _sameDay(DateTime? a, DateTime? b) =>
+      a == b || DateUtils.isSameDay(a?.toLocal(), b?.toLocal());
+
+  // A time gap can separate bubble corners without repeating the author.
+  static bool sameSenderRun(ChatMessage older, ChatMessage newer, String unread) =>
+      older.senderId.isNotEmpty &&
+      older.senderId == newer.senderId &&
+      (unread.isEmpty || newer.id != unread) &&
+      (older.extras.isEmpty || nchatEventOf(older) == null) &&
+      (newer.extras.isEmpty || nchatEventOf(newer) == null) &&
+      _sameDay(older.createdAt, newer.createdAt);
+
+  bool continuesSender(int index) =>
+      index >= 0 &&
+      index + 1 < messages.length &&
+      sameSenderRun(messages[index + 1], messages[index], unreadAnchor);
+
   bool joinedBelow(int index) {
-    if (index < 1 || index >= messages.length) return false;
+    if (index <= 0 || index >= messages.length) return false;
+    final older = messages[index];
     final newer = messages[index - 1];
-    final current = messages[index];
-    if (newer.id == unreadAnchor ||
-        newer.senderId != current.senderId ||
-        nchatEventOf(newer) != null ||
-        nchatEventOf(current) != null)
-      return false;
-    final a = current.createdAt;
+    final a = older.createdAt;
     final b = newer.createdAt;
-    return a != null &&
-        b != null &&
-        DateUtils.isSameDay(a, b) &&
-        b.difference(a) < const Duration(minutes: 3);
+    return a != null && b != null &&
+        b.microsecondsSinceEpoch - a.microsecondsSinceEpoch <
+            const Duration(minutes: 3).inMicroseconds &&
+        sameSenderRun(older, newer, unreadAnchor);
   }
 }

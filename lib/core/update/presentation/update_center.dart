@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert' show LineSplitter;
 
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+part 'changelog.dart';
 part 'module_card.dart';
 part 'patch.dart';
 part 'prompts.dart';

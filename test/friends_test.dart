@@ -142,11 +142,9 @@ void main() {
           isFalse,
         );
         final plate = tester.getRect(find.byType(NovaNameplate));
-        expect(
-          plate.contains(tester.getCenter(find.byType(FluentAvatar))),
-          isTrue,
-        );
-        expect(plate.contains(tester.getCenter(decline)), isTrue);
+        expect(plate.overlaps(tester.getRect(find.byType(FluentAvatar))), isFalse);
+        expect(plate.overlaps(tester.getRect(decline)), isFalse);
+        expect(plate.overlaps(tester.getRect(accept)), isFalse);
         expect(
           tester.widget<NovaNameplate>(find.byType(NovaNameplate)).animate,
           isFalse,

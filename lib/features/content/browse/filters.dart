@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../content.dart';
 import 'catalog.dart';
+import 'discovery_labels.dart';
 import 'presentation.dart';
 
 class NovaContentFilter extends StatefulWidget {
@@ -11,7 +12,10 @@ class NovaContentFilter extends StatefulWidget {
     super.key,
     required this.filters,
     required this.items,
+    this.scoped = false,
+    this.reading = false,
   });
+  final bool scoped, reading;
   final ContentData filters;
   final List<ContentItem> items;
   @override
@@ -23,11 +27,11 @@ class _FilterState extends State<NovaContentFilter> {
   late final _fields = {
     for (final key in [
       'year',
-      'country',
+      if (!widget.scoped) 'country',
       'language',
       'format',
       'season',
-      'collection',
+      if (!widget.scoped) 'collection',
       ...peopleFields,
     ])
       key: TextEditingController(text: widget.filters[key]?.toString() ?? ''),
@@ -37,6 +41,8 @@ class _FilterState extends State<NovaContentFilter> {
   );
   late String _status = widget.filters['status'] ?? '';
   late bool _indo = widget.filters['sub'] == 'id';
+  late bool _playable = widget.filters['playable'] == true;
+  late double _minimum = (widget.filters['minRating'] as num?)?.toDouble() ?? 0;
   late final _facets = {
     for (final key in [
       'country',
@@ -77,7 +83,9 @@ class _FilterState extends State<NovaContentFilter> {
               : field.value.text.trim(),
       if (_selected.isNotEmpty) 'genres': _selected,
       if (_status.isNotEmpty) 'status': _status,
-      if (_indo) 'sub': 'id',
+      if (_indo && !widget.reading) 'sub': 'id',
+      if (_playable) 'playable': true,
+      if (_minimum > 0) 'minRating': _minimum,
     });
   }
 
@@ -171,12 +179,31 @@ class _FilterState extends State<NovaContentFilter> {
                         ),
                     ],
                   ),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.cbSub),
-                    value: _indo,
-                    onChanged: (v) => setState(() => _indo = v),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text('${l.minimumRating} · ${_minimum == 0 ? l.cbAll : l.score(_minimum)}',
+                      style: context.appColors.typography.bodyStrong),
+                  Slider(
+                    value: _minimum,
+                    max: 10,
+                    divisions: 20,
+                    label: _minimum == 0 ? l.cbAll : l.score(_minimum),
+                    semanticFormatterCallback: (v) => v == 0 ? l.cbAll : l.score(v),
+                    onChanged: (value) => setState(() => _minimum = value),
                   ),
+                  if (widget.scoped)
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(widget.reading ? l.readHere : l.watchHere),
+                      value: _playable,
+                      onChanged: (v) => setState(() => _playable = v),
+                    ),
+                  if (!widget.reading)
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l.cbSub),
+                      value: _indo,
+                      onChanged: (v) => setState(() => _indo = v),
+                    ),
                   TextFormField(
                     controller: _genres,
                     decoration: InputDecoration(

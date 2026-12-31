@@ -104,16 +104,32 @@ void main() {
           mediaUrl: reference,
           extras: {'senderAvatar': reference},
         ));
-    const reference = 'nova:greeting/waving';
-    final saved = project(reference);
-    expect(ChatMessage.fromMap(saved, 'greeting').mediaUrl, reference);
-    expect(saved.containsKey('senderAvatar'), isFalse);
-    expect(project(reference, type: MessageType.image).containsKey('mediaUrl'), isFalse);
-    for (final value in ['nova:greeting/unknown', 'nova:greeting/waving?a=private', 'file:///private']) {
+    for (final reference in ['nova:greeting/waving', 'nchat.bunny.wave.v1', 'nchat.bunny.peek.v1']) {
+      final saved = project(reference);
+      expect(ChatMessage.fromMap(saved, 'greeting').mediaUrl, reference);
+      expect(saved.containsKey('senderAvatar'), isFalse);
+      expect(project(reference, type: MessageType.image).containsKey('mediaUrl'), isFalse);
+    }
+    for (final value in ['nova:greeting/unknown', 'nova:greeting/waving?a=private', 'file:///private',
+      'nchat.bunny.peek.v2', 'nchat.bunny.wave.v1?token=private']) {
       expect(project(value).containsKey('mediaUrl'), isFalse);
     }
   });
 
+  test('sticker backup preserves stable IDs and strips expiring URLs, even for old Telegram messages', () {
+    final telegram = chatProjection(const ChatMessage(
+      id: 'legacy', senderId: 'me', type: MessageType.sticker, mediaUrl: 'tg:valid_84',
+    ));
+    expect(telegram['mediaUrl'], 'tg:valid_84');
+    final saved = chatProjection(ChatMessage.fromMap({
+      'type': 'sticker', 'mediaUrl': 'https://cdn.example/a?sig=secret',
+      'thumbnail': 'https://cdn.example/t?sig=secret', 'stickerId': 'item',
+      'packId': 'owl', 'assetVersion': 2, 'format': 'gif', 'animated': true,
+    }, 'catalog'));
+    expect(saved, isNot(contains('mediaUrl')));
+    expect(saved, isNot(contains('thumbnail')));
+    expect(ChatMessage.fromMap(saved, 'catalog').extras['stickerId'], 'item');
+  });
   test('backup projection does not copy signed URLs, arbitrary grants or hidden reply previews', () {
     const source = ChatMessage(
       id: 'message',

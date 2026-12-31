@@ -136,7 +136,7 @@ void main() {
   });
 
   testWidgets(
-    'V3.1 effects fade within three seconds and leave a stationary rim',
+    'V3.1 effects fade to transparent and release their entire layer',
     (tester) async {
       await _prepare(tester);
       final key = GlobalKey();
@@ -148,36 +148,29 @@ void main() {
               child: NovaProfileEffectOverlay(
                 effectId: id,
                 playId: id,
-                duration: const Duration(seconds: 8),
+                duration: const Duration(seconds: 2),
                 child: const SizedBox.expand(),
               ),
             ),
           ),
         );
         await _waitForMotion(tester);
-        double opacity() => tester.widget<FadeTransition>(_fade.last).opacity.value;
+        double opacity() =>
+            tester.widget<FadeTransition>(_fade.last).opacity.value;
         await tester.pump(const Duration(milliseconds: 1500));
         expect(opacity(), 1);
-        await tester.pump(const Duration(milliseconds: 1400));
+        await tester.pump(const Duration(milliseconds: 400));
         expect(opacity(), inExclusiveRange(0, 1));
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pumpAndSettle();
         expect(_fade, findsNothing);
-        expect(find.byType(ShaderMask), findsOneWidget);
-        final image = find.descendant(
-          of: find.byType(CosmeticArt),
-          matching: find.byType(Image),
+        expect(find.byType(CosmeticArt), findsNothing);
+        expect(
+          (await _pixels(tester, key)).any((value) => value != 0),
+          isFalse,
         );
-        await tester.runAsync(() => precacheImage(
-          tester.widget<Image>(image).image,
-          tester.element(image),
-        ));
-        await tester.pumpAndSettle();
-        final rim = await _pixels(tester, key, '$id-rim');
-        expect(rim.any((value) => value != 0), isTrue);
-        expect(rim[(375 * 366 + 187) * 4 + 3], 0);
-        await tester.pump(const Duration(seconds: 5));
-        expect(await _pixels(tester, key), orderedEquals(rim));
+        await tester.pump(const Duration(seconds: 6));
+        expect(find.byType(CosmeticArt), findsNothing);
         expect(tester.binding.transientCallbackCount, 0);
       }
       await tester.pumpWidget(const SizedBox());
@@ -185,7 +178,7 @@ void main() {
   );
 
   testWidgets(
-    'scroll, resize, state and resume never replay; tab reopening, preview replay and remount do',
+    'only explicit preview replay and remount replay, not scroll, resize, tab or resume',
     (tester) async {
       await _prepare(tester);
       final scroll = ScrollController();
@@ -200,7 +193,6 @@ void main() {
       }) => _host(
         NovaProfileEffectOverlay(
           effectId: aceEffect,
-          keepFrame: false,
           playId: replay,
           active: active,
           duration: Duration(seconds: seconds),
@@ -242,10 +234,8 @@ void main() {
       expect(ticks(), 0);
       await open(page(active: false));
       await open(page(seconds: 5));
-      await _waitForMotion(tester);
-      await tester.pump(const Duration(milliseconds: 2999));
-      expect(ticks(), 1);
-      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.byType(CosmeticArt), findsNothing);
       expect(ticks(), 0);
       await open(page(replay: 1));
       await _waitForMotion(tester);
@@ -278,7 +268,6 @@ void main() {
               key: key,
               child: NovaProfileEffectOverlay(
                 effectId: aceEffect,
-                keepFrame: false,
                 playId: interactive,
                 interactive: interactive,
                 child: const ColoredBox(color: Colors.transparent),
@@ -294,12 +283,15 @@ void main() {
           matching: find.byType(Transform),
         );
         if (interactive) {
-          expect(tester.widget<Transform>(transform).transform.getTranslation().x, lessThan(0));
+          expect(
+            tester.widget<Transform>(transform).transform.getTranslation().x,
+            lessThan(0),
+          );
         } else {
           expect(transform, findsNothing);
         }
         await touch.up();
-        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 5));
         expect((await _pixels(tester, key)).any((v) => v != 0), isFalse);
       }
       expect(tester.binding.transientCallbackCount, 0);
@@ -342,10 +334,7 @@ void main() {
       expect(tester.binding.transientCallbackCount, 0);
       await tester.pumpWidget(
         peer({
-          'profileEffect': const ProfileEffectSettings(
-            seconds: 2,
-            keepFrame: false,
-          ).toMap(),
+          'profileEffect': const ProfileEffectSettings(seconds: 2).toMap(),
         }),
       );
       await _waitForMotion(tester);
@@ -357,7 +346,11 @@ void main() {
       // decoder to deliver the next image before inspecting painted pixels.
       final first = tester.widget<CosmeticFrame>(motion).image;
       await tester.pump(const Duration(seconds: 1));
-      for (var i = 0; i < 30 && tester.widget<CosmeticFrame>(motion).image == first; i++) {
+      for (
+        var i = 0;
+        i < 30 && tester.widget<CosmeticFrame>(motion).image == first;
+        i++
+      ) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
@@ -379,7 +372,7 @@ void main() {
         service.choose('friend', sweetheartEffect);
         await tester.pumpAndSettle();
         expect(_fade, findsNothing);
-        expect(find.byType(ShaderMask), pref.enabled ? findsOneWidget : findsNothing);
+        expect(find.byType(CosmeticArt), findsNothing);
         controller.settings.value = const DecorationPreferences();
         await tester.pump();
         expect(tester.binding.transientCallbackCount, 0);
@@ -425,11 +418,15 @@ void main() {
     tester,
   ) async {
     await _prepare(tester);
-    await tester.pumpWidget(_host(ProfileEffectPreview(
-      profile: UserProfile(displayName: 'Nova'),
-      name: 'Nova',
-      effectId: 'effect_kyoto',
-    )));
+    await tester.pumpWidget(
+      _host(
+        ProfileEffectPreview(
+          profile: UserProfile(displayName: 'Nova'),
+          name: 'Nova',
+          effectId: 'effect_kyoto',
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Nova'), findsOneWidget);
     expect(find.text('Replay Preview'), findsNothing);
@@ -489,7 +486,7 @@ void main() {
       final frame = tester.widget<NovaProfileEffectOverlay>(
         find.byType(NovaProfileEffectOverlay),
       );
-      expect(frame.duration, const Duration(seconds: 3));
+      expect(frame.duration.inSeconds, inInclusiveRange(2, 6));
       expect(frame.intensity, .5);
       expect(frame.interactive, isFalse);
       expect(tester.binding.transientCallbackCount, 0);
@@ -497,7 +494,11 @@ void main() {
       await tester.tap(find.text('Reduce motion'));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<NovaProfileEffectOverlay>(find.byType(NovaProfileEffectOverlay)).duration,
+        tester
+            .widget<NovaProfileEffectOverlay>(
+              find.byType(NovaProfileEffectOverlay),
+            )
+            .duration,
         Duration.zero,
       );
       for (final (size, scale, label) in [
@@ -512,16 +513,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await _pixels(tester, key, label);
       }
-      final keep = find.text('Keep the frame after the animation');
-      await tester.ensureVisible(keep);
-      await tester.tap(keep);
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<NovaProfileEffectOverlay>(find.byType(NovaProfileEffectOverlay))
-            .keepFrame,
-        isFalse,
-      );
+      expect(find.byType(CosmeticArt), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );

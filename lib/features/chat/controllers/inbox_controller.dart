@@ -8,6 +8,7 @@ import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/controllers/inbox_spaces.dart';
+import 'package:kumaanime/features/nchat/home/controllers/inbox_presence.dart';
 import 'package:kumaanime/features/nchat/home/models/folders.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
@@ -96,6 +97,8 @@ class InboxController extends ChangeNotifier {
   final _peerCache = <String, InboxPeer>{};
   Map<String, InboxPeer> get searchPeers => _peerCache;
   final _pendingPeers = <String>{};
+  late final presence = InboxPresence(_chat.watchMemberCards, _updatePeers);
+  bool _resolveScheduled = false;
   late final StreamSubscription<String> _drafts;
   StreamSubscription<List<Conversation>>? _sub;
   Timer? _timeout;
@@ -166,6 +169,7 @@ class InboxController extends ChangeNotifier {
         conversations = const [];
         _results = const [];
         _peerCache.clear();
+        presence.suspend();
         room.value = null;
         _stopListening();
         _cancelSearch();
@@ -173,6 +177,7 @@ class InboxController extends ChangeNotifier {
       }
       return;
     }
+    if (_visible) presence.resume();
     _favorites.reload();
     refreshFolders();
     final active = room.value?.conversation;
@@ -227,6 +232,7 @@ class InboxController extends ChangeNotifier {
     if (_visible == visible) return;
     _visible = visible;
     if (!visible) {
+      presence.suspend();
       _stopListening();
       _cancelSearch();
       _searchId++;
@@ -234,6 +240,7 @@ class InboxController extends ChangeNotifier {
       return;
     }
     if (!current) return;
+    presence.resume();
     _favorites.reload();
     unawaited(_favorites.migrate());
     refreshFolders();
@@ -249,6 +256,7 @@ class InboxController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _settings.removeListener(_settingsChanged);
+    presence.dispose();
     unawaited(_drafts.cancel());
     _stopListening();
     _cancelSearch();
@@ -443,7 +451,16 @@ class InboxController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _resolvePeers() async {
+  void _resolvePeers() {
+    if (_resolveScheduled) return;
+    _resolveScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _resolveScheduled = false;
+      if (current && _visible) unawaited(_hydratePeers());
+    });
+  }
+
+  Future<void> _hydratePeers() async {
     final id = _subscriptionId;
     final missing = <String>[];
     final candidates = query.isNotEmpty && archived
@@ -455,10 +472,11 @@ class InboxController extends ChangeNotifier {
       if (id.isNotEmpty &&
           id != uid &&
           !_peerCache.containsKey(id) &&
+          !presence.contains(id) &&
           _pendingPeers.add(id))
         missing.add(id);
     }
-    const batch = 20;
+    const batch = 30;
     for (var start = 0; start < missing.length; start += batch) {
       final ids = missing.sublist(
         start,
@@ -473,36 +491,33 @@ class InboxController extends ChangeNotifier {
       }
       if (!current || id != _subscriptionId) return;
       _pendingPeers.removeAll(ids);
-      if (cards.isNotEmpty) {
-        for (final card in cards) {
-          _peerCache.putIfAbsent(card['uid']!, () => card);
-        }
-        final active = room.value?.conversation;
-        if (active != null) _updateRoom(active);
-        _publishRows();
-      }
+      _updatePeers({
+        for (final card in cards)
+          if (!_peerCache.containsKey(card['uid'])) card['uid']!: card,
+      });
     }
   }
 
-  void updatePeer(InboxPeer card) {
-    final id = card['uid'];
-    if (!current || !_visible || id == null || _chat.blocked.contains(id))
-      return;
-    final old = _peerCache[id];
-    if (old != null &&
-        card.entries.every(
-          (entry) =>
-              entry.key == 'onlineUntil' ||
-              entry.key == 'online' ||
-              old[entry.key] == entry.value,
-        ))
-      return;
-    _peerCache[id] = card;
+  void _updatePeers(Map<String, InboxPeer> cards) {
+    if (!current || !_visible) return;
+    var changed = false;
+    for (final entry in cards.entries) {
+      final id = entry.key;
+      if (_chat.blocked.contains(id)) continue;
+      final card = entry.value;
+      final old = _peerCache[id];
+      if (old != null &&
+          card.keys.every((key) => key == 'onlineUntil' || key == 'online' ||
+              old[key] == card[key]) &&
+          old.keys.every((key) => key == 'onlineUntil' || key == 'online' ||
+              card.containsKey(key))) continue;
+      _peerCache[id] = card;
+      changed = true;
+    }
+    if (!changed) return;
     final active = room.value?.conversation;
-    if (active != null &&
-        active.kind == 'direct' &&
-        active.otherParticipant(uid) == id)
-      _updateRoom(active);
+    if (active != null && active.kind == 'direct' &&
+        cards.containsKey(active.otherParticipant(uid))) _updateRoom(active);
     if (query.isEmpty) {
       feed.value++;
     } else {
@@ -554,6 +569,7 @@ class InboxController extends ChangeNotifier {
       BoardReads.unseen(uid, room.id, room.lastBoardAt);
 
   InboxResults _collect() {
+    final showUnread = this.showUnread;
     final indicators = <InboxSpace, InboxIndicator>{};
     final kind = inChats ? null : space.discoveryKind;
     final joined = kind == null ? null : <String>{};

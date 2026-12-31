@@ -34,6 +34,17 @@ test('private scopes, invalid device updates and stale cross-device writes remai
   assert.equal((await get('users/anna')).data.nchatPrefs.sendReadReceipts,false);
   assert.deepEqual((await get(doc('anna'))).data.values.pinned,['r2','r1']);
 });
+test('chat nameplates are a private boolean account preference, not a room or avatar setting', async t => {
+  const {get, set} = await fixture(t);
+  await set(write('anna', 1, {showNameplatesInChat: false}));
+  await assert.rejects(set(write('anna', 2, {showNameplatesInChat: 'true'})), {code: 'invalid-argument'});
+  await assert.rejects(set(write('anna', 1, {showNameplatesInChat: true}, 'room_reader')), {code: 'invalid-argument'});
+  await assert.rejects(get(doc('anna'), 'bruno'), {code: 'permission-denied'});
+  await set(write('anna', 2, {showUnread: true}));
+  assert.deepEqual((await get(doc('anna'))).data.values, {showNameplatesInChat: false, showUnread: true});
+  await set(write('anna', 3, {showNameplatesInChat: null}));
+  assert.deepEqual((await get(doc('anna'))).data.values, {showUnread: true});
+});
 test('inbox references survive a rejected edit, retry and loss of access to saved content', async t => {
   const {db, get, set} = await fixture(t);
   const stamp = Timestamp.now();

@@ -8,7 +8,8 @@ import 'package:kumaanime/core/app/logging.dart';
 
 class RemoteFlagKeys {
   static const String subscriptionPageEnabled = 'subscription_page_enabled';
-  static const String cardEvents = 'nova_card_events';
+  static const String seasonalEnabled = 'nova_seasonal_enabled';
+  static const String nova2027Enabled = 'nova_2027_enabled';
   static const String authenticatorEnrollment = 'nova_totp_enrollment';
   static const String subscriptionTesterIds = 'subscription_tester_ids';
   static const String subscriptionTesterRoles = 'subscription_tester_roles';
@@ -23,7 +24,8 @@ class RemoteFlags {
 
   static const Map<String, Object> defaults = {
     RemoteFlagKeys.subscriptionPageEnabled: false,
-    RemoteFlagKeys.cardEvents: '[]',
+    RemoteFlagKeys.seasonalEnabled: true,
+    RemoteFlagKeys.nova2027Enabled: true,
     RemoteFlagKeys.authenticatorEnrollment: false,
     RemoteFlagKeys.subscriptionTesterIds: '[]',
     RemoteFlagKeys.subscriptionTesterRoles: '[]',
@@ -117,9 +119,6 @@ class RemoteFlags {
       return (defaults[key] as int?) ?? 0;
     }
   }
-
-  String get cardEvents =>
-      _config?.getString(RemoteFlagKeys.cardEvents) ?? '[]';
 
   List<String> getStringList(String key) {
     final config = _config;

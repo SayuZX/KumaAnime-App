@@ -226,6 +226,30 @@ test('private patch bytes and discovery views require an internal claim and neve
   }
 });
 
+test('the dated stable app notes reach signed clients and changelog without replacing World notes', async t => {
+  const {context, signingKey, stage, start, live, temp} = await fixture(t);
+  await promote(await stage(1));
+  const world = (await live()).payload.modules;
+  const notes = async name => (await readFile(resolve(__dirname, `../assets/release_notes/stable/${name}.txt`), 'utf8')).trim();
+  const day = await notes('5.0.270101');
+  const request = await start();
+  for (const [displayVersion, expected] of [
+    ['5.0.270101.01', day], ['5.0.270101.02', day],
+    ['5.0.270101.06', await notes('5.0.270101.06')],
+    ['5.0.270101.07', await notes('5.0.270101.07')],
+  ]) {
+    const target = {...context, stage: join(temp, displayVersion)};
+    await stageRelease({...target, signingKey, app, floor, release: {displayVersion}});
+    await promote(target);
+    const {modules} = (await live()).payload;
+    assert.deepEqual(modules.slice(0, world.length), world);
+    const [listing] = (await (await request('changelog?channel=stable&distribution=play')).json()).changelog;
+    assert.equal(listing.version, displayVersion);
+    assert.equal(listing.notes, expected);
+    assert.ok(modules.filter(m => m.id === 'core').every(m => m.notes === expected));
+  }
+});
+
 test('signed snapshots preserve independent app, store and unchanged World modules', async t => {
   const {dir, stage, live, map} = await fixture(t);
   await promote(await stage(1));

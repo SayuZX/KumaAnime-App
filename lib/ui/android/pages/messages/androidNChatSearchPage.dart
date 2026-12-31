@@ -462,7 +462,6 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
       frameId: card['frame'] ?? '',
       verified: card['verified'] == 'true',
       online: card['online'] == 'true',
-      role: card['role'] ?? '',
       clanTag: card['clanTag'] ?? '',
       onTap: () => _openContact(card),
     );
@@ -494,7 +493,6 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
       verified: peer['verified'] == 'true',
       decorationId: peer['decoration'] ?? '',
       frameId: peer['frame'] ?? '',
-      role: peer['role'] ?? '',
       clanTag: peer['clanTag'] ?? '',
       online: peer['online'] == 'true',
       mine: mine,
@@ -521,7 +519,6 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
         : messagePreview(loc, message);
     final userId = hit.room.kind == 'direct' ? peer['uid'] : null;
     return NChatInboxRow(
-      userId: userId,
       avatarSize: AppSpacing.touchTarget,
       avatar: FluentAvatar(
         avatar: peer['avatar'] ?? '',
@@ -537,11 +534,14 @@ class _AndroidNChatSearchPageState extends State<AndroidNChatSearchPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.appColors.typography.bodyStrong,
+                NChatInboxName(
+                  uid: userId,
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.appColors.typography.bodyStrong,
+                  ),
                 ),
                 Text(
                   conversationTimeLabel(loc, message.createdAt),

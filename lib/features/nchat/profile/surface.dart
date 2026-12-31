@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 
 import 'actions.dart';
@@ -205,10 +206,12 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     if (!_repo.current) return _message(loc, Text(loc.friendsSignIn));
-    return ProfileEffectOverlay.peer(
-      uid: _restricted || _status == 'error' ? null : widget.uid,
-      document: _restricted || _failure != null ? null : _doc,
-      child: _content(context, loc),
+    return NChatPerformanceActivity(
+      child: ProfileEffectOverlay.peer(
+        uid: _restricted || _status == 'error' ? null : widget.uid,
+        document: _restricted || _failure != null ? null : _doc,
+        child: _content(context, loc),
+      ),
     );
   }
 

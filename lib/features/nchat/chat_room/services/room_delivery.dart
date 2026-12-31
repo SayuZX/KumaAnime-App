@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/features/nchat/media/coordinator.dart';
 import 'package:kumaanime/features/nchat/media/local_media.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
@@ -29,13 +30,21 @@ class RoomDelivery {
   final _attempt = <_Scope, int>{};
   String? _restored;
 
+  bool restored(String owner) => _restored == owner;
+  String? get _owner => _chat.uid ?? SupportChatService.instance.uid;
+  bool _owns(_Scope scope) =>
+      scope.owner ==
+      (scope.room.startsWith('support_')
+          ? SupportChatService.instance.uid
+          : _chat.uid);
+
   Future<Box<dynamic>> _storage() => Hive.openBox<dynamic>('nchat_outbox_v1');
 
   RoomOutbox box(String owner, String room) =>
       _boxes.putIfAbsent((owner: owner, room: room), RoomOutbox.new);
 
   Future<void> resume() async {
-    final owner = _chat.uid;
+    final owner = _owner;
     for (final key in _boxes.keys.toList()) {
       if (key.owner == owner) continue;
       _retry.remove(key)?.cancel();
@@ -53,7 +62,7 @@ class RoomDelivery {
       _restored = null;
       try {
         final store = await _storage();
-        if (owner != _chat.uid) return;
+        if (owner != _owner) return;
         if (_restored != owner) {
           for (final row in store.values.whereType<Map>()) {
             if ((row['body'] as Map)['senderId'] != owner) continue;
@@ -69,7 +78,7 @@ class RoomDelivery {
                 if (item.localPath.isNotEmpty)
                   attachmentId(owner, entry.key.room, item.message.id),
           };
-          unawaited(_sweep(owner, protected));
+          if (owner == _chat.uid) unawaited(_sweep(owner, protected));
           _restored = owner;
         }
       } on HiveError catch (error) {
@@ -117,8 +126,8 @@ class RoomDelivery {
 
   Future<bool> enqueue(String room, PendingText item) async {
     final owner = item.message.senderId;
-    if (owner != _chat.uid) return false;
     final scope = (owner: owner, room: room);
+    if (!_owns(scope)) return false;
     final queue = box(owner, room);
     queue.stage(item);
     try {
@@ -155,7 +164,7 @@ class RoomDelivery {
       if (item.localPath.isNotEmpty) await store.flush();
       item.saving = false;
       if (!identical(queue, _boxes[scope])) {
-        if (_chat.uid == owner) {
+        if (_owns(scope)) {
           _restored = null;
           unawaited(resume());
         }
@@ -210,7 +219,7 @@ class RoomDelivery {
 
   Future<void> retry(String room, PendingText item) async {
     final scope = (owner: item.message.senderId, room: room);
-    if (_chat.uid != scope.owner ||
+    if (!_owns(scope) ||
         _boxes[scope]?.contains(item) != true ||
         item.submitting ||
         item.saving)
@@ -355,8 +364,7 @@ class RoomDelivery {
   Future<void> _drain(_Scope scope) async {
     final queue = _boxes[scope];
     if (queue == null || _retry.containsKey(scope) || !_busy.add(scope)) return;
-    bool active() =>
-        _chat.uid == scope.owner && identical(queue, _boxes[scope]);
+    bool active() => _owns(scope) && identical(queue, _boxes[scope]);
     try {
       while (active()) {
         final item = queue.snapshot.reversed
@@ -422,6 +430,8 @@ class RoomDelivery {
             continue;
           item.error = error is NovaMemberException
               ? error.message
+              : error is SupportChatException
+              ? error.message
               : error is FileSystemException
               ? 'storage'
               : null;
@@ -468,7 +478,7 @@ class RoomDelivery {
     } finally {
       _busy.remove(scope);
       if (!identical(queue, _boxes[scope])) {
-        if (scope.owner == _chat.uid) unawaited(_drain(scope));
+        if (_owns(scope)) unawaited(_drain(scope));
       } else if (queue.length == 0 && !queue.observed) {
         _boxes.remove(scope);
         _attempt.remove(scope);
@@ -480,14 +490,17 @@ class RoomDelivery {
       error is SocketException ||
       error is TimeoutException ||
       error is HttpException ||
-      error is NovaMemberException &&
-          const {
-            'unavailable',
-            'deadline-exceeded',
-            'aborted',
-            'internal',
-            'unauthenticated',
-          }.contains(error.code);
+      const {
+        'unavailable',
+        'deadline-exceeded',
+        'aborted',
+        'internal',
+        'unauthenticated',
+      }.contains(switch (error) {
+        NovaMemberException(:final code) ||
+        SupportChatException(:final code) => code,
+        _ => null,
+      });
 
   Future<void> _botCommand(String room, String id) async {
     try {
@@ -500,6 +513,15 @@ class RoomDelivery {
   Future<String?> _submit(String room, PendingText item) {
     final body = item.message;
     final url = item.uploaded.isEmpty ? body.mediaUrl : item.uploaded;
+    if (room.startsWith('support_') && body.type == MessageType.sticker) {
+      return SupportChatService.instance.sendText(
+        room,
+        clientMessageId: body.id,
+        text: '',
+        type: body.type,
+        stickerId: url,
+      );
+    }
     return switch (body.type) {
       MessageType.text when body.extras['subtype'] != null => _chat.sendRich(
         room,
@@ -526,6 +548,7 @@ class RoomDelivery {
         body.type,
         url,
         caption: body.text,
+        sticker: body.extras,
         clientMessageId: body.id,
         replyTo: item.reply,
         replySenderName: item.replyName,

@@ -12,6 +12,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dar
 import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart'
     show CallRooms;
 import 'package:kumaanime/features/nchat/invitations/space_link.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart'
     show openNovaProfileLink;
 import 'package:kumaanime/features/nchat/quests/mission_routes.dart'
@@ -158,7 +159,8 @@ class NChatLinkPreview extends StatelessWidget {
         message.isHiddenFor(storageOwner ?? ''))
       return const SizedBox.shrink();
     final settings = NChatSettings.instance;
-    final preview = settings.flag('linkPreview', room: roomId);
+    final preview = settings.flag('linkPreview', room: roomId) &&
+        NChatPerformance.active(context);
     final fetch =
         preview &&
         linked == null &&

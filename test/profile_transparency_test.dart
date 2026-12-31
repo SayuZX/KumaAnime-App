@@ -107,12 +107,22 @@ void main() {
   );
 
   testWidgets(
-    'a moving profile protects the photo and status, not the rest of the page',
+    'a transparent entrance crosses avatar and status without tracking the scroll',
     (tester) async {
       final key = GlobalKey();
       final scroll = ScrollController();
       addTearDown(scroll.dispose);
-      const overlay = ColoredBox(color: Color(0xFF6000D0));
+      const overlay = Column(
+        children: [
+          SizedBox(height: 100),
+          Expanded(
+            child: ColoredBox(
+              color: Color(0x806000D0),
+              child: SizedBox.expand(),
+            ),
+          ),
+        ],
+      );
       Widget page(Widget? foreground) => _host(
         key,
         SizedBox.square(
@@ -149,14 +159,44 @@ void main() {
       expect(status.last, 255);
       await tester.pumpWidget(page(overlay));
       await _decode(tester);
-      for (final dy in [0, 70]) {
-        scroll.jumpTo(dy.toDouble());
-        await tester.pump();
-        final pixels = await _capture(tester, key);
-        expect(_rgba(pixels, 180, 90, 126 - dy), face);
-        expect(_rgba(pixels, 180, dot.dx.floor(), dot.dy.floor() - dy), status);
-        expect(_rgba(pixels, 180, 90, dy == 0 ? 56 : 126), [96, 0, 208, 255]);
-      }
+      final before = await _capture(tester, key);
+      expect(_rgba(before, 180, 90, 126), isNot(face));
+      expect(_rgba(before, 180, dot.dx.floor(), dot.dy.floor()), isNot(status));
+      scroll.jumpTo(70);
+      await tester.pump();
+      final after = await _capture(tester, key);
+      expect(_rgba(after, 180, 90, 56), face);
+      expect(_rgba(after, 180, dot.dx.floor(), dot.dy.floor() - 70), status);
+      expect(_rgba(after, 180, 90, 126).last, 128);
+    },
+  );
+
+  testWidgets(
+    'nameplate keeps artwork proportions on the right and fades away from the name',
+    (tester) async {
+      final key = GlobalKey();
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0xFF2C94A3), BlendMode.src);
+      final picture = recorder.endRecording();
+      final source = (await tester.runAsync(() => picture.toImage(128, 32)))!;
+      picture.dispose();
+      addTearDown(source.dispose);
+      await tester.pumpWidget(
+        _host(
+          key,
+          SizedBox(
+            width: 240,
+            height: 40,
+            child: CosmeticFrame(image: source, avatar: false, nameplate: true),
+          ),
+        ),
+      );
+      await _decode(tester);
+      final pixels = await _capture(tester, key);
+      expect(_rgba(pixels, 240, 79, 20).last, 0);
+      expect(_rgba(pixels, 240, 90, 20).last, lessThan(3));
+      expect(_rgba(pixels, 240, 160, 20).last, inInclusiveRange(70, 100));
+      expect(_rgba(pixels, 240, 238, 20).last, inInclusiveRange(180, 185));
     },
   );
 

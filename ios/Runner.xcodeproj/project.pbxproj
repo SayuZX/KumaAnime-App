@@ -13,6 +13,7 @@
 		4E5653500000000000000005 /* spatial.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000006 /* spatial.cpp */; settings = {COMPILER_FLAGS = "-std=c++17 -O3"; }; };
 		4E43414C0000000000000001 /* NChatCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E43414C0000000000000002; };
 		4E43414C0000000000000003 /* NChatCallPicture.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E43414C0000000000000004; };
+		4E5447520000000000000001 /* TogetherMedia.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E5447520000000000000002; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
@@ -54,6 +55,8 @@
 		4E43414C0000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatCalls.swift; sourceTree = "<group>"; };
 		4E43414C0000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NChatCallPicture.m; sourceTree = "<group>"; };
 		4E43414C0000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NChatCallPicture.h; sourceTree = "<group>"; };
+		4E5447520000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TogetherMedia.m; sourceTree = "<group>"; };
+		4E5447520000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TogetherMedia.h; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
@@ -146,6 +149,8 @@
 				4E43414C0000000000000002 /* NChatCalls.swift */,
 				4E43414C0000000000000004 /* NChatCallPicture.m */,
 				4E43414C0000000000000005 /* NChatCallPicture.h */,
+				4E5447520000000000000002 /* TogetherMedia.m */,
+				4E5447520000000000000003 /* TogetherMedia.h */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -181,6 +186,7 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				AC7010000000000000000020 /* Bundle Nova API origin */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
@@ -253,6 +259,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		AC7010000000000000000020 /* Bundle Nova API origin */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Bundle Nova API origin";
+			outputPaths = ("${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/NovaAPIBaseURL.txt", );
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\norigin=https://ai.axiomcreative.xyz/nova-api\nIFS=,\nfor entry in ${DART_DEFINES:-}; do\n  option=$(printf '%s' \"$entry\" | /usr/bin/base64 -D)\n  case \"$option\" in NOVA_API_BASE_URL=*) origin=${option#*=} ;; esac\ndone\nprintf '%s' \"$origin\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
 		3B06AD1E1E4923F5004D2608 /* Thin Binary */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -306,6 +323,7 @@
 				4E5653500000000000000005 /* spatial.cpp in Sources */,
 				4E43414C0000000000000001 /* NChatCalls.swift in Sources */,
 				4E43414C0000000000000003 /* NChatCallPicture.m in Sources */,
+				4E5447520000000000000001 /* TogetherMedia.m in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -395,6 +413,7 @@
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "nova_premium_onyx nova_premium_sakura nova_premium_jade nova_premium_aurora nova_premium_glacier";
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
@@ -574,6 +593,7 @@
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "nova_premium_onyx nova_premium_sakura nova_premium_jade nova_premium_aurora nova_premium_glacier";
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
@@ -597,6 +617,7 @@
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "nova_premium_onyx nova_premium_sakura nova_premium_jade nova_premium_aurora nova_premium_glacier";
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;

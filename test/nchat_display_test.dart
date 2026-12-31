@@ -14,6 +14,7 @@ import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/conversation.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/pages/chat_settings_page.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -27,6 +28,8 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:lottie/lottie.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import 'nova_capture.dart';
 
 class _FontPaths extends PathProviderPlatform {
   _FontPaths(this.path);
@@ -208,6 +211,62 @@ void main() {
       expect(settings.reduceChatMotion, isTrue);
       await service.save(const NChatDisplayPrefs());
     });
+  });
+
+  testWidgets('performance choices do not undo reduced motion', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+    await tester.runAsync(loadNovaFonts);
+    final box = await Hive.openBox(HiveBox.kumaanime.boxName, bytes: Uint8List(0));
+    final settings = NChatSettings.instance..attach(box, null);
+    addTearDown(() async {
+      settings.detach();
+      await box.close();
+    });
+    await NChatPrefsService.instance.save(const NChatDisplayPrefs());
+    await settings.update({'disableAnimations': true});
+    final app = AppProvider();
+    addTearDown(app.dispose);
+    const locale = Locale('id');
+    final loc = lookupAppLocalizations(locale);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: MaterialApp(
+          theme: app.materialTheme,
+          locale: locale,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const NChatPerformanceScope(
+            child: NChatFontScope(child: AndroidNChatAccessibilityPage()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(loc.ahPerformanceAccessibility), findsOneWidget);
+    await captureNova(tester, 'nchat-performance-id');
+    for (final (label, mode) in [
+      (loc.ahLite, 'lite'),
+      (loc.nstoreHigh, 'high'),
+      (loc.ahBalanced, 'balanced'),
+      (loc.nsAuto, 'automatic'),
+    ]) {
+      final option = find.text(label);
+      await tester.ensureVisible(option);
+      await tester.pumpAndSettle();
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(settings.text('performanceMode'), mode);
+      if (mode != 'automatic') expect(NChatPerformance.tier.value.name, mode);
+      expect(settings.flag('disableAnimations'), isTrue);
+      expect(find.text(loc.audioFxOff), findsOneWidget);
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(

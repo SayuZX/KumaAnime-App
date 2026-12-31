@@ -109,6 +109,7 @@ class FluentAvatar extends StatefulWidget {
   final String decorationId;
   final String frameId;
   final String? decorationUrl;
+  final String? previewDecorationId;
 
   /// Real Nova identity. Group icons and external profiles have no user ID.
   final String? userId;
@@ -128,7 +129,8 @@ class FluentAvatar extends StatefulWidget {
     this.inChat = false,
     this.onProfile = false,
     this.draftPhoto = false,
-  });
+    this.previewDecorationId,
+  }) : assert(previewDecorationId == null || (draftPhoto && userId == null));
 
   @override
   State<FluentAvatar> createState() => _FluentAvatarState();
@@ -170,9 +172,16 @@ class _FluentAvatarState extends State<FluentAvatar>
         (!widget.inChat || prefs.showInChat);
   }
 
+  String? get _selected {
+    if (widget.draftPhoto && widget.userId == null) {
+      return _showDecorations ? widget.previewDecorationId : null;
+    }
+    return _selection?.value;
+  }
+
   String get _decorationId {
     if (!_showDecorations) return 'none';
-    final live = _selection?.value;
+    final live = _selected;
     if (live != null) return live;
     final legacy =
         _profileListenable?.value?.avatarDecorationId ?? widget.decorationId;
@@ -295,7 +304,7 @@ class _FluentAvatarState extends State<FluentAvatar>
         reduced ||
         prefs.reduceMotion ||
         prefs.batterySaver ||
-        (_selection?.value != null && _selection!.value != 'none')) {
+        (_selected != null && _selected != 'none')) {
       _controller?.dispose();
       _controller = null;
       return;
@@ -328,10 +337,11 @@ class _FluentAvatarState extends State<FluentAvatar>
   @override
   Widget build(BuildContext context) {
     final name = _profile?.resolvedName ?? widget.name;
-    final selected = _selection?.value;
+    final selected = _selected;
     if (selected != null && selected != 'none') {
       final avatar = NovaAvatarDecoration(
         key: ValueKey(widget.userId),
+        preview: widget.draftPhoto && widget.userId == null,
         imageUrl: _avatar,
         name: name,
         size: widget.size,

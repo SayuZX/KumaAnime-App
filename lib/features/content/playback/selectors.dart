@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/settings/storage/controls.dart'
+    show formatTraffic;
 import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,10 +20,12 @@ class NovaProviderSelector extends StatelessWidget {
     super.key,
     required this.sources,
     required this.active,
+    required this.providerName,
     required this.onSelected,
   });
   final List<ContentSource> sources;
   final ContentSource? active;
+  final String providerName;
   final ValueChanged<ContentSource> onSelected;
 
   @override
@@ -32,13 +36,14 @@ class NovaProviderSelector extends StatelessWidget {
         AppSheetOption(
           icon: AppIcons.serverStack01,
           label: [
-            row.provider,
+            providerName,
             if (row.label.isNotEmpty)
               row.label
             else if (row.height > 0)
               '${row.height}p',
             if (!row.label.toLowerCase().contains(row.format.toLowerCase()))
               row.format.toUpperCase(),
+            if (row.bytes > 0) formatTraffic(context, row.bytes),
           ].join(' · '),
           description: row.license,
           selected: active?.url == row.url,
@@ -116,6 +121,9 @@ extension PlayerSheets on CatalogSession {
             url: source.url,
             label: qualityLabel(source),
             height: source.height,
+            bitrate: source.integer('bitrate') > 0
+                ? source.integer('bitrate')
+                : null,
             isSelected: source == active,
           ),
     ];
@@ -186,17 +194,27 @@ extension PlayerSheets on CatalogSession {
           title: strings.pcEpisodes,
           scrollable: false,
           heightFactor: .75,
-          child: Builder(
-            builder: (ctx) => ListView.builder(
-              itemCount: units.length,
+          child: ListenableBuilder(
+            listenable: this,
+            builder: (ctx, _) => ListView.builder(
+              itemCount: units.length + (hasMoreEpisodes ? 1 : 0),
               itemBuilder: (_, i) {
+                if (i == units.length) {
+                  return AppButton.secondary(
+                    label: strings.cbMore,
+                    loading: fetchingEpisodes,
+                    onPressed: loadMoreEpisodes,
+                  );
+                }
                 final row = units[i];
+                final label = [
+                  if (row.season > 0) strings.cbSeasonNumber(row.season),
+                  if (row.number > 0) strings.dcEpisodeNumber(row.number),
+                  if (row.title.isNotEmpty) row.title,
+                ].join(' · ');
                 return AppSheetOption(
-                  label: [
-                    if (row.number > 0) strings.dcEpisodeNumber(row.number),
-                    if (row.title.isNotEmpty) row.title,
-                  ].join(' · '),
-                  icon: ctrl.episodes[i].isWatched
+                  label: label.isEmpty ? item.title : label,
+                  icon: i < ctrl.episodes.length && ctrl.episodes[i].isWatched
                       ? AppIcons.checkmarkCircle01
                       : AppIcons.playCircle,
                   selected: row.id == unit.id,
@@ -218,6 +236,7 @@ extension PlayerSheets on CatalogSession {
             builder: (ctx) => NovaProviderSelector(
               sources: choices,
               active: active,
+              providerName: providerName,
               onSelected: (s) => Navigator.pop(ctx, s),
             ),
           ),
@@ -357,7 +376,7 @@ class _OptionsState extends State<_Options> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (s.units.length > 1)
+        if (s.units.length > 1 || s.hasMoreEpisodes)
           option(
             PlayerMenu.episodes,
             l.pcEpisodes,

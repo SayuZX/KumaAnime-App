@@ -16,21 +16,34 @@ const periods = {
 };
 
 function releaseState(item, now) {
-  const units = item.units ?? [];
-  let aired = 0,
-    known = false;
+  let known = false, aired = 0, season = 0, number = 0;
   function record(unit) {
+    if (unit?.release == null) return;
     const date = typeof unit.release === 'number' ? unit.release : Date.parse(unit.release);
     if (!Number.isFinite(date)) return;
     known = true;
-    if (date <= now) aired = Math.max(aired, date);
+    if (date > now || date < aired) return;
+    const part = Number(unit.number);
+    const series = Number(unit.season ?? 1);
+    if (date > aired) {
+      aired = date;
+      season = number = 0;
+    }
+    if (!Number.isFinite(part) || part <= 0 || !Number.isSafeInteger(series) || series < 0) return;
+    if (series > season || (series === season && part > number)) {
+      season = series;
+      number = part;
+    }
   }
-  for (const unit of units) record(unit);
-  if (item.previousEpisode) record(item.previousEpisode);
-  if (item.nextEpisode) record(item.nextEpisode);
-  if (item.latestChapterDate) record({release: item.latestChapterDate});
-  // Season totals and advance listings are not releases. Prefer actual airtimes.
-  return {count: known ? 0 : Math.max(Number(item.episodeCount) || 0, Number(item.chapterCount) || 0), aired};
+  for (const unit of item.units ?? []) record(unit);
+  record(item.previousEpisode);
+  record(item.nextEpisode);
+  record(item.scheduledEpisode);
+  record({release: item.latestChapterDate, number: item.latestChapter});
+  // Season totals and advance listings are not evidence of publication.
+  const announced = item.status === 'upcoming' || item.seasons?.length || item.nextEpisode || item.scheduledEpisode;
+  const count = known || announced ? 0 : Math.max(Number(item.episodeCount) || 0, Number(item.chapterCount) || 0);
+  return {count, aired, season, number};
 }
 
 async function projectRelease(db, ref, item, now, minInterval = 0) {
@@ -41,12 +54,21 @@ async function projectRelease(db, ref, item, now, minInterval = 0) {
     const pending = current.get('dispatch');
     if (pending) return {event: pending, cursor: current.get('after')};
     const before = current.get('state');
+    // Several chapters or a double episode can share one publication date.
+    // A new ordinal at the same time is a release, not a metadata refresh.
+    const aired = before?.aired ?? 0;
+    const later = next.aired > aired;
+    const sameDate = next.aired > 0 && next.aired === aired &&
+      (next.season > (before?.season ?? 0) || next.season === before?.season && next.number > before.number);
     const state = {
       count: Math.max(before?.count ?? 0, next.count),
-      aired: Math.max(before?.aired ?? 0, next.aired),
+      aired: Math.max(aired, next.aired),
+      season: later || sameDate ? next.season : before?.season ?? 0,
+      number: later || sameDate ? next.number : before?.number ?? 0,
     };
-    const changed = before && (state.aired > before.aired || (state.count > before.count && !before.aired));
-    const event = changed ? digest(`${item.id}:${state.count}:${state.aired}`) : null;
+    const changed = before && (later || (sameDate && before.number > 0) ||
+      (state.count > before.count && !aired));
+    const event = changed ? digest(`${item.id}:${state.count}:${state.aired}:${state.season}:${state.number}`) : null;
     tx.update(ref, {
       state,
       dispatch: event,

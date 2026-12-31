@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
 import 'package:kumaanime/features/nchat/widgets/room_search.dart';
@@ -264,6 +265,13 @@ class _NChatInfoScaffoldState extends State<NChatInfoScaffold> {
           return _scroll.track(
             CustomScrollView(
               controller: _scroll,
+              scrollCacheExtent: ScrollCacheExtent.pixels(
+                switch (NChatPerformance.watch(context)) {
+                  NChatTier.lite => 64,
+                  NChatTier.balanced => 144,
+                  NChatTier.high => 250,
+                },
+              ),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
                 NovaCollapsingAppBar(

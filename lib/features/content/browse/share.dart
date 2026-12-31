@@ -7,14 +7,9 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../content.dart';
-import 'party.dart';
 import 'presentation.dart';
 
-Future<void> shareContent(
-  BuildContext context,
-  ContentItem item, {
-  ContentUnit? party,
-}) async {
+Future<void> shareContent(BuildContext context, ContentItem item) async {
   final l = AppLocalizations.of(context);
   final chat = ChatService.instance;
   final owner = chat.uid;
@@ -24,24 +19,13 @@ Future<void> shareContent(
   }
   final room = await AppBottomSheet.show<String>(
     context,
-    title: party == null ? l.cbShare : l.cbParty,
+    title: l.cbShare,
     scrollable: false,
     child: _RecipientPicker(owner: owner),
   );
   if (room == null || !context.mounted || chat.uid != owner) return;
   final end = AppNotification.loading(l.cbSending);
-  String? token;
   try {
-    if (party != null) {
-      final response = await ContentRepository.instance.command('partyCreate', {
-        'roomId': room,
-        'contentId': item.id,
-        'unitId': party.id,
-        'account': owner,
-      });
-      token = response['partyId'] as String;
-    }
-    if (chat.uid != owner || !context.mounted) return;
     final kind = switch (item.kind) {
       ContentKind.anime || ContentKind.donghua => NChatShareKind.anime,
       ContentKind.movie || ContentKind.series => NChatShareKind.film,
@@ -51,14 +35,11 @@ Future<void> shareContent(
       room,
       NChatShareData(
         kind: kind,
-        refId: token ?? item.id,
+        refId: item.id,
         title: String.fromCharCodes(item.title.runes.take(500)),
-        subtitle: [
-          l.label(item),
-          if (party != null) l.unitTitle(party, false),
-        ].join(' · '),
+        subtitle: l.label(item),
         poster: item.poster,
-        source: party == null ? 'novaContent' : 'novaParty',
+        source: 'novaContent',
         series: item.kind == ContentKind.series,
       ),
     );
@@ -69,14 +50,7 @@ Future<void> shareContent(
     end();
   }
   if (!context.mounted || chat.uid != owner) return;
-  if (token == null) {
-    AppNotification.success(l.cbSent);
-    return;
-  }
-  await openBrowsePage(
-    context,
-    NovaContentPartyPage(refId: token, hostItem: item, hostUnit: party),
-  );
+  AppNotification.success(l.cbSent);
 }
 
 typedef _Recipient = ({String id, String name, bool direct});

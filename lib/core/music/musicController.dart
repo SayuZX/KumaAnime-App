@@ -14,6 +14,7 @@ import 'package:kumaanime/core/music/playback.dart';
 import 'package:kumaanime/core/music/repositories/music_library_store.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
+import 'package:kumaanime/core/music/services/music_badge_tracker.dart';
 import 'package:kumaanime/core/music/services/music_history_service.dart';
 import 'package:kumaanime/core/music/services/recommendation_engine.dart';
 import 'package:kumaanime/features/music/controllers/music_preferences.dart';
@@ -41,6 +42,7 @@ class MusicController extends ChangeNotifier {
                ? NativeMusicPlayback()
                : null) {
     _library = MusicLibraryStore(_storage);
+    _badges = MusicBadgeTracker(_storage);
     _listening = MusicHistoryService(_library, _save);
     _playlists = _library.readPlaylists();
     taste = MusicTaste(_storage);
@@ -87,6 +89,7 @@ class MusicController extends ChangeNotifier {
   final Box _storage;
   final MusicRepository repository;
   late final MusicLibraryStore _library;
+  late final MusicBadgeTracker _badges;
   late final MusicHistoryService _listening;
   late final MusicPreferences preferences;
   late final MusicTaste taste;
@@ -406,6 +409,7 @@ class MusicController extends ChangeNotifier {
 
   void _transition(_PlaybackState state, {Duration timeout = _loadLimit}) {
     _watchdog?.cancel();
+    if (state != _PlaybackState.playing) _badges.interrupt();
     _state = state;
     if (loading) {
       _watchdog = Timer(timeout, _failure);
@@ -642,6 +646,11 @@ class MusicController extends ChangeNotifier {
     if (state != 1 && state != 2 && state != 3) return;
     final next = duration > 0 ? offset.clamp(0, duration) : max(0, offset);
     final progressed = next > position.value;
+    if (state == 1 && _canRecord(current!)) {
+      _badges.sample(current, _contextId, next, speed);
+    } else {
+      _badges.interrupt();
+    }
     // A cold IFrame reports zero while buffering even with a saved start time.
     if (state != 3 || progressed) position.value = next;
     if (state == 1 && !playing) {
@@ -999,6 +1008,7 @@ class MusicController extends ChangeNotifier {
       _waitingForRelated = false;
       _interrupted = true;
     }
+    _badges.interrupt();
     position.value = target;
     _checkpoint();
     if (_videoReady) await _videoCommand((video) => video.seek(target));
@@ -1233,6 +1243,7 @@ class MusicController extends ChangeNotifier {
 
   void favorite(MusicTrack track) {
     _listening.favorite(track);
+    if (_listening.liked(track)) _badges.favorite(track);
     notifyListeners();
   }
 
@@ -1303,6 +1314,7 @@ class MusicController extends ChangeNotifier {
     final key = name.trim();
     if (key.isEmpty || playlists.containsKey(key)) return;
     playlists[key] = [for (final track in initial) track.addedNow()];
+    _badges.playlist(key, playlists[key]!);
     _savePlaylists();
     notifyListeners();
   }
@@ -1315,6 +1327,7 @@ class MusicController extends ChangeNotifier {
       return;
     playlists[trimmed] = playlists.remove(oldName)!;
     playlistDetails.rename(oldName, trimmed);
+    _badges.rename(oldName, trimmed);
     _savePlaylists();
     notifyListeners();
   }
@@ -1337,6 +1350,7 @@ class MusicController extends ChangeNotifier {
       if (seen.add((track.provider, track.id))) items.add(track.addedNow());
     }
     if (count == items.length) return;
+    _badges.playlist(key, items);
     _savePlaylists();
     notifyListeners();
   }
@@ -1387,6 +1401,7 @@ class MusicController extends ChangeNotifier {
   @override
   void dispose() {
     removeListener(_publishListening);
+    _badges.dispose();
     if (_focus.isMusicClient(_pauseForFocus)) {
       SocialService.instance.setActivity('listening', null);
       _checkpoint();

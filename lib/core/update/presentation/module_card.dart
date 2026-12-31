@@ -175,7 +175,7 @@ class _ModuleCard extends StatelessWidget {
             Text(l.updateHighlights, style: type.bodyStrong),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              module.notes,
+              _firstTopic(module.notes),
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
               style: type.bodySub,
@@ -501,10 +501,10 @@ Future<void> _details(
                 onTap: () => _push<void>(context, _Checksums(module.checksums)),
               ),
             _Heading(l.aiChangelog),
-            Text(
-              module.notes.isEmpty ? l.updateNoNotes : module.notes,
-              style: type.body,
-            ),
+            if (module.notes.isEmpty)
+              Text(l.updateNoNotes, style: type.body)
+            else
+              ..._topicCards(module.notes),
             const SizedBox(height: AppSpacing.lg),
             if (canManage && module.canRollback)
               AppButton.secondary(

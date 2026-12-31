@@ -13,6 +13,10 @@ import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/core/social/profile_effect.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/features/nchat/profile/header.dart';
+import 'package:kumaanime/features/nchat/profile/overview.dart' show ProfileBio;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_art.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_frame.dart';
@@ -21,7 +25,11 @@ import 'package:kumaanime/features/cosmetics/services/cosmetic_cdn_service.dart'
 import 'package:kumaanime/features/cosmetics/models/cosmetic_item.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
+import 'package:kumaanime/features/nchat/members/space_members.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:kumaanime/features/profile/nova_default_avatar.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
@@ -29,6 +37,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import 'fixtures/profile_effect_catalog.dart';
+import 'nova_capture.dart';
 
 Finder get _decorationImage => find.byWidgetPredicate(
   (w) => w is Image && w.image is AssetImage &&
@@ -42,6 +51,7 @@ class _Account extends DecorationService {
   final changes = StreamController<void>.broadcast();
   final saved = <String>[];
   bool premium = false;
+  final grants = <String, DecorationGrant>{};
   bool reject = false;
   int watches = 0;
 
@@ -90,6 +100,7 @@ class _Account extends DecorationService {
           allowed: free.contains(item.id) || premium,
           kind: free.contains(item.id) ? 'free' : 'premium',
         ),
+      ...grants,
     },
     refreshIn: null,
   );
@@ -148,6 +159,20 @@ Future<void> _start(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.runAsync(DecorationCache.instance.load);
+}
+
+Future<void> _previewFrame(WidgetTester tester, Finder preview) async {
+  // Native WebP decoding needs real event-loop time; the loading indicator
+  // otherwise keeps the fake test clock ticking while the codec is pending.
+  final fade = find.descendant(of: preview, matching: find.byType(FadeTransition));
+  for (var i = 0; i < 30 && fade.evaluate().isEmpty; i++) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  await tester.pump();
+  expect(fade, findsWidgets);
 }
 
 Future<void> _shot(WidgetTester tester, GlobalKey key, String name) async {
@@ -704,7 +729,7 @@ void main() {
       expect(controller.selectedEffectId, aceEffect);
       expect(controller.selectedId, 'prisma');
       await tap(find.byKey(const ValueKey(aceEffect)));
-      await tap(find.text('Remove'));
+      await tap(find.text('Remove effect'));
       expect(controller.selectedEffectId, 'none');
       expect(controller.selectedId, 'prisma');
       await tap(find.byType(ActionChip));
@@ -740,7 +765,7 @@ void main() {
   );
 
   testWidgets(
-    'WebP preview decodes once, fades by 3s and only replays explicitly',
+    'WebP preview preserves source aspect, fades by six seconds and only replays explicitly',
     (tester) async {
       await _start(tester);
       const full = bool.fromEnvironment('NOVA_RENDER_CATALOG');
@@ -832,11 +857,12 @@ void main() {
             lessThan(.001),
           );
           expect(frame.width, closeTo(viewport.width, .001));
-          expect(frame.width / frame.height, closeTo(270 / 528, .0001));
+          final source = tester.widget<CosmeticFrame>(motion).image;
+          expect(frame.width / frame.height, closeTo(source.width / source.height, .0001));
         }
         if (full) await _shot(tester, key, 'v31-${slot.name}');
         final during = ProcessInfo.currentRss;
-        await tester.pump(const Duration(milliseconds: 2400));
+        await tester.pump(const Duration(milliseconds: 5400));
         await tester.pump();
         expect(tester.binding.transientCallbackCount, 0);
         await tester.pumpWidget(page(1));
@@ -860,6 +886,200 @@ void main() {
       }
     },
   );
+
+  testWidgets('chat visibility persists independently of avatar visibility and live member lists', (tester) async {
+    await _start(tester);
+    final plate = _primeNameplates();
+    if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+      await tester.runAsync(loadNovaFonts);
+    }
+    final box = Hive.box(HiveBox.kumaanime.boxName);
+    final settings = NChatSettings.instance..attach(box, null);
+    addTearDown(settings.detach);
+    await controller.updatePreferences(const DecorationPreferences(showInChat: false));
+    const person = {'uid': 'owner', 'nickname': 'Arum', 'username': 'arum', 'clanTag': 'LUN', 'level': '9'};
+    Widget rows() => _host(
+      Column(children: [
+        const NChatBubble(
+          message: ChatMessage(id: 'first', senderId: 'owner', text: 'Hi'),
+          mine: true,
+          delivery: NChatDelivery.sent,
+          showSender: true,
+          senderName: 'Arum',
+          roomSender: RoomSender(person, '', '', null),
+        ),
+        NovaMemberTile(member: person, onTap: () {}),
+        const MemberIdentity.row(
+          uid: 'owner',
+          name: 'Arum',
+          verified: false,
+          clanTag: 'LUN',
+          subtitle: '@arum',
+          rank: 3,
+          level: 9,
+          avatar: FluentAvatar(userId: 'owner', name: 'Arum', avatar: ''),
+        ),
+      ]),
+      reduce: true,
+    );
+    await tester.pumpWidget(rows());
+    api.plate = plate.id;
+    api.publish('none');
+    await tester.pumpAndSettle();
+    expect(api.watches, 1);
+    expect(find.byType(CosmeticArt), findsNWidgets(3));
+    for (final element in find.byType(CosmeticArt).evaluate()) {
+      final art = find.byWidget(element.widget);
+      final edge = find.descendant(of: art, matching: find.byType(ClipRRect));
+      final frame = tester.getRect(edge);
+      expect(frame.width, greaterThanOrEqualTo(140));
+      expect(frame.height, greaterThanOrEqualTo(26));
+      final radii = tester.widget<ClipRRect>(edge).borderRadius.resolve(TextDirection.ltr);
+      expect(radii.topRight.x, greaterThan(0));
+      expect(radii.bottomRight, radii.topRight);
+      expect(radii.topLeft, Radius.zero);
+      for (final tag in find.text('LUN').evaluate()) {
+        expect(frame.overlaps(tester.getRect(find.byWidget(tag.widget))), isFalse);
+      }
+    }
+    expect(find.text('#3'), findsOneWidget);
+    expect(find.text('LUN'), findsNWidgets(3));
+    final loc = AppLocalizations.of(tester.element(find.byType(NovaMemberTile)));
+    expect(find.text(loc.ncLevel(9)), findsNWidgets(2));
+    if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+      for (final element in find.byType(Image).evaluate().toList()) {
+        final provider = (element.widget as Image).image;
+        await tester.runAsync(() => precacheImage(provider, element));
+      }
+      await tester.pumpAndSettle();
+      await captureNova(tester, 'chat-member-identity');
+    }
+    await tester.pumpWidget(_host(const DecorationSettings(name: 'Arum'), reduce: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show nameplates in chat'));
+    await tester.pumpAndSettle();
+    expect(settings.flag('showNameplatesInChat'), isFalse);
+    await tester.tap(find.text('Show avatar decorations in chat'));
+    await tester.pumpAndSettle();
+    expect(api.readPreferences().showInChat, isTrue);
+    settings.detach();
+    settings.attach(box, null);
+    expect(settings.flag('showNameplatesInChat'), isFalse);
+    await tester.pumpWidget(rows());
+    await tester.pumpAndSettle();
+    expect(find.byType(CosmeticArt), findsNWidgets(2));
+    expect(find.descendant(of: find.byType(NChatBubble), matching: find.byType(CosmeticArt)), findsNothing);
+    expect(find.text('Arum'), findsNWidgets(3));
+    api.plate = 'none';
+    api.publish('none');
+    await tester.pumpAndSettle();
+    expect(find.byType(CosmeticArt), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('nameplate stills load only in the visible part of a cached list', (tester) async {
+    await _start(tester);
+    final plate = _primeNameplates();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(_host(SizedBox(
+      height: 80,
+      child: ListView.builder(
+        controller: scroll,
+        itemCount: 3,
+        itemExtent: 80,
+        itemBuilder: (_, index) => NovaNameplate.preview(
+          previewId: plate.id,
+          animate: false,
+          child: Text('Member $index'),
+        ),
+      ),
+    )));
+    Finder still(int index) => find.descendant(
+      of: find.ancestor(
+        of: find.text('Member $index', skipOffstage: false),
+        matching: find.byType(NovaNameplate, skipOffstage: false),
+      ),
+      matching: find.byType(Image, skipOffstage: false),
+      skipOffstage: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Member 1', skipOffstage: false), findsOneWidget);
+    expect(still(0), findsOneWidget);
+    expect(still(1), findsNothing);
+    scroll.jumpTo(80);
+    await tester.pumpAndSettle();
+    expect(still(0), findsNothing);
+    expect(still(1), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('chat entrance is bounded, remembers recycled groups and replays only on a tap', (tester) async {
+    await _start(tester);
+    final plate = _primeNameplates();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    var taps = 0;
+    Widget list({bool reduced = false}) => _host(
+      ListView.builder(
+        itemCount: 300,
+        itemExtent: 68,
+        controller: scroll,
+        itemBuilder: (context, index) => GestureDetector(
+          onTap: () => taps++,
+          child: NovaNameplate(
+            uid: 'owner',
+            inChat: true,
+            animate: true,
+            chatEntryId: 'run-$index',
+            child: Align(alignment: Alignment.centerLeft, child: Text('Sender $index')),
+          ),
+        ),
+      ),
+      reduce: reduced,
+    );
+    final fades = find.descendant(of: find.byType(CosmeticArt), matching: find.byType(FadeTransition));
+    Future<void> waitFor(int count) async {
+      for (var n = 0; n < 50 && fades.evaluate().length != count; n++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 8)));
+        await tester.pump();
+      }
+      expect(fades, findsNWidgets(count));
+    }
+    await tester.pumpWidget(list());
+    api.plate = plate.id;
+    api.publish('none');
+    await tester.pump();
+    await tester.pump();
+    await waitFor(6); // Three simultaneous crossfades, not 300 decoders.
+    expect(api.watches, 1);
+    expect(find.byType(NovaNameplate).evaluate().length, lessThan(30));
+    scroll.jumpTo(68.0 * 100);
+    await tester.pump();
+    await tester.pump();
+    await waitFor(6);
+    scroll.jumpTo(0);
+    await tester.pump();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(fades, findsNothing);
+    expect(find.descendant(of: find.byType(CosmeticArt), matching: find.byType(Image)), findsWidgets);
+    await tester.tap(find.text('Sender 0'));
+    await tester.pump();
+    await waitFor(2);
+    expect(taps, 1);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump();
+    expect(fades, findsNothing);
+    await tester.pumpWidget(list(reduced: true));
+    await tester.tap(find.text('Sender 0'));
+    await tester.pumpAndSettle();
+    expect(fades, findsNothing);
+    expect(taps, 2);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 
   testWidgets(
     'nameplate follows live identity, not group ownership or recycled rows',
@@ -908,14 +1128,10 @@ void main() {
         expect(art.animate, isFalse);
       }
       final background = tester.getRect(plates.first);
-      expect(
-        background.width,
-        tester.getSize(find.byType(NChatConversationTile).first).width,
-      );
-      expect(
-        background.contains(tester.getCenter(find.text('Latest episode'))),
-        isTrue,
-      );
+      expect(background.contains(tester.getCenter(find.text('Arum', findRichText: true).first)), isTrue);
+      expect(background.overlaps(tester.getRect(find.text('Latest episode'))), isFalse);
+      expect(background.overlaps(tester.getRect(find.text('21:40'))), isFalse);
+      expect(background.overlaps(tester.getRect(find.byType(FluentAvatar).first)), isFalse);
       await tester.tap(find.text('Latest episode'));
       expect(opened, isTrue);
       api.plate = 'none';
@@ -934,6 +1150,94 @@ void main() {
     },
   );
 
+  testWidgets('exclusive grants filter independently from ownership and lock state', (tester) async {
+    await _start(tester);
+    primeProfileEffects();
+    api.grants[aceEffect] = (allowed: false, kind: 'event');
+    api.grants[sweetheartEffect] = (allowed: true, kind: 'achievement');
+    await controller.refresh();
+    Iterable<String> matches(DecorationFilter filter) => controller
+        .groupsFor(DecorationSlot.effect, filter: filter)
+        .expand((group) => group)
+        .map((item) => item.id);
+    expect(matches(DecorationFilter.exclusive), [aceEffect, sweetheartEffect]);
+    expect(matches(DecorationFilter.premium), isEmpty);
+    expect(matches(DecorationFilter.owned), [sweetheartEffect]);
+    expect(matches(DecorationFilter.locked), [aceEffect]);
+    expect(controller.canApply(aceEffect), isFalse);
+  });
+
+  testWidgets('effect comparison keeps the private draft, theme and avatar until Apply', (tester) async {
+    await _start(tester);
+    primeProfileEffects();
+    if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+      await tester.runAsync(loadNovaFonts);
+    }
+    final profile = UserProfile(
+      displayName: 'Alya Rose',
+      username: 'alyarose',
+      bio: 'Reading a new chapter',
+      customStatus: 'Online',
+      bannerSeed: 73,
+      profileEffect: const ProfileEffectSettings(seconds: 4, intensity: .6),
+    );
+    String? chosen;
+    await tester.pumpWidget(_host(Builder(builder: (context) => TextButton(
+      onPressed: () => Navigator.push<void>(context, MaterialPageRoute(
+        builder: (_) => NovaCosmeticPicker(
+          initialSlot: DecorationSlot.effect,
+          initialId: sweetheartEffect,
+          profile: profile,
+          selection: (slot) => slot == DecorationSlot.avatar ? 'cat' : 'none',
+          onSelect: (id) => chosen = id,
+        ),
+      )),
+      child: const Text('Edit'),
+    )), reduce: true));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    await tap(find.text('Edit'));
+    await tap(find.byKey(const ValueKey(aceEffect)));
+    final header = find.byType(NChatProfileHeader);
+    NovaProfileEffectOverlay effect() => tester.widget(find.byType(NovaProfileEffectOverlay));
+    expect(tester.widget<NChatProfileHeader>(header).profile, same(profile));
+    expect(find.text('@alyarose'), findsOneWidget);
+    expect(tester.widget<ProfileBio>(find.byType(ProfileBio)).text, profile.bio);
+    expect(tester.widget<NovaAvatarDecoration>(find.byType(NovaAvatarDecoration)).decorationId, 'cat');
+    expect(effect().effectId, aceEffect);
+    expect(effect().duration, Duration.zero);
+    expect(effect().intensity, .6);
+    if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+      for (final element in find.byType(Image).evaluate()) {
+        final image = (element.widget as Image).image;
+        await tester.runAsync(() => precacheImage(image, element));
+      }
+      await tester.pumpAndSettle();
+      await captureNova(tester, 'profile-effect-detail');
+    }
+    await tap(find.text('Before'));
+    expect(effect().effectId, sweetheartEffect);
+    expect(tester.widget<AppButton>(find.widgetWithText(AppButton, 'Apply')).onPressed, isNull);
+    await tap(find.text('After'));
+    await tap(find.byTooltip('Light mode preview'));
+    expect(tester.element(header).appColors.isDark, isFalse);
+    expect(tester.element(find.byType(DecorationDetails)).appColors.isDark, isTrue);
+    await tap(find.byTooltip('Fullscreen preview'));
+    expect(find.text('Apply'), findsNothing);
+    expect(effect().effectId, aceEffect);
+    await captureNova(tester, 'profile-effect-fullscreen');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(chosen, isNull);
+    await tap(find.text('Apply'));
+    expect(chosen, aceEffect);
+    expect(api.saved, isEmpty);
+    expect(controller.selectedEffectId, 'none');
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('picker tracks catalog replacements, grants and draft overrides', (
     tester,
   ) async {
@@ -970,10 +1274,13 @@ void main() {
   });
 
   testWidgets(
-    'draft preview only animates the mini profile and returns without publishing',
+    'draft preview replays the active identity and returns without publishing',
     (tester) async {
       await _start(tester, size: const Size(320, 640));
       final plate = _primeNameplates();
+      final settings = NChatSettings.instance..attach(Hive.box(HiveBox.kumaanime.boxName), null);
+      addTearDown(settings.detach);
+      await settings.update({'disableProfileEffects': true, 'disableAvatarAnimation': true});
       api.premium = true;
       String? result;
       await tester.pumpWidget(
@@ -1007,11 +1314,15 @@ void main() {
       await tap(find.byTooltip('Search'));
       await tester.enterText(find.byType(TextField), plate.title);
       await tester.pumpAndSettle();
-      await tap(find.byKey(ValueKey(plate.id)));
+      await tester.tap(find.byKey(ValueKey(plate.id)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       final preview = find.descendant(
         of: find.byType(NameplatePreview),
         matching: find.byType(CosmeticArt),
       );
+      await _previewFrame(tester, preview);
+      await tester.pumpAndSettle();
       expect(
         tester.widgetList<CosmeticArt>(preview).where((art) => art.animate),
         hasLength(1),
@@ -1020,7 +1331,9 @@ void main() {
       final replay = AppLocalizations.of(
         tester.element(find.byType(DecorationDetails)),
       ).epReplayPreview;
-      await tap(find.byTooltip(replay));
+      await tester.tap(find.byTooltip(replay));
+      await tester.pump();
+      await _previewFrame(tester, preview);
       expect(tester.widget<CosmeticArt>(preview.last).playId, isNot(before));
       await tap(find.text('Apply'));
       expect(result, plate.id);
@@ -1032,10 +1345,13 @@ void main() {
   );
 
   testWidgets(
-    'nameplates: filter a collection, apply, remove and reset all slots',
+    'nameplates: compare all five placements, apply, remove and reset all slots',
     (tester) async {
       await _start(tester);
       final plate = _primeNameplates();
+      if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+        await tester.runAsync(loadNovaFonts);
+      }
       const render = bool.fromEnvironment('NOVA_RENDER_CATALOG');
       if (render) {
         await tester.runAsync(() async {
@@ -1087,19 +1403,49 @@ void main() {
       await tap(find.byTooltip('Search'));
       await tester.enterText(find.byType(TextField), 'snow day');
       await tester.pumpAndSettle();
+      final identity = find.byType(MemberIdentity);
+      final plateArt = find.descendant(of: identity, matching: find.byType(NovaNameplate));
       await tap(find.byKey(ValueKey(plate.id)));
-      expect(
-        find.descendant(
-          of: find.byType(DecorationDetails),
-          matching: find.text('Ray'),
-        ),
-        findsNWidgets(3),
-      );
+      for (final label in ['Group chat', 'Clan chat', 'Group members', 'Clan members', 'Leaderboard']) {
+        await tap(find.text(label));
+        expect(tester.widget<MemberIdentity>(identity).name, 'Ray');
+        expect(tester.widget<NovaNameplate>(plateArt).previewId, plate.id);
+        expect(tester.widget<NovaNameplate>(plateArt).animate, isFalse);
+        if (label.endsWith('chat')) {
+          expect(find.byType(MessageBubbleSurface), findsNWidgets(2));
+          final bounds = tester.getRect(plateArt);
+          for (final surface in find.byType(MessageBubbleSurface).evaluate()) {
+            expect(bounds.overlaps(tester.getRect(find.byWidget(surface.widget))), isFalse);
+          }
+        } else {
+          expect(find.byType(MessageBubbleSurface), findsNothing);
+          if (label.endsWith('members')) {
+            final roster = find.byType(NameplatePreview);
+            final avatars = find.descendant(of: roster, matching: find.byType(FluentAvatar));
+            expect(avatars, findsNWidgets(2));
+            expect(tester.getRect(plateArt).overlaps(tester.getRect(avatars.first)), isFalse);
+          }
+        }
+        if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+          for (final element in find.descendant(of: plateArt, matching: find.byType(Image)).evaluate().toList()) {
+            final image = (element.widget as Image).image;
+            await tester.runAsync(() => precacheImage(image, element));
+          }
+          await tester.pumpAndSettle();
+          final suffix = label == 'Group chat' ? 'chat' : label.toLowerCase().replaceAll(' ', '-');
+          await captureNova(tester, 'nameplate-$suffix');
+        }
+      }
       if (render) await _shot(tester, key, 'nameplate-detail');
-      await tap(find.text('Reset'));
+      await tap(find.byTooltip('Fullscreen preview'));
+      expect(find.byType(MessageBubbleSurface), findsNothing);
+      expect(tester.widget<MemberLabel>(find.byType(MemberLabel)).ranked, isTrue);
+      await tap(find.byTooltip('Exit fullscreen'));
+      await tap(find.text('Before'));
+      expect(tester.widget<NovaNameplate>(plateArt).previewId, 'none');
       expect(api.saved, isEmpty);
       expect(controller.selectedNameplateId, 'none');
-      await tap(find.text('Preview'));
+      await tap(find.text('After'));
       expect(api.saved, isEmpty);
       await tap(find.text('Apply'));
       expect(controller.selectedNameplateId, plate.id);
@@ -1155,15 +1501,13 @@ void main() {
       );
       final first = tester.widget<NovaProfileEffectOverlay>(preview);
       expect(first.effectId, sweetheartEffect);
-      final frame = tester.renderObject<RenderBox>(preview);
-      final avatar = find.descendant(
-        of: preview,
-        matching: find.byType(NovaAvatarDecoration),
-      );
-      final center = frame.globalToLocal(tester.getCenter(avatar));
-      expect(center.dx, lessThan(frame.size.width / 2));
-      expect(center.dy, closeTo(frame.size.width * .35, .01));
-      expect(first.duration, const Duration(seconds: 3));
+      expect(find.byType(NovaNameplate), findsNothing);
+      final banner = tester.getRect(find.byType(NovaProfileBanner));
+      final avatar = tester.getCenter(find.byType(NovaProfileAvatar));
+      expect(avatar.dx, lessThan(banner.center.dx));
+      expect(avatar.dy, closeTo(banner.bottom, .01));
+      expect(first.duration, ProfileEffectSettings.maxDuration);
+      await _previewFrame(tester, preview);
       await tester.pumpAndSettle();
       expect(tester.binding.transientCallbackCount, 0);
       await tester.tap(find.byTooltip('Replay Preview'));
@@ -1172,6 +1516,7 @@ void main() {
         tester.widget<NovaProfileEffectOverlay>(preview).playId,
         isNot(first.playId),
       );
+      await _previewFrame(tester, preview);
       await tester.pump(const Duration(milliseconds: 600));
       final motion = tester.widget<CosmeticArt>(
         find.descendant(of: preview, matching: find.byType(CosmeticArt)),

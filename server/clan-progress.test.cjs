@@ -115,6 +115,33 @@ test('same donation races and retries after refill settle once; older requests c
   await assert.rejects(guild('donor', clanId, {action: 'donate', amount: 2, balance: 10}), /not_allowed/);
 });
 
+test('watch bonuses respect the same daily ceiling in member, season, rank and guild counters', async t => {
+  const uid = 'capped';
+  const {clanId} = await signup(uid, 'Moonlight Hall', 'MHL');
+  const config = db.doc('app_config/nova_badges');
+  const checkpoint = db.doc('nchat_checkpoints/watch_rewards');
+  t.after(async () => { await config.delete(); await checkpoint.delete(); });
+  const now = Date.now();
+  await config.set({dailyXpLimit: 13, multipliers: [{start: now, end: now + 10000, multiplier: 2}]});
+  const source = join(directory, 'capped.sqlite');
+  const sql = new DatabaseSync(source);
+  t.after(() => sql.close());
+  sql.exec('CREATE TABLE watch_rewards (doc_id TEXT PRIMARY KEY, uid TEXT NOT NULL, created_at INTEGER NOT NULL, kind TEXT)');
+  await syncWatchRewards(source);
+  const insert = sql.prepare('INSERT INTO watch_rewards VALUES (?,?,?,?)');
+  for (const id of ['a', 'b', 'c']) insert.run(id.repeat(64), uid, now, 'anime');
+  await Promise.all([syncWatchRewards(source), syncWatchRewards(source)]);
+  assert.equal((await get(`users/${uid}`)).xp, 13);
+  assert.equal((await get(`users/${uid}`)).episodesWatched, 3);
+  assert.equal((await get(`watch_rewards/${'a'.repeat(64)}`)).xpAwarded, 10);
+  assert.equal((await get(`watch_rewards/${'b'.repeat(64)}`)).xpAwarded, 3);
+  assert.equal((await get(`watch_rewards/${'c'.repeat(64)}`)).xpAwarded, 0);
+  assert.equal((await rank(uid, 'user', 'xp')).personal.value, 13);
+  assert.equal((await rank(uid, 'clan', 'xp', 'seasonal')).personal.value, 13);
+  assert.equal((await get(`clans/${clanId}`)).totalXp, 13);
+  assert.equal((await get(`orb_wallets/${uid}`)).balance, 15);
+});
+
 test('watch retries, check-in and reward claims project one wallet, quest, profile and guild across a season boundary', async t => {
   const {clanId} = await signup('viewer', 'Starry Skies', 'SKY');
   const source = join(directory, 'receipts.sqlite');

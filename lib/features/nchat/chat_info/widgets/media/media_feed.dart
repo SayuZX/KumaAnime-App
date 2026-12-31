@@ -21,6 +21,7 @@ final class MediaFeed extends ChangeNotifier {
     }
     final timeline = _timeline = ChatTimeline(
       owner: uid!,
+      ascending: ascending,
       clearedAt: cutoff,
       watch: _watch,
     );
@@ -71,11 +72,12 @@ final class MediaFeed extends ChangeNotifier {
   Future<List<ChatMessage>> _cache() async {
     final rows = await ChatService.instance.cachedMessages(room.id);
     final upper = _upper;
-    if (rows.isEmpty) return rows;
-    if (upper != null)
-      rows.removeWhere((m) => m.createdAt?.isBefore(upper) != true);
-    if (ascending && rows.length > 1) rows.sort(compareMediaTime);
-    return rows;
+    if (rows.isEmpty || upper == null && !ascending) return rows;
+    final selected = upper == null
+        ? rows.toList(growable: false)
+        : rows.where((m) => m.createdAt?.isBefore(upper) == true).toList(growable: false);
+    if (ascending && selected.length > 1) selected.sort(compareMediaTime);
+    return selected;
   }
 
   Stream<ChatPage> _watch(ChatCursor? after, ChatCursor? end) {
@@ -100,7 +102,7 @@ final class MediaFeed extends ChangeNotifier {
       query = query.startAfter([Timestamp.fromDate(after.time), after.id]);
     query = end == null
         ? query.limit(ChatTimeline.pageSize)
-        : query.endAt([Timestamp.fromDate(end.time), end.id]);
+        : query.endAt([Timestamp.fromDate(end.time), end.id]).limit(ChatTimeline.windowLimit);
     return query
         .snapshots()
         .where((_) => current)
@@ -160,6 +162,10 @@ final class MediaFeed extends ChangeNotifier {
     } on Exception {
       _requested.removeAll(ids);
     }
+  }
+
+  void watchViewport(Iterable<String> ids) {
+    if (current && !denied) _timeline?.watchViewport(ids.toList(growable: false));
   }
 
   void next() => _timeline?.loadMore();

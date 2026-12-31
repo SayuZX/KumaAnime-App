@@ -113,6 +113,8 @@ final class ContentItem extends _Playable {
     orElse: () => throw const ContentFailure('invalid_kind'),
   );
   bool get readable => kind.readable;
+  // ISO 639 zxx alone can also mean instrumental music or ambient sound.
+  bool get silentEdition => !readable && language.toLowerCase() == 'silent';
   String get originalTitle => text('originalTitle');
   String get poster => text('poster');
   String get banner => text('banner');

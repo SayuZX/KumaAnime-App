@@ -5,7 +5,6 @@ import 'package:kumaanime/core/ui/icons/app_icon.dart';
 import 'package:kumaanime/core/ui/animations/app_pressable.dart';
 import 'package:kumaanime/core/ui/cards/catalog_grid.dart';
 import 'package:kumaanime/core/theme/nova_palette.dart';
-import 'package:kumaanime/core/design_system/decorations/event_ornament.dart';
 
 class AppContentCard extends StatelessWidget {
   final String title;
@@ -18,7 +17,6 @@ class AppContentCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final bool reserveMetadata;
-  final bool seasonal;
 
   const AppContentCard({
     super.key,
@@ -32,7 +30,6 @@ class AppContentCard extends StatelessWidget {
     this.metaIcon,
     this.progress,
     this.reserveMetadata = true,
-    this.seasonal = true,
   });
 
   @override
@@ -72,19 +69,6 @@ class AppContentCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       ExcludeSemantics(child: artwork),
-                      if (seasonal &&
-                          box.maxWidth >= 100 &&
-                          posterHeight >= 100 &&
-                          (rating == null ||
-                              box.maxWidth >=
-                                  48 +
-                                      MediaQuery.textScalerOf(context)
-                                          .scale(56)))
-                        const PositionedDirectional(
-                          top: AppSpacing.sm,
-                          end: AppSpacing.sm,
-                          child: NovaEventOrnament(),
-                        ),
                       if (rating?.isNotEmpty == true && box.maxWidth >= 56)
                         PositionedDirectional(
                           top: 8,

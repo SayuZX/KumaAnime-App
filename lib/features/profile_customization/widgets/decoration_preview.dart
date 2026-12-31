@@ -1,0 +1,113 @@
+import 'package:kumaanime/core/social/profile_effect.dart';
+import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/avatar_decoration/models/decoration_model.dart';
+import 'package:kumaanime/features/cosmetics/controllers/decoration_controller.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
+import 'package:kumaanime/features/nchat/profile/header.dart';
+import 'package:kumaanime/features/nchat/profile/repository.dart'
+    show ProfileRepository, ProfileSession;
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Modal routes must stop displaying the private editor draft on sign-out.
+MaterialPageRoute<T> customizationRoute<T>(Widget child) {
+  final social = SocialService.instance;
+  final member = social.memberUid;
+  final uid = social.uid;
+  final session = member == null ? null : ProfileRepository(member);
+  return MaterialPageRoute<T>(
+    builder: (context) => session != null
+        ? ProfileSession(repo: session, child: child)
+        : ValueListenableBuilder(
+            valueListenable: social.profileNotifier,
+            child: child,
+            builder: (context, _, body) => uid == social.uid
+                ? body!
+                : Scaffold(
+                    appBar: FluentAppBar(
+                      title: AppLocalizations.of(context).ahSignInAgain,
+                    ),
+                  ),
+          ),
+  );
+}
+
+/// Keep the entrance fixed to the viewport, not a scrolling banner or card.
+class DraftEffectViewport extends StatelessWidget {
+  const DraftEffectViewport({
+    super.key,
+    required this.effectId,
+    required this.settings,
+    required this.replay,
+    required this.child,
+  });
+
+  final String effectId;
+  final ProfileEffectSettings settings;
+  final int replay;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: DecorationController.instance.settings,
+    child: child,
+    builder: (context, prefs, child) {
+      final reduced =
+          settings.reducedMotion ||
+          prefs.reduceMotion ||
+          prefs.batterySaver ||
+          AppAnimations.disabled(context) ||
+          NChatTokens.reduceMotion;
+      return NovaProfileEffectOverlay(
+        effectId: effectId,
+        playId: (effectId, replay),
+        duration: reduced ? Duration.zero : Duration(seconds: settings.seconds),
+        intensity: prefs.enabled ? settings.intensity : 0,
+        interactive: settings.parallax && !reduced,
+        loadingIndicator: const AppLoading(),
+        child: child!,
+      );
+    },
+  );
+}
+
+class DraftProfileHeader extends StatelessWidget {
+  const DraftProfileHeader({
+    super.key,
+    required this.profile,
+    required this.selection,
+    required this.replay,
+    this.avatarTag,
+    this.onPhoto,
+    this.onBanner,
+    this.onReplay,
+  });
+
+  final UserProfile profile;
+  final String Function(DecorationSlot) selection;
+  final int replay;
+  final Object? avatarTag;
+  final VoidCallback? onPhoto, onBanner, onReplay;
+
+  @override
+  Widget build(BuildContext context) {
+    final social = SocialService.instance;
+    return ValueListenableBuilder<UserProfile>(
+      valueListenable: social.profileNotifier,
+      builder: (context, _, _) => NChatProfileHeader(
+        uid: social.uid ?? '',
+        document: social.accountDocument,
+        profile: profile,
+        heroTag: avatarTag,
+        selection: selection,
+        previewPlayId: replay,
+        onReplay: onReplay,
+        onPhoto: onPhoto,
+        onBanner: onBanner,
+      ),
+    );
+  }
+}

@@ -11,6 +11,11 @@ class CatalogSticker {
   final String url;
   final String? thumbUrl;
   final int order;
+  final String packId;
+  final int assetVersion;
+  final int width;
+  final int height;
+  final bool? animated;
 
   const CatalogSticker({
     required this.fileUniqueId,
@@ -19,9 +24,19 @@ class CatalogSticker {
     required this.url,
     this.thumbUrl,
     required this.order,
+    this.packId = '',
+    this.assetVersion = 1,
+    this.width = 512,
+    this.height = 512,
+    this.animated,
   });
 
-  factory CatalogSticker.fromMap(Map<String, dynamic> map) => CatalogSticker(
+  factory CatalogSticker.fromMap(Map<String, dynamic> map, {String? packId}) => CatalogSticker(
+    packId: packId ?? (map['packId'] ?? '').toString(),
+    assetVersion: _positive(map['assetVersion'], 1, 2147483647),
+    width: _positive(map['width'], 512, 4096),
+    height: _positive(map['height'], 512, 4096),
+    animated: map['animated'] is bool ? map['animated'] as bool : null,
     fileUniqueId: (map['fileUniqueId'] ?? '').toString(),
     emoji: (map['emoji'] ?? '').toString(),
     format: (map['format'] ?? 'static').toString(),
@@ -31,6 +46,11 @@ class CatalogSticker {
   );
 
   Map<String, dynamic> toMap() => {
+    'packId': packId,
+    'assetVersion': assetVersion,
+    'width': width,
+    'height': height,
+    if (animated != null) 'animated': animated,
     'fileUniqueId': fileUniqueId,
     'emoji': emoji,
     'format': format,
@@ -39,7 +59,42 @@ class CatalogSticker {
     'order': order,
   };
 
-  bool get renderable => url.isNotEmpty;
+  static int _positive(Object? value, int fallback, int max) =>
+      value is int && value > 0 && value <= max ? value : fallback;
+
+  bool get renderable => url.startsWith('tg:') || url.startsWith('https://');
+  String get stickerId => fileUniqueId;
+  String get codec => switch (format.toLowerCase()) {
+    'animated' => url.startsWith('tg:') ? 'tgs' : 'lottie',
+    'tgs' => 'tgs',
+    'video' || 'webm' => 'webm',
+    'json' || 'lottie' => 'lottie',
+    'gif' => 'gif',
+    'jpg' || 'jpeg' => 'jpg',
+    'png' => 'png',
+    _ => 'webp',
+  };
+
+  Map<String, dynamic> get metadata {
+    if (stickerId.isEmpty || packId.isEmpty) return const {};
+    final thumb = _thumb;
+    final source = Uri.tryParse(url);
+    final preview = Uri.tryParse(thumb);
+    final safePreview = url.startsWith('tg:')
+        ? thumb.startsWith('tg:')
+        : preview?.scheme == 'https' && preview?.userInfo == '' &&
+            preview?.host == source?.host && preview?.port == source?.port;
+    return {
+      'stickerId': stickerId,
+      'packId': packId,
+      'assetVersion': assetVersion,
+      'format': codec,
+      'animated': animated ?? const {'tgs', 'webm', 'gif', 'lottie'}.contains(codec),
+      'width': width,
+      'height': height,
+      if (safePreview && thumb != url) 'thumbnail': thumb,
+    };
+  }
 
   String get _thumb => thumbUrl ?? '';
   String get previewUrl => _thumb.isNotEmpty ? _thumb : url;
@@ -62,15 +117,16 @@ class CatalogPack {
 
   factory CatalogPack.fromMap(Map<String, dynamic> map) {
     final raw = (map['stickers'] as List?) ?? const [];
+    final name = (map['name'] ?? '').toString();
     final items =
         raw
             .whereType<Map>()
-            .map((e) => CatalogSticker.fromMap(Map<String, dynamic>.from(e)))
+            .map((e) => CatalogSticker.fromMap(Map<String, dynamic>.from(e), packId: name))
             .where((s) => s.renderable)
             .toList()
           ..sort((a, b) => a.order.compareTo(b.order));
     return CatalogPack(
-      name: (map['name'] ?? '').toString(),
+      name: name,
       title: (map['title'] ?? '').toString(),
       packFormat: (map['packFormat'] ?? 'static').toString(),
       stickers: items,
@@ -98,12 +154,17 @@ class StickerCatalogService {
   static const String _recentsKey = 'sticker_catalog_recents';
   static const int _recentsCap = 24;
 
-  List<CatalogPack> _packs = [];
-  bool _loaded = false;
+  List<CatalogPack> _packs = const [];
+  final _byId = <(String, String, int), CatalogSticker>{};
+  String? _catalogOwner;
+  DateTime? _expires;
+
+  CatalogSticker? findById(String packId, String stickerId, int assetVersion) =>
+      _catalogOwner == _memberUid() ? _byId[(packId, stickerId, assetVersion)] : null;
   String? _error;
   List<CatalogSticker> _recents = [];
 
-  List<CatalogPack> get packs => List.unmodifiable(_packs);
+  List<CatalogPack> get packs => _catalogOwner == _memberUid() ? _packs : const [];
   String? get error => _error;
   List<CatalogSticker> get recents =>
       _recentOwner == _memberUid() ? List.unmodifiable(_recents) : const [];
@@ -135,7 +196,8 @@ class StickerCatalogService {
   Future<void> addRecent(CatalogSticker sticker) async {
     final uid = _memberUid();
     if (uid == null || uid != _recentOwner) return;
-    _recents.removeWhere((s) => s.url == sticker.url);
+    _recents.removeWhere((s) => s.url == sticker.url ||
+        sticker.stickerId.isNotEmpty && s.stickerId == sticker.stickerId && s.packId == sticker.packId);
     _recents.insert(0, sticker);
     if (_recents.length > _recentsCap) _recents.removeLast();
     try {
@@ -179,39 +241,50 @@ class StickerCatalogService {
 
   Future<void> load({bool force = false}) async {
     await _loadRecents();
-    if (_reading != null) return _reading!;
-    if (_loaded && !force) return;
-    _reading = _loadCatalog();
-    try {
-      await _reading;
-    } finally {
+    final uid = _memberUid();
+    if (_catalogOwner != uid) {
+      _catalogOwner = uid;
       _reading = null;
+      _expires = null;
+      _packs = const [];
+      _byId.clear();
+      _formatByUrl.clear();
+    }
+    if (_reading != null) return _reading!;
+    if (!force && _expires?.isAfter(DateTime.now()) == true) return;
+    final work = _reading = _loadCatalog(uid);
+    try {
+      await work;
+    } finally {
+      if (identical(_reading, work)) _reading = null;
     }
   }
 
-  Future<void> _loadCatalog() async {
+  Future<void> _loadCatalog(String? uid) async {
     final store = _store;
-    if (store == null) {
-      _loaded = true;
-      return;
-    }
+    if (store == null) return;
     _error = null;
     try {
       final snap = await store.collection(collection).get();
-      _packs =
-          snap.docs
+      if (_memberUid() != uid || _catalogOwner != uid) return;
+      final packs = snap.docs
               .map((doc) => CatalogPack.fromMap(doc.data()))
               .where((p) => p.name.isNotEmpty && p.stickers.isNotEmpty)
               .toList()
             ..sort(
               (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
             );
+      _packs = List.unmodifiable(packs);
+      _formatByUrl.clear();
+      _byId.clear();
       for (final pack in _packs) {
         for (final sticker in pack.stickers) {
           _formatByUrl[sticker.url] = sticker.format;
+          _byId[(pack.name, sticker.stickerId, sticker.assetVersion)] = sticker;
         }
       }
-      _loaded = true;
+      _expires = DateTime.now().add(snap.fromCache
+          ? const Duration(seconds: 10) : const Duration(minutes: 15));
     } catch (err) {
       _error = 'unavailable';
       Logs.messages.log('Sticker catalog unavailable: ${err.runtimeType}');

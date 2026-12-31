@@ -5,16 +5,23 @@ import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:kumaanime/core/design_system/design_system.dart'
-    show NovaEventContext;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/storage/resource_assets.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import '../controllers/settings.dart';
 import 'appearance_config.dart';
 import 'appearance_look.dart';
 import 'gallery.dart';
+
+bool _allowMotion(BuildContext context, NChatLook look, NChatTier tier) =>
+    tier != NChatTier.lite &&
+    look.animationIntensity > 0 &&
+    !look.dataSaver &&
+    !AppAnimations.disabled(context) &&
+    !MediaQuery.accessibleNavigationOf(context);
 
 class NChatBackdrop extends StatefulWidget {
   const NChatBackdrop({super.key, required this.child, this.gallery});
@@ -46,21 +53,25 @@ class _BackdropState extends State<NChatBackdrop> {
   @override
   Widget build(BuildContext context) {
     final look = NChatLook.of(context);
-    final parallax =
-        look.animationIntensity > 0 && look.paper<bool>('parallax');
-    Widget wallpaper = AnimatedSwitcher(
-      duration: look.duration,
-      child: WallpaperSurface(
-        key: ValueKey((
-          look.paperId,
-          look.darkPaper,
-          look.paper<String>('art'),
-          widget.gallery,
-        )),
-        look: look,
-        gallery: widget.gallery,
-      ),
+    final motion = _allowMotion(context, look, NChatPerformance.watch(context));
+    final parallax = motion && look.paper<bool>('parallax');
+    Widget wallpaper = WallpaperSurface(
+      key: ValueKey((
+        look.paperId,
+        look.darkPaper,
+        look.paper<String>('art'),
+        widget.gallery,
+      )),
+      look: look,
+      gallery: widget.gallery,
     );
+    if (motion) {
+      wallpaper = TickerMode(
+        enabled: NChatPerformance.active(context) &&
+            ModalRoute.isCurrentOf(context) != false,
+        child: AnimatedSwitcher(duration: look.duration, child: wallpaper),
+      );
+    }
     if (parallax) {
       wallpaper = ValueListenableBuilder<double>(
         valueListenable: _offset,
@@ -121,16 +132,13 @@ class WallpaperSurface extends StatelessWidget {
       'dynamic',
       'seasonal',
     }.contains(kind);
-    final event = kind == 'seasonal' ? context.eventDecoration : null;
     final start = look.color(
       look.paperKey('start'),
       painted ? colors.accentSoft : look.background,
     );
     final end = look.color(
       look.paperKey('end'),
-      colors.tint(
-        event?.color ?? (kind == 'nature' ? colors.success : colors.iris),
-      ),
+      colors.tint(kind == 'nature' ? colors.success : colors.iris),
     );
     final motif = switch (kind) {
       'abstract' => 'glow',
@@ -140,11 +148,21 @@ class WallpaperSurface extends StatelessWidget {
       _ => kind,
     };
     final wallpaper = <Widget>[];
-    final pixels = thumbnail
+    final tier = NChatPerformance.watch(context);
+    final cap = thumbnail
         ? NChatTokens.wallpaperThumbnailPixels
-        : look.dataSaver
+        : look.dataSaver || tier == NChatTier.lite
         ? NChatTokens.wallpaperCompactPixels
+        : tier == NChatTier.balanced
+        ? 1080
         : NChatTokens.wallpaperPixels;
+    int decodeSize() {
+      final side = thumbnail
+          ? NChatTokens.wallpaperThumbnail
+          : MediaQuery.sizeOf(context).longestSide;
+      final physical = side * MediaQuery.devicePixelRatioOf(context);
+      return ((physical / 128).ceil() * 128).clamp(128, cap);
+    }
     final alignment = Alignment(
       look.paper<int>('x') / 100,
       look.paper<int>('y') / 100,
@@ -155,6 +173,11 @@ class WallpaperSurface extends StatelessWidget {
     final skin = painted && !look.dataSaver
         ? ResourceScope.file('nchat', 'wallpapers/$kind.webp')
         : null;
+    final drift = kind == 'dynamic' && tier == NChatTier.high;
+    final image = skin != null || kind == 'anime';
+    final motion = !thumbnail &&
+        (drift || image) &&
+        _allowMotion(context, look, tier);
     if (kind == 'gallery' && gallery == null && localFile.isEmpty) {
       wallpaper.add(
         NChatWallpaper.pattern('dots', look.accent.withValues(alpha: .06)),
@@ -166,31 +189,20 @@ class WallpaperSurface extends StatelessWidget {
           filename: localFile,
           bytes: kind == 'gallery' ? gallery : null,
           owner: NChatSettings.instance.owner,
-          pixels: pixels,
+          pixels: decodeSize(),
           alignment: alignment,
         ),
       );
     } else if (skin != null) {
-      wallpaper.add(Image.file(skin, fit: BoxFit.cover, alignment: alignment, cacheWidth: pixels,
-          errorBuilder: (_, _, _) => const SizedBox.expand()));
-    } else if (event?.artwork != null && !look.dataSaver) {
-      wallpaper.add(
-        CachedNetworkImage(
-          imageUrl: event!.artwork!.toString(),
-          fit: BoxFit.cover,
-          alignment: alignment,
-          maxWidthDiskCache: pixels,
-          maxHeightDiskCache: pixels,
-          fadeInDuration: look.duration,
-          errorWidget: (_, _, _) => const SizedBox.expand(),
-        ),
-      );
+      wallpaper.add(_image(FileImage(skin), decodeSize(), alignment));
     } else if (kind == 'nature') {
       wallpaper.add(CustomPaint(painter: _Hills(colors.success, colors.peach)));
     }
-    if (NChatWallpaper.ids.contains(motif) && motif != 'none') {
+    if (motif != 'none' &&
+        look.paper<int>('pattern') > 0 &&
+        NChatWallpaper.ids.contains(motif)) {
       final ink =
-          (kind == 'seasonal' ? event?.color ?? colors.peach : look.accent)
+          (kind == 'seasonal' ? colors.peach : look.accent)
               .withValues(alpha: look.paper<int>('pattern') / 100);
       wallpaper.add(NChatWallpaper.pattern(motif, ink));
     }
@@ -203,15 +215,6 @@ class WallpaperSurface extends StatelessWidget {
       ),
       child: Stack(fit: StackFit.expand, children: wallpaper),
     );
-    if (kind == 'dynamic' &&
-        !thumbnail &&
-        look.animationIntensity > 0 &&
-        !look.dataSaver) {
-      result = _Drift(
-        intensity: look.animationIntensity,
-        child: RepaintBoundary(child: result),
-      );
-    }
     if (!thumbnail && !look.simple) {
       final zoom = look.paper<int>('zoom') / 100;
       if (zoom != 1)
@@ -254,7 +257,11 @@ class WallpaperSurface extends StatelessWidget {
           child: result,
         );
       }
-      final sigma = look.paper<int>('blur').toDouble();
+      final sigma = look.paper<int>('blur').clamp(0, switch (tier) {
+        NChatTier.lite => 0,
+        NChatTier.balanced => 4,
+        NChatTier.high => 16,
+      }).toDouble();
       if (!look.noBlur && sigma > 0) {
         result = ImageFiltered(
           imageFilter: ui.ImageFilter.blur(
@@ -275,9 +282,35 @@ class WallpaperSurface extends StatelessWidget {
           child: result,
         );
     }
+    // Move the cached, already filtered layer instead of blurring every frame.
+    if (motion) {
+      result = _WallpaperMotion(
+        drift: drift ? look.animationIntensity : 0,
+        child: drift ? RepaintBoundary(child: result) : result,
+      );
+    } else if (image) {
+      result = TickerMode(enabled: false, child: result);
+    }
     return RepaintBoundary(child: ClipRect(child: result));
   }
 }
+
+Widget _image(
+  ImageProvider provider,
+  int pixels,
+  Alignment alignment, {
+  Widget? fallback,
+}) => Image(
+  image: ResizeImage(
+    provider,
+    width: pixels,
+    height: pixels,
+    policy: ResizeImagePolicy.fit,
+  ),
+  fit: BoxFit.cover,
+  alignment: alignment,
+  errorBuilder: (_, _, _) => fallback ?? const SizedBox.expand(),
+);
 
 class _WallpaperImage extends StatefulWidget {
   const _WallpaperImage({
@@ -322,29 +355,20 @@ class _WallpaperImageState extends State<_WallpaperImage> {
         color: context.appColors.textSub,
       ),
     );
-    if (AppearanceConfig.validArt(widget.url)) {
-      return CachedNetworkImage(
-        imageUrl: widget.url,
-        fit: BoxFit.cover,
-        alignment: widget.alignment,
-        memCacheHeight: widget.pixels,
-        maxHeightDiskCache: widget.pixels,
-        fadeInDuration: NChatLook.of(context).duration,
-        errorWidget: (_, _, _) => fallback,
-      );
-    }
-    Widget local(ImageProvider provider) => Image(
-      image: ResizeImage(
-        provider,
-        width: widget.pixels,
-        height: widget.pixels,
-        policy: ResizeImagePolicy.fit,
-      ),
-      fit: BoxFit.cover,
-      alignment: widget.alignment,
-      errorBuilder: (_, _, _) => fallback,
+    Widget show(ImageProvider provider) => _image(
+      provider,
+      widget.pixels,
+      widget.alignment,
+      fallback: fallback,
     );
-    if (widget.bytes != null) return local(MemoryImage(widget.bytes!));
+    if (AppearanceConfig.validArt(widget.url)) {
+      return show(CachedNetworkImageProvider(
+        widget.url,
+        maxWidth: widget.pixels,
+        maxHeight: widget.pixels,
+      ));
+    }
+    if (widget.bytes != null) return show(MemoryImage(widget.bytes!));
     return FutureBuilder<File?>(
       key: ValueKey((widget.filename, widget.owner)),
       future: _file,
@@ -353,41 +377,71 @@ class _WallpaperImageState extends State<_WallpaperImage> {
           return const SizedBox.expand();
         final file = result.data;
         if (file == null) return fallback;
-        return local(FileImage(file));
+        return show(FileImage(file));
       },
     );
   }
 }
 
-class _Drift extends StatefulWidget {
-  const _Drift({required this.intensity, required this.child});
-  final int intensity;
+class _WallpaperMotion extends StatefulWidget {
+  const _WallpaperMotion({required this.drift, required this.child});
+  final int drift;
   final Widget child;
   @override
-  State<_Drift> createState() => _DriftState();
+  State<_WallpaperMotion> createState() => _WallpaperMotionState();
 }
 
-class _DriftState extends State<_Drift> with SingleTickerProviderStateMixin {
-  late final _motion = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 16),
-  )..repeat(reverse: true);
+class _WallpaperMotionState extends State<_WallpaperMotion>
+    with SingleTickerProviderStateMixin {
+  final _visibility = UniqueKey();
+  bool _visible = false;
+  AnimationController? _motion;
+
   @override
   void dispose() {
-    _motion.dispose();
+    VisibilityDetectorController.instance.forget(_visibility);
+    _motion?.dispose();
     super.dispose();
   }
 
+  void _visibilityChanged(VisibilityInfo info) {
+    final visible = !info.visibleBounds.isEmpty;
+    if (mounted && visible != _visible) setState(() => _visible = visible);
+  }
+
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _motion,
-    child: widget.child,
-    builder: (context, child) => Transform.scale(
-      scale: 1 + widget.intensity / 250,
-      alignment: Alignment(_motion.value * 2 - 1, 1 - _motion.value * 2),
-      child: child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final active = _visible && NChatPerformance.active(context) &&
+        ModalRoute.isCurrentOf(context) != false;
+    if (!active || widget.drift == 0) {
+      _motion?.stop();
+    } else {
+      final motion = _motion ??= AnimationController(
+        vsync: this,
+        duration: const Duration(seconds: 16),
+      );
+      if (!motion.isAnimating) motion.repeat(reverse: true);
+    }
+    final motion = _motion;
+    return VisibilityDetector(
+      key: _visibility,
+      onVisibilityChanged: _visibilityChanged,
+      child: TickerMode(
+        enabled: active,
+        child: motion == null || widget.drift == 0
+            ? widget.child
+            : AnimatedBuilder(
+                animation: motion,
+                child: widget.child,
+                builder: (context, child) => Transform.scale(
+                  scale: 1 + widget.drift / 250,
+                  alignment: Alignment(motion.value * 2 - 1, 1 - motion.value * 2),
+                  child: child,
+                ),
+              ),
+      ),
+    );
+  }
 }
 
 class _Hills extends CustomPainter {

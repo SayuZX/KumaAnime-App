@@ -50,6 +50,8 @@ class _HomeSpotlightState extends State<_HomeSpotlight> {
         ? items.length.clamp(1, _heroLimit)
         : _fallbackHeroCount(fallback.length);
     return CatalogCarousel(
+      decoration: const SeasonalBannerDecoration(),
+      campaign: const Nova2027Decoration(),
       controller: _hero,
       page: _page.clamp(0, count - 1),
       count: count,
@@ -62,6 +64,7 @@ class _HomeSpotlightState extends State<_HomeSpotlight> {
         }
         final anime = fallback[index];
         return CatalogSpotlight(
+          posterOnly: true,
           artwork: LayoutBuilder(
             builder: (context, box) => FluentPoster(
               url: anime.poster,
@@ -126,10 +129,11 @@ class _HeroCardState extends State<_HeroCard> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final item = widget.item;
+    final useCover = item.banner?.isEmpty ?? true;
     return CatalogSpotlight(
+      posterOnly: useCover,
       artwork: LayoutBuilder(
         builder: (context, box) {
-          final useCover = item.banner?.isEmpty ?? true;
           return FluentPoster(
             url: useCover ? item.cover : item.banner,
             width: box.maxWidth,

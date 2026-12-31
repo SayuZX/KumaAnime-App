@@ -8,6 +8,7 @@ import 'package:kumaanime/features/nchat/groups/space_media.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfilePage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
 import 'repository.dart';
 
@@ -82,6 +83,7 @@ class _MutualContactState extends State<_MutualContact> {
       return FluentTile(
         leading: reduced ? avatar : Hero(tag: _avatarTag, child: avatar),
         title: profile.resolvedName,
+        titleBuilder: (title) => NovaIdentityName(uid: widget.uid, child: title),
         description: profile.username.isEmpty ? null : '@${profile.username}',
         trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
         onTap: () => NChatRoutes.push<void>(

@@ -4,6 +4,7 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart';
 import 'package:kumaanime/features/nchat/groups/space_media.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,6 +42,13 @@ class NChatSharedMediaPage extends StatelessWidget {
           top: false,
           child: CustomScrollView(
             key: PageStorageKey(('nchat-media', room.id)),
+            scrollCacheExtent: ScrollCacheExtent.pixels(
+              switch (NChatPerformance.watch(context)) {
+                NChatTier.lite => 64,
+                NChatTier.balanced => 144,
+                NChatTier.high => 250,
+              },
+            ),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               SpaceMedia(

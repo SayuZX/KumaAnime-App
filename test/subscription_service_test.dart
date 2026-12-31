@@ -143,6 +143,52 @@ void main() {
       expect(state.entitlement.active, isTrue);
     },
   );
+  test('transit cannot revive expired access, QR instructions or pending benefits', () {
+    final state = SubscriptionState.fromMap({
+      ...response,
+      'transactions': [{...payment, 'entitlementApplied': true}],
+    }, distribution: direct, transit: const Duration(seconds: 500));
+    expect(state.entitlement.active, isFalse);
+    expect(state.openInvoice!.qrString, isNull);
+    expect(state.openInvoice!.entitlementApplied, isFalse);
+    final invoice = InvoiceState.fromMap({
+      'serverTimeMs': time,
+      'transaction': payment,
+    }, transit: const Duration(minutes: 5));
+    expect(invoice.transaction.payload, isEmpty);
+    for (final fields in [
+      {'active': false, 'lifetime': true},
+      {'active': true, 'lifetime': 'true'},
+      {'active': true, 'lifetime': true, 'sandbox': true},
+      {'active': true, 'lifetime': true, 'tierId': ' '},
+    ]) {
+      final grant = Entitlement.fromMap({'tierId': 'weekly', ...fields},
+          serverTime: state.serverTime);
+      expect(grant.active, isFalse);
+    }
+  });
+
+  test('ambiguous duration, duplicate ids and invalid quote metadata fail closed', () {
+    final state = SubscriptionState.fromMap({
+      ...response,
+      'catalog': {
+        ...catalog,
+        'unavailableReason': 'provider_maintenance',
+        'tiers': [
+          {'id': 'duplicate', 'price': 1000},
+          {'id': 'duplicate', 'price': 5000},
+          {'id': 'negative', 'price': 5000, 'durationDays': -3},
+          {'id': 'fake', 'price': 5000, 'period': 'lifetime', 'durationDays': 7},
+          {'id': 'bad', 'price': 5000, 'quoteId': 'invalid'},
+          {'id': 'valid', 'price': 5000, 'durationDays': 7},
+        ],
+      },
+    }, distribution: direct);
+    expect(state.catalog.tiers.single.id, 'valid');
+    expect(state.catalog.canCheckout, isFalse);
+    expect(state.openInvoice!.qrString, isNull);
+  });
+
   test('checkout exposes only pending, unexpired AXIOM instructions', () {
     const session = {
       'transactionId': 'invoice1',
@@ -346,6 +392,20 @@ void main() {
     },
   );
 
+  test('paid but unapplied orders keep their retry id until the grant is committed', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final requests = CheckoutRequests(FlutterSecureStorage());
+    final tier = SubscriptionTier.fromMap({'id': 'month', 'price': 15000}, 0)!;
+    final id = await requests.reserve('user', tier);
+    PaymentTransaction paid(bool applied) => PaymentTransaction.fromMap('receipt', {
+      ...payment, 'requestId': id, 'status': 'paid', 'entitlementApplied': applied,
+    });
+    await requests.settle('user', [paid(false)]);
+    expect(await requests.reserve('user', tier), id);
+    await requests.settle('user', [paid(true)]);
+    expect(await requests.reserve('user', tier), isNot(id));
+  });
+
   testWidgets(
     'invalidations coalesce during load and terminal result stops polling',
     (tester) async {
@@ -369,7 +429,7 @@ void main() {
       first.complete(1);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1));
-      expect(values, [1, 2]);
+      expect(values, [2]);
       expect(events.hasListener, isFalse);
       expect(accounts.hasListener, isFalse);
       await tester.pump(const Duration(seconds: 20));
@@ -410,6 +470,51 @@ void main() {
       unawaited(accounts.close());
     },
   );
+
+  testWidgets('permission loss ends the watch instead of retrying protected reads', (tester) async {
+    final accounts = StreamController<void>.broadcast();
+    final errors = <Object>[];
+    var calls = 0;
+    var closed = false;
+    billingUpdates<int>(
+      accountChanges: accounts.stream,
+      interval: const Duration(seconds: 8),
+      load: () async {
+        calls++;
+        throw const MonetizationException('permission-denied', 'feature_disabled');
+      },
+    ).listen((_) => fail('Unexpected state'), onError: errors.add, onDone: () => closed = true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 20));
+    expect(calls, 1);
+    expect(errors.single, isA<MonetizationException>());
+    expect(closed, isTrue);
+    expect(accounts.hasListener, isFalse);
+    await accounts.close();
+  });
+
+  testWidgets('expiry notifies while a slow refresh is outstanding without a parallel poll', (tester) async {
+    final accounts = StreamController<void>.broadcast();
+    final next = Completer<int>();
+    var calls = 0;
+    final values = <int>[];
+    final watch = billingUpdates<int>(
+      accountChanges: accounts.stream,
+      interval: const Duration(seconds: 8),
+      expiresAfter: (v) => const Duration(seconds: 10),
+      load: () => ++calls == 1 ? Future.value(1) : next.future,
+    ).listen(values.add);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(seconds: 2));
+    expect(calls, 2);
+    expect(values, [1, 1]);
+    unawaited(watch.cancel());
+    next.complete(2);
+    await tester.pump();
+    expect(accounts.hasListener, isFalse);
+    unawaited(accounts.close());
+  });
 
   test('cancelling a page removes listeners and pending timer', () async {
     final events = StreamController<void>.broadcast();

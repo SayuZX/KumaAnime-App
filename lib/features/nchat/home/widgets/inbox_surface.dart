@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 
@@ -17,7 +18,8 @@ class InboxSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduce =
-        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
+        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
+        NChatPerformance.watch(context) == NChatTier.lite;
     final duration = reduce ? Duration.zero : NChatTokens.normal;
     final accent = NChatLook.of(context).accent;
     final active = TickerMode.valuesOf(context).enabled;

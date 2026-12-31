@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
+import 'package:kumaanime/features/nchat/stickers/stickers.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -9,6 +10,7 @@ import 'package:kumaanime/core/messages/gifService.dart';
 import 'package:kumaanime/core/messages/stickerCatalogService.dart';
 import 'package:kumaanime/core/messages/stickerService.dart';
 import 'package:kumaanime/core/messages/telegramStickerService.dart';
+import 'package:kumaanime/features/nchat/chat_room/widgets/greetings/nova_greeting_sticker.dart';
 import 'package:kumaanime/core/app/runtimeKeys.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRemoteSticker.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -23,6 +25,7 @@ class AndroidAttachmentSheet extends StatefulWidget {
     super.key,
     required this.onResult,
     required this.onEmojiPicked,
+    this.onCatalogSticker,
     this.telegram,
     this.catalog,
   });
@@ -30,6 +33,7 @@ class AndroidAttachmentSheet extends StatefulWidget {
   final StickerCatalogService? catalog;
   final void Function(MessageType type, String url)? onResult;
   final ValueChanged<String> onEmojiPicked;
+  final ValueChanged<CatalogSticker>? onCatalogSticker;
 
   @override
   State<AndroidAttachmentSheet> createState() => _AndroidAttachmentSheetState();
@@ -43,6 +47,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
   bool _gifsDisabled = false;
 
   int _gifRequest = 0;
+  String? _gifQuery;
   bool _packsRequested = false;
   bool _fetching = false;
   bool _restoreFailed = false;
@@ -114,6 +119,10 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
   }
 
   Future<void> _searchGifs(String query) async {
+    query = query.trim();
+    if (_gifQuery == query && (_loadingGifs || _gifs.isNotEmpty)) return;
+    _gifQuery = query;
+    if (query.isEmpty) return _loadTrending();
     setState(() => _loadingGifs = true);
     final generation = ++_gifRequest;
     final gifs = await GifService.instance.search(query);
@@ -302,6 +311,39 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
     );
   }
 
+  Widget _classicGreetings(AppLocalizations loc) => Center(
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        for (final bunny in StickerRegistry.greetings)
+          AppPressable(
+            transparentSurface: true,
+            semanticsLabel: loc.msgSendGreeting(bunny.label(loc)),
+            onTap: () => widget.onResult?.call(MessageType.sticker, bunny.stickerId),
+            child: Image.asset(
+              bunny.still,
+              width: AppSpacing.touchTarget + AppSpacing.sm,
+              height: AppSpacing.touchTarget + AppSpacing.sm,
+              fit: BoxFit.contain,
+              excludeFromSemantics: true,
+            ),
+          ),
+        for (final greeting in NovaGreeting.values)
+          AppPressable(
+            transparentSurface: true,
+            semanticsLabel: '${loc.msgSendGreeting(greeting.label(context))} (Nova)',
+            onTap: () => widget.onResult?.call(MessageType.sticker, greeting.reference),
+            child: TickerMode(
+              enabled: false,
+              child: ExcludeSemantics(
+                child: NovaGreetingSticker(greeting: greeting, size: AppSpacing.touchTarget + AppSpacing.sm),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   Widget _packTab(AppLocalizations loc) => ListenableBuilder(
     listenable: _telegram,
     builder: (context, _) {
@@ -333,6 +375,8 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                _classicGreetings(loc),
+                const SizedBox(height: AppSpacing.sm),
                 if (!_fetching)
                   Text(
                     failed
@@ -368,6 +412,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
         key: ValueKey(owner),
         catalog: _catalog,
         telegram: _telegram,
+        greetings: _classicGreetings(loc),
         actions: [
           if (status != null) status,
           AppIconButton(
@@ -386,7 +431,11 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
         onPickSticker: (sticker) {
           if (owner != _telegram.owner || widget.onResult == null) return;
           unawaited(_catalog.addRecent(sticker));
-          widget.onResult!(MessageType.sticker, sticker.url);
+          if (widget.onCatalogSticker case final pick?) {
+            pick(sticker);
+          } else {
+            widget.onResult!(MessageType.sticker, sticker.url);
+          }
         },
       );
     },
@@ -425,6 +474,7 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
             compact: true,
             hint: loc.msgSearchHint,
             margin: EdgeInsets.zero,
+            onChanged: _searchGifs,
             onSubmitted: _searchGifs,
           ),
         ),
@@ -460,20 +510,10 @@ class _AndroidAttachmentSheetState extends State<AndroidAttachmentSheet> {
                             borderRadius: BorderRadius.circular(AppRadius.md),
                             border: Border.all(color: AppTokens.stroke),
                           ),
-                          child: CachedNetworkImage(
-                            imageUrl: url,
-                            fit: BoxFit.cover,
-                            placeholder: (context, url) => const Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: AppLoading(),
-                              ),
-                            ),
-                            errorWidget: (context, url, error) => AppIcon(
-                              AppIcons.gif01,
-                              color: AppTokens.textSub,
-                            ),
+                          child: NChatRemoteSticker(
+                            reference: url,
+                            formatHint: 'gif',
+                            size: 144,
                           ),
                         ),
                       ),
@@ -573,10 +613,12 @@ class _StickerPackGrid extends StatefulWidget {
     required this.telegram,
     required this.onPickSticker,
     required this.onRecentsCleared,
+    required this.greetings,
     required this.actions,
   });
   final List<Widget> actions;
   final VoidCallback onRecentsCleared;
+  final Widget greetings;
   final TelegramStickerService telegram;
 
   final StickerCatalogService catalog;
@@ -620,6 +662,35 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
   int _active = 0;
   bool _jumping = false;
   List<double> _starts = const [];
+  CatalogSticker? _preloaded;
+
+  void _preload(_StickerSection section) {
+    final first = section.stickers.firstOrNull;
+    if (first == null || _preloaded == first) return;
+    _preloaded = first;
+    final tier = NChatPerformance.tier.value;
+    final count = switch (tier) {
+      NChatTier.lite => 1,
+      NChatTier.balanced => 4,
+      NChatTier.high => 8,
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _preloaded != first || !NChatPerformance.active(context)) return;
+      for (final item in section.stickers.take(count)) {
+        if (item.previewUrl == item.url && !item.previewIsStatic) continue;
+        final full = item.previewUrl == item.url;
+        final identified = full || item.previewUrl.startsWith('tg:');
+        unawaited(NChatRemoteSticker.preload(
+          item.previewUrl,
+          telegram: widget.telegram,
+          assetVersion: item.assetVersion,
+          packId: identified ? item.packId : null,
+          stickerId: identified ? item.stickerId : null,
+          preview: !full,
+        ));
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -677,7 +748,8 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
     final offset = _scroll.offset + 1;
     var index = 0;
     for (var i = 0; i < _starts.length; i++) {
-      if (_starts[i] <= offset) index = i;
+      if (_starts[i] > offset) break;
+      index = i;
     }
     if (index != _active) {
       setState(() => _active = index);
@@ -754,6 +826,7 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final sections = _sections(loc);
+    if (sections.isNotEmpty) _preload(sections[_active.clamp(0, sections.length - 1)]);
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -808,6 +881,7 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
                       ),
                     ),
                   ],
+                  SliverToBoxAdapter(child: widget.greetings),
                   SliverToBoxAdapter(
                     child: SizedBox(
                       height: MediaQuery.paddingOf(context).bottom + 8,
@@ -902,8 +976,12 @@ class _StickerPackGridState extends State<_StickerPackGrid> {
           } else {
             glyph = NChatRemoteSticker(
               telegram: widget.telegram,
-              reference: thumb.previewUrl,
-              formatHint: thumb.previewIsStatic ? 'static' : thumb.format,
+              reference: thumb.url,
+              thumbnail: thumb.thumbUrl,
+              stickerId: thumb.stickerId,
+              packId: thumb.packId,
+              assetVersion: thumb.assetVersion,
+              formatHint: thumb.format,
               size: 30,
               animate: false,
             );
@@ -963,8 +1041,12 @@ class _StickerCell extends StatelessWidget {
       padding: EdgeInsets.all(inset),
       child: NChatRemoteSticker(
         telegram: telegram,
-        reference: sticker.previewUrl,
-        formatHint: sticker.previewIsStatic ? 'static' : sticker.format,
+        reference: sticker.url,
+        thumbnail: sticker.thumbUrl,
+        stickerId: sticker.stickerId,
+        packId: sticker.packId,
+        assetVersion: sticker.assetVersion,
+        formatHint: sticker.format,
         size: size - inset * 2,
         animate: false,
       ),

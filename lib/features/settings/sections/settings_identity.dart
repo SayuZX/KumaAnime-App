@@ -3,8 +3,10 @@ import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/profile/profile_strings.dart';
 import 'package:kumaanime/features/settings/widgets/settings_rows.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -36,9 +38,14 @@ class SettingsIdentity extends StatelessWidget {
         return SettingsRow(
           profile: true,
           title: title,
+          titleBuilder: (label) => NovaIdentityName(
+            uid: current ? social.memberUid : user?.uid,
+            size: 20,
+            child: label,
+          ),
           detail: [
             if (username.isNotEmpty) '@$username' else l.accountManage,
-            if (role.isNotEmpty) role.replaceAll('_', ' '),
+            if (role.isNotEmpty) l.profileSubscription(role),
           ].join(' · '),
           selected: selected,
           leading: TickerMode(

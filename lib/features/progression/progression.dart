@@ -1,5 +1,5 @@
 export 'achievement_center.dart' show AchievementCenter, ProgressSection;
-export 'art/emblem.dart' show NovaRankEmblem, AchievementArt, ProgressArt;
+export 'art/emblem.dart' show AchievementArt, ProgressArt;
 export 'profile_progress.dart';
 export 'progress_cards.dart';
 export 'progress_state.dart';

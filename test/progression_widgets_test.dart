@@ -7,8 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/progression/achievement_center.dart';
 import 'package:kumaanime/features/progression/achievement_detail.dart';
+import 'package:kumaanime/features/progression/progress_text.dart';
 import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/features/progression/showcase.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -44,6 +46,7 @@ void main() {
         final loc = lookupAppLocalizations(Locale(locale));
         if (capture) {
           await tester.runAsync(() async {
+            await BadgeRegistry.instance.load();
             await (FontLoader('NotoSans')
                   ..addFont(
                     rootBundle.load('lib/assets/fonts/NotoSans-Regular.ttf'),
@@ -86,6 +89,13 @@ void main() {
 
         Future<void> save(String key) async {
           if (!capture) return;
+          final context = tester.element(find.byType(MaterialApp));
+          final artwork = tester.widgetList<Image>(find.byType(Image))
+              .map((image) => image.image).whereType<ExactAssetImage>().toSet();
+          await tester.runAsync(() => Future.wait([
+            for (final image in artwork) precacheImage(image, context),
+          ]));
+          await tester.pumpAndSettle();
           await tester.runAsync(() async {
             final render =
                 boundary.currentContext!.findRenderObject()
@@ -107,11 +117,11 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(RankSummary),
-            matching: find.text('Diamond'),
+            matching: find.text(NovaRank.gold.label(loc)),
           ),
           findsOneWidget,
         );
-        expect(find.textContaining('190 XP'), findsOneWidget);
+        expect(find.text(loc.toLevel(190, 6)), findsOneWidget);
         await save('center');
         final tab = find.text(loc.novaRankAchievements);
         await tester.ensureVisible(tab);
@@ -153,11 +163,7 @@ void main() {
               runSpacing: AppSpacing.lg,
               children: [
                 for (final rank in NovaRank.values)
-                  NovaRankEmblem(
-                    rank: rank,
-                    size: ProgressArt.profile,
-                    animate: true,
-                  ),
+                  NovaRankBadge(rank: rank.index, size: ProgressArt.profile),
                 for (final item in state.achievements)
                   AchievementArt(
                     item: item,
@@ -168,7 +174,10 @@ void main() {
             ),
           ),
         );
-        expect(find.byType(NovaRankEmblem), findsNWidgets(9));
+        expect(
+          tester.widgetList<NovaBadge>(find.byType(NovaBadge)).map((art) => art.id),
+          containsAll([...BadgeRegistry.rankIds, 'nova_episode_explorer', 'nova_first_light']),
+        );
         expect(find.byType(ColorFiltered), findsNWidgets(3));
         await save('art');
         final controller = ProgressionController(repo);

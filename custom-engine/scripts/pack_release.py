@@ -52,6 +52,7 @@ def excluded(path):
                            '.ed25519-private', '.key')) or
             '/.kuma/' in asset or '/assets/config/' in asset or
             ('/assets/img/' in asset and '/assets/img/profile_decorations/' not in asset and
+             asset != '/assets/img/nova-2027-mobile.webp' and
              not re.search(r'/assets/img/(?:bunny|greetings)/[a-z0-9_-]+\.webp$', asset)))
 
 
@@ -106,6 +107,11 @@ def stage_assets(args, stage):
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, target)
     require((world | MANIFESTS) <= staged, 'Incomplete release assets: missing manifests or Nova World')
+    require('assets/img/Nova-2027-Mobile.webp' in staged, 'Missing Nova 2027 banner in release payload')
+    seasonal = {f'assets/seasonal/badges/{i:02d}.webp' for i in range(1, 113)}
+    seasonal.update({'assets/seasonal/calendar.json', 'assets/seasonal/titles_en.json', 'assets/seasonal/events.json'})
+    require({key for key in staged if key.startswith('assets/seasonal/')} == seasonal,
+            'Unexpected seasonal assets: expected the calendar, campaign, translations and 112 mobile WebP files')
     if not args.godot:
         (stage / WORLD_DIR / 'index.html').write_bytes(world_document(merged / 'flutter_assets' / WORLD_DIR))
     for entry in merged.iterdir():

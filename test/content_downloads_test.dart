@@ -483,6 +483,7 @@ void main() {
       resolve = (id, unit, cancel) async => _unit(unit, {
         'pages': pages,
         'pageCount': 3,
+        'pageCaptions': ['Hari pertama', '', 'Hari terakhir'],
         'license': '$_license · Translator',
       });
       connection = () => MockClient((request) async {
@@ -508,10 +509,10 @@ void main() {
         result,
         id: '1',
         local: true,
-        license: _comic.license,
         now: now,
       );
       expect(result.license, contains('Translator'));
+      expect(result.data['pageCaptions'], ['Hari pertama', '', 'Hari terakhir']);
       expect(result.pages, hasLength(3));
       for (final page in result.pages) {
         expect(

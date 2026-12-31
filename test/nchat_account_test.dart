@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/design_system/decorations/event_ornament.dart';
 import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -18,6 +17,7 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/member_account.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -75,7 +75,7 @@ Future<void> _screen(
           padding: const EdgeInsets.only(top: 24, bottom: 24),
         ),
         child: NovaEventScope(
-          now: () => DateTime(2026, 12, 28),
+          now: () => DateTime(2027, 1, 1),
           child: AppNotificationHost(child: child!),
         ),
       ),
@@ -121,7 +121,6 @@ Widget _member({
           member: true,
           subscription: false,
           mobile: true,
-          android: true,
           emailVerified: emailVerified,
           developer: false,
           language: l.localeName,
@@ -181,6 +180,7 @@ void main() {
           actions: actions,
         ),
       );
+      expect(find.byType(NovaNameplate), findsNothing);
       final avatar = find.byType(NovaAvatarDecoration);
       final images = find.descendant(of: avatar, matching: find.byType(Image));
       for (final element in images.evaluate()) {
@@ -190,16 +190,15 @@ void main() {
       await tester.pumpAndSettle();
       final art = tester.getRect(avatar);
       final card = tester.getRect(find.byType(NovaProfileCard));
-      final ornament = tester.getRect(find.byType(NovaEventOrnament));
+      expect(find.byType(NovaDayBadge), findsNothing);
+      expect(find.byType(Nova2027Decoration), findsNothing);
       final edit = find.ancestor(
         of: find.byTooltip('Edit Profile'),
         matching: find.byType(AppIconButton),
       );
       expect(card.deflate(4).contains(art.topLeft), isTrue);
       expect(card.deflate(4).contains(art.bottomRight), isTrue);
-      expect(card.deflate(4).contains(ornament.topLeft), isTrue);
-      expect(card.deflate(4).contains(ornament.bottomRight), isTrue);
-      expect(ornament.overlaps(tester.getRect(edit)), isFalse);
+      expect(art.overlaps(tester.getRect(edit)), isFalse);
       expect(art.right, lessThan(tester.getTopLeft(find.text('Alya Rose')).dx));
       expect(tester.getSize(edit).shortestSide, greaterThanOrEqualTo(48));
       expect(find.text('Premium'), findsNothing);

@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
-import 'package:kumaanime/core/design_system/decorations/event_ornament.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,7 +13,9 @@ double _spotlightHeight(BuildContext context, double width) {
       ? (width * .29).clamp(224.0, 336.0)
       : (width * .62).clamp(188.0, 254.0);
   final caption = scale.scale(wide ? 30 : 22) * 2.3 + scale.scale(12) * 2.6;
-  final minimum = caption + (wide ? 84 : 88);
+  final header = SeasonalBannerDecoration.clearanceOf(context);
+  final minimum = caption + header + 2 * AppSpacing.xs +
+      (wide ? AppSpacing.xxxl : AppSpacing.lg);
   return base < minimum ? minimum : base;
 }
 
@@ -44,6 +46,9 @@ class CatalogCarousel extends StatefulWidget {
   final ValueChanged<int> onPageChanged;
   final IndexedWidgetBuilder builder;
   final Duration? interval;
+  final SeasonalBannerDecoration? decoration;
+  final Widget? campaign;
+  final double? gutter;
 
   const CatalogCarousel({
     super.key,
@@ -53,6 +58,9 @@ class CatalogCarousel extends StatefulWidget {
     required this.onPageChanged,
     required this.builder,
     this.interval,
+    this.decoration,
+    this.campaign,
+    this.gutter,
   });
 
   @override
@@ -177,7 +185,7 @@ class _CatalogCarouselState extends State<CatalogCarousel>
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final gutter = AppSpacing.gutter(box.maxWidth);
+      final gutter = widget.gutter ?? AppSpacing.gutter(box.maxWidth);
       final width = box.maxWidth - 2 * gutter;
       final multiple = widget.count > 1;
       final material = MaterialLocalizations.of(context);
@@ -228,9 +236,11 @@ class _CatalogCarouselState extends State<CatalogCarousel>
                             onPageChanged: widget.onPageChanged,
                             itemBuilder: widget.builder,
                           ),
+                          ?widget.decoration,
+                          ?widget.campaign,
                           if (multiple && showButtons)
-                            PositionedDirectional(
-                              end: AppSpacing.xs,
+                            Positioned(
+                              right: AppSpacing.xs,
                               top: AppSpacing.xs,
                               child: Row(
                                 children: [
@@ -334,8 +344,47 @@ class _PageDots extends StatelessWidget {
   }
 }
 
+/// A portrait cover used in place of a wide backdrop needs its own clear
+/// left edge. Fade it into the existing scrim, not behind the seasonal art.
+class _PosterBackdrop extends StatelessWidget {
+  const _PosterBackdrop({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheduler = SeasonalScheduler.maybeOf(context);
+    if (scheduler == null) return child;
+    return ValueListenableBuilder<SeasonalOccasion?>(
+      valueListenable: scheduler.primary,
+      child: child,
+      builder: (context, primary, poster) {
+        if (primary == null) return poster!;
+        final edge = context.appColors.layerAlt;
+        final inset = SeasonalBannerDecoration.clearanceOf(context);
+        return ColoredBox(
+          color: edge,
+          child: Padding(
+            padding: EdgeInsets.only(left: inset),
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [edge, edge.withValues(alpha: 0)],
+                  stops: const [0, .25],
+                ),
+              ),
+              child: poster,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class CatalogSpotlight extends StatelessWidget {
   final Widget artwork;
+  final bool posterOnly;
   final String title;
   final String eyebrow;
   final String? rating;
@@ -347,6 +396,7 @@ class CatalogSpotlight extends StatelessWidget {
   const CatalogSpotlight({
     super.key,
     required this.artwork,
+    this.posterOnly = false,
     required this.title,
     required this.eyebrow,
     required this.action,
@@ -440,7 +490,9 @@ class CatalogSpotlight extends StatelessWidget {
       return Stack(
         fit: StackFit.expand,
         children: [
-          ExcludeSemantics(child: artwork),
+          ExcludeSemantics(
+            child: posterOnly ? _PosterBackdrop(child: artwork) : artwork,
+          ),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -460,11 +512,6 @@ class CatalogSpotlight extends StatelessWidget {
                 stops: wide ? const [0, .54, .88] : const [0, .32, 1],
               ),
             ),
-          ),
-          const PositionedDirectional(
-            top: AppSpacing.sm,
-            start: AppSpacing.md,
-            child: NovaEventOrnament(banner: true),
           ),
           Material(
             type: MaterialType.transparency,

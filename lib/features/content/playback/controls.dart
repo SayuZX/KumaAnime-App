@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nova_together/presentation/watch_together/watch_launch.dart';
 import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/widgets/player/gestureOverlay.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../browse/discovery_labels.dart';
 import 'caption_view.dart';
 import 'selectors.dart';
 import 'session.dart';
@@ -168,8 +170,9 @@ class _CatalogControlsState extends State<CatalogControls> {
       );
     }
     final summary = [
-      if (session.units.length > 1 && session.unit.number > 0)
-        l.dcEpisodeNumber(session.unit.number),
+      if (session.item.silentEdition && session.audioTracks.isEmpty) l.silentFilm,
+      if (session.unit.season > 0) l.cbSeasonNumber(session.unit.season),
+      if (session.unit.number > 0) l.dcEpisodeNumber(session.unit.number),
       ctrl.source.serverLabel,
       ctrl.source.qualityLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
@@ -204,6 +207,15 @@ class _CatalogControlsState extends State<CatalogControls> {
             ],
           ),
         ),
+        if (!session.party && !session.offlineOnly && layout.width >= 216)
+          WatchLaunch(
+            title: session.item.title,
+            seed: (contentId: session.item.id, unitId: session.unit.id),
+            pause: () async {
+              await session.engine.pause();
+              await ctrl.setFullscreen(false);
+            },
+          ),
         if (layout.width >= 336 && session.engine.supportsPip)
           _button(AppIcons.pictureInPictureOn, l.pcPip, _pip),
         if (layout.width >= 300)
@@ -276,7 +288,7 @@ class _CatalogControlsState extends State<CatalogControls> {
                   child: Row(
                     spacing: AppSpacing.sm,
                     children: [
-                      if (session.units.length > 1)
+                      if (session.units.length > 1 || session.hasMoreEpisodes)
                         pill(l.pcEpisodes, PlayerMenu.episodes),
                       pill(l.pcSubtitles, PlayerMenu.subtitles),
                       pill(ctrl.source.qualityLabel, PlayerMenu.quality),

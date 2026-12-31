@@ -129,6 +129,9 @@ test('progression HTTP claims are owner-bound and cross-device replay cannot awa
     assert.equal((await invoke('state', {}, guest)).status, 403);
     assert.equal((await invoke('state', {owner: guest.uid})).status, 403);
     assert.equal((await invoke('login')).result.streak, 1);
+    const unverified = await invoke('state');
+    assert.equal(unverified.result.achievements.find(item => item.id === 'start').claimable, false);
+    await db.doc(`users/${owner.uid}`).update({emailVerified: true});
     const first = await invoke('state');
     assert.equal(first.status, 200);
     const welcome = first.result.achievements.find(item => item.id === 'start');
@@ -242,6 +245,50 @@ test('a privacy-only change reprojects open profile, friend and decoration queri
     assert.equal(seen.get(2).avatar, undefined);
     assert.equal(seen.get(3).id, undefined);
     assert.equal(seen.get(3).validUntil, undefined);
+  });
+
+test('opt-in chat deltas carry only changed rows and never reuse a hidden projection',
+  {timeout: 15000}, async t => {
+    const {mountLive} = require('./nova-live.cjs');
+    const server = require('node:http').createServer();
+    const uid = randomUUID();
+    const a = {uid, idToken: randomUUID()};
+    const b = {uid: randomUUID()};
+    for (const member of [a,b]) await db.doc(`users/${member.uid}`).create({uid:member.uid,role:'member',anonymous:false});
+    const stop = mountLive(server, db, req => {
+      assert.equal(req.headers.authorization, `Bearer ${a.idToken}`);
+      return {uid,firebase:{sign_in_provider:'custom'},exp:Math.floor(Date.now()/1000)+60};
+    }, error => ({error:{code:error.code}}), () => true, 'active');
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    t.after(() => new Promise(resolve => {stop(); server.close(resolve);}));
+    const address = `127.0.0.1:${server.address().port}`;
+    const room = db.doc(`chats/${randomUUID()}`);
+    await room.create({kind: 'group', participants: [a.uid, b.uid], ownerId: b.uid});
+    const rows = room.collection('messages');
+    const batch = db.batch();
+    for (const id of ['a','b','c']) batch.create(rows.doc(id), {senderId: b.uid, type: 'text', text: id});
+    await batch.commit();
+    const ws = new WS.Client(`ws://${address}/v2/live`, null, {headers: {Authorization: `Bearer ${a.idToken}`}});
+    t.after(() => ws.close());
+    await once(ws, 'open');
+    const receive = async () => JSON.parse((await once(ws, 'message'))[0].data);
+    const spec = {id: 1, watch: {path: rows.path, order: [['__name__', 'desc']], limit: 3}, delta: true};
+    ws.send(JSON.stringify(spec));
+    assert.deepEqual((await receive()).result.docs.map(r => r.data.text), ['c','b','a']);
+    let reading = receive();
+    await rows.doc('d').create({senderId: b.uid, type: 'text', text: 'd'});
+    const {delta} = await reading;
+    assert.equal(delta[0].data.text, 'd');
+    assert.deepEqual(delta.slice(1), [0, 1]);
+    reading = receive();
+    await rows.doc('c').update({hiddenFor: [a.uid]});
+    const hidden = await reading;
+    assert.equal(hidden.delta[1].data.deleted, true);
+    assert.equal(hidden.delta[1].data.text, undefined);
+    ws.send(JSON.stringify({id: 1, cancel: true}));
+    ws.send(JSON.stringify(spec));
+    assert.deepEqual((await receive()).result.docs.map(r => r.data.text), ['d', undefined, 'b']);
   });
 
 test('two Auth sessions: invitation, message retry, realtime delivery, receipt, push queue, revocation and World',

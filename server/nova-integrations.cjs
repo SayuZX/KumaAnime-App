@@ -1,12 +1,11 @@
 'use strict';
 const {validPack, validStickerId, validPackName} = require('./sticker-pack.cjs');
+const {stickerVideo} = require('./sticker-alpha.cjs');
 const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 const {randomBytes} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {Readable} = require('node:stream');
-const {pipeline} = require('node:stream/promises');
 
 const actions = new Set(['event.config', 'referral.state', 'referral.getCode', 'referral.claim',
   'redemption.request', 'redemption.cancel', 'admin.isAdmin', 'admin.referrals', 'admin.redemptions',
@@ -29,6 +28,15 @@ function mountIntegrations(api, {express, authenticate, allow, db, config = cred
   if (!config) return;
   const {DRIVE_UPLOAD_URL: endpoint, DRIVE_UPLOAD_TOKEN: secret, TELEGRAM_BOT_TOKEN: bot} = config;
   const links = new Map();
+  const resolving = new Map();
+  function resolveFile(id) {
+    const pending = resolving.get(id);
+    if (pending) return pending;
+    const work = telegram('getFile', new URLSearchParams({file_id: id}))
+      .finally(() => resolving.delete(id));
+    resolving.set(id, work);
+    return work;
+  }
   const json = express.json({limit: '64kb', inflate: false});
   const base = '/v2/stickers';
   const telegram = async (method, body) => {
@@ -101,6 +109,7 @@ function mountIntegrations(api, {express, authenticate, allow, db, config = cred
       file_id: s?.file_id, file_unique_id: s?.file_unique_id, emoji: s?.emoji ?? '',
       is_animated: s?.is_animated ?? false, is_video: s?.is_video ?? false,
       thumbnail_file_id: s?.thumbnail?.file_id ?? s?.thumb?.file_id ?? '',
+      ...(Number.isInteger(s?.width) && Number.isInteger(s?.height) ? {width:s.width, height:s.height} : {}),
     }))};
     if (!validPack(result)) return reply(res, 502, 'invalid_pack');
     res.json({ok: true, result});
@@ -109,28 +118,56 @@ function mountIntegrations(api, {express, authenticate, allow, db, config = cred
     if (!await identity(req, res, 'nchat')) return;
     const id = req.body?.file_id;
     if (!validStickerId(id)) return reply(res, 400, 'invalid-argument');
-    const data = await telegram('getFile', new URLSearchParams({file_id: id}));
+    const data = await resolveFile(id);
     const file = data.result?.file_path;
-    const match = typeof file === 'string' && /^(?:stickers|thumbnails)\/[\w-]+\.(webp|webm|tgs|jpg|png)$/.exec(file);
+    const match = typeof file === 'string' && /^(?:stickers|thumbnails)\/[\w-]+\.(webp|webm|tgs|jpe?g|png)$/i.exec(file);
     if (!data.ok || !match || data.result.file_size > maxFile) return reply(res, 404, 'not-found');
-    const key = `${randomBytes(24).toString('base64url')}.${match[1]}`;
+    const ext = match[1].toLowerCase().replace('jpeg','jpg');
+    const key = `${randomBytes(24).toString('base64url')}.${ext}`;
     if (links.size >= 4096) links.delete(links.keys().next().value);
-    links.set(key, {file, expires: Date.now() + 50 * 60000});
+    links.set(key, {file, expires: Date.now() + 50 * 60000,
+      alphaWebp: ext === 'webm' && req.body.alphaWebp === true});
     res.json({ok: true, path: `stickers/file/${key}`});
   }));
   api.get(`${base}/file/:key`, safe(async (req, res) => {
     const entry = links.get(req.params.key);
     if (!entry || Date.now() > entry.expires) return res.status(404).end();
     const headers = {};
-    if (req.headers.range && /^bytes=\d+-\d*$/.test(req.headers.range)) headers.Range = req.headers.range;
+    if (!entry.alphaWebp && req.headers.range && /^bytes=\d+-\d*$/.test(req.headers.range)) headers.Range = req.headers.range;
     const response = await request(`https://api.telegram.org/file/bot${bot}/${entry.file}`, {
       headers, redirect: 'error', signal: AbortSignal.timeout(20000),
     });
-    const bytes = Number(response.headers.get('content-length'));
-    if (![200,206].includes(response.status) || !bytes || bytes > maxFile) return res.status(502).end();
-    res.status(response.status).type(entry.file.split('.').pop()).set('Content-Length', String(bytes));
+    const length = response.headers.has('content-length') && !response.headers.has('content-encoding')
+      ? Number(response.headers.get('content-length')) : null;
+    if (![200,206].includes(response.status) || !response.body ||
+        (length !== null && (!Number.isSafeInteger(length) || length <= 0 || length > maxFile)) ||
+        (response.status === 206 && (!headers.Range || !response.headers.has('content-range')))) {
+      await response.body?.cancel();
+      if ([401,403,404,410].includes(response.status)) {
+        links.delete(req.params.key);
+        return res.status(410).end();
+      }
+      return res.status(502).end();
+    }
+    // A chunked or transparently decoded response has no reliable byte count.
+    // Enforce the cap on received bytes before exposing a partial file to disk.
+    const chunks = [];
+    let received = 0;
+    for await (const chunk of response.body) {
+      received += chunk.length;
+      if (received > (length ?? maxFile) || res.destroyed) return res.status(502).end();
+      chunks.push(chunk);
+    }
+    if (!received || (length !== null && received !== length)) return res.status(502).end();
+    const input = chunks.length === 1 ? Buffer.from(chunks[0].buffer, chunks[0].byteOffset, received)
+      : Buffer.concat(chunks, received);
+    if (entry.alphaWebp) {
+      const result = await stickerVideo(input);
+      if (!result) return res.status(503).set('Retry-After','1').end();
+      return res.type(result === input ? 'video/webm' : 'image/webp').send(result);
+    }
     if (response.status === 206) res.set('Content-Range', response.headers.get('content-range'));
-    await pipeline(Readable.fromWeb(response.body), res);
+    return res.status(response.status).type(entry.file.split('.').pop()).send(input);
   }));
 
   const member = async (req, res, next) => {

@@ -624,7 +624,6 @@ class _Poster extends StatelessWidget {
             if (menu != null && item['favorite'] == true) loc.chHistoryFavorite,
           ].join(' · '),
           child: AppContentCard(
-            seasonal: menu == null && (shared['poster'] as String).isNotEmpty,
             title: shared['title'] as String,
             artwork: Stack(
               fit: StackFit.expand,

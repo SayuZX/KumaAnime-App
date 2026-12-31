@@ -110,6 +110,13 @@ class ChatMessage {
       'share',
     ];
     final extras = <String, dynamic>{};
+    if (data['type'] == 'sticker') {
+      for (final key in const ['stickerId', 'packId', 'format', 'thumbnail']) {
+        if (data[key] case final String value when value.isNotEmpty) extras[key] = value;
+      }
+      if (data['assetVersion'] case final int version when version > 0) extras['assetVersion'] = version;
+      if (data['animated'] case final bool animated) extras['animated'] = animated;
+    }
     final thumbnail = data['thumbnailUrl'];
     if (thumbnail is String &&
         thumbnail.isNotEmpty &&

@@ -151,7 +151,7 @@ class _InboxPaneState extends State<_InboxPane> {
   final _selected = <String>{};
   final _settings = NChatSettings.instance;
   late final _actions = ConversationActions(_inbox);
-  late var _official = NChatService.instance.watchOfficialChannel();
+  Stream<NChatChannel?>? _official;
   bool _busy = false;
   bool? _showFilters;
   InboxController get _inbox => widget.inbox;
@@ -173,7 +173,10 @@ class _InboxPaneState extends State<_InboxPane> {
     super.dispose();
   }
 
-  void _update() => setState(_pruneSelection);
+  void _update() {
+    if (!_inbox.visible) _official = null;
+    setState(_pruneSelection);
+  }
 
   void _selectionChanged() {
     if (_selecting) _update();
@@ -753,7 +756,9 @@ class _InboxPaneState extends State<_InboxPane> {
       child: InboxSurface(
         cancelSelection: _selecting ? _exitSelection : null,
         onRefresh: _inbox.refresh,
-        child: NChatInboxView(
+        child: TickerMode(
+          enabled: _inbox.visible,
+          child: NChatInboxView(
           storageKey: PageStorageKey(
             'inbox:${_inbox.uid}:${widget.host.archiveOnly}',
           ),
@@ -848,6 +853,7 @@ class _InboxPaneState extends State<_InboxPane> {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -865,6 +871,9 @@ class _InboxPaneState extends State<_InboxPane> {
     final newInbox = _inbox.all && !searching;
     final favorites = _inbox.filter == NChatInboxFilter.favorites && !searching;
     final contacts = _inbox.contacts;
+    final official = !searching && !_selecting && !_inbox.archived &&
+        _inbox.filter == NChatInboxFilter.channels;
+    if (!official) _official = null;
     final kind = _inbox.space.discoveryKind;
     final invite = !_inbox.archived && !_selecting && _inbox.inviteQuery;
     final clans = !_inbox.archived && _inbox.space == InboxSpace.clans;
@@ -915,13 +924,12 @@ class _InboxPaneState extends State<_InboxPane> {
             !invite &&
             empty)
           const SliverToBoxAdapter(child: NChatInboxSkeleton()),
-        if (!searching &&
-            !_selecting &&
-            !_inbox.archived &&
-            _inbox.filter == NChatInboxFilter.channels)
+        if (official)
           SliverToBoxAdapter(
             child: StreamBuilder<NChatChannel?>(
-              stream: _official,
+              stream: _inbox.visible
+                  ? (_official ??= NChatService.instance.watchOfficialChannel())
+                  : null,
               builder: (_, snap) {
                 final channel = snap.data;
                 if (channel == null) {
@@ -1103,7 +1111,7 @@ class _InboxPaneState extends State<_InboxPane> {
         key: ValueKey(id),
         conversation: conv,
         myUid: _inbox.uid,
-        onCard: _inbox.updatePeer,
+        presence: _inbox.presence,
         builder: (context, typing, online) => _inbox.contacts
             ? _contact(peer, online: online, conversation: conv)
             : _conversationTile(loc, conv, peer, typing, online),
@@ -1208,7 +1216,6 @@ class _InboxPaneState extends State<_InboxPane> {
         muted: muted,
         active: _inbox.room.value?.conversation.id == id,
         verified: peer['verified'] == 'true',
-        role: peer['role'] ?? '',
         clanTag: peer['clanTag'] ?? '',
         online: online,
         delivery: mine
@@ -1246,7 +1253,6 @@ class _InboxPaneState extends State<_InboxPane> {
       frameId: card['frame'] ?? '',
       online: online,
       verified: card['verified'] == 'true',
-      role: card['role'] ?? '',
       clanTag: card['clanTag'] ?? '',
       onTap: () => conversation == null
           ? _startChatWith(card)

@@ -24,6 +24,10 @@ internal class NChatCallNotification(private val context: Context) {
 
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    fun enabled(): Boolean = manager.areNotificationsEnabled() &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
+
     fun createChannel(label: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         manager.createNotificationChannel(
@@ -59,8 +63,14 @@ internal class NChatCallNotification(private val context: Context) {
     }
 
     fun build(state: Bundle, avatar: Bitmap?): Notification {
+        val lockScreen = buildVersion(state, null, null)
+        return buildVersion(state, avatar, lockScreen)
+    }
+
+    private fun buildVersion(state: Bundle, avatar: Bitmap?, redacted: Notification?): Notification {
         val id = requireNotNull(state.getString("id"))
-        val title = requireNotNull(state.getString("title"))
+        val full = redacted != null
+        val title = requireNotNull(state.getString(if (full) "title" else "publicTitle"))
         val connectedAt = state.getLong("connectedAt")
         val end = control(id, "hangUp")
         val video = state.getBoolean("video")
@@ -78,12 +88,13 @@ internal class NChatCallNotification(private val context: Context) {
             .setContentText(status)
             .setContentIntent(restore(id))
             .setCategory(Notification.CATEGORY_CALL)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setVisibility(if (full) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(connectedAt > 0)
             .setUsesChronometer(connectedAt > 0)
         if (connectedAt > 0) builder.setWhen(connectedAt)
+        if (redacted != null) builder.setPublicVersion(redacted)
         if (avatar != null) builder.setLargeIcon(avatar)
         fun action(label: String, command: String, drawable: Int) {
             builder.addAction(Notification.Action.Builder(
@@ -92,10 +103,11 @@ internal class NChatCallNotification(private val context: Context) {
         }
         state.getString("muteLabel")?.let { label ->
             val muted = state.getBoolean("muted")
+            if (!full && muted) return@let
             action(label, if (muted) "unmute" else "mute",
                 if (muted) android.R.drawable.ic_btn_speak_now else android.R.drawable.ic_lock_silent_mode)
         }
-        state.getString("output")?.let { output ->
+        if (full) state.getString("output")?.let { output ->
             action(state.getString("outputLabel").orEmpty(), output,
                 if (output == "speaker") android.R.drawable.ic_lock_silent_mode_off else R.drawable.ic_nchat_call)
         }

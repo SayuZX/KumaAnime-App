@@ -37,6 +37,107 @@ void main() {
   final b = title('B', 'Mystery');
   final book = title('Book', 'Drama', kind: 'manhwa');
 
+  test('bookmarks stay private and merge offline removals independently per page', () {
+    final library = TrackingCollection();
+    final disk = <String, dynamic>{};
+    void mark(int page, bool marked, int at) {
+      disk.addAll(library.change('bookmark', {
+        'unitId': 'one', 'page': page, 'marked': marked,
+      }, at, item: book, queue: true));
+    }
+    mark(2, true, 1);
+    mark(8, true, 2);
+    mark(2, false, 3);
+    disk.addAll(library.change('enabled', false, 4, queue: true));
+    final restored = TrackingCollection()
+      ..restore(disk.values.whereType<String>(), 0);
+    expect(restored.library, isEmpty);
+    expect(restored.history, isEmpty);
+    expect(restored.batch(), isEmpty);
+    restored.merge({'after': 0, 'rows': []}, []);
+    final legacy = restored.batch();
+    expect(legacy.single['key'], 'enabled');
+    restored.merge({'after': 1, 'rows': []}, legacy);
+    expect(restored.canSend, isFalse);
+    expect(restored.pending, isTrue);
+    restored.merge({'extendedProgress': true, 'after': 2, 'rows': [
+      <String, dynamic>{
+        'type': 'unit', 'id': book.id, 'unitId': 'one',
+        'marks': <String, dynamic>{'2': 1, '5': 10}, 'marksAt': 10,
+      },
+    ]}, []);
+    expect(restored.unit(book.id, 'one')!['marks'], {'2': -3, '5': 10, '8': 2});
+    final batch = restored.batch();
+    expect(batch.map((row) => row['at']), [2, 3]);
+    restored.change('bookmark', {
+      'unitId': 'one', 'page': 5, 'marked': false,
+    }, 5, item: book, queue: true);
+    restored.merge({'extendedProgress': true, 'after': 3, 'rows': [
+      <String, dynamic>{
+        'type': 'unit', 'id': book.id, 'unitId': 'one',
+        'marks': <String, dynamic>{'2': -3, '5': 10, '8': 2}, 'marksAt': 10,
+      },
+    ]}, batch);
+    expect(restored.batch().single['at'], 11);
+    restored.change('progress', page('one', 4), 12, item: book, queue: false);
+    expect(restored.unit(book.id, 'one')!['marks'], {'2': -3, '5': -11, '8': 2});
+  });
+
+  for (final modern in [true, false]) {
+    test('queued strip and drama progress survive a ${modern ? 'modern' : 'page-only'} sync', () {
+      final drama = ContentItem.fromMap({
+        ...title('Series', 'Drama', kind: 'series').data,
+        'collections': ['short-drama', 'asian-drama'],
+        'license': 'Metadata',
+      });
+      final library = TrackingCollection();
+      library.change('enabled', true, 1, queue: false);
+      library.change('progress', {
+        ...page('one', 5),
+        'fraction': 723451,
+      }, 2, item: book, queue: true);
+      library.change('progress', page('episode', 2), 3, item: drama, queue: true);
+      expect(library.batch(), isEmpty);
+      library.merge({
+        if (modern) 'extendedProgress': true,
+        'after': 0,
+        'rows': [],
+      }, []);
+      final sent = library.batch();
+      final wire = library.payload(sent);
+      expect(wire.first['value']['position'], 5);
+      expect(wire.first['value']['fraction'], modern ? 723451 : null);
+      expect(wire.last['item']['collections'], modern ? ['asian-drama'] : null);
+      expect(jsonEncode(wire), isNot(contains('private/')));
+      expect(jsonEncode(wire), isNot(contains('license')));
+      expect(sent.first['value']['fraction'], 723451);
+      library.merge({
+        if (modern) 'extendedProgress': true,
+        'after': 2,
+        'rows': [
+          <String, dynamic>{
+            ...library.items[drama.id]!,
+            'item': wire.last['item'],
+          },
+          <String, dynamic>{
+            'type': 'unit',
+            'id': book.id,
+            'at': 2,
+            ...(wire.first['value'] as ContentData),
+          },
+        ],
+      }, sent);
+      expect(library.pending, isFalse);
+      final resumed = library.continuing.firstWhere((i) => i.id == drama.id);
+      expect(resumed.strings('collections'), ['asian-drama']);
+      library.change('favorite', true, 4,
+        item: title('Series', 'Drama', kind: 'series'), queue: false);
+      final updated = library.continuing.firstWhere((i) => i.id == drama.id);
+      expect(updated.strings('collections'), ['asian-drama']);
+      expect(library.unit(book.id, 'one')!['position'], 5);
+    });
+  }
+
   test('private favorites and activity influence ranking only with permission; reset leaves the collection intact', () {
     final library = TrackingCollection();
     library.change('favorite', true, 1, item: seed, queue: false);

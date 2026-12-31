@@ -37,6 +37,63 @@ async function setup(t) {
   return {db, sync, profile};
 }
 
+test('explicit page bookmarks merge without history, completion, wishlist publication or reading credits', async t => {
+  const {db, sync} = await setup(t);
+  const book = {...item, id: 'archive:book', kind: 'comic'};
+  const mark = (unitId, page, marked, at) => ({item: book, key: 'bookmark', at, value: {unitId, page, marked}});
+  const first = await sync([mark('one', 4, true, 2), mark('two', 4, true, 3)]);
+  assert.ok(first.rows.every(row => row.type === 'unit' && !row.position && !row.complete));
+  assert.deepEqual((await sync([], 0, 'b')).rows, []);
+  await sync([mark('one', 4, false, 6)]);
+  await sync([mark('one', 7, true, 4), mark('one', 4, true, 5)]);
+  const updated = (await sync([], first.after)).rows;
+  assert.equal(updated.length, 1);
+  assert.deepEqual(updated[0].marks, {'4': -6, '7': 4});
+  assert.equal((await db.doc('nova_rank/user/total/a').get()).exists, false);
+  assert.equal((await db.collection('users/a/profileWishlist').get()).empty, true);
+  await sync([enable, {...progress('one', 7, 3), item: book}]);
+  await sync([mark('one', 9, true, 8)]);
+  const resumed = (await sync([])).rows.find(row => row.unitId === 'one');
+  assert.equal(resumed.position, 3);
+  assert.deepEqual(resumed.marks, {'4': -6, '7': 4, '9': 8});
+  for (const invalid of [mark('one', 0, true, 9), mark('one', 3001, true, 9), mark('one', 5, 'true', 9),
+    {...mark('one', 4, true, 10), item}, mark('', 4, true, 11)]) {
+    await assert.rejects(sync([invalid]), {code: 'invalid-argument'});
+  }
+});
+
+test('webtoon offsets are account-scoped, validated and reset by a newer page-only reader', async t => {
+  const {sync} = await setup(t);
+  const book = {...item, id: 'archive:book', kind: 'manhwa'};
+  const read = (at, fraction) => ({item: book, key: 'progress', at,
+    value: {unitId: '1', position: 3, total: 5, complete: false, ...(fraction !== undefined && {fraction})}});
+  const response = await sync([enable, read(2, 625000)]);
+  assert.equal(response.extendedProgress, true);
+  const restore = async () => (await sync([])).rows.find(row => row.type === 'unit');
+  assert.equal((await restore()).fraction, 625000);
+  assert.deepEqual((await sync([], 0, 'b')).rows, []);
+  for (const fraction of [-1, 1.5, 1000001, null, '100']) {
+    await assert.rejects(sync([read(3, fraction)]), {code: 'invalid-argument'});
+  }
+  await assert.rejects(sync([{...read(3, 10), item}]), {code: 'invalid-argument'});
+  await sync([read(4)]);
+  await sync([read(3, 1000000)]);
+  assert.equal((await restore()).fraction, 0);
+});
+
+test('only the Asian drama classification travels with series resume records', async t => {
+  const {sync} = await setup(t);
+  const series = {...item, kind: 'series', collections: ['asian-drama']};
+  for (const collections of [[], ['other'], ['asian-drama', 'other'], 'asian-drama']) {
+    await assert.rejects(sync([{...progress('1', 2), item: {...series, collections}}]), {code: 'invalid-argument'});
+  }
+  await assert.rejects(sync([{...progress('1', 2), item: {...series, kind: 'manga'}}]), {code: 'invalid-argument'});
+  await sync([enable, {...progress('1', 2), item: series}]);
+  await sync([{...progress('1', 3), item: {...item, kind: 'series'}}]);
+  const restored = (await sync([])).rows.find(row => row.type === 'item');
+  assert.deepEqual(restored.item.collections, ['asian-drama']);
+});
+
 test('automatic history is opt-in; replay after revocation cannot re-enable it or grant XP', async t => {
   const {db, sync} = await setup(t);
   assert.deepEqual((await sync([progress('p', 2), change('viewed', true, 3)])).rows, []);

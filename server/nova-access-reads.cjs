@@ -17,8 +17,9 @@ const clanFields = columns('id name nameKey tag iconUrl bannerUrl description mo
 const commentFields = columns('uid nickname avatar text createdAt editedAt replyToId replyToName replyToText rootId depth replyCount likeCount shareCount deleted pinned');
 const questFields = columns('title sponsor bannerUrl thumbUrl description multiplier reward endsAt sponsorVerified');
 const decorationFields = columns('id validUntil effectId effectValidUntil nameplateId nameplateValidUntil');
-const stickerFields = columns('fileUniqueId emoji format url thumbUrl order');
-const publicConfig = new Set(['clans', 'avatar_decorations', 'subscription_catalog', 'referral_event']);
+const stickerFields = columns('fileUniqueId emoji format url thumbUrl order assetVersion animated width height');
+const stickerMessageFields = columns('stickerId packId assetVersion format animated thumbnail');
+const publicConfig = new Set(['clans', 'avatar_decorations', 'subscription_catalog', 'referral_event', 'nova_seasonal']);
 const privateChildren = new Map([
   ['friends', ['status', 'since']], ['blocks', ['createdAt']], ['spaceInvites', ['expiresAt']],
   ['request_updates', ['read', 'at']], ['mutedChats', []], ['devices', []], ['stickerPacks', []],
@@ -104,6 +105,7 @@ async function chatGrant(ctx, keys, kind) {
           return tombstone;
         }
         const row = pick(data, messageFields);
+        if (row.type === 'sticker') Object.assign(row, pick(data, stickerMessageFields));
         if (data.thumbnailUrl && ['image', 'video', 'gif'].includes(row.type) &&
             https(data.thumbnailUrl, 8192) && https(row.mediaUrl, 8192)) {
           const preview = new URL(data.thumbnailUrl);
@@ -232,19 +234,15 @@ async function grant(ctx, keys, query = {}) {
     case 'app_config':
       if (id) allow(publicConfig.has(id));
       else allow(query.where?.some(([field, op, value]) => field === '__name__' &&
-        ((op === '==' && publicConfig.has(value)) || (op === 'in' && list(value, 4) && value.every(k => publicConfig.has(k))))));
+        ((op === '==' && publicConfig.has(value)) || (op === 'in' && list(value, publicConfig.size) && value.every(k => publicConfig.has(k))))));
       return {guard: (_, key) => publicConfig.has(key)};
     case 'nchat_security':
       allow(id === uid && ctx.registered);
       return {get: true, project: data => require('./nchat-security.cjs').sessionView(data, ctx.claims)};
     case 'avatar_decorations':
       return {get: true, project: async data => {
-        const result = pick(data, decorationFields);
-        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy', ctx.dependencies)) {
-          delete result.id;
-          delete result.validUntil;
-        }
-        return result;
+        if (!await mayAccess(ctx.tx, ctx.db, id, uid, 'avatarPrivacy', ctx.dependencies)) return {};
+        return pick(data, decorationFields);
       }};
     case 'avatar_favorites': case 'entitlements': case 'billing_avatar_memberships': case 'clan_cooldowns':
     case 'orb_wallets': case 'quest_states': case 'verified_claims':

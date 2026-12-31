@@ -2,7 +2,7 @@
 
 const {execFileSync} = require('node:child_process');
 const {createHash, createPrivateKey, createPublicKey, sign} = require('node:crypto');
-const {constants} = require('node:fs');
+const {constants, existsSync, readFileSync} = require('node:fs');
 const {copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
@@ -94,7 +94,17 @@ async function packApp(specs, release, object, previous, options) {
   return result;
 }
 
-function changelog(channel, scope) {
+function changelog(channel, scope, version = process.env.NOVA_DISPLAY_VERSION) {
+  if (scope === 'app' && version && channels.has(channel)) {
+    const day = describeVersion(version).displayVersion.slice(0, -3);
+    for (const name of [version, day]) {
+      const file = join(__dirname, '../../assets/release_notes', channel, `${name}.txt`);
+      if (!existsSync(file)) continue;
+      const notes = readFileSync(file, 'utf8').trim();
+      check(notes && notes.length <= 16384, 'App release notes must contain 1–16384 characters');
+      return notes;
+    }
+  }
   const git = (...args) => execFileSync('git', args, {encoding: 'utf8'}).trim();
   const last = git('tag', '--merged', 'HEAD', '--sort=-version:refname', '--list', `nova-${scope}-${channel}-*`).split('\n')[0];
   const range = last ? `refs/tags/${last}..HEAD` : 'HEAD';
@@ -111,6 +121,7 @@ async function stageRelease(options) {
   const modules = new Map(previous);
   const generation = Date.now();
   const metadata = {...release, publishedAt: new Date(generation).toISOString()};
+  if (app && metadata.notes == null) metadata.notes = changelog(channel, 'app', release.displayVersion);
   const dir = join(stage, channel);
   await mkdir(stage, {recursive: true});
   await mkdir(dir);
@@ -169,7 +180,8 @@ async function main() {
   const key = publicKey(), origin = baseUrl(values['base-url'] ?? updateBase ?? process.env.NOVA_API_BASE_URL);
   const signingKey = createPrivateKey(await readFile(process.env.NOVA_UPDATE_SIGNING_KEY_FILE));
   const release = reserveVersion();
-  release.notes = values.notes ? (await readFile(values.notes, 'utf8')).trim() : changelog(channel, directory ? 'world' : 'app');
+  if (values.notes) release.notes = (await readFile(values.notes, 'utf8')).trim();
+  else if (directory) release.notes = changelog(channel, 'world');
   const app = values.app ? JSON.parse(await readFile(values.app, 'utf8')) : [];
   if (values['apk-dir']) {
     for (const architecture of Object.keys(suffixes)) {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
+import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -18,45 +19,57 @@ void main() {
     ));
   }
 
-  testWidgets('badges render verified, role, level, clan tag in that order', (tester) async {
+  testWidgets('verified art aligns with the name before its clan tag', (tester) async {
     await pump(
       tester,
-      const NChatIdentityBadges(verified: true, role: 'moderator', level: 7, clanTag: 'OWL'),
-    );
-    final x = [
-      tester.getCenter(find.byType(NChatVerifiedBadge)).dx,
-      tester.getCenter(find.byType(NChatRoleBadge)).dx,
-      tester.getCenter(find.byType(NChatLevelBadge)).dx,
-      tester.getCenter(find.byType(NChatClanTag)).dx,
-    ];
-    expect(x, orderedEquals([...x]..sort()));
-    expect(find.text('OWL'), findsOneWidget);
-    expect(find.text('7'), findsOneWidget);
-  });
-
-  testWidgets('missing markers leave no gaps and nothing renders when empty', (tester) async {
-    await pump(tester, const NChatIdentityBadges(clanTag: 'OWL'));
-    expect(find.byType(NChatVerifiedBadge), findsNothing);
-    expect(find.byType(NChatLevelBadge), findsNothing);
-    expect(find.byType(NChatClanTag), findsOneWidget);
-
-    await pump(tester, const NChatIdentityBadges(role: 'guest'));
-    expect(find.byType(Row), findsNothing);
-    expect(NChatIdentityBadges.hasAny(role: 'guest'), isFalse);
-    expect(NChatIdentityBadges.hasAny(clanTag: 'OWL'), isTrue);
-  });
-
-  testWidgets('subscription role and configured badges render together',
-      (tester) async {
-    await pump(
-      tester,
-      const NChatIdentityBadges(
-        subscriberRole: 'early_access',
-        subscriberBadgeIds: ['EARLY_ACCESS', 'SUPPORTER'],
+      const NovaIdentityName(
+        uid: 'member',
+        verified: true,
+        clanTag: 'OWL',
+        child: Text('Andini'),
       ),
     );
-    expect(find.byType(NChatSubscriberBadge), findsOneWidget);
-    expect(find.byType(NChatSubscriptionBenefitBadge), findsNWidgets(2));
+    final name = tester.getRect(find.text('Andini'));
+    final icon = find.byWidgetPredicate((widget) =>
+        widget is NovaBadge && widget.verified && widget.id == 'nova_profile_verified');
+    final verified = tester.getRect(icon);
+    final clan = tester.getRect(find.text('OWL'));
+    expect(verified.left, greaterThan(name.right));
+    expect(verified.right, lessThan(clan.left));
+    expect(verified.center.dy, closeTo(name.center.dy, 1));
+    expect(verified.size, const Size.square(18));
+  });
+
+  testWidgets('space tags do not inherit their owner’s personal badges', (tester) async {
+    await pump(
+      tester,
+      const NovaIdentityName(uid: null, clanTag: 'OWL', child: Text('Guild')),
+    );
+    expect(find.byType(NovaBadgeRow), findsNothing);
+    expect(find.byType(NovaBadge), findsNothing);
+    expect(find.text('OWL'), findsOneWidget);
+    await pump(tester, const NovaIdentityName(uid: null, child: Text('Guild')));
+    expect(find.byType(Row), findsNothing);
+  });
+
+  testWidgets('a narrow chat title prioritizes a readable name over clipped artwork', (tester) async {
+    await pump(
+      tester,
+      const SizedBox(
+        width: 36,
+        child: NovaIdentityName(
+          uid: 'member',
+          verified: true,
+          clanTag: 'OWL',
+          size: 16,
+          child: Text('Andini', maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.text('Andini')).width, 36);
+    expect(find.byType(NovaBadge), findsNothing);
+    expect(find.text('OWL'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   test('lifetime and expiry control subscriber projections', () {

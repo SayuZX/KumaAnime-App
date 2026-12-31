@@ -328,6 +328,47 @@ test('seasonal clan XP honors the canonical season, and contribution includes se
   assert.deepEqual((await rank('captain', {kind: 'clan', scope: 'friends'})).rows, []);
 });
 
+test('only capable clients receive the tenth rank; server thresholds govern personal and seasonal rows, never grants', async t => {
+  const uid = 'ranked_member';
+  await member(uid, {xp: 200000, badges: ['nova_god']});
+  const config = db.doc('app_config/nova_badges');
+  t.after(() => config.delete());
+  const legacy = await rank(uid, {query: uid});
+  assert.equal(legacy.personal.rank, 8);
+  assert.equal(legacy.rows[0].rank, 8);
+  const current = await rank(uid, {rankVersion: 2, query: uid});
+  assert.equal(current.personal.rank, 9);
+  assert.equal(current.rows[0].rank, 9);
+  assert.equal(current.personal.value, legacy.personal.value);
+  await assert.rejects(rank(uid, {rankVersion: '2'}), /invalid_data/);
+  await db.runTransaction(async tx => recordProgress(tx, uid, 'watch', Date.now(), {xp: 500}));
+  const seasonal = await rank(uid, {period: 'seasonal', rankVersion: 2});
+  assert.equal(seasonal.personal.rank, 1);
+  await config.set({thresholds: [0, 100, 500, 1500, 3000, 6000, 12000, 30000, 100000, 300000]});
+  assert.equal((await rank(uid, {period: 'seasonal', rankVersion: 2})).personal.rank, 2);
+  assert.equal((await rank(uid, {rankVersion: 2})).personal.rank, 8);
+});
+
+test('message retries and daily cap clamp XP without dropping legitimate chat activity', async t => {
+  const uid = 'chat_bonus';
+  const config = db.doc('app_config/nova_badges');
+  t.after(() => config.delete());
+  const at = Date.now();
+  await config.set({dailyXpLimit: 3, multipliers: [{start: at, end: at + day, multiplier: 2}]});
+  await member(uid, {xp: 498});
+  await db.doc('chats/bonus').create({kind: 'community', ownerId: 'host', name: 'Bonus', visibility: 'public', participants: ['host', uid]});
+  const send = id => nchatMessage.run(request(uid, {action: 'send', id: 'bonus', clientMessageId: id,
+    message: {type: 'text', text: `Original ${id}`}}));
+  await Promise.all([send('first'), send('first')]);
+  assert.equal((await get(`users/${uid}`)).xp, 500);
+  await send('second');
+  await send('third');
+  assert.equal((await get(`users/${uid}`)).xp, 501);
+  const daily = await rank(uid, {period: 'daily'});
+  assert.equal(daily.personal.value, 3);
+  assert.equal((await get(`nova_rank/user/total/${uid}`)).message, 3);
+});
+
 test('history cursor disambiguates simultaneous completions and preserves earlier receipts when the catalog changes', async () => {
   await member('history');
   const batch = db.batch();

@@ -76,7 +76,7 @@ class ContentEngine {
         throw failure('aborted', 'provider_changed');
     };
     const {refresh, ...args} = input;
-    const key = digest(JSON.stringify(['metadata-v2', provider.id, version, args]));
+    const key = digest(JSON.stringify(['metadata-v3', provider.id, version, args]));
     const cacheable =
       input.action !== 'resolve' &&
       provider.persist !== false &&
@@ -173,9 +173,9 @@ class ContentEngine {
     let result,
       ttl = 180000;
     if (input.action === 'search') {
-      const providers = this.registry
-        .all()
-        .filter((p) => p.enabled && !p.maintenance && (input.kind === 'all' || p.kinds.includes(input.kind)));
+      const providers = this.registry.all().filter((p) => p.enabled && !p.maintenance &&
+        (input.kind === 'all' || p.kinds.includes(input.kind)) &&
+        (!input.filters.playable || p.mediaHosts?.length !== 0));
       if (!providers.length) throw failure('unavailable', 'no_providers');
       const replies = await Promise.allSettled(providers.map((p) => this.run(p, input, signal)));
       signal?.throwIfAborted();
@@ -201,6 +201,7 @@ class ContentEngine {
         );
       const candidates = await this.#review(pages.flatMap((page) => page.items));
       const {items, more} = aggregate([{items: candidates, more: pages.some((page) => page.more)}], input);
+      if (this.observe) await require('../../progression-activity.cjs').observeCinemaPage(this.db, items);
       result = {items, more, unavailable, stale};
       if (unavailable.length) ttl = 0;
     } else {
@@ -213,7 +214,7 @@ class ContentEngine {
       if (input.action === 'detail') {
         [result] = await this.#review([result]);
         if (!result) throw failure('not-found', 'unavailable_item');
-        if (result.playable === false && result.kind === 'movie') {
+        if (result.playable === false && (result.kind === 'movie' || result.kind === 'series')) {
           const editions = await this.#editions(result, input, signal);
           if (editions.length) {
             result = {...result, providers: editions};

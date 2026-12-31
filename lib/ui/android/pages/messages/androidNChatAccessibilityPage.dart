@@ -7,11 +7,13 @@ import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/setting_anchor.dart';
+import 'package:kumaanime/features/nchat/settings/widgets/preference.dart' show applySettings;
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
 import 'package:kumaanime/ui/models/providers/appProvider.dart';
@@ -79,6 +81,10 @@ class _AndroidNChatAccessibilityPageState
   }
 
   final _settings = NChatSettings.instance;
+  late final _speedChanges = Listenable.merge([
+    _settings.changes('disableAnimations'),
+    _settings.changes('motionPercent'),
+  ]);
 
   Future<void> _set(String key, Object value) async {
     if (!await _settings.update({key: value}) && mounted) _notifyFailure();
@@ -125,12 +131,13 @@ class _AndroidNChatAccessibilityPageState
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final app = context.watch<AppProvider>();
+    context.select<AppProvider, int>((app) => app.appearanceRevision);
+    final app = context.read<AppProvider>();
     final labels = accessibilityLabels(loc);
     final system = View.of(context).platformDispatcher.accessibilityFeatures;
     if (_loading || _failed) {
       return Scaffold(
-        appBar: FluentAppBar(title: loc.ncAccessibility),
+        appBar: FluentAppBar(title: loc.ahPerformanceAccessibility),
         body: SafeArea(
           child: _loading
               ? const Center(child: AppLoading())
@@ -143,41 +150,50 @@ class _AndroidNChatAccessibilityPageState
       bool? value,
       ValueChanged<bool>? change,
       bool forced = false,
-    }) => SettingsAnchor(
-      id: id,
-      child: SwitchListTile.adaptive(
+    }) {
+      Widget tile() => SwitchListTile.adaptive(
         title: Text(labels[id]!, style: AppTypography.body),
         subtitle: forced
             ? Text(loc.ahSystem, style: AppTypography.caption)
             : null,
         value: forced || (value ?? _settings.flag(id)),
         onChanged: forced ? null : change ?? (v) => _set(id, v),
-      ),
-    );
-    return ListenableBuilder(
-      listenable: _settings,
-      builder: (context, _) {
-        final reduced =
-            _prefs.reduceChatMotion ||
-            system.disableAnimations ||
-            _settings.flag('disableAnimations');
-        return HubScaffold(
-          title: loc.ncAccessibility,
+      );
+      return SettingsAnchor(
+        id: id,
+        child: value != null || forced
+            ? tile()
+            : ListenableBuilder(
+                listenable: _settings.changes(id),
+                builder: (_, _) => tile(),
+              ),
+      );
+    }
+
+    return HubScaffold(
+      title: loc.ahPerformanceAccessibility,
+      children: [
+        const SettingsAnchor(id: 'performanceMode', child: _PerformanceModes()),
+        HubSection(
+          title: loc.apAnimation,
+          footer: loc.apReduceMotionDesc,
           children: [
-            HubSection(
-              title: loc.apAnimation,
-              footer: loc.apReduceMotionDesc,
-              children: [
-                toggle(
-                  'reduceMotion',
-                  value: _prefs.reduceChatMotion,
-                  forced: system.disableAnimations,
-                  change: (v) => _apply(_prefs.copyWith(reduceChatMotion: v)),
-                ),
-                toggle('disableAnimations', forced: system.disableAnimations),
-                SettingsAnchor(
-                  id: 'motionPercent',
-                  child: HubRow(
+            toggle(
+              'reduceMotion',
+              value: _prefs.reduceChatMotion,
+              forced: system.disableAnimations,
+              change: (v) => _apply(_prefs.copyWith(reduceChatMotion: v)),
+            ),
+            toggle('disableAnimations', forced: system.disableAnimations),
+            SettingsAnchor(
+              id: 'motionPercent',
+              child: ListenableBuilder(
+                listenable: _speedChanges,
+                builder: (context, _) {
+                  final reduced = _prefs.reduceChatMotion ||
+                      system.disableAnimations ||
+                      _settings.flag('disableAnimations');
+                  return HubRow(
                     icon: AppIcons.timer01,
                     title: loc.ahSpeed,
                     detail: reduced
@@ -185,69 +201,69 @@ class _AndroidNChatAccessibilityPageState
                         : NumberFormat.percentPattern(loc.localeName)
                               .format(_settings.number('motionPercent') / 100),
                     onTap: reduced ? null : () => _speed(loc),
-                  ),
-                ),
-                toggle('haptics'),
-              ],
-            ),
-            HubSection(
-              title: loc.ahReading,
-              footer: loc.ahReader,
-              children: [
-                toggle('largeText'),
-                toggle('boldText', forced: system.boldText),
-                toggle('highContrast', forced: system.highContrast),
-                toggle('reduceTransparency'),
-                toggle('disableBlur'),
-                toggle('simplifiedChat'),
-              ],
-            ),
-            HubSection(
-              title: loc.epCustomization,
-              children: [
-                toggle('disableAvatarAnimation'),
-                toggle('disableProfileEffects'),
-                toggle('disableSeasonal'),
-                toggle(
-                  'styles',
-                  value: _prefs.displayNameStyles,
-                  change: (v) => _apply(_prefs.copyWith(displayNameStyles: v)),
-                ),
-              ],
-              footer: loc.ncDisplayNameStylesHelp,
-            ),
-            SettingsAnchor(
-              id: 'themeColor',
-              child: HubSection(
-                title: loc.ncThemeColor,
-                footer: loc.ncThemeColorHelp,
-                children: [_themeColorRow(loc, app)],
+                  );
+                },
               ),
             ),
-            SettingsAnchor(id: 'contrast', child: _contrastCard(loc)),
-            SettingsAnchor(
-              id: 'roleColors',
-              child: HubSection(
-                title: loc.ncRoleColors,
-                footer: loc.ncRoleColorsHelp,
-                action: TextButton(
-                  onPressed: () => openNovaPolicy(context, 'guidelines'),
-                  child: Text(loc.ncLearnMore),
-                ),
-                children: _roleColors(loc),
-              ),
-            ),
-            SettingsAnchor(
-              id: 'official',
-              child: HubSection(
-                title: loc.ncOfficialMessages,
-                footer: loc.ncOfficialHelp,
-                children: _official(loc),
-              ),
+            toggle('haptics'),
+          ],
+        ),
+        HubSection(
+          title: loc.ahReading,
+          footer: loc.ahReader,
+          children: [
+            toggle('largeText'),
+            toggle('boldText', forced: system.boldText),
+            toggle('highContrast', forced: system.highContrast),
+            toggle('reduceTransparency'),
+            toggle('disableBlur'),
+            toggle('simplifiedChat'),
+          ],
+        ),
+        HubSection(
+          title: loc.epCustomization,
+          children: [
+            toggle('disableAvatarAnimation'),
+            toggle('disableProfileEffects'),
+            toggle('disableSeasonal'),
+            toggle(
+              'styles',
+              value: _prefs.displayNameStyles,
+              change: (v) => _apply(_prefs.copyWith(displayNameStyles: v)),
             ),
           ],
-        );
-      },
+          footer: loc.ncDisplayNameStylesHelp,
+        ),
+        SettingsAnchor(
+          id: 'themeColor',
+          child: HubSection(
+            title: loc.ncThemeColor,
+            footer: loc.ncThemeColorHelp,
+            children: [_themeColorRow(loc, app)],
+          ),
+        ),
+        SettingsAnchor(id: 'contrast', child: _contrastCard(loc)),
+        SettingsAnchor(
+          id: 'roleColors',
+          child: HubSection(
+            title: loc.ncRoleColors,
+            footer: loc.ncRoleColorsHelp,
+            action: TextButton(
+              onPressed: () => openNovaPolicy(context, 'guidelines'),
+              child: Text(loc.ncLearnMore),
+            ),
+            children: _roleColors(loc),
+          ),
+        ),
+        SettingsAnchor(
+          id: 'official',
+          child: HubSection(
+            title: loc.ncOfficialMessages,
+            footer: loc.ncOfficialHelp,
+            children: _official(loc),
+          ),
+        ),
+      ],
     );
   }
 
@@ -335,6 +351,59 @@ class _AndroidNChatAccessibilityPageState
         onReset: _resetContrast,
         resetLabel: loc.ncResetDefault,
       ),
+    );
+  }
+}
+
+class _PerformanceModes extends StatelessWidget {
+  const _PerformanceModes();
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final settings = NChatSettings.instance;
+    const key = 'performanceMode';
+    String label(NChatTier tier) => switch (tier) {
+      NChatTier.lite => loc.ahLite,
+      NChatTier.balanced => loc.ahBalanced,
+      NChatTier.high => loc.nstoreHigh,
+    };
+    return ListenableBuilder(
+      listenable: settings.changes(key),
+      builder: (context, _) {
+        final selected = settings.text(key);
+        Widget option(String id, String title, String description) => AppRadioTile(
+          label: title,
+          description: description,
+          selected: selected == id,
+          onTap: () {
+            if (settings.text(key) != id) applySettings(context, {key: id});
+          },
+        );
+        return HubSection(
+          title: loc.ahPerformanceMode,
+          footer: loc.ahPerformanceDevice,
+          children: [
+            if (selected == 'automatic')
+              ValueListenableBuilder(
+                valueListenable: NChatPerformance.tier,
+                builder: (_, tier, _) => option(
+                  'automatic',
+                  loc.nsAuto,
+                  '${loc.ahPerformanceAuto}\n${loc.ahPerformanceActive(label(tier))}',
+                ),
+              )
+            else
+              option('automatic', loc.nsAuto, loc.ahPerformanceAuto),
+            for (final tier in NChatTier.values)
+              option(tier.name, label(tier), switch (tier) {
+                NChatTier.lite => loc.ahLiteHelp,
+                NChatTier.balanced => loc.ahBalancedHelp,
+                NChatTier.high => loc.ahHighHelp,
+              }),
+          ],
+        );
+      },
     );
   }
 }

@@ -398,7 +398,9 @@ final class _Session {
     if (!watch.subscribed) return;
     final key = watch.cacheKey;
     try {
-      final result = _Result.parse(message, 200);
+      final result = message.containsKey('delta')
+          ? watch.expand(message['delta'])
+          : _Result.parse(message, 200);
       result.validateRows(watch.path);
       _failures = 0;
       if (key != null) unawaited(_cache.put(key, result));
@@ -509,7 +511,25 @@ final class _Watch {
   }
 
   _Result? latest;
-  String get frame => '{"id":$id,"watch":$spec}';
+  late final bool _incremental = path.startsWith('chats/') && path.endsWith('/messages');
+  String get frame => _incremental
+      ? '{"id":$id,"watch":$spec,"delta":true}'
+      : '{"id":$id,"watch":$spec}';
+
+  _Result expand(Object? delta) {
+    final current = latest;
+    if (!_incremental || current == null || current.cached || delta is! List) {
+      throw _failure('unavailable');
+    }
+    final base = current.result['docs'] as List;
+    final docs = List<_Data>.generate(delta.length, (index) {
+      final row = delta[index];
+      if (row is _Data) return row;
+      if (row is int && row >= 0 && row < base.length) return base[row] as _Data;
+      throw _failure('unavailable');
+    }, growable: false);
+    return _Result({'docs': docs});
+  }
 
   void publish(_Result result) {
     latest = result;

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -7,6 +5,7 @@ import 'package:kumaanime/features/nchat/calls/session/call_controller.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_notification.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_quality.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
+import 'package:kumaanime/features/nchat/calls/widgets/call_clock.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,7 +77,10 @@ class CallStatusText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    if (session.phase == CallPhase.ongoing) return _Clock(session);
+    if (session.phase == CallPhase.ongoing) {
+      final digits = NumberFormat('00', loc.localeName);
+      return CallClock(builder: (context) => _duration(context, digits));
+    }
     final message = session.statusLabel(loc, reason);
     return Semantics(
       liveRegion: true,
@@ -92,47 +94,13 @@ class CallStatusText extends StatelessWidget {
       ),
     );
   }
-}
 
-class _Clock extends StatefulWidget {
-  const _Clock(this.session);
-  final CallSessionLease session;
-  @override
-  State<_Clock> createState() => _ClockState();
-}
-
-class _ClockState extends State<_Clock> {
-  Timer? _timer;
-  late NumberFormat _digits;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _digits = NumberFormat('00', AppLocalizations.of(context).localeName);
-    if (TickerMode.valuesOf(context).enabled) {
-      _timer ??= Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => setState(() {}),
-      );
-    } else {
-      _timer?.cancel();
-      _timer = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final value = widget.session.elapsed;
+  Widget _duration(BuildContext context, NumberFormat formatter) {
+    final value = session.elapsed;
     final digits = [
-      if (value.inHours > 0) _digits.format(value.inHours),
-      _digits.format(value.inMinutes % 60),
-      _digits.format(value.inSeconds % 60),
+      if (value.inHours > 0) formatter.format(value.inHours),
+      formatter.format(value.inMinutes % 60),
+      formatter.format(value.inSeconds % 60),
     ];
     return Text(
       digits.join(':'),

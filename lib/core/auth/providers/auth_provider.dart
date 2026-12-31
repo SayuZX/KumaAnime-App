@@ -72,7 +72,15 @@ class AuthProvider extends ChangeNotifier {
       _syncSession(_repository.session);
     }
     if (_disposed) return;
-    if (_repository.session == null) await _ensureGuest();
+    if (_repository.session == null) {
+      try {
+        await _ensureGuest().timeout(const Duration(seconds: 4));
+      } on TimeoutException {
+        // The original sign-in remains single-flight. The session stream will
+        // deliver its result; until then only local guest features are available.
+        debugPrint('[AUTH] Guest sign-in pending; continuing offline');
+      }
+    }
     if (_disposed) return;
     _syncSession(_repository.session);
     _initialized = true;

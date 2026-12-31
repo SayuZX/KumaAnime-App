@@ -6,6 +6,7 @@ import 'package:kumaanime/core/monetization/monetizationBackend.dart';
 import 'package:kumaanime/core/monetization/referralModels.dart';
 import 'package:kumaanime/core/monetization/referralService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/progression/badge_destinations.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidOrbsLedgerPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidRedemptionHistoryPage.dart';
@@ -122,8 +123,16 @@ class _AndroidOrbsEventPageState extends State<AndroidOrbsEventPage> {
           child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-            children: visible ? _content(loc, config, now)
-                : [MonoEmpty(icon: AppIcons.calendarRemove01, text: loc.orbsEventEnded)],
+            children: [
+              if (MonetizationBackend.instance.signedIn) ...[
+                const BadgeDestinations(),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (visible)
+                ..._content(loc, config, now)
+              else
+                MonoEmpty(icon: AppIcons.calendarRemove01, text: loc.orbsEventEnded),
+            ],
           ),
         );
       },

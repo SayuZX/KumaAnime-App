@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
-import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/ui/ui.dart' show AppColors;
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -68,6 +67,67 @@ void main() {
     await box.close();
     await dir.delete(recursive: true);
   });
+  test('chat nameplates import a legacy opt-out once and respect other devices', () async {
+    const key = 'showNameplatesInChat';
+    await box.put('avatarDecorationPreferences', {'showInChat': false});
+    prefs.detach();
+    prefs.attach(box, 'first');
+    await pumpEventQueue();
+    expect(prefs.flag(key), isFalse);
+    expect(server.revisions['first/account']!.values, {key: false});
+    expect(await prefs.update({key: true}, room: 'room'), isFalse);
+    expect(await prefs.update({key: 'true'}), isFalse);
+    server.revisions['second/account'] = const SettingsRecord(2, {key: true});
+    prefs.attach(box, 'second');
+    await pumpEventQueue();
+    expect(prefs.flag(key), isTrue);
+    expect(server.revisions['second/account']!.values, {key: true});
+    prefs.attach(box, 'first');
+    expect(prefs.flag(key), isFalse);
+    final changes = prefs.changes(key);
+    final before = changes.value;
+    const synced = SettingsRecord(3, {key: true});
+    server.revisions['first/account'] = synced;
+    server.events.add({'account': synced});
+    expect(changes.value, greaterThan(before));
+    expect(prefs.flag(key), isTrue);
+    await prefs.reset([key]);
+    prefs.detach();
+    prefs.attach(box, 'first');
+    expect(prefs.flag(key), isTrue);
+    expect(prefs.overridden(key), isFalse);
+    await box.put('avatarDecorationPreferences', {'version': 2, 'showInChat': false});
+    prefs.attach(box, 'third');
+    expect(prefs.flag(key), isTrue);
+    expect(prefs.overridden(key), isFalse);
+  });
+
+  test('performance mode stays on this device and only in this profile', () async {
+    const key = 'performanceMode';
+    expect(prefs.text(key), 'automatic');
+    expect(await prefs.update({key: 'turbo'}), isFalse);
+    expect(await prefs.update({key: 1}), isFalse);
+    expect(await prefs.update({key: 'lite'}, room: 'dm'), isFalse);
+    expect(await prefs.update({key: 'high'}), isTrue);
+    expect(server.revisions, isEmpty);
+    final remote = SettingsRecord.from(
+      const SettingsRecord(1, {key: 'lite'}).encode(),
+    );
+    server.events.add({'account': remote});
+    expect(prefs.text(key), 'high');
+    expect(remote.values, isNot(contains(key)));
+    prefs.detach();
+    await box.close();
+    box = await Hive.openBox(HiveBox.kumaanime.boxName);
+    prefs.attach(box, 'second');
+    expect(prefs.text(key), 'automatic');
+    prefs.attach(box, 'first');
+    expect(prefs.text(key), 'high');
+    expect(await prefs.reset([key]), isTrue);
+    expect(prefs.text(key), 'automatic');
+    expect(server.revisions, isEmpty);
+  });
+
   test('local transfer settings preserve legacy quality without syncing gallery consent', () async {
     int quality(bool video) => MediaPreferences.resolveQuality(prefs, 'one', video: video);
     await prefs.update({'compressImages': false, 'videoUploadQuality': 2});
@@ -515,14 +575,5 @@ void main() {
     expect(docs.map((item) => item.message.id), [
       for (var i = 0; i < 3100; i += 2) 'm$i',
     ]);
-  });
-  test('event schedule honors zone, priority and exact end without accepting local artwork', () {
-    final events = NovaEventDecoration.parse(
-      '[{"id":"a","startsAt":"2026-11-05T01:00:00+01:00","endsAt":"2026-11-06T00:00Z","artwork":"file:///private/image"},{"id":"b","priority":1,"startsAt":"2026-11-05T00:00Z","endsAt":"2026-11-05T00:30Z"},{"id":"wrong","startsAt":"2026-11-05","endsAt":"2026-11-06"}]',
-    );
-    expect(events.map((e) => e.id), ['b', 'a']);
-    expect(events.last.artwork, isNull);
-    expect(events.first.activeAt(DateTime.utc(2026, 11, 5)), isTrue);
-    expect(events.first.activeAt(DateTime.utc(2026, 11, 5, 0, 30)), isFalse);
   });
 }

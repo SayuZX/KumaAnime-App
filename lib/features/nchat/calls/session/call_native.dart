@@ -4,17 +4,31 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_avatar.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_notification.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_session_manager.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
 abstract final class CallNative {
   static const _calls = MethodChannel('nova/nchat/calls');
   static const _utils = MethodChannel('kumaanime.app/utils');
   static final inPip = ValueNotifier(false);
+  static final _mini = ValueNotifier<({CallSessionLease lease, bool muted})?>(
+    null,
+  );
+  static ValueListenable<({CallSessionLease lease, bool muted})?> get miniMic =>
+      _mini;
+
+  static void setMiniMuted(CallSessionLease lease, bool muted) {
+    final service = _active;
+    if (service == null || service.lease != lease || !lease.minimized) return;
+    service._setMuted(muted);
+  }
+
   static AppLocalizations? _loc;
   static NChatNativeCallService? _active;
   static bool get _android => defaultTargetPlatform == TargetPlatform.android;
@@ -25,7 +39,8 @@ abstract final class CallNative {
     if (!_android && !_apple) return;
     _calls.setMethodCallHandler((event) async {
       if (event.method == 'pip') {
-        inPip.value = _active != null && event.arguments == true;
+        inPip.value = _active?._open == true && canShowMedia &&
+            event.arguments == true;
         return true;
       }
       final service = _active;
@@ -82,7 +97,7 @@ abstract final class CallNative {
 
   static bool get canShowMedia {
     final guard = DeviceProtection.instance;
-    return guard.ready && !guard.protected && !guard.policy.recents;
+    return !guard.protected && !guard.policy.recents && !guard.sensitiveActive;
   }
 
   static Future<bool> enterPip() async =>
@@ -102,6 +117,7 @@ final class NChatNativeCallService {
     required this.toggleMic,
     required this.selectOutput,
     required this.showPeer,
+    this.videoActive,
     this.answer,
     this.avatar,
   });
@@ -111,6 +127,7 @@ final class NChatNativeCallService {
   final VoidCallback toggleMic;
   final Future<bool> Function(String) selectOutput;
   final bool Function() showPeer;
+  final bool Function()? videoActive;
   final Future<bool> Function()? answer;
   final String? avatar;
   bool _registered = false;
@@ -126,7 +143,17 @@ final class NChatNativeCallService {
     if (!_open) return false;
     switch (action) {
       case 'restore':
+        if (DeviceProtection.instance.sensitiveActive) return false;
         restore();
+        return true;
+      case 'notificationsDisabled':
+        final loc = CallNative._loc;
+        if (loc == null) return false;
+        AppNotification.info(
+          loc.setupPermissionDenied,
+          actionLabel: loc.stateOpenSettings,
+          onAction: openAppSettings,
+        );
         return true;
       case 'hangUp':
         await lease.leave();
@@ -139,13 +166,7 @@ final class NChatNativeCallService {
         return answer!();
       case 'mute':
       case 'unmute':
-        final current = controls();
-        final mute = action == 'mute';
-        if (current.muted == mute) return true;
-        if (!current.canMute || (!mute && !CallNative.canShowMedia))
-          return false;
-        toggleMic();
-        return controls().muted == mute;
+        return _setMuted(action == 'mute');
       case 'speaker':
       case 'earpiece':
       case 'bluetooth':
@@ -159,6 +180,15 @@ final class NChatNativeCallService {
     }
   }
 
+  bool _setMuted(bool mute) {
+    if (!_open) return false;
+    final current = controls();
+    if (current.muted == mute) return true;
+    if (!current.canMute || (!mute && !CallNative.canShowMedia)) return false;
+    toggleMic();
+    return controls().muted == mute;
+  }
+
   NChatCallNotification _snapshot(AppLocalizations loc) {
     final visible = CallNative.canShowMedia;
     final peer = visible && showPeer();
@@ -166,13 +196,18 @@ final class NChatNativeCallService {
     final settings = NChatSettings.instance;
     return (
       id: lease.nativeId,
-      title: peer && lease.title.trim().isNotEmpty ? lease.title : loc.ncCall,
+      title: peer && lease.title.trim().isNotEmpty
+          ? lease.title
+          : lease.group
+          ? loc.ntNativeRoom
+          : loc.ncCall,
+      group: lease.group,
       showAvatar:
           peer &&
           !lease.group &&
           !settings.flag('dataSaver') &&
           !settings.flag('disableBackgroundDownloads'),
-      video: lease.video,
+      video: _projection || (videoActive?.call() ?? lease.video),
       incoming: answer != null,
       projection: _projection,
       phase: lease.phase,
@@ -196,12 +231,25 @@ final class NChatNativeCallService {
     required bool camera,
     bool projection = false,
   }) async {
+    if (!_open) return false;
     if (!CallNative._android && !CallNative._apple) return !projection;
+    if (projection && !CallNative.canShowMedia) return false;
     final previous = _projection;
     _projection = projection;
     final started = await _start('foreground', camera: camera);
-    if (!started) _projection = previous;
-    return started;
+    if (!started) {
+      _projection = previous;
+      refresh();
+      return false;
+    }
+    // The OS consent sheet and service promotion are asynchronous. A secure
+    // view may have opened before capture was actually authorized.
+    if (projection && !CallNative.canShowMedia) {
+      _projection = false;
+      await _start('foreground', camera: camera);
+      return false;
+    }
+    return true;
   }
 
   Future<bool> _start(String method, {required bool camera}) async {
@@ -228,7 +276,8 @@ final class NChatNativeCallService {
   void _protectionChanged() {
     if (!_open) return;
     if (!CallNative.canShowMedia) {
-      if (lease.video) unawaited(CallNative.autoPip(false));
+      CallNative.inPip.value = false;
+      unawaited(CallNative.autoPip(false));
       if (!lease.group)
         unawaited(CallNative.utils('setCallMode', {'active': false}));
     }
@@ -239,6 +288,11 @@ final class NChatNativeCallService {
     final loc = CallNative._loc;
     if (!_registered || !_open || loc == null) return;
     final next = _snapshot(loc);
+    if (lease.group) {
+      CallNative._mini.value = lease.minimized && next.controls.canMute
+          ? (lease: lease, muted: next.controls.muted)
+          : null;
+    }
     if (_last != next) {
       _last = next;
       unawaited(CallNative._invoke('update', next.payload()));
@@ -274,6 +328,7 @@ final class NChatNativeCallService {
     }
     if (CallNative._active != this) return;
     CallNative._active = null;
+    CallNative._mini.value = null;
     await CallNative._invoke('stop', {
       'id': lease.nativeId,
       'reason': reason?.name,

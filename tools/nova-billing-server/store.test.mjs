@@ -90,7 +90,8 @@ test("restore recovers a dropped checkout by owner, observes the retry delay and
   t.mock.timers.tick(8_000);
   fx.replies.push(observation(row, "PAID"));
   const [restored] = await Promise.all([fx.restore(), fx.store.reconcileBatch()]);
-  assert.deepEqual(restored, { uid: owner.uid, active: true, tierId: "weekly" });
+  assert.deepEqual(restored, { uid: owner.uid, active: true, tierId: "weekly",
+    serverTimeMs: Date.now(), lifetime: false, activeUntil: Date.now() + 7 * day });
   const paid = await fx.invoice(transactionId);
   assert.deepEqual(paid.history.map((item) => item.status), ["pending", "paid"]);
   assert.deepEqual(paid.payload, {});
@@ -103,7 +104,8 @@ test("restore recovers a dropped checkout by owner, observes the retry delay and
   const check = `GET /check-payment?qris_id=${row.qris_id}&amount=15000`;
   assert.deepEqual(fx.requests, ["POST /create-qris", `GET /api/nova-orders/${transactionId}`, check, check]);
   t.mock.timers.tick(7 * day);
-  assert.equal((await fx.restore()).active, false);
+  assert.deepEqual(await fx.restore(), { uid: owner.uid, active: false, tierId: "",
+    serverTimeMs: Date.now(), lifetime: false, activeUntil: null });
   assert.equal(fx.store.watchGetQuota(owner, {}).limit, 6);
 });
 
@@ -178,6 +180,139 @@ test("recovery cannot show an already paid QR when the check endpoint lags", asy
   assert.deepEqual(uncertain.payload, {});
   assert.equal(uncertain.entitlementApplied, false);
   assert.equal(fx.claims(), 0);
+});
+
+test('same-price changes require plan review, but an existing reservation replays its original terms', async t => {
+  const fx = fixture(t);
+  const {quoteId} = (await fx.store.getState(owner)).catalog.tiers[0];
+  const purchase = {...choice, expectedQuoteId: quoteId};
+  const row = payment();
+  fx.replies.push({success: true, data: row});
+  const original = await fx.store.checkout(owner, purchase);
+  const tier = {id: 'weekly', price: 15000, period: 'weekly', durationDays: 5, grants: {watchQuotaBonus: 10}};
+  function configure(tiers) {
+    writeFileSync(fx.catalogPath, JSON.stringify({gateway: 'axiom', currency: 'IDR', tiers}));
+    fx.restart();
+  }
+  configure([tier]);
+  const revised = (await fx.store.getState(owner)).catalog.tiers[0];
+  assert.notEqual(revised.quoteId, quoteId);
+  await assert.rejects(fx.store.checkout(other, purchase), /price_changed/);
+  await assert.rejects(fx.store.checkout(owner, {...purchase, expectedQuoteId: revised.quoteId}), /idempotency_conflict/);
+  assert.equal((await fx.store.checkout(owner, purchase)).transactionId, original.transactionId);
+  assert.equal((await fx.invoice(original.transactionId)).quoteId, quoteId);
+  configure([{...tier, grants: {watchQuotaLimit: 0}}]);
+  await assert.rejects(fx.store.checkout(other, {...purchase, expectedQuoteId: revised.quoteId}), /price_changed/);
+  configure([tier, {...tier, durationDays: 30}]);
+  assert.deepEqual((await fx.store.getState(owner)).catalog.tiers, []);
+  await assert.rejects(fx.store.checkout(other, choice), /unknown_tier/);
+  assert.deepEqual(fx.requests, ['POST /create-qris']);
+  t.mock.timers.tick(8000);
+  fx.replies.push(observation(row, 'PAID'));
+  assert.equal((await fx.restore()).activeUntil, Date.now() + 7 * day);
+});
+
+test('renewal extends once from existing expiry; the following period starts afresh after lapse', async t => {
+  const fx = fixture(t);
+  let previousEnd;
+  for (const suffix of ['a', 'b', 'c']) {
+    const row = payment(suffix);
+    const order = {...choice, requestId: choice.requestId + suffix};
+    fx.replies.push({success: true, data: row}, observation(row, 'PAID', 'bank-' + suffix));
+    const invoice = await fx.store.checkout(owner, order);
+    assert.equal((await fx.store.getState(owner)).entitlement.activeUntil, previousEnd ?? null);
+    t.mock.timers.tick(8000);
+    const expectedStart = previousEnd ?? Date.now();
+    await Promise.all([fx.restore(), fx.store.reconcileBatch(), fx.invoice(invoice.transactionId)]);
+    const paid = await fx.invoice(invoice.transactionId);
+    assert.equal(paid.activeFrom, expectedStart);
+    assert.equal(paid.activeUntil, expectedStart + 7 * day);
+    await fx.store.receiveSettlement({order_id: row.trx_id, id: 'bank-' + suffix, amount: row.amount});
+    fx.restart();
+    previousEnd = paid.activeUntil;
+    assert.equal((await fx.restore()).activeUntil, previousEnd);
+    if (suffix === 'b') {
+      t.mock.timers.tick(previousEnd - Date.now());
+      assert.equal((await fx.store.getState(owner)).entitlement.active, false);
+      assert.equal(fx.store.watchGetQuota(owner, {}).limit, 6);
+      previousEnd = null;
+    }
+  }
+  assert.equal(fx.claims(), 3);
+});
+
+test('only one replacement may be issued, including cross-device retries after settlement', async t => {
+  const fx = fixture(t);
+  const row = payment();
+  fx.replies.push({success: true, data: row}, observation(row, 'EXPIRED'));
+  const original = await fx.store.checkout(owner, choice);
+  const replace = {...choice, expectedQuoteId: original.quoteId, replacesTransactionId: original.transactionId,
+    requestId: 'replacement-device-a'};
+  await assert.rejects(fx.store.checkout(other, replace), /transaction_missing/);
+  await assert.rejects(fx.store.checkout(owner, replace), /payment_unverified/);
+  t.mock.timers.tick(300_000);
+  assert.equal((await fx.invoice(original.transactionId)).status, 'expired');
+  const fresh = payment('b');
+  fx.replies.push({success: true, data: fresh}, observation(fresh, 'PAID'));
+  const [a, b] = await Promise.all([fx.store.checkout(owner, replace),
+    fx.store.checkout(owner, {...replace, requestId: 'replacement-device-b'})]);
+  assert.equal(a.transactionId, b.transactionId);
+  t.mock.timers.tick(8000);
+  assert.equal((await fx.restore()).active, true);
+  fx.restart();
+  const replay = await fx.store.checkout(owner, {...replace, requestId: 'replacement-device-c'});
+  assert.equal(replay.transactionId, a.transactionId);
+  assert.equal(replay.status, 'paid');
+  assert.equal(fx.requests.filter(x => x.startsWith('POST')).length, 2);
+  assert.equal(fx.claims(), 1);
+});
+
+test('a late transfer before regeneration returns the original receipt and no additional invoice', async t => {
+  const fx = fixture(t);
+  const row = payment();
+  fx.replies.push({success: true, data: row}, observation(row, 'EXPIRED'), observation(row, 'PAID'));
+  const original = await fx.store.checkout(owner, choice);
+  t.mock.timers.tick(300_000);
+  assert.equal((await fx.invoice(original.transactionId)).status, 'expired');
+  await fx.store.receiveSettlement({order_id: row.trx_id, amount: row.amount, id: 'bank-1'});
+  const replay = await fx.store.checkout(owner, {...choice, expectedQuoteId: original.quoteId,
+    replacesTransactionId: original.transactionId, requestId: 'replacement-late-payment'});
+  assert.equal(replay.transactionId, original.transactionId);
+  assert.equal(replay.entitlementApplied, true);
+  assert.equal(fx.requests.filter(x => x.startsWith('POST')).length, 1);
+});
+
+test('expired deadlines cannot be extended by pending checks or stale gateway instructions', async t => {
+  const fx = fixture(t);
+  const row = payment();
+  row.expires_at = new Date(Date.now() + 4000).toISOString();
+  fx.replies.push({success: true, data: row});
+  const original = await fx.store.checkout(owner, choice);
+  t.mock.timers.tick(4000);
+  fx.replies.push(observation({...row, expires_at: new Date(Date.now() + day).toISOString()}, 'PENDING'));
+  const pending = await fx.invoice(original.transactionId);
+  assert.equal(pending.expiresAt, Date.now());
+  assert.deepEqual(pending.payload, {});
+  assert.equal(pending.status, 'pending');
+  assert.equal(fx.requests.length, 2);
+  assert.equal((await fx.restore()).active, false);
+});
+
+test('a lagging pending observation cannot restore instructions after a signed settlement signal', async t => {
+  const fx = fixture(t);
+  const row = payment();
+  fx.replies.push({success: true, data: row}, observation(row, 'PENDING'), observation(row, 'PENDING'), observation(row, 'PAID'));
+  const original = await fx.store.checkout(owner, choice);
+  await assert.rejects(fx.store.receiveSettlement({order_id: row.trx_id, amount: row.amount, id: 'bank-1'}), /payment_unverified/);
+  fx.restart();
+  t.mock.timers.tick(16000);
+  const pending = await fx.invoice(original.transactionId);
+  assert.equal(pending.issue, 'payment_unverified');
+  assert.deepEqual(pending.payload, {});
+  assert.equal((await fx.restore()).active, false);
+  t.mock.timers.tick(8000);
+  assert.equal((await fx.restore()).active, true);
+  assert.equal(fx.claims(), 1);
 });
 
 test("legacy invoices and sandbox periods stay outside live reconciliation and quota", async (t) => {

@@ -7,6 +7,7 @@ import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
 class VisibilityContacts extends StatefulWidget {
   const VisibilityContacts({
@@ -130,7 +131,11 @@ class _VisibilityContactsState extends State<VisibilityContacts> {
             return CheckboxListTile(
               key: ValueKey(uid),
               value: checked,
-              title: Text(row?['nickname'] ?? uid),
+              title: NovaIdentityName(
+                uid: uid,
+                verified: row?['verified'] == 'true',
+                child: Text(row?['nickname'] ?? uid, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
               subtitle: row == null ? null : Text(uid),
               onChanged: !checked && selected.length >= 500
                   ? null

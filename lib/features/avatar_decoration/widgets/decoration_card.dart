@@ -76,7 +76,6 @@ class DecorationCard extends StatelessWidget {
                     item: item,
                     imageUrl: imageUrl,
                     name: name,
-                    animated: false,
                   ),
                   if (status.favorite)
                     Positioned(

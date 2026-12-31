@@ -83,17 +83,36 @@ class _PostState extends State<_Post> {
     );
     if (!mounted || reason == null || reason.trim().isEmpty || board.uid != SocialService.instance.memberUid)
       return;
-    final key = comment ? '${widget.parent}/${widget.ref.id}' : widget.ref.id;
     await applySpaceAction(
       context,
       board.room,
       'report',
-      data: {
-        'target': board.room.participants.contains(data['uid']) ? data['uid'] : '',
-        'reason': 'board/$key: ${reason.trim()}',
-      },
+      data: {...target, 'reason': reason.trim()},
       success: loc.msgReportSent,
     );
+  }
+
+  Future<String?> _removalReason() async {
+    final social = SocialService.instance;
+    if (board.uid != social.memberUid) return null;
+    final profile = social.profile;
+    bool staff(String role) => UserRole.fromString(role).hasAtLeast(UserRole.moderator);
+    if (mine || (!staff(profile.role) && !profile.permissions.any(staff))) return '';
+    final loc = AppLocalizations.of(context);
+    final reason = await AppDialog.input(
+      context,
+      title: loc.msgDelete,
+      hint: loc.ncStandingReason,
+      confirmLabel: loc.msgDelete,
+      maxLines: 4,
+    );
+    if (!mounted || reason == null || board.uid != social.memberUid) return null;
+    if (reason.replaceAll(RegExp(r'\p{Cf}', unicode: true), '').trim().isEmpty ||
+        reason.runes.length > 1000) {
+      AppNotification.error(loc.ncStandingTextLimit);
+      return null;
+    }
+    return reason.trim();
   }
 
   List<NChatMenuEntry> _menu() {
@@ -148,8 +167,11 @@ class _PostState extends State<_Post> {
               confirmLabel: loc.msgDelete,
               cancelLabel: loc.ncCancel,
               danger: true,
-            ))
-              await _act('remove');
+            ) && mounted) {
+              final reason = await _removalReason();
+              if (!mounted || reason == null || board.uid != SocialService.instance.memberUid) return;
+              await _act('remove', {if (reason.isNotEmpty) 'reason': reason});
+            }
           },
         ),
     ];
@@ -178,24 +200,34 @@ class _PostState extends State<_Post> {
         children: [
           Row(
             children: [
-              FluentAvatar(avatar: data['avatar'] as String, name: name, userId: uid, inChat: true, size: 32),
-              const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    NovaNameplate(
-                      uid: uid,
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: colors.typography.bodyStrong,
+                    FluentAvatar(avatar: data['avatar'] as String, name: name, userId: uid, size: 32),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          NovaIdentityName(
+                            uid: uid,
+                            child: NovaNameplate(
+                              uid: uid,
+                              inChat: true,
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: colors.typography.bodyStrong,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            _stamp(context, (data['createdAt'] as Timestamp).toDate()),
+                            style: colors.typography.caption,
+                          ),
+                        ],
                       ),
-                    ),
-                    Text(
-                      _stamp(context, (data['createdAt'] as Timestamp).toDate()),
-                      style: colors.typography.caption,
                     ),
                   ],
                 ),

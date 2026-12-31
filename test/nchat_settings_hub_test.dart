@@ -14,7 +14,6 @@ void main() {
     member: member,
     subscription: false,
     mobile: mobile,
-    android: mobile,
     emailVerified: true,
     passwordAccount: password,
     developer: false,
@@ -92,6 +91,7 @@ void main() {
     );
     expect(en.search('1024 MB').single.id, 'storage');
     expect(en.search('NAMEPLATE').map((e) => e.id), contains('edit'));
+    expect(en.search('nameplates in chat').first.id, 'behavior/showNameplatesInChat');
     expect(
       en.search('password').first.title.toLowerCase(),
       contains('password'),
@@ -103,7 +103,19 @@ void main() {
       contains('security/password'),
     );
     expect(id.search('kunci aplikasi').single.id, 'security/appLock');
+    expect(id.search('papan nama di chat').first.id, 'behavior/showNameplatesInChat');
     expect(id.search('   '), isEmpty);
+  });
+
+  test('performance choices link to the localized device settings section', () {
+    final target = Uri.parse('https://n.chat/settings/accessibility/performanceMode');
+    for (final (language, term) in [('en', 'Balanced'), ('id', 'Seimbang')]) {
+      final hub = catalog(language, member: false);
+      final mode = hub.resolve(target)!;
+      expect(mode.page, 'accessibility');
+      expect(hub.search(term), contains(mode));
+      expect(hub.search(mode.title).first, mode);
+    }
   });
 
   test('backup and storage search respect account and platform support', () {

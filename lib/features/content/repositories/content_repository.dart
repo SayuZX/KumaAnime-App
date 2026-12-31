@@ -11,6 +11,7 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 
 import '../models/content.dart';
+import '../playback/bundled_captions.dart' show hasIndonesianCaptions;
 
 class ContentRepository {
   ContentRepository({http.Client? client}) : _client = client ?? http.Client();
@@ -146,20 +147,56 @@ class ContentRepository {
     Future<void>? abortTrigger,
     bool refresh = false,
   }) async {
+    // Filtering a cached page locally also works with older gateways that
+    // don't yet accept numeric ratings or know about packaged subtitles.
+    final minimum = filters['minRating'];
+    if (minimum != null &&
+        (minimum is! num || !minimum.isFinite || minimum < 0 || minimum > 10)) {
+      throw const ContentFailure('invalid-argument');
+    }
+    final indonesian = kind == 'indonesian';
+    final localSubtitles = kind == 'series' && filters['sub'] == 'id';
+    final wire = {...filters}..remove('minRating');
+    if (localSubtitles) wire.remove('sub');
+    if (indonesian) {
+      wire['language'] = 'id';
+      wire['playable'] = true;
+    }
+    final trending = sort == 'trending' && filters['collection'] == 'asian-drama';
     final data = await _read(
       {
         'action': 'search',
-        'kind': kind,
+        'kind': indonesian ? 'all' : kind,
         'query': query.trim(),
-        'sort': sort,
+        // Use dated broadcasts, not an undated popularity index, on older gateways.
+        'sort': trending ? 'latest' : sort,
         'page': page,
-        'filters': filters,
+        'filters': wire,
       },
       abortTrigger: abortTrigger,
       refresh: refresh,
     );
+    final items = <ContentItem>[];
+    for (final row in _rows(data)) {
+      if (trending && row['previousEpisode'] is! Map) continue;
+      if (indonesian && !const {'comic', 'manga', 'manhwa', 'manhua'}.contains(row['kind'])) continue;
+      final rating = row['rating'];
+      if (minimum is num && (rating is! num || !rating.isFinite || rating < minimum)) continue;
+      final item = _item(row);
+      if (localSubtitles && !item.subtitleLanguages.any((s) =>
+          const {'id', 'ind', 'indonesian', 'bahasa indonesia'}.contains(s.toLowerCase().split(RegExp('[-_]')).first))) continue;
+      items.add(item);
+    }
+    if (trending) {
+      items.sort((a, b) {
+        final byWeight = b.integer('popularity').compareTo(a.integer('popularity'));
+        if (byWeight != 0) return byWeight;
+        String release(ContentItem i) => i.data['previousEpisode']['release']?.toString() ?? '';
+        return release(b).compareTo(release(a));
+      });
+    }
     return ContentPage(
-      items: _rows(data).map(ContentItem.fromMap).toList(growable: false),
+      items: items,
       more: data['more'] == true,
       stale: data['stale'] == true,
       unavailable: (data['unavailable'] as List? ?? const [])
@@ -168,11 +205,21 @@ class ContentRepository {
     );
   }
 
+  static ContentItem _item(ContentData data) {
+    final item = ContentItem.fromMap(data);
+    if (item.data['playable'] != true || !hasIndonesianCaptions(item.id) ||
+        item.subtitleLanguages.contains('id')) return item;
+    return ContentItem.fromMap({
+      ...data,
+      'subtitleLanguages': [...item.subtitleLanguages, 'id'],
+    });
+  }
+
   Future<ContentItem> detail(
     String id, {
     bool refresh = false,
     Future<void>? abortTrigger,
-  }) async => ContentItem.fromMap(
+  }) async => _item(
     await _read(
       {'action': 'detail', 'id': id},
       refresh: refresh,

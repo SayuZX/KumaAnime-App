@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
+import '../../profile_customization/renderers/nameplate_renderer.dart';
+import '../../profile_customization/widgets/nameplate_container.dart';
 import '../animation/cosmetic_art.dart';
 import '../controllers/decoration_controller.dart';
 import '../providers/cosmetic_provider.dart';
@@ -15,9 +18,12 @@ class NovaNameplate extends StatefulWidget {
     super.key,
     required this.uid,
     required this.child,
-    this.inChat = true,
+    this.inChat = false,
     this.animate = false,
+    this.chatEntryId,
+    this.stripHeight = 0,
   }) : previewId = null,
+       loadingIndicator = null,
        playId = null;
 
   const NovaNameplate.preview({
@@ -26,13 +32,18 @@ class NovaNameplate extends StatefulWidget {
     required this.child,
     this.animate = true,
     this.playId,
+    this.loadingIndicator,
+    this.stripHeight = 0,
   }) : uid = null,
+       chatEntryId = null,
        inChat = false;
 
-  final String? uid, previewId;
+  final String? uid, previewId, chatEntryId;
+  final Widget? loadingIndicator;
   final Object? playId;
   final Widget child;
   final bool inChat, animate;
+  final double stripHeight;
 
   @override
   State<NovaNameplate> createState() => _NovaNameplateState();
@@ -41,12 +52,44 @@ class NovaNameplate extends StatefulWidget {
 class _NovaNameplateState extends State<NovaNameplate> {
   final _controller = DecorationController.instance;
   ValueListenable<String?>? _selection;
-  String? _openingPlate;
-  bool _suppressed = false;
+  int _replay = 0;
+
+  bool _claimEntrance() {
+    final entry = widget.chatEntryId;
+    if (entry == null || _replay != 0) return true;
+    // Balanced plays the first visible group per sender, not every message.
+    final id = NChatPerformance.effectsTier(context) == NChatTier.balanced
+        ? ''
+        : entry;
+    final bucket = PageStorage.maybeOf(context);
+    if (bucket == null) return true;
+    const key = ValueKey('nova.chat.nameplate.entrances');
+    var seen = bucket.readState(context, identifier: key)
+        as Set<(String?, String?, String)>?;
+    if (seen == null) {
+      seen = <(String?, String?, String)>{};
+      bucket.writeState(context, seen, identifier: key);
+    }
+    if (!seen.add((widget.uid, _selection?.value, id))) return false;
+    if (seen.length > 1024) seen.remove(seen.first);
+    return true;
+  }
+
+  bool get _visible {
+    final flags = NChatSettings.instance;
+    return !flags.flag('disableDecorations') &&
+        (widget.previewId != null ||
+            (_controller.preferences.enabled &&
+                (!widget.inChat || flags.flag('showNameplatesInChat'))));
+  }
 
   void _bind() {
     final uid = widget.uid;
-    if (uid != null && SocialService.validProfileUid(uid)) {
+    if (!_visible) {
+      _unbind(uid);
+      return;
+    }
+    if (_selection == null && uid != null && SocialService.validProfileUid(uid)) {
       _selection = _controller.selections.retain(
         uid,
         slot: DecorationSlot.nameplate,
@@ -61,23 +104,28 @@ class _NovaNameplateState extends State<NovaNameplate> {
     _selection = null;
   }
 
-  void _changed() => setState(() {});
+  void _changed() => setState(() => _replay = 0);
+  void _preferencesChanged() => setState(_bind);
 
   @override
   void initState() {
     super.initState();
     _bind();
-    _controller.settings.addListener(_changed);
-    ProfileDecorationFlags.effects.addListener(_changed);
+    _controller.settings.addListener(_preferencesChanged);
+    ProfileDecorationFlags.nameplates.addListener(_preferencesChanged);
   }
 
   @override
   void didUpdateWidget(NovaNameplate oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid ||
+        oldWidget.chatEntryId != widget.chatEntryId) {
+      _replay = 0;
+    }
     if (oldWidget.uid != widget.uid) {
       _unbind(oldWidget.uid);
-      _openingPlate = null;
-      _suppressed = false;
+    }
+    if (oldWidget.uid != widget.uid || oldWidget.inChat != widget.inChat) {
       _bind();
     }
   }
@@ -85,9 +133,32 @@ class _NovaNameplateState extends State<NovaNameplate> {
   @override
   void dispose() {
     _unbind(widget.uid);
-    _controller.settings.removeListener(_changed);
-    ProfileDecorationFlags.effects.removeListener(_changed);
+    _controller.settings.removeListener(_preferencesChanged);
+    ProfileDecorationFlags.nameplates.removeListener(_preferencesChanged);
     super.dispose();
+  }
+
+  Widget _identity(BuildContext context, BoxConstraints bounds) {
+    final height = widget.stripHeight;
+    final width = (height * CosmeticArt.nameplateAspect).clamp(0.0, bounds.maxWidth);
+    final inset = height == 0
+        ? (bounds.maxWidth * .22).clamp(0.0, 36.0)
+        : width * .34;
+    final content = Padding(
+      // Nameplate art is physically right-aligned, including in RTL locales.
+      padding: EdgeInsets.only(right: inset),
+      child: widget.child,
+    );
+    if (height == 0) return content;
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: width, minHeight: height),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: content,
+      ),
+    );
   }
 
   @override
@@ -95,69 +166,45 @@ class _NovaNameplateState extends State<NovaNameplate> {
     final prefs = _controller.preferences;
     final id = widget.previewId ?? _selection?.value;
     final flags = NChatSettings.instance;
-    final visible =
-        !flags.flag('disableDecorations') &&
-        (widget.previewId != null ||
-            (prefs.enabled && (!widget.inChat || prefs.showInChat)));
-    final profile = !widget.inChat && widget.uid != null;
-    if (profile && id != null && id.startsWith('nameplate_')) {
-      _openingPlate ??= id;
-    }
-    final motion =
+    final visible = _visible;
+    final decorated = visible && id != null && id.startsWith('nameplate_');
+    final play =
+        decorated &&
         widget.animate &&
+        NChatPerformance.effectsTier(context) != NChatTier.lite &&
         !flags.flag('dataSaver') &&
-        !flags.flag('disableProfileEffects') &&
-        !widget.inChat &&
-        TickerMode.valuesOf(context).enabled &&
+        !flags.flag('simplifiedChat') &&
+        !flags.flag('disableAnimations') &&
+        flags.number('motionPercent') > 0 &&
+        NChatPerformance.active(context) &&
+        ModalRoute.isCurrentOf(context) != false &&
         !prefs.batterySaver &&
         !prefs.reduceMotion &&
         !AppAnimations.disabled(context);
-    if (profile &&
-        _openingPlate != null &&
-        (!visible || !motion || id != _openingPlate)) {
-      _suppressed = true;
-    }
-    final play = motion && !_suppressed;
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        if (visible && id != null && id.startsWith('nameplate_'))
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CosmeticProvider(
-                  id: id,
-                  builder: (context, item) {
-                    if (item == null || item.slot != DecorationSlot.nameplate)
-                      return const SizedBox.shrink();
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (rect) => const LinearGradient(
-                          colors: [
-                            Color(0x08ffffff),
-                            Color(0x19ffffff),
-                            Color(0x52ffffff),
-                            Color(0x20ffffff),
-                          ],
-                          stops: [0, .52, .84, 1],
-                        ).createShader(rect),
-                        child: CosmeticArt(
-                          item: item,
-                          animate: play,
-                          thumbnail: !play,
-                          playId: widget.playId ?? widget.uid,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+    return NameplateContainer(
+      onReplay: decorated && play && widget.inChat
+          ? () => setState(() => _replay++)
+          : null,
+      art: !decorated
+          ? null
+          : CosmeticProvider(
+              id: id,
+              builder: (context, item) {
+                if (item == null || item.slot != DecorationSlot.nameplate) {
+                  return const SizedBox.shrink();
+                }
+                return NameplateRenderer(
+                  item: item,
+                  animate: play,
+                  playId: widget.inChat
+                      ? (widget.uid, widget.chatEntryId, _replay)
+                      : widget.playId ?? widget.uid,
+                  claimEntrance: widget.inChat ? _claimEntrance : null,
+                  loadingIndicator: widget.loadingIndicator,
+                );
+              },
             ),
-          ),
-        KeyedSubtree(key: const ValueKey('identity'), child: widget.child),
-      ],
+      child: !decorated ? widget.child : LayoutBuilder(builder: _identity),
     );
   }
 }

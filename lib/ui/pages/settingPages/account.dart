@@ -1,4 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/profile/badge_collection_tile.dart';
 import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/features/settings/widgets/avatar_decoration_tile.dart';
@@ -69,8 +70,10 @@ class _AccountSettingState extends State<AccountSetting> {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     const AppSurface(child: AvatarDecorationTile()),
-                    if (social.memberUid case final owner?)
+                    if (social.memberUid case final owner?) ...[
+                      const BadgeCollectionTile(),
                       ProfileProgress(repository: ProgressionRepository(owner), uid: owner, name: social.nickname),
+                    ],
                   ],
                 );
               },

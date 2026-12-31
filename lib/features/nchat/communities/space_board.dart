@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:kumaanime/core/auth/models/user_role.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show NovaMemberException;
@@ -15,6 +16,7 @@ import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'board/ballot.dart';

@@ -32,27 +32,38 @@ async function namedFilter(ctx, name) {
   const response = await wiki(ctx, host, {action: 'wbsearchentities', language: ctx.locale, search: name, limit: 3});
   return response.search?.map(row => row.id).filter(id => qid.test(id)) || [];
 }
-async function searchIds(ctx, series) {
+async function searchIds(ctx, series, dramaRegions) {
   const {filters: f, query, page, sort} = ctx;
-  const limit = 12;
+  const limit = dramaRegions ? 8 : 12;
   const offset = (page - 1) * limit;
   if (offset + limit > 10000) return null;
-  const tokens = [statement('P31', types(series))];
+  const tokens = [];
+  if (!dramaRegions) tokens.push(statement('P31', types(series)));
+  else {
+    if (f.collection === 'variety-show') {
+      tokens.push(statement('P136', ['Q336181', 'Q182415', 'Q846662', 'Q622812', 'Q3421644']));
+    } else {
+      tokens.push(statement('P31', ['Q5398426', 'Q1259759', 'Q526877']), '-haswbstatement:P31=Q581714', '-haswbstatement:P136=Q202866');
+    }
+    if (sort === 'completed' || f.status === 'completed') tokens.push('haswbstatement:P582');
+  }
   const requested = new Set();
   if (series) tokens.push('haswbstatement:P8600');
   const code = countryCode(f.country);
   const language = languageCode(f.language);
   if (code) tokens.push(statement('P495', [regions[code][0]]));
+  else if (dramaRegions) tokens.push(statement('P495', dramaRegions.map(key => regions[key][0])));
   if (language) tokens.push(statement('P364', language === 'zh' ? ['Q7850', 'Q9192'] : [languages[language][0]]));
   for (const genre of unique([f.genre, ...(f.genres || [])])) {
     const term = fold(genre);
     const id = Object.keys(genres).find(key => fold(genres[key]) === term || key === 'Q471839' && term === 'sci fi');
     if (id === 'Q202866') tokens.push('haswbstatement:P31=Q202866|P31=Q29168811|P136=Q202866');
     else if (id === 'Q93204') tokens.push('haswbstatement:P31=Q93204|P136=Q93204');
+    else if (dramaRegions && id === 'Q130232') tokens.push(statement('P136', [id, 'Q1366112']));
     else if (id) tokens.push(statement('P136', [id]));
   }
   for (const [field, property] of Object.entries(refs)) {
-    if (!f[field]) continue;
+    if (!f[field] || (dramaRegions && field === 'collection')) continue;
     const ids = await namedFilter(ctx, f[field]);
     if (!ids.length) return null;
     tokens.push(statement(property, ids));
@@ -230,4 +241,4 @@ async function discover(ctx, series = false) {
   }
   return {items, more: batch.more};
 }
-module.exports = {hosts, host, discover, fetchRows, enrich, links, qid, filmTypes, isType, label};
+module.exports = {hosts, host, discover, fetchRows, enrich, links, qid, filmTypes, isType, label, searchIds, values, names};

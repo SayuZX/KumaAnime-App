@@ -196,6 +196,7 @@ extension _ProfileEditorFields on _EditProfilePageState {
                 _refresh();
               },
             ),
+            const BadgeCollectionTile(),
             FluentSwitchTile(
               icon: AppIcons.mailAtSign01,
               title: loc.epLegacyUsername,
@@ -208,40 +209,7 @@ extension _ProfileEditorFields on _EditProfilePageState {
             ),
           ],
         ),
-        _badges(context, loc),
       ],
-    );
-  }
-
-  Widget _badges(BuildContext context, AppLocalizations loc) {
-    final role = nchatNormalizeRole(_draft.role);
-    final labels = {
-      if (role.isNotEmpty) nchatRoleLabel(role),
-      if (_draft.badge.isNotEmpty &&
-          _draft.badge.toLowerCase() != role.toLowerCase())
-        _draft.badge,
-      for (final badge in _draft.badges)
-        if (UserBadge.fromString(badge) case final known?) known.displayLabel,
-    };
-    if (labels.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(loc.epRoleBadge, style: context.appColors.typography.bodyStrong),
-          Text(
-            loc.epBadgeServerManaged,
-            style: context.appColors.typography.caption,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [for (final label in labels) FluentPill(label: label)],
-          ),
-        ],
-      ),
     );
   }
 
@@ -261,13 +229,8 @@ extension _ProfileEditorFields on _EditProfilePageState {
       children: [
         FluentTileGroup(
           margin: EdgeInsets.zero,
+          dividerIndent: AppSpacing.lg + AppSpacing.buttonCompact + AppSpacing.md,
           children: [
-            FluentTile(
-              title: loc.epChangeBanner,
-              icon: AppIcons.image01,
-              trailing: const AppIcon(AppIcons.arrowRight01),
-              onTap: _editBanner,
-            ),
             _slot(
               DecorationSlot.avatar,
               loc.epAvatarStyle,
@@ -286,30 +249,23 @@ extension _ProfileEditorFields on _EditProfilePageState {
               AppIcons.creditCard,
               loc,
             ),
-            ProfileEffectSettingsTile(
-              profile: _draft,
-              effectId: _selected(DecorationSlot.effect),
-              name: _name,
-              enabled: !_busy,
-              onChanged: (settings) {
-                _draft.profileEffect = settings;
-                _refresh();
-              },
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        FluentTileGroup(
+          margin: EdgeInsets.zero,
+          children: [
+            FluentNavTile(
+              title: loc.profileBannerLabel,
+              icon: AppIcons.image01,
+              description: _draft.banner.isNotEmpty
+                  ? loc.customBannerLabel
+                  : loc.bannerPalette(NovaBannerGenerator.palette(
+                      NovaBannerGenerator.resolve(_uid!, _draft.bannerSeed),
+                    )),
+              onTap: _editBanner,
             ),
-            if (FeatureFlags.avatarCosmeticsEnabled) ...[
-              _legacySlot(
-                loc.epProfileFrame,
-                _draft.frame,
-                legacy.profileFrames,
-                CosmeticPickerKind.frame,
-              ),
-              _legacySlot(
-                loc.epServerTag,
-                _draft.serverTag,
-                legacy.serverTags,
-                CosmeticPickerKind.tag,
-              ),
-            ],
+            const BadgeCollectionTile(),
           ],
         ),
         const SizedBox(height: AppSpacing.md),
@@ -318,7 +274,24 @@ extension _ProfileEditorFields on _EditProfilePageState {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(loc.epProfileTheme, style: colors.typography.bodyStrong),
+              Row(
+                children: [
+                  AppIcon(AppIcons.paintBoard, color: colors.textSub),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(child: Text(loc.epProfileTheme, style: colors.typography.bodyStrong)),
+                  AppIconButton(
+                    icon: AppIcons.refresh,
+                    tooltip: loc.ncResetDefault,
+                    onPressed: () {
+                      _draft.themeId = 1;
+                      _draft.accentColor = null;
+                      _draft.fontStyle = '';
+                      _draft.displayNameStyle = '';
+                      _refresh();
+                    },
+                  ),
+                ],
+              ),
               Wrap(
                 spacing: AppSpacing.xs,
                 children: [
@@ -374,6 +347,55 @@ extension _ProfileEditorFields on _EditProfilePageState {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.md),
+        FluentTileGroup(
+          margin: EdgeInsets.zero,
+          children: [
+            ProfileEffectSettingsTile(
+              profile: _draft,
+              selection: _selected,
+              enabled: !_busy,
+              onChanged: (settings) {
+                if (!_current) return;
+                _draft.profileEffect = settings;
+                _refresh();
+                _replayPreview();
+              },
+            ),
+            FluentNavTile(
+              title: loc.decorationPreferences,
+              icon: NovaIcons.settings,
+              onTap: () => Navigator.of(context).push<void>(
+                customizationRoute(DecorationSettings(
+                  imageUrl: _draft.avatar,
+                  name: _draft.resolvedName,
+                  previewId: _selected(DecorationSlot.avatar),
+                )),
+              ),
+            ),
+            if (FeatureFlags.avatarCosmeticsEnabled) ...[
+              _legacySlot(
+                loc.epProfileFrame,
+                _draft.frame,
+                legacy.profileFrames,
+                CosmeticPickerKind.frame,
+              ),
+              _legacySlot(
+                loc.epServerTag,
+                _draft.serverTag,
+                legacy.serverTags,
+                CosmeticPickerKind.tag,
+              ),
+            ],
+          ],
+        ),
+        if (DecorationSlot.values.any((slot) => _selected(slot) != 'none'))
+          AppButton.subtleDanger(
+            label: '${loc.epDecorations} · ${loc.ncResetDefault}',
+            icon: AppIcons.refresh,
+            expand: true,
+            onPressed: _busy ? null : _resetDecorations,
+          ),
       ],
     );
   }
@@ -393,7 +415,14 @@ extension _ProfileEditorFields on _EditProfilePageState {
         children: [
           for (final style in styles)
             FluentChip(
-              label: style.isEmpty ? loc.epDefault : style,
+              label: switch (style) {
+                '' => loc.epDefault,
+                'bold' => loc.msgFormatBold,
+                'gradient' => loc.naGradient,
+                'mono' => loc.msgFormatMonospace,
+                'serif' => 'Serif',
+                _ => style,
+              },
               selected: style == selected,
               onTap: () {
                 onSelect(style);
@@ -451,10 +480,27 @@ extension _ProfileEditorFields on _EditProfilePageState {
   ) {
     final id = _selected(slot);
     final item = _cosmetics.productFor(slot, id);
-    return FluentNavTile(
-      icon: icon,
+    final colors = context.appColors;
+    final color = switch (slot) {
+      DecorationSlot.avatar => colors.sky,
+      DecorationSlot.effect => colors.iris,
+      DecorationSlot.nameplate => colors.peach,
+    };
+    return FluentTile(
+      leading: SizedBox.square(
+        dimension: AppSpacing.buttonCompact,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.tint(color),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+          ),
+          child: Center(child: AppIcon(icon, color: color)),
+        ),
+      ),
       title: title,
-      description: id == 'none' ? loc.epDefault : item?.title ?? id,
+      description: id == 'none' ? loc.epDefault : item?.title ??
+          (_cosmetics.loading ? loc.ncCheckingEllipsis : loc.plUnavailable),
+      trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
       onTap: () => _choose(slot),
     );
   }

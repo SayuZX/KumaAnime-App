@@ -18,8 +18,6 @@ class NChatFloatingHeader extends StatelessWidget {
     this.decorationId = '',
     this.frameId = '',
     this.verified = false,
-    this.role = '',
-    this.level = 0,
     this.clanTag = '',
     this.showBack = true,
     this.online = false,
@@ -39,8 +37,6 @@ class NChatFloatingHeader extends StatelessWidget {
   final String decorationId;
   final String frameId;
   final bool verified;
-  final String role;
-  final int level;
   final String clanTag;
   final bool showBack;
   final bool online;
@@ -131,12 +127,6 @@ class NChatFloatingHeader extends StatelessWidget {
   Widget _identity(BuildContext context) {
     final palette = context.appColors;
     final status = typing ? AppLocalizations.of(context).ncTyping : subtitle;
-    final badges = NChatIdentityBadges.hasAny(
-      verified: verified,
-      role: role,
-      level: level,
-      clanTag: clanTag,
-    );
     return Row(
       children: [
         if (showAvatar) ...[
@@ -176,46 +166,27 @@ class NChatFloatingHeader extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: NovaNameplate(
-                        uid: userId,
-                        child: Text(
-                          title,
-                          maxLines:
-                              status.isEmpty &&
-                                  MediaQuery.textScalerOf(context).scale(16) <=
-                                      20
-                              ? 2
-                              : 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: palette.typography.subtitle.copyWith(
-                            fontSize: 16,
-                            height: 1.2,
-                          ),
-                        ),
+                NovaIdentityName(
+                  uid: userId,
+                  verified: verified,
+                  clanTag: clanTag,
+                  size: 16,
+                  child: NovaNameplate(
+                    uid: userId,
+                    inChat: true,
+                    child: Text(
+                      title,
+                      maxLines: status.isEmpty &&
+                              MediaQuery.textScalerOf(context).scale(16) <= 20
+                          ? 2
+                          : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: palette.typography.subtitle.copyWith(
+                        fontSize: 16,
+                        height: 1.2,
                       ),
                     ),
-                    if (badges) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: AppSpacing.touchTarget,
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: NChatIdentityBadges(
-                            verified: verified,
-                            role: role,
-                            level: level,
-                            clanTag: clanTag,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
                 if (status.isNotEmpty) ...[
                   const SizedBox(height: 2),
@@ -273,12 +244,14 @@ class NChatReceiptIcon extends StatelessWidget {
       NChatDelivery.sent => (AppIcons.tick02, loc.ncSent),
       NChatDelivery.delivered => (AppIcons.tickDouble01, loc.ncDelivered),
       NChatDelivery.read => (AppIcons.tickDouble01, loc.ncRead),
+      NChatDelivery.failed => (AppIcons.alertCircle, loc.msgSendFailed),
     };
     final read = delivery == NChatDelivery.read;
     return Semantics(
       label: label,
       excludeSemantics: true,
-      child: AppIcon(icon, size: size, color: read ? readColor : color),
+      child: AppIcon(icon, size: size, color: delivery == NChatDelivery.failed
+          ? context.appColors.danger : read ? readColor : color),
     );
   }
 }

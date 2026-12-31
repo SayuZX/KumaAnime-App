@@ -227,6 +227,8 @@ dependencies {
     implementation platform('com.google.firebase:firebase-bom:34.15.0')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'androidx.media3:media3-exoplayer:1.9.2'
+    // The runtime SDK is supplied by flutter_webrtc 1.7.0.
+    compileOnly 'io.github.webrtc-sdk:android:150.7871.09'
     testImplementation 'junit:junit:4.13.2'
 }
 
@@ -369,6 +371,13 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     if (!tasks.names.contains(compileName)) return
     tasks.named(compileName).configure { task ->
         def mode = task.buildMode
+        if (mode == 'release') {
+            task.dartObfuscation = true
+            if (!task.splitDebugInfo) {
+                task.splitDebugInfo = rootProject.layout.buildDirectory.dir("debug-info/${packedAbi ?: 'release'}").get().asFile.absolutePath
+            }
+            if (packedAbi) dartOptions.KUMA_PACKED_ASSETS = 'true'
+        }
         def root = rootProject.rootDir.parentFile
         def output = Files.createTempDirectory('nova-music-').toFile()
         def config = new File(output, 'mobile.json')
@@ -416,7 +425,7 @@ tasks.matching { it.name.startsWith("merge") && it.name.contains("Assets") }.con
             delete fileTree(
                 dir: assetsDir,
                 includes: ["**/keys.json", "**/*.kuma", "**/owner.jpg", "**/.kuma/**", "**/assets/config/**", "**/assets/img/**"],
-                excludes: ["**/assets/img/profile_decorations/**", "**/assets/img/bunny/*.webp", "**/assets/img/greetings/*.webp"]
+                excludes: ["**/assets/img/profile_decorations/**", "**/assets/img/bunny/*.webp", "**/assets/img/greetings/*.webp", "**/assets/img/Nova-2027-Mobile.webp"]
             )
         }
         def dbg = file("${buildDir}/intermediates/flutter/debug/flutter_assets")

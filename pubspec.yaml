@@ -2,7 +2,7 @@ name: kumaanime
 description: "Discover, stream, and download anime with Nova."
 publish_to: "none" #Dont remove this!
 
-version: 5.0.0
+version: 5.0.27010107+270101070
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
@@ -179,13 +179,30 @@ flutter:
     - assets/nova_world/
     - assets/img/bunny/
     - assets/img/greetings/
+    - assets/img/Nova-2027-Mobile.webp
+    - assets/seasonal/events.json
+    - assets/seasonal/calendar.json
+    - assets/seasonal/titles_en.json
+    - assets/seasonal/badges/
+    - assets/stickers/bunny/compact/v1/
+    - assets/stickers/bunny/v1/Bunny-01-Dadah.png
+    - assets/stickers/bunny/v1/Bunny-02-Lompat.png
+    - assets/stickers/bunny/v1/Bunny-03-Kedip.png
+    - assets/stickers/bunny/v1/Bunny-04-Cilukba.png
     - assets/policies/
+    - assets/release_notes/stable/5.0.270101.txt
+    - assets/release_notes/stable/5.0.270101.06.txt
+    - assets/release_notes/stable/5.0.270101.07.txt
     - assets/img/profile_decorations/kuma_wraith_frame_v1.webp
     - assets/decorations/manifest.json
     - assets/decorations/banners/
     - assets/decorations/static/
     - assets/decorations/thumbnails/
-    - assets/launcher_icons/webp/
+    - assets/launcher_icons/catalog.json
+    - assets/launcher_icons/webp/default.webp
+    - assets/launcher_icons/preview/
+    - assets/nova_badges/
+    - assets/nova_badges_v2/
     - lib/core/ui/icons/svg/
     - lib/assets/images/fluent_min.svg
     - lib/assets/images/fluent_max.svg

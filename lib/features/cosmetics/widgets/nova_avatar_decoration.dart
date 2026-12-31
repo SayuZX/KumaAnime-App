@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/core/ui/media/image_provider.dart';
@@ -10,14 +11,11 @@ import 'package:kumaanime/ui/models/widgets/profile/wraithAvatarDecoration.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
-import '../animation/cosmetic_art.dart';
-import '../animation/cosmetic_frame.dart';
-import '../providers/cosmetic_provider.dart';
+import '../../profile_customization/renderers/avatar_decoration_renderer.dart';
 import '../controllers/decoration_controller.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../avatar_decoration/services/decoration_cache.dart';
 import '../../avatar_decoration/widgets/presence_indicator.dart';
-import 'nova_profile_effect_layer.dart';
 
 /// [size] is the complete canvas. The photo occupies the central 240 / 288.
 class NovaAvatarDecoration extends StatefulWidget {
@@ -77,10 +75,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
   void didUpdateWidget(NovaAvatarDecoration oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.decorationId != widget.decorationId) {
-      _touch?.cancel();
-      _touch = null;
-      _stopMotion?.cancel();
-      _stopMotion = null;
+      _stop();
       _finished = false;
       if (_cache.catalog.isEmpty && widget.decorationId != null)
         unawaited(_load());
@@ -96,20 +91,20 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
     }
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled ||
-        AppAnimations.disabled(context)) {
-      _finished = true;
-    }
+  void _stop() {
+    _touch?.cancel();
+    _touch = null;
+    _stopMotion?.cancel();
+    _stopMotion = null;
+    _hover = false;
+    _finished = true;
   }
 
   void _visibilityChanged(VisibilityInfo info) {
     final now = !info.visibleBounds.isEmpty;
     if (mounted && now != _visible) {
       setState(() {
-        if (!now) _finished = true;
+        if (!now) _stop();
         _visible = now;
       });
     }
@@ -130,8 +125,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
 
   @override
   void dispose() {
-    _touch?.cancel();
-    _stopMotion?.cancel();
+    _stop();
     VisibilityDetectorController.instance.forget(_visibility);
     ProfileDecorationFlags.avatar.removeListener(_flagsChanged);
     super.dispose();
@@ -151,20 +145,40 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
           show && (widget.decorationId?.startsWith('avatar_') ?? false);
       final decorated = item != null || remote;
       final motion = widget.preview ? DecorationMotion.always : prefs.motion;
+      final tier = decorated && widget.animated && !widget.thumbnail
+          ? NChatPerformance.effectsTier(context)
+          : NChatTier.lite;
+      final selected = widget.onProfile ||
+          widget.preview || motion == DecorationMotion.interaction;
       final canPlay =
-          decorated &&
-          widget.animated &&
+          tier != NChatTier.lite &&
+          (tier == NChatTier.high || (!wraith && selected)) &&
           !_flags.flag('dataSaver') &&
+          !_flags.flag('simplifiedChat') &&
+          !_flags.flag('disableAnimations') &&
+          _flags.number('motionPercent') > 0 &&
           !_flags.flag('disableAvatarAnimation') &&
-          !widget.inChat &&
-          !widget.thumbnail &&
+          (!widget.inChat ||
+              (!wraith &&
+                  tier == NChatTier.high &&
+                  NChatPerformance.inChat(context))) &&
           !prefs.reduceMotion &&
           !prefs.batterySaver &&
           !AppAnimations.disabled(context) &&
-          TickerMode.valuesOf(context).enabled &&
+          NChatPerformance.active(context) &&
+          ModalRoute.isCurrentOf(context) != false &&
           (motion != DecorationMotion.profileOnly || widget.onProfile);
+      if (!canPlay &&
+          ((decorated && !_finished) || _touch != null || _stopMotion != null)) {
+        _stop();
+      }
       final interactive = canPlay && motion == DecorationMotion.interaction;
-      final trackVisibility = canPlay && Scrollable.maybeOf(context) != null;
+      final trackVisibility = canPlay &&
+          (!_finished || interactive) && Scrollable.maybeOf(context) != null;
+      if (!trackVisibility && _visible) {
+        VisibilityDetectorController.instance.forget(_visibility);
+        _visible = false;
+      }
       final animate =
           canPlay &&
           (!trackVisibility || _visible) &&
@@ -205,25 +219,23 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
                 Positioned.fill(
                   child: IgnorePointer(
                     child: RepaintBoundary(
-                      child: item != null && !animate
-                          ? _still(item, widget.thumbnail)
-                          : CosmeticProvider(
-                              id: widget.decorationId,
-                              builder: (context, asset) {
-                                if (asset == null ||
-                                    asset.slot != DecorationSlot.avatar) {
-                                  return item == null
-                                      ? const SizedBox.shrink()
-                                      : _still(item, false);
-                                }
-                                return CosmeticArt(
-                                  item: asset,
-                                  animate: animate,
-                                  playId: _interaction,
-                                  thumbnail: widget.thumbnail,
-                                );
-                              },
-                            ),
+                      child: AvatarDecorationRenderer(
+                        id: widget.decorationId!,
+                        local: item,
+                        animate: animate,
+                        playId: _interaction,
+                        thumbnail: widget.thumbnail ||
+                            (NChatPerformance.inChat(context) &&
+                                size * MediaQuery.devicePixelRatioOf(context) <= 144),
+                        loadingIndicator: widget.preview && animate
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator.adaptive(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : null,
+                      ),
                     ),
                   ),
                 ),
@@ -236,8 +248,18 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       if (interactive) {
         result = MouseRegion(
           opaque: false,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
+          onEnter: (_) => setState(() {
+            _hover = true;
+            _finished = false;
+            _interaction++;
+          }),
+          onExit: (_) => setState(() {
+            _hover = false;
+            if (_touch == null) {
+              _stopMotion?.cancel();
+              _stopMotion = null;
+            }
+          }),
           child: Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (_) => _activate(item?.durationMs ?? 3000),
@@ -254,15 +276,6 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
     },
   );
 }
-
-Widget _still(DecorationModel item, bool thumbnail) => Image.asset(
-  thumbnail ? item.thumbnailAsset : item.staticAsset,
-  frameBuilder: CosmeticFrame.avatarFrame,
-  fit: BoxFit.contain,
-  excludeFromSemantics: true,
-  errorBuilder: (_, _, _) =>
-      thumbnail ? _still(item, false) : const SizedBox.shrink(),
-);
 
 class AvatarPhoto extends StatefulWidget {
   const AvatarPhoto({
@@ -323,33 +336,42 @@ class _AvatarPhotoState extends State<AvatarPhoto> {
         ),
       );
     }
-    return NovaProfileEffectLayer.protect(
-      context,
-      RepaintBoundary(
-        child: ClipOval(
-          child: Container(
-            width: size,
-            height: size,
-            foregroundDecoration: widget.ring == null
-                ? null
-                : BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: widget.ring!, width: 2),
-                  ),
-            child: _image == null
-                ? fallback()
-                : Image(
-                    image: ResizeImage.resizeIfNeeded(
-                      (size * MediaQuery.devicePixelRatioOf(context))
-                          .ceil()
-                          .clamp(1, 1024),
-                      null,
-                      _image!,
+
+    final photo = _image;
+    final resolution = photo == null
+        ? null
+        : ((size * MediaQuery.devicePixelRatioOf(context) / 16).ceil() * 16)
+            .clamp(16, 1024);
+    return RepaintBoundary(
+      child: ClipOval(
+        child: Container(
+          width: size,
+          height: size,
+          foregroundDecoration: widget.ring == null
+              ? null
+              : BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: widget.ring!, width: 2),
+                ),
+          child: photo == null
+              ? fallback()
+              : TickerMode(
+                  enabled: NChatPerformance.effectsTier(context) != NChatTier.lite &&
+                      NChatPerformance.active(context) &&
+                      !AppAnimations.disabled(context),
+                  child: Image(
+                    image: ResizeImage(
+                      photo,
+                      width: resolution,
+                      height: resolution,
+                      policy: ResizeImagePolicy.fit,
                     ),
                     fit: BoxFit.cover,
+                    frameBuilder: widget.account ? null : (_, child, frame, _) =>
+                        frame == null ? fallback() : child,
                     errorBuilder: (_, _, _) => fallback(),
                   ),
-          ),
+                ),
         ),
       ),
     );

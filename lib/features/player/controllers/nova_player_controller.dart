@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ import 'package:kumaanime/features/player/services/player_engine.dart';
 class NovaPlayerController extends ChangeNotifier {
   NovaPlayerController({
     required this.engine,
+    AudioLease? callLease,
     this.source = const NovaMediaSource(url: ''),
     this.qualities = const [],
     this.servers = const [],
@@ -43,7 +45,8 @@ class NovaPlayerController extends ChangeNotifier {
     this.onRetryRequested,
     this.onExitRequested,
     this.onPipToggled,
-  }) : _subtitleStyle = subtitleStyle,
+  }) : _callLease = callLease,
+       _subtitleStyle = subtitleStyle,
        _brightness = initialBrightness.clamp(0.0, 1.0),
        orientationService = orientationService ?? PipOrientationService() {
     recovery =
@@ -52,7 +55,9 @@ class NovaPlayerController extends ChangeNotifier {
           onRetry: _performRecoveryRetry,
           onFallbackServer: onFallbackServer,
         );
-    _focus.registerVideoPauser(_pauseForFocus, capture: _capturePlayback);
+    if (_callLease == null) {
+      _focus.registerVideoPauser(_pauseForFocus, capture: _capturePlayback);
+    }
     engine.snapshot.addListener(_onEngineSnapshot);
     _onEngineSnapshot();
   }
@@ -120,6 +125,9 @@ class NovaPlayerController extends ChangeNotifier {
   Duration? _pendingSeek;
   bool _pipPending = false;
   bool _backgrounded = false;
+  // A room's transport is driven by the server clock under the call's lease.
+  // It must not replace the suspended player's focus or resume callback.
+  final AudioLease? _callLease;
   final _focus = MediaAudioCoordinator.instance;
   int _playIntent = 0;
   final _pointers = <int>{};
@@ -154,6 +162,7 @@ class NovaPlayerController extends ChangeNotifier {
   }
 
   Future<void> _playWithFocus() async {
+    if (_callLease != null) return;
     final intent = _playIntent;
     if (!await _focus.claimForPlayback(_pauseForFocus) ||
         _disposed ||
@@ -181,7 +190,7 @@ class NovaPlayerController extends ChangeNotifier {
     final previous = _lastSnapshot;
     _lastSnapshot = snap;
     final statusChanged = previous?.status != snap.status;
-    if (statusChanged && snap.isPlaying) {
+    if (statusChanged && snap.isPlaying && _callLease == null) {
       unawaited(_protectPlayback());
       if (!identical(_lastSnapshot, snap)) return;
     }
@@ -257,7 +266,7 @@ class NovaPlayerController extends ChangeNotifier {
     }
 
     if (statusChanged && snap.status == NovaPlaybackStatus.completed) {
-      unawaited(_focus.finishPlayback(_pauseForFocus));
+      if (_callLease == null) unawaited(_focus.finishPlayback(_pauseForFocus));
       controlsVisible.value = true;
       _autoHideTimer?.cancel();
       onSaveResumePosition?.call(snap.position, snap.duration);
@@ -829,7 +838,9 @@ class NovaPlayerController extends ChangeNotifier {
     ++_playIntent;
     _resumeOnForeground = false;
     cancelNextEpisodeCountdown();
-    return _focus.finishPlayback(_pauseForFocus);
+    return _callLease == null
+        ? _focus.finishPlayback(_pauseForFocus)
+        : Future<void>.value();
   }
 
   void pointerDown(int pointer) {
@@ -886,8 +897,10 @@ class NovaPlayerController extends ChangeNotifier {
     _seekFeedbackTimer?.cancel();
     _nextEpisodeTimer?.cancel();
     engine.snapshot.removeListener(_onEngineSnapshot);
-    _focus.unregisterVideoPauser(_pauseForFocus);
-    unawaited(_focus.finishPlayback(_pauseForFocus));
+    if (_callLease == null) {
+      _focus.unregisterVideoPauser(_pauseForFocus);
+      unawaited(_focus.finishPlayback(_pauseForFocus));
+    }
     recovery.dispose();
     unawaited(orientationService.restoreOnExit());
     timeline.dispose();

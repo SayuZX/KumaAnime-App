@@ -5,17 +5,17 @@ const validityMinutes = 5;
 const copy = {
   id: {
     subject: 'Kode verifikasi Nova',
-    intro: 'Masukkan kode berikut di Nova atau gunakan tombol untuk memverifikasi alamat email Anda. Jika Anda sedang mendaftar, lanjutkan di perangkat yang sama.',
+    intro: 'Masukkan kode ini di aplikasi Nova pada perangkat yang Anda gunakan untuk meminta verifikasi.',
     action: 'Verifikasi email',
-    expiry: `Kode dan tautan berlaku selama ${validityMinutes} menit. Gunakan salah satunya sekali saja.`,
-    warning: 'Jangan bagikan kode atau tautan ini. Jika Anda tidak meminta verifikasi, abaikan email ini dan jangan tekan tombol di atas.',
+    expiry: `Berlaku ${validityMinutes} menit. Gunakan kode atau tautan di bawah ini sekali saja.`,
+    warning: 'Jangan bagikan kode atau tautan ini. Jika Anda tidak meminta verifikasi, abaikan email ini.',
   },
   en: {
     subject: 'Nova verification code',
-    intro: 'Enter this code in Nova or use the button to verify your email address. If you are signing up, continue on the device where you started.',
+    intro: 'To verify your email address, enter this code in Nova on the device where you requested it.',
     action: 'Verify email',
-    expiry: `The code and link expire in ${validityMinutes} minutes. You can use either one, once.`,
-    warning: 'Do not share this code or link. If you did not request verification, ignore this email and do not press the button above.',
+    expiry: `Valid for ${validityMinutes} minutes. Use either the code or the link below once.`,
+    warning: 'Do not share this code or link. If you did not request verification, ignore this email.',
   },
 };
 

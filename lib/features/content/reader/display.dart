@@ -14,7 +14,7 @@ class ReaderDisplay {
   final void Function(int) step;
   final void Function() failure;
   bool lowMemory = false;
-  double? brightness;
+  double? brightness, _priorBrightness;
   bool _closed = false, _wake = false, _hadWake = false, _changed = false;
   bool? _volume, _hidden;
   ReaderLock? _lock;
@@ -31,6 +31,8 @@ class ReaderDisplay {
             (await readerChannel.invokeMethod<int>('heapMb') ?? 0) < 256;
       } on PlatformException {
         lowMemory = true;
+      } on MissingPluginException {
+        lowMemory = true;
       }
     }
     if (_closed) return;
@@ -41,7 +43,11 @@ class ReaderDisplay {
     }
     if (!mobile || _closed) return;
     try {
-      brightness = await ScreenBrightness.instance.application;
+      final screen = ScreenBrightness.instance;
+      brightness = await screen.application;
+      if (await screen.hasApplicationScreenBrightnessChanged) {
+        _priorBrightness = brightness;
+      }
     } on Exception {
       brightness = null;
     }
@@ -113,10 +119,17 @@ class ReaderDisplay {
   }
 
   void pause() {
-    if (_changed)
+    if (_changed) {
+      final screen = ScreenBrightness.instance;
+      final prior = _priorBrightness;
       unawaited(
-        _attempt(ScreenBrightness.instance.resetApplicationScreenBrightness()),
+        _attempt(
+          prior == null
+              ? screen.resetApplicationScreenBrightness()
+              : screen.setApplicationScreenBrightness(prior),
+        ),
       );
+    }
     release();
   }
 

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile/nova_banner_art.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,13 +16,7 @@ abstract final class NovaProfileMetrics {
   static const _aspect = 2.65;
   static const _parallax = .18;
   static const _avatarShrink = .42;
-  static const _fadeStart = .64;
-  static const _upperFade = .23;
-  static const _minClear = .42;
-  static const _maxShade = .45;
   static const _viewportLimit = .44;
-  static const _topDark = .66;
-  static const _topLight = .60;
   static const _collapseThreshold = .65;
   static const _tintOpacity = .45;
   static const _actionOpacity = .96;
@@ -64,7 +59,9 @@ abstract final class NovaProfileMetrics {
       margin(context, width) + AppSpacing.gutter(width);
 
   static bool reduced(BuildContext context) =>
-      AppAnimations.disabled(context) || NChatTokens.reduceMotion;
+      AppAnimations.disabled(context) ||
+      NChatTokens.reduceMotion ||
+      NChatPerformance.effectsTier(context) == NChatTier.lite;
 }
 
 /// Tab contents can arrive after an access or media request. Restore deep
@@ -121,33 +118,22 @@ class NovaProfileGradient extends StatelessWidget {
     final palette = context.appColors;
     final top = palette.scrim;
     final bottom = palette.background;
-    final aboveTitle =
-        (MediaQuery.paddingOf(context).top +
-            NovaProfileMetrics.toolbar(context)) /
-        (2 * height);
-    final alpha = palette.isDark
-        ? NovaProfileMetrics._topDark
-        : NovaProfileMetrics._topLight;
+    final titleCenter = ((MediaQuery.paddingOf(context).top + NovaProfileMetrics.toolbar(context)) /
+            (2 * height)).clamp(.10, .40);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [
-            0,
-            aboveTitle.clamp(0.0, NovaProfileMetrics._maxShade),
-            (aboveTitle + NovaProfileMetrics._upperFade).clamp(
-              NovaProfileMetrics._minClear,
-              NovaProfileMetrics._fadeStart,
-            ),
-            NovaProfileMetrics._fadeStart,
-            1,
-          ],
+          stops: [0, titleCenter, titleCenter + .20, .64, .74, .84, .94, .99],
           colors: [
-            top.withValues(alpha: alpha),
-            top.withValues(alpha: alpha),
+            top.withValues(alpha: .56),
+            top.withValues(alpha: .36),
             top.withValues(alpha: 0),
             bottom.withValues(alpha: 0),
+            bottom.withValues(alpha: .09),
+            bottom.withValues(alpha: .42),
+            bottom.withValues(alpha: .88),
             bottom,
           ],
         ),
@@ -185,7 +171,8 @@ class NovaProfileBanner extends StatelessWidget {
       final width = box.maxWidth;
       final height = NovaProfileMetrics.cover(context, width);
       final animate = motion && !NovaProfileMetrics.reduced(context);
-      final position = animate
+      final active = NChatPerformance.active(context);
+      final position = animate && active
           ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
           : null;
       final provider = image;
@@ -204,10 +191,13 @@ class NovaProfileBanner extends StatelessWidget {
               ],
             ),
           ),
-          child: NovaBannerArt(
-            image: provider,
-            alignment: focalPoint,
-            fallback: fallback,
+          child: TickerMode(
+            enabled: active && animate,
+            child: NovaBannerArt(
+              image: provider,
+              alignment: focalPoint,
+              fallback: fallback,
+            ),
           ),
         ),
       );
@@ -241,7 +231,9 @@ class NovaProfileBanner extends StatelessWidget {
                       ),
                     ),
                   ),
-                NovaProfileGradient(height: height),
+                Positioned.fill(
+                  child: IgnorePointer(child: NovaProfileGradient(height: height)),
+                ),
               ],
             ),
           ),
@@ -308,7 +300,9 @@ class NovaProfileHeader extends StatelessWidget {
       final diameter = NovaProfileMetrics.diameter(width);
       final radius = diameter / 2 + AppSpacing.xs;
       final collapse = height - NovaProfileMetrics.toolbar(context);
-      final position = avatar.motion && !NovaProfileMetrics.reduced(context)
+      final position = avatar.motion &&
+              !NovaProfileMetrics.reduced(context) &&
+              NChatPerformance.active(context)
           ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
           : null;
       return Column(
@@ -452,13 +446,7 @@ class _NovaCollapsingAppBarState extends State<NovaCollapsingAppBar> {
           final overlay = compact && !palette.isDark
               ? SystemUiOverlayStyle.dark
               : SystemUiOverlayStyle.light;
-          final scrim = palette.scrim.withValues(
-            alpha: t * NovaProfileMetrics._topDark,
-          );
-          final background = Color.alphaBlend(
-            palette.background.withValues(alpha: opacity),
-            scrim,
-          );
+          final background = palette.background.withValues(alpha: opacity);
           return PinnedHeaderSliver(
             child: AnnotatedRegion<SystemUiOverlayStyle>(
               value: overlay.copyWith(statusBarColor: Colors.transparent),

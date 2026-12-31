@@ -224,7 +224,7 @@ void main() {
               'id': 'name$i',
               'name': ['Kirana', 'Ari', 'Sora', 'Cahaya Senja Nusantara'][i],
               'position': i + 1,
-              'rank': 8 - i,
+              'rank': 9 - i,
               'clanTag': ['NOVA', 'SKY', 'LUNA', 'LUNA'][i],
               'value': 1250 - 10 * i,
               'movement': i - 1,

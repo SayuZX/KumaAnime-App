@@ -42,6 +42,12 @@ class CallForegroundService : Service() {
                 result.success(false)
                 return
             }
+            // Change types on the running service. Starting a second FGS from
+            // the background can fail when Android revokes screen capture.
+            current?.let { service ->
+                result.success(service.promote(data))
+                return
+            }
             owner = id
             val ready = object : ResultReceiver(Handler(Looper.getMainLooper())) {
                 override fun onReceiveResult(code: Int, resultData: Bundle?) {
@@ -55,6 +61,7 @@ class CallForegroundService : Service() {
                 else context.startService(intent)
             } catch (error: RuntimeException) {
                 Log.w("NChatCall", "Cannot acquire foreground media: ${error.javaClass.simpleName}")
+                owner = null
                 result.success(false)
             }
         }
@@ -112,7 +119,24 @@ class CallForegroundService : Service() {
             if (owner == null) stopSelf(startId)
             return START_NOT_STICKY
         }
-        try {
+        if (promote(next)) {
+            current = this
+            callback?.send(1, null)
+            if (!notification.enabled()) {
+                onAction?.invoke("notificationsDisabled", requireNotNull(next.getString("id")))
+            }
+        } else {
+            callback?.send(0, null)
+            if (current == null) {
+                owner = null
+                stopSelf(startId)
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun promote(next: Bundle): Boolean {
+        return try {
             if (current !== this) notification.createChannel(next.getString("channel").orEmpty())
             if (!next.getBoolean("showAvatar")) avatar = null
             val alert = notification.build(next, avatar)
@@ -128,14 +152,11 @@ class CallForegroundService : Service() {
                 startForeground(NChatCallNotification.ID, alert)
             }
             data = next
-            current = this
-            callback?.send(1, null)
+            true
         } catch (error: RuntimeException) {
             Log.w("NChatCall", "Cannot enter foreground: ${error.javaClass.simpleName}")
-            callback?.send(0, null)
-            if (current == null) stopSelf(startId)
+            false
         }
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

@@ -5,7 +5,9 @@ const {FieldValue, Timestamp, allow, valid, integer, list, text, bool, empty, me
   serverTime, timestamp, transform, roleOf, canChat, https} = require('./nova-access-common.cjs');
 const {participant, supportAccess, callAccess} = require('./nova-access-reads.cjs');
 const {mayAccess: mayMessage} = require('./nchat-privacy.cjs');
-const {isNovaGreeting} = require('../functions/lib/src/nchat/greetings.js');
+const {isNovaGreeting, greetingMetadata} = require('../functions/lib/src/nchat/greetings.js');
+const {directPulse} = require('./progression-activity.cjs');
+const {requirePremium} = require('./together-access.cjs');
 const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 async function checkPeer(ctx, peer) {
@@ -163,6 +165,7 @@ async function supportMessage(ctx, write) {
     data.edited === false && data.deleted === false && empty(data.hiddenFor) && data.suppressNotification === false);
   valid(text(data.text, 4096) && (data.type === 'text' ? data.text.trim() :
     data.type === 'sticker' ? !data.text && isNovaGreeting(data.mediaUrl) : uploads.has(data.type)));
+  if (data.type === 'sticker') Object.assign(data, greetingMetadata(data.mediaUrl));
   if (voice) valid(integer(data.duration, 1, 3600) && list(data.waveform, 1024) &&
     data.waveform.every(sample => integer(sample, 0, 255)));
   if (data.replyToId !== '') {
@@ -349,6 +352,7 @@ async function callWrite(ctx, write) {
       if (exact(data, [camera]) || exact(data, [muted]) || exact(data, [sharing])) {
         allow(exact(data, [muted]) ? bool(data[muted]) :
           before.type === 'video' && (bool(data[camera]) || (!ringing && bool(data[sharing]))));
+        if (data[sharing] === true) await requirePremium(ctx, Date.now());
         ctx.charge('callMedia', 90);
         return;
       }
@@ -357,6 +361,7 @@ async function callWrite(ctx, write) {
           allow(!caller && !before.calleeSeen && before.createdAt?.toMillis?.() > Date.now() - 45000);
         }
         data[seen] = serverTime(data[seen]);
+        if (!ringing) await directPulse(ctx, before, Date.now());
         ctx.charge('callPresence', 12);
         return;
       }

@@ -8,6 +8,8 @@ import 'package:kumaanime/core/monetization/referralService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/badges/badges.dart';
+import 'package:kumaanime/features/progression/badge_destinations.dart';
 import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/states/androidStateView.dart';
@@ -345,6 +347,8 @@ class _MissionsState extends State<_Missions> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        BadgeDestinations(onReturn: () => _load()),
+                        const SizedBox(height: AppSpacing.md),
                         NovaEventCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,10 +358,8 @@ class _MissionsState extends State<_Missions> with WidgetsBindingObserver {
                                 runSpacing: AppSpacing.xs,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  AppIcon(
-                                    AppIcons.fire,
-                                    color: colors.warning,
-                                    size: AppIconSize.xl,
+                                  const ExcludeSemantics(
+                                    child: NovaBadge(id: 'nova_achievements_on_fire', size: 32),
                                   ),
                                   Text(
                                     loc.novaQuestStreak(state.streak),

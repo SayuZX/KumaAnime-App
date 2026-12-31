@@ -1,7 +1,7 @@
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/update/update.dart';
-import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
+import 'package:kumaanime/features/app_icons/app_icons.dart';
 import 'package:kumaanime/features/music/settings/music_settings.dart';
 import 'package:kumaanime/features/settings/sections/accessibility.dart';
 import 'package:kumaanime/features/settings/sections/language.dart';
@@ -13,7 +13,6 @@ import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dar
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/monetization/monetizationRoutes.dart';
 import 'package:kumaanime/features/requests/requests.dart' show AndroidRequestsPage;
-import 'package:kumaanime/ui/android/pages/settings/androidAppearancePage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidAudioPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidNotificationsPage.dart';
 import 'package:kumaanime/ui/android/pages/settings/androidPlaybackPage.dart';
@@ -84,13 +83,11 @@ Widget settingsDetailPage(
   SettingsTarget.account =>
     android ? const AndroidAccountPage() : AccountSetting(embedded: embedded),
   SettingsTarget.edit => const EditProfilePage(),
-  SettingsTarget.avatarDecoration => const NovaCosmeticPicker(),
+  SettingsTarget.avatarDecoration => const EditProfilePage.appearance(),
   SettingsTarget.ranking => const AndroidRankingPage(),
   SettingsTarget.request => AndroidRequestsPage(embedded: embedded),
-  SettingsTarget.appearance =>
-    android
-        ? const AndroidAppearancePage()
-        : AppearanceSetting(embedded: embedded),
+  SettingsTarget.appearance => AppearanceSetting(embedded: embedded),
+  SettingsTarget.appIcon => const AppIconSettingsPage(),
   SettingsTarget.personalization => ContentSetting(
     embedded: embedded,
     android: android,

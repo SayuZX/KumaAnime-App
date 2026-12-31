@@ -3,7 +3,7 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 
 enum NChatKind { direct, group, channel, support }
 
-enum NChatDelivery { sending, sent, delivered, read }
+enum NChatDelivery { sending, sent, delivered, read, failed }
 
 enum NChatSubtype { normal, voice, video, event }
 

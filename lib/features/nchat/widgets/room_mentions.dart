@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/models/mention.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -204,16 +205,18 @@ class _RoomMentionsState extends State<RoomMentions> {
                                       name: member.name,
                                       userId: member.uid,
                                       size: 28,
-                                      inChat: true,
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
                                   Flexible(
-                                    child: Text(
-                                      member.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: colors.typography.body,
+                                    child: NovaNameplate(
+                                      uid: member.uid,
+                                      child: Text(
+                                        member.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: colors.typography.body,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),

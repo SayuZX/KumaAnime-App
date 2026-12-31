@@ -68,8 +68,9 @@ class SubscriptionState {
   factory SubscriptionState.fromMap(
     Map<String, dynamic> m, {
     BillingDistribution? distribution,
+    Duration transit = Duration.zero,
   }) {
-    final time = _serverTime(m);
+    final time = _serverTime(m).add(transit);
     final access = MonetizationRead.map(m['access']);
     const readOnly = BillingDistribution(android: false, direct: false);
     final visible = access['visible'] == true;
@@ -140,7 +141,7 @@ class InvoiceState {
       transaction: _transaction(
         m['transaction'],
         BillingDistribution.current,
-        time,
+        time.add(transit),
       ),
       transit: transit,
       serverTime: time,
@@ -152,10 +153,13 @@ class SubscriptionService {
   SubscriptionService._();
 
   static final SubscriptionService instance = SubscriptionService._();
+  static final _membership = StreamController<String>.broadcast();
+  static Stream<String> get membershipChanges => _membership.stream;
+  (String, bool, DateTime?, bool)? _lastAccess;
   final _requests = CheckoutRequests(FlutterSecureStorage());
   final _states = <String, Future<SubscriptionState>>{};
   final _orders =
-      <String, ({String tier, int price, Future<CheckoutSession> result})>{};
+      <String, ({SubscriptionTier tier, Future<CheckoutSession> result})>{};
   final _changed = StreamController<String>.broadcast();
 
   Stream<void> get accountChanges {
@@ -186,7 +190,17 @@ class SubscriptionService {
     final uid = billingUid;
     return _states.putIfAbsent(uid, () {
       late final Future<SubscriptionState> pending;
-      pending = _loadState(uid).whenComplete(() {
+      pending = _loadState(uid).then((state) {
+        if (identical(_states[uid], pending)) {
+          final grant = state.entitlement;
+          final access = (uid, grant.active, grant.activeUntil, grant.lifetime);
+          if (access != _lastAccess) {
+            _lastAccess = access;
+            _membership.add(uid);
+          }
+        }
+        return state;
+      }).whenComplete(() {
         if (identical(_states[uid], pending)) _states.remove(uid);
       });
       return pending;
@@ -194,8 +208,10 @@ class SubscriptionService {
   }
 
   Future<SubscriptionState> _loadState(String uid) async {
+    final elapsed = Stopwatch()..start();
     final state = SubscriptionState.fromMap(
       await _request('subscriptionGetState'),
+      transit: elapsed.elapsed,
     );
     await _settle(uid, state.transactions);
     requireBillingUid(uid);
@@ -207,6 +223,7 @@ class SubscriptionService {
     // returning page must not join it instead of reading its new membership.
     _states.remove(uid);
     _changed.add(uid);
+    _membership.add(uid);
   }
 
   Stream<SubscriptionState> watchState() {
@@ -240,12 +257,9 @@ class SubscriptionService {
       invalidations: invalidations,
       interval: interval,
       load: fetchState,
-      refreshAfter: (state) {
-        final until = state.entitlement.activeUntil;
-        if (until == null || !state.entitlement.active) return interval;
-        final remaining = until.difference(state.serverTime);
-        return remaining < interval ? remaining : interval;
-      },
+      expiresAfter: (state) => state.entitlement.active
+          ? state.entitlement.remaining
+          : null,
     );
   }
 
@@ -304,7 +318,7 @@ class SubscriptionService {
         throw MonetizationException('unavailable', tx.issue!);
       throw _invalidResponse;
     }
-    if (tx.status.terminal) {
+    if (tx.status.terminal && !tx.needsAccessSync) {
       await _settle(uid, [tx]);
       _invalidate(uid);
     }
@@ -319,6 +333,7 @@ class SubscriptionService {
         const MonetizationException('invalid-argument', 'invalid_transaction'),
       );
     }
+    const interval = Duration(seconds: 8);
     return billingUpdates(
       accountChanges: accountChanges,
       invalidations: novaApiBaseUrl.isEmpty
@@ -333,8 +348,16 @@ class SubscriptionService {
                   .map<void>((_) {}),
             ]
           : const [],
-      interval: const Duration(seconds: 8),
+      interval: interval,
       load: () => invoice(transactionId),
+      refreshAfter: (state) {
+        final until = state.transaction.expiresAt;
+        if (until == null) return interval;
+        final remaining = until.difference(state.serverTime) - state.transit;
+        return remaining > Duration.zero && remaining < interval
+            ? remaining
+            : interval;
+      },
       terminal: (state) =>
           state.transaction.status.terminal &&
           !state.transaction.needsAccessSync,
@@ -355,15 +378,19 @@ class SubscriptionService {
     final uid = billingUid;
     final current = _orders[uid];
     if (current != null) {
-      if (current.tier == tier.id && current.price == tier.price)
+      final prior = current.tier;
+      if (prior.id == tier.id && prior.price == tier.price &&
+          prior.quoteId == tier.quoteId &&
+          prior.replacesTransactionId == tier.replacesTransactionId) {
         return current.result;
+      }
       throw const MonetizationException(
         'failed-precondition',
         'payment_in_progress',
       );
     }
     final result = _createOrder(uid, tier, method, gateway);
-    _orders[uid] = (tier: tier.id, price: tier.price, result: result);
+    _orders[uid] = (tier: tier, result: result);
     try {
       return await result;
     } finally {
@@ -386,11 +413,17 @@ class SubscriptionService {
       'requestId': id,
       'expectedPrice': tier.price,
       'expectedGateway': gateway,
+      if (tier.quoteId != null) 'expectedQuoteId': tier.quoteId,
+      if (tier.replacesTransactionId != null)
+        'replacesTransactionId': tier.replacesTransactionId,
     });
     final session = CheckoutSession.fromMap(response, tier.name);
     if (!RegExp(r'^[A-Za-z0-9_-]{8,100}$').hasMatch(session.transactionId) ||
         session.gateway != gateway ||
+        response['amount'] is! int ||
         session.amount != tier.price ||
+        (response['tierId'] ?? tier.id) != tier.id ||
+        (tier.quoteId != null && response['quoteId'] != tier.quoteId) ||
         session.currency != 'IDR' ||
         session.status == PaymentStatus.unknown ||
         session.serverTime == null ||
@@ -398,7 +431,10 @@ class SubscriptionService {
         (response['kind'] ?? 'subscription') != 'subscription') {
       throw _invalidResponse;
     }
-    if (session.status.terminal) await _requests.release(uid, id);
+    if (session.status.terminal &&
+        (session.status != PaymentStatus.paid || response['entitlementApplied'] == true)) {
+      await _requests.release(uid, id);
+    }
     requireBillingUid(uid);
     _invalidate(uid);
     return session;

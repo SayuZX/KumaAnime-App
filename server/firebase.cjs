@@ -7,6 +7,7 @@ const { randomBytes, timingSafeEqual } = require('node:crypto');
 const { resolve } = require('node:path');
 const { spawn } = require('node:child_process');
 const { clanBridge, ClanConflict } = require('./clans.cjs');
+const { dedicatedMedia } = require('./badge-media.cjs');
 const functions = createRequire(resolve(__dirname, '../functions/package.json'));
 const { auth, db } = functions('./lib/src/core/firebase.js');
 const { worldIdentity, calendarAt, seasonDays } = functions('./lib/src/world/worldLogic.js');
@@ -36,7 +37,10 @@ function store(instance) {
       const meta = (await tx.get(root)).data() ?? {revision: 0, count: 0};
       if (meta.revision !== expected) return null;
       const revision = expected + 1;
-      const groups = await bridge.project(tx, changes, revision);
+      const clans = Array.isArray(changes) ? changes : changes.clans;
+      const settleMedia = changes.badges ? await dedicatedMedia(tx, root, changes.badges) : null;
+      const groups = await bridge.project(tx, clans, revision);
+      settleMedia?.();
       const count = Math.ceil(bytes.length / shardSize);
       for (let i = 0; i < count; i++) {
         tx.set(shards.doc(String(i)), {revision, bytes: bytes.subarray(i * shardSize, (i + 1) * shardSize)});

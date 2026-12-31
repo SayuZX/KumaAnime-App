@@ -16,6 +16,12 @@ add_library(kuma_security SHARED
     kuma_security.c
     kuma_asm.S)
 
+# Dart FFI lookup does not create a linker reference.
+add_custom_command(TARGET kuma_security POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:kuma_security>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/verify_startup.cmake
+    VERBATIM)
+
 target_compile_options(kuma_security PRIVATE
     -fvisibility=hidden
     -ffunction-sections

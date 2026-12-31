@@ -251,7 +251,6 @@ class CaptionSheet extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           NovaCard(
             color: Colors.black,
-            seasonal: false,
             padding: AppSpacing.cardInsets,
             child: Center(
               child: _CaptionText(style: s, text: l.subSample1),

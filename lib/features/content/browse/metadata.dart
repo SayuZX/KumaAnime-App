@@ -5,8 +5,11 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../content.dart';
+import '../playback/policy.dart' show languageCode;
 import 'cards.dart';
 import 'catalog.dart';
+import 'detail_loader.dart';
+import 'discovery_labels.dart';
 import 'presentation.dart';
 
 class ProviderCredits extends StatelessWidget {
@@ -147,6 +150,107 @@ class _SynopsisState extends State<Synopsis> {
   }
 }
 
+class DramaOverview extends StatelessWidget {
+  const DramaOverview({
+    super.key,
+    required this.item,
+    required this.episodes,
+    required this.onRelease,
+  });
+
+  final ContentItem item;
+  final List<ContentUnit> episodes;
+  final VoidCallback onRelease;
+
+  ContentUnit? _next(DateTime now) {
+    ContentUnit? next;
+    DateTime? earliest;
+    void consider(ContentUnit unit) {
+      final release = unit.release;
+      if (release == null || !release.isAfter(now)) return;
+      if (earliest == null || release.isBefore(earliest!)) {
+        earliest = release;
+        next = unit;
+      }
+    }
+
+    for (final key in ['nextEpisode', 'scheduledEpisode']) {
+      if (item.data[key] case final ContentData row) {
+        consider(ContentUnit.fromMap(row));
+      }
+    }
+    for (final unit in episodes) {
+      consider(unit);
+    }
+    return next;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = context.appColors;
+    final next = _next(DateTime.now());
+    final info = [
+      if (item.status.isNotEmpty) l.publication(item.status),
+      if (item.episodeCount > 0) l.cbEpisodeCount(item.episodeCount),
+      if (item.duration > 0) l.cbMinutes(item.duration),
+      if (item.subtitleLanguages.any((s) => languageCode(s) == 'id')) l.cbSub,
+      ...item.genres.take(3),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.sm,
+        children: [
+          if (info.isNotEmpty)
+            Text(info.join(' · '), style: colors.typography.bodyStrong),
+          if (next != null)
+            Row(
+              children: [
+                AppIcon(AppIcons.clock01, color: colors.accent),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: ReleaseClock(
+                    release: next.release!,
+                    dateOnly: dayOnly(next),
+                    label: [
+                      l.nvAiring,
+                      if (next.season > 0) l.cbSeasonNumber(next.season),
+                      l.unitTitle(next, false),
+                    ].join(' · '),
+                    onRelease: onRelease,
+                  ),
+                ),
+              ],
+            ),
+          if (item.synopsis.isNotEmpty) Synopsis(item.synopsis),
+        ],
+      ),
+    );
+  }
+}
+
+class _DramaCollections extends StatelessWidget {
+  const _DramaCollections(this.item, this.onExplore);
+  final ContentItem item;
+  final void Function(String, String) onExplore;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final keys = <String, String>{
+      for (final value in item.strings('collections'))
+        (value == 'asian-drama' ? l.dramaTitle : l.dramaCategory(value)): value,
+    };
+    return NovaMetadataSection(
+      label: l.cbCollections,
+      values: keys.keys.toList(growable: false),
+      onSelect: (label) => onExplore('collection', keys[label]!),
+    );
+  }
+}
+
 class DetailMetadata extends StatelessWidget {
   const DetailMetadata({
     super.key,
@@ -161,10 +265,11 @@ class DetailMetadata extends StatelessWidget {
     final release = item.date('releaseDate');
     final latest = item.date('latestChapterDate');
     final details = [
-      if (item.status.isNotEmpty) l.publication(item.status),
-      if (item.duration > 0) l.cbMinutes(item.duration),
+      if (!item.isDrama && item.status.isNotEmpty) l.publication(item.status),
+      if (!item.isDrama && item.duration > 0) l.cbMinutes(item.duration),
       if (item.chapterCount > 0) l.cbChapterCount(item.chapterCount),
-      if (item.episodeCount > 0) l.cbEpisodeCount(item.episodeCount),
+      if (!item.isDrama && item.episodeCount > 0)
+        l.cbEpisodeCount(item.episodeCount),
       if (release != null) DateFormat.yMMMd(l.localeName).format(release),
       if (item.text('latestChapter').isNotEmpty)
         l.cbLatestReport(item.text('latestChapter')),
@@ -173,7 +278,7 @@ class DetailMetadata extends StatelessWidget {
       if (item.text('demographic').isNotEmpty) item.text('demographic'),
     ];
     final languages = {
-      if (item.language.isNotEmpty) item.language,
+      if (item.language.isNotEmpty && !item.silentEdition) item.language,
       ...item.strings('languages'),
     };
     final reviews = item.rows('reviews');
@@ -196,22 +301,43 @@ class DetailMetadata extends StatelessWidget {
           ),
         if (latest != null)
           Text(l.cbReportInfo, style: context.appColors.typography.caption),
-        if (item.synopsis.isNotEmpty) Synopsis(item.synopsis),
+        if (item.isDrama) ...[
+          NovaMetadataSection(
+            label: l.cbActors,
+            values: item.cast,
+            onSelect: (name) => onExplore('actor', name),
+          ),
+          NovaMetadataSection(
+            label: l.cbDirectors,
+            values: item.strings('directors'),
+          ),
+          NovaMetadataSection(label: l.cbCrew, values: item.strings('crew')),
+        ] else if (item.synopsis.isNotEmpty)
+          Synopsis(item.synopsis),
         for (final key in [
           'genre',
           'format',
           'country',
           'language',
-          'collection',
-          ...peopleFields,
+          if (!item.isDrama) 'collection',
+          for (final field in peopleFields)
+            if (!item.isDrama || field != 'actor') field,
         ])
           NovaMetadataSection(
             label: l.category(key),
             values: key == 'language'
                 ? languages.toList()
                 : facetValues(item, key),
-            onSelect: (name) => onExplore(key, name),
+            onSelect: (name) => onExplore(
+              key,
+              item.isDrama &&
+                      key == 'country' &&
+                      item.text('countryCode').isNotEmpty
+                  ? item.text('countryCode')
+                  : name,
+            ),
           ),
+        if (item.isDrama) _DramaCollections(item, onExplore),
         NovaMetadataSection(label: l.cbAliases, values: item.aliases),
         NovaMetadataSection(
           label: l.cbVoices,
@@ -235,8 +361,8 @@ class DetailMetadata extends StatelessWidget {
         for (final (field, title) in [
           ('publications', l.cbPublications),
           ('networks', l.cbNetworks),
-          ('crew', l.cbCrew),
-          ('directors', l.cbDirectors),
+          if (!item.isDrama) ('crew', l.cbCrew),
+          if (!item.isDrama) ('directors', l.cbDirectors),
           ('voiceActors', l.cbVoices),
           ('themes', l.cbThemes),
           ('openings', l.cbOpenings),

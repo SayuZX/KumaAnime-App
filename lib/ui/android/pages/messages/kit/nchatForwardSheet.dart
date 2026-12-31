@@ -340,7 +340,6 @@ class _NChatForwardSheetState extends State<NChatForwardSheet> {
       key: ValueKey(target.conversationId),
       selected: picked,
       child: NChatInboxRow(
-        userId: uid,
         selected: picked,
         onTap: _openingPreview ? null : () => _toggle(target),
         avatar: FluentAvatar(
@@ -359,11 +358,14 @@ class _NChatForwardSheetState extends State<NChatForwardSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    target.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodyStrong,
+                  NChatInboxName(
+                    uid: uid,
+                    child: Text(
+                      target.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyStrong,
+                    ),
                   ),
                   if (target.caption.isNotEmpty)
                     Text(

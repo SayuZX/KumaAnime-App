@@ -1,0 +1,64 @@
+{
+  "collection": "Nova Premium",
+  "icons": [
+    {
+      "id": "default",
+      "name": "Default",
+      "theme": "Original Nova",
+      "requiresPremium": false,
+      "isDefault": true,
+      "preview": "webp/default.webp",
+      "androidResource": "@mipmap/ic_launcher"
+    },
+    {
+      "id": "nova_premium_onyx",
+      "name": "Onyx",
+      "requiresPremium": true,
+      "isDefault": false,
+      "preview": "preview/nova_premium_onyx.webp",
+      "master": "png-1024/nova_premium_onyx.png",
+      "androidResource": "@mipmap/nova_premium_onyx",
+      "theme": "Black & Gold"
+    },
+    {
+      "id": "nova_premium_sakura",
+      "name": "Sakura",
+      "requiresPremium": true,
+      "isDefault": false,
+      "preview": "preview/nova_premium_sakura.webp",
+      "master": "png-1024/nova_premium_sakura.png",
+      "androidResource": "@mipmap/nova_premium_sakura",
+      "theme": "Rose Quartz"
+    },
+    {
+      "id": "nova_premium_jade",
+      "name": "Jade",
+      "requiresPremium": true,
+      "isDefault": false,
+      "preview": "preview/nova_premium_jade.webp",
+      "master": "png-1024/nova_premium_jade.png",
+      "androidResource": "@mipmap/nova_premium_jade",
+      "theme": "Emerald & Gold"
+    },
+    {
+      "id": "nova_premium_aurora",
+      "name": "Aurora",
+      "requiresPremium": true,
+      "isDefault": false,
+      "preview": "preview/nova_premium_aurora.webp",
+      "master": "png-1024/nova_premium_aurora.png",
+      "androidResource": "@mipmap/nova_premium_aurora",
+      "theme": "Holographic"
+    },
+    {
+      "id": "nova_premium_glacier",
+      "name": "Glacier",
+      "requiresPremium": true,
+      "isDefault": false,
+      "preview": "preview/nova_premium_glacier.webp",
+      "master": "png-1024/nova_premium_glacier.png",
+      "androidResource": "@mipmap/nova_premium_glacier",
+      "theme": "Sapphire Glass"
+    }
+  ]
+}

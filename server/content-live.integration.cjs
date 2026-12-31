@@ -49,6 +49,48 @@ async function probe() {
     assert.equal(item.playable, false);
     return [item.title, item.seasons.length, episodes.items.length, localized.title];
   });
+  await check('togetherAnime', async () => {
+    const entry = await read('detail', 'commonsanime:38914840');
+    assert.equal(entry.kind, 'anime');
+    assert.ok(entry.playable);
+    const grant = await read('resolve', entry.id, {unitId: entry.units[0].id});
+    assert.ok(grant.sources.some(s => s.license && s.format === 'webm' && s.url.startsWith('https://')));
+    return [entry.title, grant.durationSeconds, grant.sources.map(s => s.height)];
+  });
+  await check('drama', async () => {
+    const list = await read('search', undefined, {kind: 'series', filters: {collection: 'asian-drama', playable: true}});
+    const entry = list.items.find(row => row.id === 'commonsdrama:68630790');
+    assert.ok(entry?.playable, JSON.stringify(list.unavailable));
+    const detail = await read('detail', entry.id);
+    const episodes = await read('units', detail.id);
+    const episode = episodes.items.find(row => row.id === '6');
+    assert.ok(episode);
+    const grant = await read('resolve', detail.id, {unitId: episode.id});
+    assert.ok(grant.sources.some(source => source.license && source.url.startsWith('https://')));
+    fixtures.drama = {item: detail, unit: grant};
+    return [detail.title, episode.number, grant.sources.map(row => row.format)];
+  });
+  await check('indonesia', async () => {
+    const list = await read('search', undefined, {kind: 'comic', filters: {country: 'ID', playable: true}});
+    const entry = list.items.find(row => row.playable);
+    assert.ok(entry, JSON.stringify(list.unavailable));
+    const detail = await read('detail', entry.id);
+    const chapters = await read('units', detail.id);
+    const first = chapters.items[0];
+    const chapter = await read('resolve', detail.id, {unitId: first.id});
+    assert.ok(chapter.license && chapter.pages.length && chapter.pages.every(url => url.startsWith('https://')));
+    fixtures.indonesia = {item: detail, unit: chapter};
+    return [detail.title, chapter.language, chapter.pages.length, chapter.downloadable];
+  });
+  await check('letsread', async () => {
+    const detail = await read('detail', 'letsread:8652488e-c9b3-4df1-95d9-0c45058324de');
+    const chapter = await read('resolve', detail.id, {unitId: '1'});
+    assert.equal(chapter.language, 'id');
+    assert.ok(chapter.pages.length > 1 && chapter.license);
+    assert.equal(chapter.pageCaptions.length, chapter.pages.length);
+    assert.ok(chapter.pageCaptions.some(caption => caption.trim()));
+    return [detail.title, chapter.language, chapter.pages.length];
+  });
   await check('commonsmanga', async () => {
     const item = await read('detail', 'commonsmanga:hokusai');
     const pages = await read('resolve', item.id, {unitId: '15'});

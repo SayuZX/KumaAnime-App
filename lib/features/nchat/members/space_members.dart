@@ -5,13 +5,16 @@ import 'package:intl/intl.dart';
 import 'package:kumaanime/core/database/nova_store.dart' show FirebaseException;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/social/clanModels.dart' show ClanMemberRole;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart';
 import 'package:kumaanime/features/nchat/moderation/space_actions.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
+import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidClanWidgets.dart' show clanRoleLabel;
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
@@ -165,38 +168,14 @@ class _NovaMemberTileState extends State<NovaMemberTile>
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: AppSpacing.xs,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                name,
-                style: colors.typography.bodyStrong,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (member['verified'] == 'true') ...[
-              const SizedBox(width: AppSpacing.xs),
-              const NChatVerifiedBadge(size: AppIconSize.xs),
-            ],
-          ],
+        MemberLabel(
+          uid: id,
+          name: name,
+          verified: member['verified'] == 'true',
+          clanTag: clan,
+          subtitle: handle.isEmpty ? presence : '@$handle',
+          level: int.tryParse(member['level'] ?? '') ?? 0,
         ),
-        if (handle.isNotEmpty || clan.isNotEmpty || presence.isNotEmpty)
-          Wrap(
-            spacing: AppSpacing.itemTight,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (handle.isNotEmpty || presence.isNotEmpty)
-                Text(
-                  handle.isEmpty ? presence : '@$handle',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: colors.typography.bodySub,
-                ),
-              if (clan.isNotEmpty) NChatClanTag(tag: clan),
-            ],
-          ),
         if (widget.details case final details? when details.isNotEmpty)
           Text(details, style: colors.typography.bodySub),
       ],
@@ -243,88 +222,84 @@ class _NovaMemberTileState extends State<NovaMemberTile>
         ),
       ),
     );
-    return NovaNameplate(
-      uid: id,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              widget.trailing == null ? AppSpacing.md : 0,
-              AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Semantics(
-                  label: handle.isEmpty || presence.isEmpty ? null : presence,
-                  excludeSemantics: true,
-                  child: FluentAvatar(
-                    avatar: member['avatar'] ?? '',
-                    name: name,
-                    userId: id,
-                    online: widget.online == true,
-                    inChat: true,
-                    decorationId: member['decoration'] ?? '',
-                    frameId: member['frame'] ?? '',
-                    size: 40,
-                  ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            widget.trailing == null ? AppSpacing.md : 0,
+            AppSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              Semantics(
+                label: handle.isEmpty || presence.isEmpty ? null : presence,
+                excludeSemantics: true,
+                child: FluentAvatar(
+                  avatar: member['avatar'] ?? '',
+                  name: name,
+                  userId: id,
+                  online: widget.online == true,
+                  decorationId: member['decoration'] ?? '',
+                  frameId: member['frame'] ?? '',
+                  size: 40,
                 ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final em = MediaQuery.textScalerOf(context).scale(12);
-                      final stacked =
-                          constraints.maxWidth < em * 17 ||
-                          role.characters.length > 12;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (role.isEmpty || stacked) ...[
-                            identity,
-                            if (role.isNotEmpty) roleBadge(),
-                          ] else
-                            Row(
-                              children: [
-                                Expanded(child: identity),
-                                const SizedBox(width: AppSpacing.sm),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: constraints.maxWidth * .39,
-                                  ),
-                                  child: roleBadge(),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final em = MediaQuery.textScalerOf(context).scale(12);
+                    final stacked =
+                        constraints.maxWidth < em * 17 ||
+                        role.characters.length > 12;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (role.isEmpty || stacked) ...[
+                          identity,
+                          if (role.isNotEmpty) roleBadge(),
+                        ] else
+                          Row(
+                            children: [
+                              Expanded(child: identity),
+                              const SizedBox(width: AppSpacing.sm),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth * .39,
                                 ),
-                              ],
-                            ),
-                          if (canExpand)
-                            AppAnimatedSize(
-                              duration: NChatTokens.normal,
-                              alignment: AlignmentDirectional.topStart,
-                              child: _expanded
-                                  ? Padding(
-                                      padding: const EdgeInsets.only(
-                                        top: AppSpacing.xs,
-                                      ),
-                                      child: Text(
-                                        widget.roleDetails,
-                                        style: colors.typography.bodySub,
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
+                                child: roleBadge(),
+                              ),
+                            ],
+                          ),
+                        if (canExpand)
+                          AppAnimatedSize(
+                            duration: NChatTokens.normal,
+                            alignment: AlignmentDirectional.topStart,
+                            child: _expanded
+                                ? Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: AppSpacing.xs,
+                                    ),
+                                    child: Text(
+                                      widget.roleDetails,
+                                      style: colors.typography.bodySub,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-                if (widget.trailing != null) widget.trailing!,
-              ],
-            ),
+              ),
+              if (widget.trailing != null) widget.trailing!,
+            ],
           ),
         ),
       ),
@@ -374,13 +349,15 @@ class _SpaceMembersState extends State<SpaceMembers> {
   Timer? _clock;
   bool _active = false;
   bool _nextScheduled = false;
-  String get _query =>
-      widget.query.trim().toLowerCase().replaceFirst(RegExp('^@'), '');
+  String get _query {
+    final text = widget.query.trim().toLowerCase();
+    return text.startsWith('@') ? text.substring(1) : text;
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.valuesOf(context).enabled;
+    final active = NChatPerformance.active(context);
     if (_active == active) return;
     _active = active;
     if (active) {
@@ -408,7 +385,9 @@ class _SpaceMembersState extends State<SpaceMembers> {
     super.didUpdateWidget(oldWidget);
     if (widget.role != oldWidget.role ||
         widget.room.ownerId != oldWidget.room.ownerId ||
-        widget.role != 'all' && widget.room != oldWidget.room ||
+        widget.role != 'all' &&
+            widget.room != oldWidget.room &&
+            _roleFilterChanged(oldWidget.room) ||
         !const ListEquality<String>().equals(
           widget.room.participants,
           oldWidget.room.participants,
@@ -420,12 +399,31 @@ class _SpaceMembersState extends State<SpaceMembers> {
     if (oldWidget.room.restrictedUntil != widget.room.restrictedUntil)
       _scheduleExpiry();
     if (oldWidget.query != widget.query) {
-      if (_query.isEmpty && _subscriptions.length * _pageSize > _limit) {
-        _reset();
-      } else {
-        _subscribe();
+      if (_query.isEmpty) {
+        while (_subscriptions.length * _pageSize > _limit) {
+          unawaited(_subscriptions.removeLast().cancel());
+        }
+        for (final id in _ids.skip(_limit)) {
+          _loaded.remove(id);
+          _failed.remove(id);
+          _cards.remove(id);
+          _expires.remove(id);
+        }
+        _scheduleExpiry();
       }
+      _subscribe();
     }
+  }
+
+  bool _roleFilterChanged(Conversation previous) {
+    final room = widget.room;
+    const deep = DeepCollectionEquality();
+    if (widget.role == 'restricted') {
+      return !deep.equals(room.restrictedUntil, previous.restrictedUntil) ||
+          !deep.equals(room.mutedMembers, previous.mutedMembers);
+    }
+    return !deep.equals(room.admins, previous.admins) ||
+        !deep.equals(room.moderators, previous.moderators);
   }
 
   void _cancel() {
@@ -479,11 +477,15 @@ class _SpaceMembersState extends State<SpaceMembers> {
         stream.listen(
           (cards) {
             if (!mounted || ChatService.instance.uid != _me) return;
-            _failed.remove(batch.first);
+            var changed = _failed.remove(batch.first) != null;
+            final now = DateTime.now();
             for (final uid in batch) {
+              final old = _cards[uid];
+              final online = _expires.containsKey(uid);
               _expires.remove(uid);
               final member = cards[uid];
               if (member == null) {
+                changed |= old != null || !_loaded.contains(uid);
                 _cards.remove(uid);
                 continue;
               }
@@ -491,11 +493,18 @@ class _SpaceMembersState extends State<SpaceMembers> {
               final expires = member['onlineUntil'];
               if (expires != null && expires.isNotEmpty) {
                 final until = DateTime.tryParse(expires);
-                if (until != null) _expires[uid] = until;
+                if (until != null && until.isAfter(now)) _expires[uid] = until;
               }
+              changed |= old == null || old.length != member.length ||
+                  online != _expires.containsKey(uid) ||
+                  member.keys.any((key) => key != 'onlineUntil' && member[key] != old[key]);
             }
             _loaded.addAll(batch);
-            _expire();
+            if (changed || _expires.values.any((until) => !until.isAfter(now))) {
+              _expire();
+            } else {
+              _scheduleExpiry();
+            }
           },
           onError: (Object error) {
             if (!mounted || ChatService.instance.uid != _me) return;
@@ -621,7 +630,12 @@ class _SpaceMembersState extends State<SpaceMembers> {
           final uid = visible[index];
           final member = _cards[uid] ?? {'uid': uid};
           final role = spaceBaseRole(room, uid);
-          final rawTag = room.roleNames[uid] ?? '';
+          final clanRole = room.isClanChat && member['clanId'] == room.clanId
+              ? ClanMemberRole.tryParse(member['clanRole'])
+              : null;
+          final rawTag = clanRole != null && clanRole != ClanMemberRole.member
+              ? clanRoleLabel(loc, clanRole)
+              : room.roleNames[uid] ?? '';
           final tag = rawTag.toLowerCase() == role ? '' : rawTag;
           final custom = room.customRoles[room.memberRoles[uid]];
           final label = custom == null

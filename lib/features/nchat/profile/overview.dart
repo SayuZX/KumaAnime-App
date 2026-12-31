@@ -5,13 +5,14 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/features/content/tracking/tracking.dart' show NovaContentLibraryPage;
-import 'package:kumaanime/core/social/rankSystem.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
+import 'package:kumaanime/features/profile/badge_collection_tile.dart';
+import 'package:kumaanime/features/profile/profile_strings.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/features/progression/progression.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
-import 'package:kumaanime/ui/models/widgets/badges/badge_chip.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 
 import 'actions.dart';
@@ -61,7 +62,7 @@ class _ProfileActivityState extends State<ProfileActivity> {
       rows.add(FluentTile(icon: icon, title: title, description: label));
     }
     if (earliest == null) return const SizedBox.shrink();
-    if (TickerMode.valuesOf(context).enabled) {
+    if (NChatPerformance.active(context)) {
       _expiry = Timer(Duration(milliseconds: earliest - now), () {
         if (mounted) setState(() {});
       });
@@ -128,31 +129,18 @@ class ProfileOverview extends StatelessWidget {
         if (role.trim().isNotEmpty) role.trim().toLowerCase(),
     };
     final subscriber = nchatSubscriberRoleFrom(document);
-    final badges = <String, String>{};
-    void addBadge(String id, String name) {
-      final key = id.trim().toLowerCase();
-      if (key.isEmpty || roles.contains(key)) return;
-      badges[key] = name;
-    }
-
-    for (final id in [profile.badge, ...profile.badges]) {
-      final badge = UserBadge.fromString(id.toUpperCase());
-      addBadge(id, badge?.displayLabel ?? id.replaceAll('_', ' '));
-    }
-    if ((repo.self || hasAccountTools || document['achievementsVisible'] == true) &&
-        created != null) {
-      for (final badge in RankSystem.earnedBadges(
-        ageDays: DateTime.now().difference(created).inDays,
-        granted: profile.badges.toSet(),
-      )) {
-        addBadge(badge.id, badge.label(loc));
-      }
-    }
     final benefits = nchatSubscriberBadgeIdsFrom(document);
-    final showSubscription =
-        subscriber.isNotEmpty && !benefits.contains(subscriber.toUpperCase());
-    for (final id in benefits) {
-      addBadge(id, RankSystem.subscriptionBadge(id).name);
+    // Keep historical credits as text. They are neither equipped artwork nor
+    // account roles, and the age of an account is not an entitlement.
+    final credits = <String>{
+      for (final key in [profile.badge, ...profile.badges])
+        if (!roles.contains(key.trim().toLowerCase()))
+          if (UserBadge.fromString(key.trim().toUpperCase()) case final badge?)
+            loc.profileCredit(badge),
+      for (final id in benefits) loc.profileSubscription(id),
+    };
+    if (subscriber.isNotEmpty && !benefits.contains(subscriber.toUpperCase())) {
+      credits.add(loc.profileSubscription(subscriber));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -185,39 +173,20 @@ class ProfileOverview extends StatelessWidget {
               ),
             ),
           ),
-        if (roles.isNotEmpty || showSubscription) ...[
+        if (repo.self && repo.current)
+          const BadgeCollectionTile(),
+        if (roles.isNotEmpty) ...[
           FluentOverline(loc.ncRoles, padding: _sectionInsets),
           Wrap(
             spacing: AppSpacing.md,
             runSpacing: AppSpacing.sm,
             children: [
               for (final role in roles)
-                _Marker(
-                  label: nchatRoleLabel(role),
-                  icon: NChatRoleBadge.hasBadge(role)
-                      ? NChatRoleBadge(role: role)
-                      : const AppIcon(
-                          AppIcons.userCircle,
-                          size: AppIconSize.sm,
-                        ),
-                ),
-              if (showSubscription)
-                _Marker(
-                  label: RankSystem.subscriptionBadge(subscriber).name,
-                  icon: NChatSubscriberBadge(role: subscriber),
-                ),
+                Text(loc.profileRole(role), style: context.appColors.typography.body),
             ],
           ),
         ],
-        if (badges.isNotEmpty)
-          _Badges(badges: badges, benefits: benefits)
-        else if (hasAccountTools) ...[
-          FluentOverline(loc.accountBadge, padding: _sectionInsets),
-          Text(
-            loc.profileBoardEmpty,
-            style: context.appColors.typography.bodySub,
-          ),
-        ],
+        if (credits.isNotEmpty) _Credits(labels: credits),
         if (created != null || joined != null) ...[
           FluentOverline(loc.profileMemberSince, padding: _sectionInsets),
           Wrap(
@@ -318,49 +287,34 @@ class _Marker extends StatelessWidget {
   );
 }
 
-class _Badges extends StatefulWidget {
-  const _Badges({required this.badges, required this.benefits});
-  final Map<String, String> badges;
-  final List<String> benefits;
+class _Credits extends StatefulWidget {
+  const _Credits({required this.labels});
+  final Set<String> labels;
 
   @override
-  State<_Badges> createState() => _BadgesState();
+  State<_Credits> createState() => _CreditsState();
 }
 
-class _BadgesState extends State<_Badges> {
+class _CreditsState extends State<_Credits> {
   bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final badges = widget.badges;
+    final labels = widget.labels;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FluentOverline(loc.accountBadge, padding: _sectionInsets),
+        FluentOverline(loc.profileCredits, padding: _sectionInsets),
         Wrap(
           spacing: AppSpacing.md,
           runSpacing: AppSpacing.sm,
           children: [
-            for (final badge in badges.entries.take(
-              _expanded ? badges.length : 3,
-            ))
-              _Marker(
-                label: badge.value,
-                icon: switch (UserBadge.fromString(badge.key.toUpperCase())) {
-                  final earned? => BadgeChip(badge: earned, showLabel: false),
-                  _ when widget.benefits.contains(badge.key.toUpperCase()) =>
-                    NChatSubscriptionBenefitBadge(id: badge.key),
-                  _ => AppIcon(
-                    AppIcons.award01,
-                    size: AppIconSize.sm,
-                    color: context.appColors.warning,
-                  ),
-                },
-              ),
+            for (final label in labels.take(_expanded ? labels.length : 3))
+              Text(label, style: context.appColors.typography.bodySub),
           ],
         ),
-        if (badges.length > 3)
+        if (labels.length > 3)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: Semantics(
@@ -374,7 +328,7 @@ class _BadgesState extends State<_Badges> {
                 child: Text(
                   _expanded
                       ? loc.showLess
-                      : '${loc.showMore} (+${badges.length - 3})',
+                      : '${loc.showMore} (+${labels.length - 3})',
                 ),
               ),
             ),

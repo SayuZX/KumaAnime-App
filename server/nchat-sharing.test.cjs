@@ -42,7 +42,10 @@ test('bundled greetings reach the peer once, survive forwarding and never accept
     await db.doc(`users/${uid}`).create({uid, username: uid, role: 'member', anonymous: false});
   }
   await db.doc(room).create({kind: 'direct', participants});
-  const refs = ['waving', 'hello', 'happy', 'peek', 'heart'].map(id => `nova:greeting/${id}`);
+  const refs = [
+    ...['waving', 'hello', 'happy', 'peek', 'heart'].map(id => `nova:greeting/${id}`),
+    ...['wave', 'jump', 'wink', 'peek'].map(id => `nchat.bunny.${id}.v1`),
+  ];
   const greet = (key, mediaUrl, extra) => send('bunny', roomId, key, {
     message: {type: 'sticker', text: '', mediaUrl, ...extra},
   });
@@ -52,6 +55,11 @@ test('bundled greetings reach the peer once, survive forwarding and never accept
     assert.equal((await greet(key, ref)).id, sent.id);
     const received = (await read('peer', `${room}/messages/${sent.id}`)).docs[0].data;
     assert.deepEqual([received.type, received.mediaUrl, received.clientMessageId], ['sticker', ref, key]);
+    assert.equal(received.stickerId, ref);
+    assert.equal(received.assetVersion, 1);
+    assert.equal(received.format, 'webp');
+    assert.equal(received.animated, true);
+    assert.deepEqual([received.width, received.height], ref.startsWith('nchat.') ? [256, 256] : [512, 512]);
   }
   const last = await db.doc(room).get();
   assert.equal(last.get('unread.peer'), refs.length);
@@ -61,10 +69,41 @@ test('bundled greetings reach the peer once, survive forwarding and never accept
   });
   assert.equal((await read('bunny', `${room}/messages/${copy.id}`)).docs[0].data.mediaUrl, refs.at(-1));
   for (const [ref, extra] of [
+    [refs.at(-1), {stickerId: refs[0]}], [refs.at(-1), {packId: 'untrusted'}],
+    [refs.at(-1), {assetVersion: 2}], [refs.at(-1), {width: 0}],
     ['nova:greeting/unknown'], ['nova:greeting/../waving'], ['nova:greeting/hello?x'], [' nova:greeting/heart'],
     [refs[0], {type: 'video'}], [refs[0], {subtype: 'event'}], [refs[0], {text: 'hidden'}],
+    ['nchat.bunny.wave.v2'], ['nchat.bunny.wave.v1?extra'], ['nchat.bunny.jump.v1 '],
+    [refs.at(-1), {type: 'text'}], [refs.at(-1), {fileSize: 1}], [refs.at(-1), {text: 'caption'}],
   ]) await assert.rejects(greet('reject-greeting', ref, extra), {code: 'invalid-argument'});
   assert.equal((await read('peer', `${room}/messages`)).docs.length, refs.length + 1);
+});
+
+test('ID-only Bunny, versioned catalogue and Telegram stickers survive send, read and forward', async () => {
+  const participants = ['panda', 'koala'];
+  for (const uid of participants) await db.doc(`users/${uid}`).create({uid, role: 'member', anonymous: false});
+  const room = 'koala_panda';
+  await db.doc(`chats/${room}`).create({kind: 'direct', participants});
+  const base = {type: 'sticker', text: '', assetVersion: 1, width: 256, height: 256, format: 'webp', animated: true};
+  const fixtures = [
+    {...base, stickerId: 'nchat.bunny.jump.v1', packId: 'bunny'},
+    {...base, stickerId: 'catalog_wave', packId: 'owls', format: 'gif', assetVersion: 3, height: 128,
+      mediaUrl: 'https://cdn.example/owls/wave.gif'},
+    {...base, stickerId: 'unique_video_01', packId: 'Owls', format: 'webm', mediaUrl: 'tg:video_01', thumbnail: 'tg:thumb_01'},
+  ];
+  for (const [i, message] of fixtures.entries()) {
+    const sent = await send('panda', room, `pack-${i}`, {message});
+    const copy = await send('koala', room, `share-${i}`, {forward: {conversationId: room, messageId: sent.id}});
+    for (const [actor, id] of [['koala', sent.id], ['panda', copy.id]]) {
+      const data = (await read(actor, `chats/${room}/messages/${id}`)).docs[0].data;
+      for (const [key, value] of Object.entries(message)) assert.equal(data[key], value, key);
+      assert.equal(data.mediaUrl, message.mediaUrl ?? message.stickerId);
+    }
+  }
+  for (const extra of [{format:'javascript'}, {assetVersion:-1}, {height:100000}, {stickerId:'../bad'},
+    {thumbnail:'file:///private'}, {packId:'bunny'}, {mediaUrl:'tg:bad/path'}]) {
+    await assert.rejects(send('panda', room, 'invalid', {message:{...fixtures[1], ...extra}}), {code:'invalid-argument'});
+  }
 });
 
 test('lost ACK and one denied destination leave one forwarded copy and one unread per recipient', async () => {

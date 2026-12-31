@@ -146,12 +146,17 @@ test('expired ring cannot answer, and restart revisions enforce offer/answer ord
   await denied(write('b', path, {answerRevision: 2, answer: sdp('answer', 'wrong')}));
   await write('b', path, {answerRevision: 1, answer: sdp('answer', 'accepted')});
   await denied(write('b', path, {callerMuted: true}));
+  await denied(write('b', path, {calleeSharing: true}));
+  await db.doc('entitlements/b').set({tierId: 'premium', lifetime: true});
   await write('b', path, {calleeSharing: true});
   await write('a', path, {callerMuted: true});
   const latest = await get(path);
   assert.equal(latest.answerRevision, 1);
   assert.equal(latest.offerRevision, 1);
   assert.equal(latest.calleeSharing, true);
+  await db.doc('entitlements/b').delete();
+  await write('b', path, {calleeSharing: false});
+  await denied(write('b', path, {calleeSharing: true}));
   assert.equal(latest.callerMuted, true);
   assert.deepEqual(latest.answeredAt, began);
   await write('a', path, {status: 'ended', endedBy: 'a', endedAt: now});

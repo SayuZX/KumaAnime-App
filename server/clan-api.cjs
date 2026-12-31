@@ -15,6 +15,7 @@ const {mayAccess} = functions('./lib/src/nchat/privacy.js');
 const {windowAt} = functions('./lib/src/quests/progress.js');
 const {applyLedger, readWallet} = functions('./lib/src/orbs/ledger.js');
 const {ClanPolicy} = require('../tools/clan_api.gs');
+const {foundClan} = require('./progression-activity.cjs');
 const {standingBlocks} = functions('./lib/src/nchat/standing.js');
 
 const clans = db.collection('clans');
@@ -143,6 +144,7 @@ async function create({tx, user, uid, data}) {
   tx.set(nameDoc.ref, {clanId: ref.id, name: name.name});
   tx.set(tagDoc.ref, {clanId: ref.id, tag: tag.tag});
   tx.create(ref, clan);
+  foundClan(tx, db, uid, Date.now());
   tx.create(ref.collection('members').doc(uid), memberFields(uid, 'leader'));
   tx.update(user.ref, membership(clan, 'leader'));
   tx.create(chat, {kind: 'group', spaceVersion: 1, clanId: ref.id, name: clan.name, description, avatar: iconUrl,

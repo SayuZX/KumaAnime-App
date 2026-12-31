@@ -47,11 +47,14 @@ ContentItem offlineItem(ContentItem item) => ContentItem.fromMap({
     'episodeCount',
     'externalIds',
   ]),
+  if (item.kind == ContentKind.series &&
+      item.strings('collections').contains('asian-drama'))
+    'collections': const ['asian-drama'],
   'offline': true,
 });
 
 ContentUnit offlineUnit(ContentUnit unit) => ContentUnit.fromMap(
-  _select(unit.data, const [
+  _select(unit.data, [
     'id',
     'provider',
     'number',
@@ -68,6 +71,7 @@ ContentUnit offlineUnit(ContentUnit unit) => ContentUnit.fromMap(
     'expiresAt',
     'offlineExpiresAt',
     'pageCount',
+    if (unit.downloadable && unit.license.isNotEmpty) 'pageCaptions',
     'filler',
   ]),
 );

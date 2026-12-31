@@ -438,6 +438,48 @@ void main() {
     expect(controller.canImportPatch, isFalse);
   });
 
+  test('offline app notes match the installed release, never a different update', () async {
+    const installed = '5.0.270101.01';
+    await controller.initialize();
+    controller.dispose();
+    controller = open(version: installed);
+    await controller.initialize();
+    final notes = controller.core.notes;
+    expect(notes, contains('Nova Together'));
+    expect(controller.whatsNew?.notes, notes);
+    expect(controller.history.first.version, installed);
+    wire = await signed([core()]);
+    await controller.check();
+    expect(controller.core.notes, notes);
+    expect(controller.core.latestVersion, isNull);
+    wire = await signed([
+      {...core(), 'version': installed, 'buildNumber': '270101012', 'notes': 'Updated release notes'},
+    ], generation: 2);
+    await controller.check();
+    expect(controller.core.notes, 'Updated release notes');
+    wire = await signed([
+      {...core(), 'version': '5.0.270102.01', 'buildNumber': '270102012', 'notes': 'Next update'},
+    ], generation: 3);
+    await controller.check();
+    expect(controller.core.notes, 'Next update');
+    expect(controller.history.first.notes, notes);
+  });
+
+  for (final (version, topic) in const [
+    ('5.0.270101.06', 'Startup and recovery'),
+    ('5.0.270101.07', 'National day badges'),
+  ]) {
+    test('offline notes prefer $version over the release day fallback', () async {
+      await controller.initialize();
+      controller.dispose();
+      controller = open(version: version);
+      await controller.initialize();
+      expect(controller.core.notes, contains(topic));
+      expect(controller.core.notes, isNot(contains('Initial Rollout')));
+      expect(controller.whatsNew?.notes, controller.core.notes);
+    });
+  }
+
   test('failed post-install identity verification cannot publish success or release notes', () async {
     await store.open();
     await UpdateHistoryRepository(store).open(app, '');

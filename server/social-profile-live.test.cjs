@@ -94,6 +94,31 @@ test('live profile privacy and group, community and channel membership converge 
   assert.deepEqual(fresh.docs.map(doc => doc.path).sort(), [channel, community].map(r => `chats/${r.id}`).sort());
 });
 
+test('one profile transaction updates another device and a visitor; privacy reprojects all three slots', local, async t => {
+  const [owner, visitor] = await Promise.all([member(t), member(t)]);
+  const path = `users/${owner.uid}`;
+  const selection = {path: `avatar_decorations/${owner.uid}`};
+  await db.doc('app_config/avatar_decorations').set({items: {
+    nameplate_ocean: {access: 'free'}, nameplate_sun: {access: 'premium'}, effect_wave: {access: 'free'},
+  }});
+  const [second, peer] = await Promise.all([watch(t, owner, [selection]), watch(t, visitor, [selection])]);
+  const save = profileSelections => commitData(db, owner.token, {writes: [
+    {op: 'update', path, data: {profileSelections}},
+  ]});
+  await save({avatar: 'cat', effect: 'effect_wave', nameplate: 'nameplate_ocean'});
+  const visible = rows => rows[0]?.nameplateId === 'nameplate_ocean' && rows[0]?.effectId === 'effect_wave';
+  const [mine, theirs] = await Promise.all([second(visible), peer(visible)]);
+  assert.deepEqual(mine, theirs);
+  await assert.rejects(save({avatar: 'none', nameplate: 'nameplate_sun'}), {code: 'permission-denied'});
+  await db.doc(`${path}/blocks/${visitor.uid}`).set({createdAt: Date.now()});
+  await peer(rows => rows[0] && !Object.keys(rows[0]).length);
+  await db.doc(`${path}/blocks/${visitor.uid}`).delete();
+  await peer(visible);
+  await save({nameplate: 'none'});
+  const cleared = rows => rows[0]?.id === 'cat' && !rows[0].nameplateId && rows[0].effectId === 'effect_wave';
+  await Promise.all([second(cleared), peer(cleared)]);
+});
+
 test('suspending and deleting the only mutual contact reauthorizes existing profile, frame and message streams', local, async t => {
   const [owner, viewer, contact] = await Promise.all([member(t), member(t), member(t)]);
   const profile = `users/${owner.uid}`;

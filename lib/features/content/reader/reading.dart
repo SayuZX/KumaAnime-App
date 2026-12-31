@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import '../browse/catalog.dart' show unitOrdinal;
 import '../content.dart';
-import '../playback/policy.dart' show mediaUri;
+import '../playback/policy.dart' show mediaUri, protectedMedia;
 
 enum ReadingMode {
   vertical,
@@ -100,7 +100,6 @@ void validateChapter(
   ContentUnit unit, {
   required String id,
   required bool local,
-  required String license,
   required DateTime now,
 }) {
   if (unit.id != id ||
@@ -108,15 +107,21 @@ void validateChapter(
       unit.pages.length != (unit.data['pages'] as List).length ||
       (unit.integer('pageCount') > 0 &&
           unit.integer('pageCount') != unit.pages.length) ||
-      (unit.data['drm'] != null && unit.data['drm'] != false) ||
-      unit.data['encrypted'] == true ||
+      protectedMedia(unit.data) ||
       (unit.data['release'] != null && unit.release?.isAfter(now) != false) ||
-      unit.data['playable'] == false ||
-      (unit.license.isEmpty && license.trim().isEmpty)) {
+      unit.license.isEmpty ||
+      (local && !unit.downloadable)) {
     throw const ContentFailure('rights');
   }
   if (chapterDeadline(unit, local: local)?.isAfter(now) == false)
     throw const ContentFailure('expired');
+  final captions = unit.data['pageCaptions'];
+  if (captions != null &&
+      (captions is! List ||
+          captions.length != unit.pages.length ||
+          captions.any((value) => value is! String || value.runes.length > 2000))) {
+    throw const ContentFailure('invalid_page');
+  }
   if (unit.pages.any((page) => mediaUri(page, offline: local) == null))
     throw const ContentFailure('invalid_page');
 }

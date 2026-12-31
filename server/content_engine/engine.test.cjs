@@ -168,6 +168,20 @@ test('conditional refresh, upstream cooldown and timeout are bounded per origin'
   assert.equal(monitor.stats(source.id).status, 'online');
 });
 
+test('minimum rating is inclusive, excludes unrated titles and composes with region', () => {
+  const input = parseInput({action: 'search', kind: 'series', filters: {minRating: 7.5, country: 'JP'}});
+  const items = [
+    {...page('Match'), rating: 7.5},
+    {...page('Low'), rating: 7.4},
+    {...page('Elsewhere'), countryCode: 'KR', rating: 9},
+    page('Unknown'),
+  ];
+  assert.deepEqual(aggregate([{items}], input).items.map(row => row.title), ['Match']);
+  for (const minRating of [-1, 11, '7', null, NaN]) {
+    assert.throws(() => parseInput({action: 'search', filters: {minRating}}), {code: 'invalid-argument'});
+  }
+});
+
 test('filters, aliases and strong IDs deduplicate without combining different works or licenses', () => {
   const title = page('Dawn');
   const other = {...page('暁', 'db:1'), aliases: ['Dawn'], playable: true};
@@ -263,6 +277,38 @@ test('a catalog grant cannot authorize a movie, captions, downloads or a differe
     id: 'film', license: 'CC0', pageCount: 2, pages: [source.site + 'a'],
   }), /invalid_pages/);
   assert.throws(() => normalize(source, input, {id: 'other'}), /wrong_unit/);
+});
+
+test('page captions require exactly one bounded string per resolved, licensed page', () => {
+  const unit = {id: '1', license: 'CC BY 4.0', pages: [source.site + 'a', source.site + 'b']};
+  const resolve = pageCaptions => normalize(source, {action: 'resolve', unitId: '1'}, {...unit, pageCaptions});
+  assert.deepEqual(resolve(['Judul', '']).pageCaptions, ['Judul', '']);
+  for (const captions of [['x'], [2, 'y'], null, ['x'.repeat(2001), '']]) {
+    assert.throws(() => resolve(captions), /invalid_page_captions/);
+  }
+  assert.throws(() => normalize(source, {action: 'detail', id: '1'}, {
+    ...page('Dawn'), units: [{...unit, pageCaptions: ['a', 'b']}],
+  }), /invalid_page_captions/);
+});
+
+test('Asian series metadata links only to matching authorized editions; playable filter excludes metadata', async () => {
+  const record = (id, playable) => ({...page('Dawn', id), collections: ['asian-drama'], playable});
+  const metadata = {...source, id: 'asianmeta', mediaHosts: [],
+    search: async () => ({items: [record('asianmeta:1', false)]}),
+    detail: async () => record('asianmeta:1', false)};
+  const licensed = {...source, id: 'asianrelease', priority: 20,
+    editionFor: item => item.externalIds?.imdb === 'tt1' ? '99' : null,
+    detail: async () => record('asianrelease:99', true),
+    search: async () => ({items: [record('asianrelease:99', true), record('asianrelease:100', false)]})};
+  const catalog = engine([metadata, licensed]);
+  const {result} = await catalog.public({action: 'detail', id: 'asianmeta:1'});
+  assert.equal(result.playable, false);
+  assert.deepEqual(result.sources, []);
+  assert.deepEqual(result.providers.map(p => p.id), ['asianrelease:99']);
+  const request = {action: 'search', kind: 'series', filters: {collection: 'asian-drama', playable: true}};
+  const only = await catalog.public(request);
+  assert.deepEqual(only.result.items.map(i => i.id), ['asianrelease:99']);
+  assert.throws(() => parseInput({...request, filters: {playable: 'true'}}), {code: 'invalid-argument'});
 });
 
 test('nested playback grants never survive in a metadata page or stale fallback', async () => {
@@ -567,3 +613,33 @@ test('scheduled chapter alerts respect the configured provider interval and actu
   await jobs.followed(signal);
   assert.equal((await inbox.get()).size, 1);
 });
+
+for (const kind of ['series', 'manhwa']) {
+  test(`${kind} followers get distinct releases on one date, not retries, future units or backfills`, async () => {
+    const id = `publisher:${kind}`;
+    const uid = `${kind}reader`;
+    const root = db.doc(`nova_follows/${digest(id)}`);
+    await root.set({contentId: id});
+    await db.doc(`users/${uid}`).set({role: 'member'});
+    await root.collection('members').doc(uid).set({enabled: true, contentId: id});
+    const at = Date.UTC(2026, 9, 14, 12);
+    const release = '2026-10-14';
+    const send = (number, date = release, now = at) => projectRelease(db, root, {
+      id, kind, title: 'Double release',
+      ...(kind === 'series' ? {
+        seasons: [{number: 1, episodeCount: 20}], episodeCount: 20,
+        scheduledEpisode: {number, season: 1, release: date},
+      } : {latestChapter: number, latestChapterDate: date}),
+    }, now);
+    assert.equal(await send(1), 0);
+    assert.equal(await send(2, '2026-10-15'), 0);
+    assert.equal(await send(2), 1);
+    assert.equal(await send(1), 0);
+    assert.equal(await send(2), 0);
+    assert.equal(await send(3, '2026-10-15', at + 86400000), 1);
+    const inbox = await db.collection(`users/${uid}/notifications`).get();
+    assert.equal(inbox.size, 2);
+    assert.ok(inbox.docs.every(doc => doc.get('kind') === 'contentRelease' && doc.get('payload.contentId') === id));
+    await root.delete();
+  });
+}

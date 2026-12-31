@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/theme/nova_palette.dart';
 import 'package:kumaanime/core/ui/ui.dart' show AppColors;
 import 'package:kumaanime/features/startup/startup.dart';
+import 'package:kumaanime/features/startup/controllers/startup_tasks.dart';
 import 'package:xml/xml.dart';
 
 Future<void> advance(
@@ -407,6 +409,40 @@ void main() {
     expect(find.bySemanticsLabel('Home'), findsOneWidget);
     await tester.pumpWidget(launch(Brightness.light, true));
     expect(prompts, 1);
+  });
+
+  testWidgets('failed verification has its own localized route before the app exists', (tester) async {
+    var attempts = 0;
+    await tester.pumpWidget(StartupFailure(
+      colors: AppColors.dark,
+      locale: const Locale('id'),
+      timedOut: false,
+      verificationFailed: true,
+      retrying: false,
+      onRetry: () => attempts++,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('tidak dapat memverifikasi'), findsOneWidget);
+    await tester.tap(find.text('Coba Lagi'));
+    expect(attempts, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a slow optional service cannot block the opening or a sibling service', (tester) async {
+    final slow = Completer<void>();
+    var opened = false;
+    final result = startService('slow', () => slow.future, timeout: const Duration(seconds: 2));
+    final sibling = startService('other', () => opened = true);
+    await tester.pumpWidget(const NovaOpening(ready: true, child: SizedBox.expand()));
+    await tester.pump();
+    await advance(tester, 1600);
+    expect(find.byType(AbsorbPointer), findsNothing);
+    expect(opened && await sibling, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(await result, isFalse);
+    slow.complete();
+    await tester.pump();
+    expect(await startService('retry', () => Future<void>.value()), isTrue);
   });
 
   testWidgets(

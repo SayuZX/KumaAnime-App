@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:kumaanime/core/messages/callService.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 
@@ -28,6 +29,8 @@ final class RoomLink {
   }
 }
 
+typedef WatchSeed = ({String contentId, String unitId});
+
 final class RoomInfo {
   RoomInfo.fromMap(Map<String, dynamic> data)
     : id = data['id'] as String,
@@ -35,15 +38,34 @@ final class RoomInfo {
       title = data['title'] as String,
       video = data['video'] == true,
       channel = data['channel'] == true,
+      together = data['together'] == true,
+      private = data['private'] == true,
+      host = data['host'] == true,
+      creatorId = data['creatorId'] as String? ?? '',
+      invitees = (data['invitees'] as List? ?? const []).cast<String>(),
+      wallpaper = data['wallpaper'] as String? ?? 'default',
+      limit = data['limit'] as int? ?? 2,
+      maxQuality = data['maxQuality'] as int? ?? 0,
+      watchSeed = switch (data['watchSeed']) {
+        {'contentId': String id, 'unitId': String unit} => (
+          contentId: id,
+          unitId: unit,
+        ),
+        _ => null,
+      },
       count = data['count'] as int,
       canClose = data['close'] == true,
       reminder = data['remind'] == true,
       startsAt = _date(data['startsAt']),
       expiresAt = _date(data['expiresAt']);
 
-  final String id, convId, title;
-  final bool video, channel, canClose, reminder;
-  final int count;
+  final String id, convId, title, creatorId;
+  final bool video, channel, canClose, reminder, together, private, host;
+  final int count, limit, maxQuality;
+  final List<String> invitees;
+  final String wallpaper;
+  final WatchSeed? watchSeed;
+  bool get mediaVideo => video || together;
   final DateTime? startsAt, expiresAt;
   Uri get link => Uri.https('n.chat', '/call/$id');
 
@@ -58,6 +80,10 @@ final class RoomDirectory {
   RoomDirectory.fromMap(Map<String, dynamic> data)
     : manage = data['manage'] == true,
       enabled = data['enabled'] == true,
+      together = data['together'] == true,
+      maxParticipants = data['maxParticipants'] as int? ?? 2,
+      canCreate = data['canCreate'] == true,
+      maxQuality = data['maxQuality'] as int? ?? 0,
       _time = DateTime.fromMillisecondsSinceEpoch(data['serverTime'] as int),
       rooms = (data['rooms'] as List)
           .cast<Map<String, dynamic>>()
@@ -79,7 +105,8 @@ final class RoomDirectory {
     });
   }
 
-  final bool manage, enabled;
+  final bool manage, enabled, together, canCreate;
+  final int maxParticipants, maxQuality;
   final List<RoomInfo> rooms;
   final DateTime _time;
   final _clock = Stopwatch()..start();
@@ -87,8 +114,9 @@ final class RoomDirectory {
 }
 
 final class RoomRepository {
-  RoomRepository(this.owner);
+  RoomRepository(this.owner, {this.watchSeed});
   final String owner;
+  final WatchSeed? watchSeed;
 
   bool get active => SocialService.instance.memberUid == owner;
 
@@ -104,6 +132,20 @@ final class RoomRepository {
     });
   }
 
+  Future<int?> shareLimit() async {
+    try {
+      final grant = await _request('premium', const {});
+      return grant['active'] == true ? grant['maxQuality'] as int? : null;
+    } on NovaMemberException catch (error) {
+      if (error.message == 'premium_required') return null;
+      rethrow;
+    }
+  }
+
+  Future<void> invite(String id, List<String> invitees) async {
+    await _request('invite', {'id': id, 'invitees': invitees});
+  }
+
   Future<String> resolve(String id) async =>
       (await _request('resolve', {'id': id}))['convId'] as String;
 
@@ -116,6 +158,11 @@ final class RoomRepository {
     required bool video,
     required bool channel,
     DateTime? startsAt,
+    bool private = false,
+    int? limit,
+    String wallpaper = 'default',
+    List<String> invitees = const [],
+    WatchSeed? watchSeed,
   }) async => RoomInfo.fromMap(
     await _request('create', {
       'convId': convId,
@@ -123,6 +170,15 @@ final class RoomRepository {
       'video': video,
       'channel': channel,
       'startsAt': startsAt?.millisecondsSinceEpoch ?? 0,
+      if (private) 'private': true,
+      if (limit != null) 'limit': limit,
+      if (wallpaper != 'default') 'wallpaper': wallpaper,
+      if (invitees.isNotEmpty) 'invitees': invitees,
+      if (watchSeed != null)
+        'watchSeed': {
+          'contentId': watchSeed.contentId,
+          'unitId': watchSeed.unitId,
+        },
     }),
   );
 
@@ -139,7 +195,16 @@ final class RoomRepository {
   }
 }
 
-enum RoomCommand { hand, mute, spotlight, coHost, stage, reaction }
+enum RoomCommand {
+  hand,
+  mute,
+  spotlight,
+  coHost,
+  stage,
+  reaction,
+  transfer,
+  kick,
+}
 
 enum RoomReaction { like, love, applause }
 
@@ -174,6 +239,24 @@ final class RoomSignal {
   int? feed;
   bool restricted = false;
 
+  Future<List<Map<String, dynamic>>> ice() async {
+    if (room.together) {
+      final result = await repository._request('ice', {'id': room.id});
+      final servers = (result['servers'] as List).cast<Map<String, dynamic>>();
+      if (servers.isNotEmpty) return servers;
+    }
+    return CallService.instance.iceServers();
+  }
+
+  Future<Map<String, dynamic>> together(
+    String command, [
+    Map<String, dynamic> payload = const {},
+  ]) => repository._request('together', {
+    'id': room.id,
+    'ticket': _ticket,
+    'operation': {...payload, 'command': command},
+  });
+
   Future<String> join(String offer, bool reduced) async {
     final response = await repository._request('join', {
       'id': room.id,
@@ -191,15 +274,28 @@ final class RoomSignal {
     required bool mic,
     required bool camera,
     required bool sharing,
+    int quality = 1,
+    bool paused = false,
+    bool deafened = false,
     List<int>? visible,
-  }) => repository._request('sync', {
-    'id': room.id,
-    'ticket': _ticket,
-    'mic': mic,
-    'camera': camera,
-    'sharing': sharing,
-    if (visible != null) 'visible': visible,
-  });
+  }) async {
+    final ticket = _ticket;
+    final result = await repository._request('sync', {
+      'id': room.id,
+      'ticket': ticket,
+      'mic': mic,
+      'camera': camera,
+      'sharing': sharing,
+      'quality': quality,
+      'paused': paused,
+      'deafened': deafened,
+      if (visible != null) 'visible': visible,
+    });
+    if (ticket == _ticket && result['ticket'] is String) {
+      _ticket = result['ticket'] as String;
+    }
+    return result;
+  }
 
   Future<void> control(
     RoomCommand command, {

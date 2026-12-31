@@ -65,7 +65,7 @@ Future<void> showUpdatePrompts(
           if (module.notes.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
-              module.notes,
+              _firstTopic(module.notes),
               style: type.body,
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
@@ -168,7 +168,7 @@ class _MandatoryPage extends StatelessWidget {
           _Check(updates, primary: false),
           if (core.notes.isNotEmpty) ...[
             _Heading(l.aiChangelog),
-            Text(core.notes, style: type.body),
+            ..._topicCards(core.notes),
           ],
         ],
       ),
@@ -220,12 +220,7 @@ class _WhatsNew extends StatelessWidget {
             ],
           ),
         ),
-        if (record.notes.isNotEmpty)
-          AppCard(
-            padding: AppSpacing.cardInsetsRoomy,
-            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-            child: Text(record.notes, style: type.body.copyWith(height: 1.6)),
-          ),
+        ..._topicCards(record.notes),
         AppButton.primary(
           label: l.cbContinue,
           onPressed: () => Navigator.pop(context),
@@ -241,37 +236,25 @@ List<Widget> _changelog(AppLocalizations l, UpdateController updates) {
     if (notes.isEmpty)
       _Empty(updates.checking ? l.updChecking : l.updateNoNotes),
     for (final m in notes)
-      _Release(
-        id: m.id,
-        date: m.releaseDate,
-        version: m.latestVersion ?? m.installedVersion,
-        notes: m.notes,
-      ),
+      ...[
+        _ReleaseHeading(m.id, m.latestVersion ?? m.installedVersion, m.releaseDate),
+        ..._topicCards(m.notes),
+      ],
     _Check(updates),
   ];
 }
 
 List<Widget> _history(AppLocalizations l, UpdateController updates) => [
   if (updates.history.isEmpty) _Empty(l.updateNoHistory),
-  for (final record in updates.history)
-    _Release(
-      id: record.id,
-      date: record.date,
-      version: record.version,
-      notes: record.notes,
-      status: record.status,
-    ),
+  for (final record in updates.history) ...[
+    _ReleaseHeading(record.id, record.version, record.date, status: record.status),
+    ..._topicCards(record.notes),
+  ],
 ];
 
-class _Release extends StatelessWidget {
-  const _Release({
-    required this.id,
-    required this.date,
-    required this.version,
-    required this.notes,
-    this.status,
-  });
-  final String id, notes;
+class _ReleaseHeading extends StatelessWidget {
+  const _ReleaseHeading(this.id, this.version, this.date, {this.status});
+  final String id;
   final DateTime? date;
   final String? version;
   final UpdateStatus? status;
@@ -280,9 +263,8 @@ class _Release extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final type = context.appColors.typography;
-    return AppCard(
-      padding: AppSpacing.cardInsets,
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.xs, AppSpacing.md, AppSpacing.xs, AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -298,10 +280,6 @@ class _Release extends StatelessWidget {
             ].join(' · '),
             style: type.bodySub,
           ),
-          if (notes.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            Text(notes, style: type.body),
-          ],
         ],
       ),
     );

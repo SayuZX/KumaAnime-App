@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/features/game/widgets/world_photo.dart';
 
+import 'world_badges.dart';
+
 /// Last known progress for the return/error screen. Not a save slot: never keep
 /// replicas, equipment lists, account credentials, or a second v2 snapshot here.
 final class NovaJourneySummary {
@@ -72,12 +74,15 @@ final class NovaWorldBridge {
     required this.refreshToken,
     required this.onSummary,
     required this.onLoaded,
+    this.player,
   });
 
   final Future<void> Function(Uint8List) sharePhoto;
   final Future<String> Function() refreshToken;
   final void Function(Map<String, dynamic>) onSummary;
   final void Function() onLoaded;
+  final ({String uid, String locale})? player;
+  WorldBadgeBridge? _badges;
   final _haptics = Stopwatch();
   Map<String, Object?>? _boot;
   bool _loaded = false;
@@ -107,6 +112,8 @@ final class NovaWorldBridge {
     } finally {
       _active = null;
       _boot = null;
+      _badges?.dispose();
+      _badges = null;
       _channel.setMethodCallHandler(null);
     }
   }
@@ -121,6 +128,15 @@ final class NovaWorldBridge {
 
   Future<void> _send(Map<String, Object?> data) async {
     if (_live) await _channel.invokeMethod<void>('message', jsonEncode(data));
+  }
+
+  Future<void> _publishBadges(List<Map<String, String>> badges) async {
+    try {
+      await _send({'type': 'badges', 'badges': badges});
+    } on PlatformException {
+      // The game activity may have closed while an image was loading.
+      return;
+    }
   }
 
   Future<void> _receive(MethodCall call) async {
@@ -154,6 +170,10 @@ final class NovaWorldBridge {
           if (_boot != null || _loaded) return;
           _loaded = true;
           onLoaded();
+          if (player case final account?) {
+            _badges = WorldBadgeBridge(account.uid, account.locale, _publishBadges)
+              ..start();
+          }
         case 'refresh_token':
           if (_boot != null || _refreshing) return;
           _refreshing = true;

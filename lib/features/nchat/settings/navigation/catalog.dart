@@ -2,6 +2,16 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
+extension ChatDecorationStrings on AppLocalizations {
+  String get chatNameplates => localeName == 'id'
+      ? 'Tampilkan papan nama di chat'
+      : 'Show nameplates in chat';
+
+  String get chatAvatarDecorations => localeName == 'id'
+      ? 'Tampilkan dekorasi avatar di chat'
+      : 'Show avatar decorations in chat';
+}
+
 /// One localized index powers the grouped menus, search results and safe links.
 class HubEntry {
   HubEntry(
@@ -95,7 +105,6 @@ HubCatalog buildHubCatalog(
   required bool member,
   required bool subscription,
   required bool mobile,
-  required bool android,
   required bool emailVerified,
   bool authenticatorEnrollment = false,
   bool passwordAccount = true,
@@ -265,8 +274,8 @@ HubCatalog buildHubCatalog(
   add(
     'accessibility',
     AppIcons.eye,
-    l.ncAccessibility,
-    l.novaSettingsAccessibilityDetail,
+    l.ahPerformanceAccessibility,
+    l.ahPerformanceSummary,
   );
   add('language', AppIcons.languageCircle, l.ahLanguage, language, [
     l.ctLanguage,
@@ -278,7 +287,7 @@ HubCatalog buildHubCatalog(
     emoji.isEmpty ? l.ncEmojiFontSystem : emoji,
     [l.ncEmojiFontImport],
   );
-  if (android) add('icon', AppIcons.image01, l.ncAppIcon, l.appIconDescription);
+  if (mobile) add('icon', AppIcons.image01, l.appIconTitle, l.appIconDescription);
   add('advanced', AppIcons.settings02, l.ncAdvanced, l.settingsGeneral);
   add('policies', AppIcons.shield01, PolicyText(l.localeName == 'id').center,
       l.aiSectionPolicies, [l.aiPrivacy, l.ncTermsOfService, l.ncCommunityGuidelines, l.aiDmca]);
@@ -368,6 +377,13 @@ HubCatalog buildHubCatalog(
     'disableDecorations': l.nstoreDisableDecorations,
     'resetStats': l.nstoreReset,
   });
+  add(
+    'accessibility/performanceMode',
+    AppIcons.chartBarLine,
+    l.ahPerformanceMode,
+    l.ahPerformanceAccessibility,
+    [l.nsAuto, l.ahLite, l.ahBalanced, l.nstoreHigh],
+  );
   children('accessibility', accessibilityLabels(l));
   children('behavior', {
     'sendOnEnter': l.nsSendOnEnter,
@@ -381,6 +397,7 @@ HubCatalog buildHubCatalog(
     'animateStickers': l.nsAnimateStickers,
     'linkPreview': l.nsLinkPreview,
     'showUnread': l.nsShowUnread,
+    'showNameplatesInChat': l.chatNameplates,
     'quickReaction': l.nsQuickReaction,
     'swipeRight': l.nsSwipeRight,
     'swipeRightFull': l.nsSwipeRightFull,

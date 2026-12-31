@@ -20,6 +20,7 @@ enum DecorationFilter {
   favorites('Favorites', 'Favorit'),
   free('Free', 'Gratis'),
   premium('Premium', 'Premium'),
+  exclusive('Exclusive', 'Eksklusif'),
   locked('Locked', 'Terkunci'),
   equipped('Equipped', 'Terpasang');
 
@@ -99,6 +100,7 @@ class DecorationStatus {
     DecorationFilter.favorites => favorite,
     DecorationFilter.free => free,
     DecorationFilter.premium => premium,
+    DecorationFilter.exclusive => kind == 'event' || kind == 'achievement',
     DecorationFilter.locked => locked,
     DecorationFilter.equipped => equipped,
   };

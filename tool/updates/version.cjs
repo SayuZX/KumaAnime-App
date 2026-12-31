@@ -5,11 +5,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
-function releaseSeries() {
+function packageVersion() {
   const spec = fs.readFileSync(path.join(__dirname, '../../pubspec.yaml'), 'utf8');
-  const version = /^version:\s*(\d+\.\d+)\.\d+\b/m.exec(spec);
+  const version = /^version:\s*(\d+\.\d+)\.(\d+)\b/m.exec(spec);
   if (!version) throw new Error('Expected a numeric version in pubspec.yaml');
-  return version[1];
+  return {series: version[1], patch: version[2]};
+}
+
+function releaseSeries() {
+  return packageVersion().series;
 }
 
 function validateId(id) {
@@ -63,7 +67,7 @@ function readState(state) {
 }
 
 function reserveVersion(env = process.env, now = new Date()) {
-  const series = releaseSeries();
+  const {series, patch} = packageVersion();
   if (env.NOVA_DISPLAY_VERSION) {
     const version = describeVersion(env.NOVA_DISPLAY_VERSION);
     if (!version.displayVersion.startsWith(`${series}.`)) throw new Error('Version does not match pubspec.yaml');
@@ -72,7 +76,11 @@ function reserveVersion(env = process.env, now = new Date()) {
 
   const day = now.toISOString().slice(0, 10).replaceAll('-', '');
   if (!/^20\d{6}$/.test(day)) throw new Error(`Unsupported UTC date: ${day}`);
-  const base = Number(day.slice(2)) * 100;
+  // Stable app builds may be prepared before launch day. Never pin a build
+  // sequence or push unrelated World and prerelease builds to a future date.
+  const planned = env.NOVA_RELEASE_CHANNEL === 'stable' && patch.length === 8
+    ? validateId(patch) : 0;
+  const base = Math.max(Number(day.slice(2)) * 100, planned - planned % 100);
   const floor = env.NOVA_VERSION_FLOOR || '0';
   const minimum = floor === '0' ? 0 : validateId(floor);
   const state = env.NOVA_VERSION_STATE || path.join(os.homedir(), '.config', 'nova', 'build-version');
@@ -84,9 +92,10 @@ function reserveVersion(env = process.env, now = new Date()) {
     try {
       const previous = Math.max(minimum, readState(state));
       if (previous >= base + 100) throw new Error('UTC clock is behind the last reserved release');
-      const sequence = Math.max(0, previous - base) + 1;
+      const sequence = Math.max(0, previous - base, planned - base - 1) + 1;
       if (sequence > 99) throw new Error('All 99 release numbers for this UTC day are reserved');
-      version = describeVersion(`${series}.${day.slice(2)}.${String(sequence).padStart(2, '0')}`);
+      const releaseDay = String(base / 100).padStart(6, '0');
+      version = describeVersion(`${series}.${releaseDay}.${String(sequence).padStart(2, '0')}`);
       fs.writeFileSync(fd, `${String(version.releaseId).padStart(8, '0')}\n`);
       fs.fsyncSync(fd);
     } finally {

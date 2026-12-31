@@ -241,18 +241,14 @@ class _AndroidPinnedMessagesPageState extends State<AndroidPinnedMessagesPage> {
         myUid: widget.myUid,
         senderName: mine
             ? SocialService.instance.nickname
-            : name.isNotEmpty
-            ? name
-            : group
-            ? '?'
-            : widget.peerName,
-        roomSender: group && !mine
-            ? RoomSender.resolve(room, message.senderId, card, loc)
-            : null,
-        showSender: group && !mine,
+            : !group
+            ? widget.peerName
+            : name.isNotEmpty ? name : '?',
+        roomSender: RoomSender.resolve(room, message.senderId, card, loc),
+        showSender: true,
         onLinkTap: widget.onLink,
         mentions: widget.members.directory.value.byHandle,
-        onProfile: group ? widget.onProfile : null,
+        onProfile: widget.onProfile,
       ),
     );
     if (!_canManage) return bubble;

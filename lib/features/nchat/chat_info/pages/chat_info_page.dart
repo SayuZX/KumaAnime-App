@@ -13,6 +13,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/controllers/peer_profile.dart';
 import 'package:kumaanime/features/nchat/calls/pages/call_actions.dart';
 import 'package:kumaanime/features/nchat/groups/space_media.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
@@ -61,6 +62,9 @@ class _ContactInfoState extends State<_ContactInfo>
   Map<String, dynamic> _access = const {};
   int _revision = 0;
   bool _contactable = false;
+  String? _status;
+  Map<String, dynamic>? _parsedDocument;
+  UserProfile? _profileData;
   String get _hero => 'nchat-room:${_room.id}';
   Conversation get _room => widget.room;
   @override
@@ -72,18 +76,20 @@ class _ContactInfoState extends State<_ContactInfo>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_person || _owner == null) return;
-    if (!TickerMode.valuesOf(context).enabled) {
+    if (!NChatPerformance.active(context)) {
       _cancelAccess();
     } else {
       _relationship ??= SocialService.instance
           .watchFriendStatus(profileUid)
           .listen(
             (status) {
-              if (!mounted || !_profileRepo.current) return;
+              if (!mounted || !_profileRepo.current || status == _status) return;
+              _status = status;
               _contactable = status != 'blocked' && status != 'unavailable';
               _refreshAccess();
             },
             onError: (Object _) {
+              _status = null;
               _contactable = false;
               _revision++;
               if (mounted) setState(() => _access = const {});
@@ -121,6 +127,7 @@ class _ContactInfoState extends State<_ContactInfo>
     _revision++;
     _relationship?.cancel();
     _relationship = null;
+    _status = null;
     _contactable = false;
     _access = const {};
   }
@@ -254,7 +261,11 @@ class _ContactInfoState extends State<_ContactInfo>
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final document = peerDocument;
-    final profile = document == null ? null : UserProfile.fromMap(document);
+    if (!identical(document, _parsedDocument)) {
+      _parsedDocument = document;
+      _profileData = document == null ? null : UserProfile.fromMap(document);
+    }
+    final profile = _profileData;
     final name = document == null
         ? profileUid
         : UserRead.nameOf(document, profileUid);

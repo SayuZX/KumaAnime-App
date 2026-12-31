@@ -34,6 +34,7 @@ const {mountLive} = require('./nova-live.cjs');
 const {mountMedia} = require('./media/index.cjs');
 const {mountUpdates} = require('./updates.cjs');
 const {mountIntegrations} = require('./nova-integrations.cjs');
+const {mountStickerAssets} = require('./sticker-assets.cjs');
 const {mountRegistration} = require('./registration.cjs');
 const {mountRecovery} = require('./recovery.cjs');
 const {mountGoogle} = require('./google-auth.cjs');
@@ -142,6 +143,7 @@ function gateway({mode}) {
     res.json({uid, allowed: true});
   });
   if (mode === 'active') mountUpdates(api, authenticate);
+  if (mode === 'active') mountStickerAssets(api);
   if (mode === 'active') mountIntegrations(api, {express, authenticate, allow, db});
   const identity = {express, authenticate, allow, db, auth};
   const stopRegistration = mode === 'active' ? mountRegistration(api, identity) : null;
@@ -223,7 +225,7 @@ async function main() {
     await recoverAccountDeletions();
     stops.push(sdk('./lib/src/nchat/outbox.js').startOutbox());
     stops.push(sdk('./lib/src/quests/missions.js').startQuestWorker(settleMilestones));
-    stops.push(nchatCallRoom.start());
+    stops.push(nchatCallRoom.start(novaContent));
     stops.push(nchatLocation.maintain());
     stops.push(nchatStanding.start());
     stops.push(novaContent.start());

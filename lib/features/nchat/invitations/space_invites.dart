@@ -12,6 +12,7 @@ import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
+import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -289,25 +290,28 @@ class _InvitesState extends State<_Invites> {
                   in _matches
                       .where((user) => !room.participants.contains(user['uid']))
                       .take(5))
-                NovaNameplate(
-                  uid: match['uid'],
-                  child: FluentTile(
-                    leading: NChatSettingsPhoto(
-                      url: match['avatar'] ?? '',
-                      name: match['nickname'] ?? '',
-                      userId: match['uid'],
-                      size: 36,
-                    ),
-                    title: match['nickname'] ?? '',
-                    description: '@${match['username']}',
-                    trailing: AppIcon(
-                      AppIcons.userAdd01,
-                      size: 18,
-                      color: context.appColors.accent,
-                    ),
-                    enabled: !_sending,
-                    onTap: () => _send(match['uid']!),
+                FluentTile(
+                  leading: NChatSettingsPhoto(
+                    url: match['avatar'] ?? '',
+                    name: match['nickname'] ?? '',
+                    userId: match['uid'],
+                    size: 36,
                   ),
+                  title: match['nickname'] ?? '',
+                  titleBuilder: (title) => NovaIdentityName(
+                    uid: match['uid'],
+                    verified: match['verified'] == 'true',
+                    clanTag: match['clanTag'] ?? '',
+                    child: NovaNameplate(uid: match['uid'], child: title),
+                  ),
+                  description: '@${match['username']}',
+                  trailing: AppIcon(
+                    AppIcons.userAdd01,
+                    size: 18,
+                    color: context.appColors.accent,
+                  ),
+                  enabled: !_sending,
+                  onTap: () => _send(match['uid']!),
                 ),
               const SizedBox(height: 16),
             ],

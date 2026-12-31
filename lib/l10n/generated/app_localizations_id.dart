@@ -10,6 +10,457 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
+  String get ntNativeCaptureBlocked =>
+      'Hentikan berbagi atau perekaman layar untuk melihat halaman ini.';
+
+  @override
+  String get ntRoomAudioWarning =>
+      'Audio aplikasi lain juga bisa ikut dibagikan. Membisukan mikrofon atau audio masuk juga membisukan audio yang dibagikan.';
+
+  @override
+  String get ntRoomAppleCapture =>
+      'Hanya aplikasi Nova yang dibagikan. Video yang dilindungi tetap tersembunyi.';
+
+  @override
+  String get ntRoomAndroidCapture =>
+      'Pilih seluruh layar atau satu aplikasi di dialog sistem, jika didukung.';
+
+  @override
+  String get ntRoomFullHd => 'Full HD';
+
+  @override
+  String get ntRoomUltra => 'Ultra';
+
+  @override
+  String get ntRoomEffects =>
+      'Gunakan efek video dan mikrofon perangkat untuk mengubah pengaturan ini.';
+
+  @override
+  String get ntEntryTitle => 'Nova Together';
+
+  @override
+  String get ntEntryWatch => 'Watch Together';
+
+  @override
+  String get ntEntryParty => 'Jadwalkan nonton bareng';
+
+  @override
+  String get ntEntryMovie => 'Pilih tontonan';
+
+  @override
+  String get ntEntryPicked => 'Tontonan dipilih · ketuk untuk mengganti';
+
+  @override
+  String get ntEntryLock => 'Perlu Nova Premium';
+
+  @override
+  String get ntEntryPolicy =>
+      'Pembuat dan peserta ruang harus punya Nova Premium aktif. Panggilan suara dan video pribadi tetap gratis.';
+
+  @override
+  String get ntEntryManage => 'Lihat paket dan kelola Premium';
+
+  @override
+  String get ntEntryRefresh => 'Periksa akses lagi';
+
+  @override
+  String get ntEntryBenefit =>
+      'Ruang suara, video grup, berbagi layar, dan Watch Together';
+
+  @override
+  String get ntEntryWatchPreview =>
+      'Pilih episode dan tonton bersama secara sinkron. Ikuti voting untuk tontonan berikutnya.';
+
+  @override
+  String get ntEntryCallsPreview =>
+      'Ngobrol di kanal klan atau nyalakan video di ruang privat.';
+
+  @override
+  String get ntEntrySharePreview =>
+      'Bagikan layar dan pilih kualitas yang sesuai dengan koneksimu.';
+
+  @override
+  String get ntEntryRoom => 'Buat ruang';
+
+  @override
+  String get ntEntryPrivate => 'Ruang privat';
+
+  @override
+  String get ntEntryPrivateHint =>
+      'Hanya anggota chat yang diundang yang bisa bergabung, meski punya tautannya.';
+
+  @override
+  String get ntEntryMembers =>
+      'Semua anggota Premium di chat ini bisa bergabung.';
+
+  @override
+  String get ntEntryLimit => 'Batas peserta, termasuk kamu';
+
+  @override
+  String get ntEntryOver => 'Kurangi undangan atau naikkan batas peserta.';
+
+  @override
+  String get ntEntryAdded =>
+      'Akses diberikan. Bagikan tautan ruang kepada anggota yang diundang.';
+
+  @override
+  String get ntEntryFull => 'Kuota undangan sudah penuh.';
+
+  @override
+  String get ntEntryWallpaper => 'Latar ruang';
+
+  @override
+  String get ntEntryDefault => 'Bawaan';
+
+  @override
+  String get ntEntryAurora => 'Aurora';
+
+  @override
+  String get ntEntrySunset => 'Senja';
+
+  @override
+  String get ntEntryOcean => 'Samudra';
+
+  @override
+  String get ntEntryLive => 'Berlangsung';
+
+  @override
+  String get ntEntryOpen => 'Terbuka';
+
+  @override
+  String get ntEntryReturn => 'Kembali ke ruang';
+
+  @override
+  String get ntEntryFailed => 'Tautan ruang gagal dikirim. Coba lagi.';
+
+  @override
+  String get ntEntryPartyHint =>
+      'Pilih tontonan sekarang atau mulai Watch Together setelah bergabung.';
+
+  @override
+  String get ntEntryAccess => 'Anggota yang diundang';
+
+  @override
+  String get ntNativeRoom => 'Panggilan ruang';
+
+  @override
+  String get ntNativeMicOn => 'Mikrofon aktif';
+
+  @override
+  String get ntRtcSharePremium => 'Berbagi layar memerlukan Nova Premium.';
+
+  @override
+  String get ntRoomGrid => 'Tampilan kisi';
+
+  @override
+  String get ntRoomSpeaker => 'Pembicara aktif';
+
+  @override
+  String get ntRoomFullscreen => 'Layar penuh';
+
+  @override
+  String get ntRoomExitFullscreen => 'Keluar dari layar penuh';
+
+  @override
+  String get ntRoomPin => 'Sematkan untuk saya';
+
+  @override
+  String get ntRoomUnpin => 'Lepas sematan';
+
+  @override
+  String get ntRoomNext => 'Peserta berikutnya';
+
+  @override
+  String get ntRoomPrevious => 'Peserta sebelumnya';
+
+  @override
+  String get ntRoomDeafen => 'Bisukan audio masuk';
+
+  @override
+  String get ntRoomListen => 'Aktifkan audio masuk';
+
+  @override
+  String get ntRoomDeafened => 'Audio masuk dibisukan';
+
+  @override
+  String get ntRoomSensitivity => 'Sensitivitas mikrofon';
+
+  @override
+  String get ntRoomIsolation => 'Isolasi suara';
+
+  @override
+  String get ntRoomVolume => 'Volume peserta';
+
+  @override
+  String get ntRoomSettings => 'Kontrol ruang';
+
+  @override
+  String get ntRoomBlur => 'Buramkan latar belakang';
+
+  @override
+  String get ntRoomTransfer => 'Jadikan host';
+
+  @override
+  String get ntRoomTransferConfirm =>
+      'Serahkan kendali host ke peserta ini? Kamu tidak akan menjadi host lagi.';
+
+  @override
+  String get ntRoomKick => 'Keluarkan dari ruang';
+
+  @override
+  String get ntRoomKickConfirm =>
+      'Keluarkan peserta ini dari ruang yang sedang aktif?';
+
+  @override
+  String get ntRoomQuality => 'Kualitas berbagi layar';
+
+  @override
+  String get ntRoomAudio => 'Sertakan audio perangkat';
+
+  @override
+  String get ntRoomAudioHint =>
+      'Hanya audio dari aplikasi yang mengizinkan perekaman yang akan terdengar.';
+
+  @override
+  String get ntRoomPrivacy =>
+      'Peserta ruang bisa melihat apa yang kamu bagikan, termasuk notifikasi. Sembunyikan konten pribadi terlebih dahulu.';
+
+  @override
+  String get ntRoomPause => 'Jeda berbagi layar';
+
+  @override
+  String get ntRoomResume => 'Lanjutkan berbagi layar';
+
+  @override
+  String get ntRoomPaused => 'Berbagi layar dijeda';
+
+  @override
+  String get ntRoomUnavailable =>
+      'Berbagi layar tidak tersedia di perangkat ini atau saat perlindungan privasi aktif.';
+
+  @override
+  String get ntRoomWatch => 'Nonton Bareng';
+
+  @override
+  String get ntRoomWatchLive => 'Gabung Nonton Bareng';
+
+  @override
+  String get ntRoomWallpaper => 'Latar saya';
+
+  @override
+  String get ntRoomDefault => 'Bawaan ruang';
+
+  @override
+  String get ntRoomSunset => 'Senja';
+
+  @override
+  String get ntRoomAurora => 'Aurora';
+
+  @override
+  String get ntRoomOcean => 'Samudra';
+
+  @override
+  String get ntRoomPrivate => 'Ruang privat';
+
+  @override
+  String get ntRoomShareFailed =>
+      'Berbagi layar belum dimulai. Izinkan perekaman layar dan coba lagi.';
+
+  @override
+  String get ntRoomPreview => 'Pratinjau mengambang';
+
+  @override
+  String get ntRoomHold => 'Tahan untuk bicara';
+
+  @override
+  String get ntRoomTalking => 'Lepas untuk membisukan';
+
+  @override
+  String get ntRoomHint =>
+      'Ketuk untuk menyematkan. Ketuk dua kali untuk layar penuh.';
+
+  @override
+  String get ntRoomChat => 'Obrolan ruang';
+
+  @override
+  String get ntRoomHidePreview => 'Sembunyikan pratinjau';
+
+  @override
+  String get ntRoomShowPreview => 'Tampilkan pratinjau';
+
+  @override
+  String get ntWatchTitle => 'Watch Together';
+
+  @override
+  String get ntWatchCatalog => 'Katalog';
+
+  @override
+  String get ntWatchQueue => 'Antrean';
+
+  @override
+  String get ntWatchHistory => 'Riwayat';
+
+  @override
+  String get ntWatchRoom => 'Sedang ditonton';
+
+  @override
+  String get ntWatchStart => 'Tonton sekarang';
+
+  @override
+  String get ntWatchJoin => 'Ikut menonton';
+
+  @override
+  String get ntWatchReturn => 'Kembali ke panggilan';
+
+  @override
+  String get ntWatchReady => 'Siap';
+
+  @override
+  String get ntWatchWaiting => 'Menunggu host';
+
+  @override
+  String get ntWatchWaitingMember => 'Belum siap';
+
+  @override
+  String get ntWatchBuffering => 'Memuat video';
+
+  @override
+  String get ntWatchCountdown => 'Mulai dalam 3 detik';
+
+  @override
+  String get ntWatchEnqueue => 'Tambahkan ke antrean';
+
+  @override
+  String get ntWatchVote => 'Pilih';
+
+  @override
+  String get ntWatchUnvote => 'Batalkan pilihan';
+
+  @override
+  String get ntWatchEmptyQueue =>
+      'Tambahkan judul dari katalog. Pilihan terbanyak diputar lebih dulu.';
+
+  @override
+  String get ntWatchEmptyHistory =>
+      'Judul yang ditonton di ruang ini akan muncul di sini.';
+
+  @override
+  String get ntWatchNoSelection =>
+      'Pilih judul untuk ditonton bersama di ruang ini.';
+
+  @override
+  String get ntWatchNoHostChoice =>
+      'Usulkan judul dari katalog atau pilih dari antrean.';
+
+  @override
+  String get ntWatchError =>
+      'Pemutaran gagal diperbarui. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get ntWatchChanged =>
+      'Pemutaran sudah berubah. Coba lagi dari posisi terbaru.';
+
+  @override
+  String get ntWatchNoUnits =>
+      'Belum ada episode yang dapat diputar untuk judul ini.';
+
+  @override
+  String get ntWatchEnd => 'Akhiri untuk semua';
+
+  @override
+  String get ntWatchAdvance => 'Putar antrean berikutnya';
+
+  @override
+  String get ntWatchSearch => 'Cari film, drama, dan anime';
+
+  @override
+  String get ntWatchDrama => 'Drama';
+
+  @override
+  String get ntWatchDucking => 'Kecilkan volume media saat ada yang bicara';
+
+  @override
+  String get ntWatchVolume => 'Volume media';
+
+  @override
+  String get ntWatchCinema => 'Mode bioskop';
+
+  @override
+  String get ntWatchExitCinema => 'Tampilkan kontrol ruang';
+
+  @override
+  String get ntWatchBubbles => 'Tampilkan peserta';
+
+  @override
+  String get ntWatchEnlarge => 'Perbesar tampilan peserta';
+
+  @override
+  String get ntWatchShrink => 'Perkecil tampilan peserta';
+
+  @override
+  String get ntWatchHide => 'Sembunyikan peserta';
+
+  @override
+  String get ntWatchSync => 'Sinkronkan dengan ruang';
+
+  @override
+  String get ntWatchAuto => 'Putar berikutnya secara otomatis';
+
+  @override
+  String get ntWatchOptions => 'Pengaturan pemutaran';
+
+  @override
+  String get ntWatchRewind => 'Mundur 10 detik';
+
+  @override
+  String get ntWatchForward => 'Maju 10 detik';
+
+  @override
+  String get ntWatchRestricted => 'Host dan co-host mengendalikan pemutaran.';
+
+  @override
+  String get ntWatchSelections => 'Judul pilihan';
+
+  @override
+  String get ntWatchLocal => 'Hanya di perangkatmu';
+
+  @override
+  String get ntWatchChat => 'Obrolan ruang';
+
+  @override
+  String get ntWatchOpenChat => 'Buka percakapan';
+
+  @override
+  String get ntWatchLoading => 'Menyinkronkan pemutaran…';
+
+  @override
+  String get ntWatchPlay => 'Putar';
+
+  @override
+  String get ntWatchPause => 'Jeda';
+
+  @override
+  String get ntWatchPrevious => 'Episode sebelumnya';
+
+  @override
+  String get ntWatchNext => 'Episode berikutnya';
+
+  @override
+  String get ntWatchFullscreen => 'Layar penuh';
+
+  @override
+  String get ntWatchExitFullscreen => 'Keluar dari layar penuh';
+
+  @override
+  String get ntWatchMore => 'Muat lagi';
+
+  @override
+  String get ntWatchClose => 'Tutup';
+
+  @override
+  String get ntWatchControls => 'Kontrol pemutaran';
+
+  @override
   String get musicCatalogConnect =>
       'Hubungkan kembali akun YouTube dan izinkan Nova melihat playlist kamu.';
 
@@ -1398,9 +1849,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get grParticipants => 'Peserta';
-
-  @override
-  String get nsFestiveCombined => 'Gabungan';
 
   @override
   String get nsPreviewLimit => 'Izinkan pratinjau di semua chat';
@@ -2981,41 +3429,13 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get nsSeasonal => 'Dekorasi kartu musiman';
+  String get nsSeasonal => 'Lencana hari nasional';
 
   @override
   String get nsDataLimit => 'Dinonaktifkan oleh pengaturan hemat data';
 
   @override
-  String get nsChristmas => 'Natal';
-
-  @override
-  String get nsNewYear => 'Tahun Baru';
-
-  @override
-  String get nsRamadan => 'Ramadan';
-
-  @override
-  String get nsEid => 'Idulfitri';
-
-  @override
-  String get nsHalloween => 'Halloween';
-
-  @override
-  String get nsValentine => 'Hari Valentine';
-
-  @override
-  String get nsAnniversary => 'Ulang tahun Nova';
-
-  @override
-  String nsEventPreview(String event, DateTime start, DateTime end) {
-    final intl.DateFormat startDateFormat = intl.DateFormat.yMMMd(localeName);
-    final String startString = startDateFormat.format(start);
-    final intl.DateFormat endDateFormat = intl.DateFormat.yMMMd(localeName);
-    final String endString = endDateFormat.format(end);
-
-    return '$event · $startString – $endString';
-  }
+  String get nsNova2027 => 'Nova 2027';
 
   @override
   String get nsChat => 'Pengaturan obrolan';
@@ -3520,6 +3940,47 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get ahUid => 'ID pengguna Nova';
+
+  @override
+  String get ahPerformanceAccessibility => 'Performa & Aksesibilitas';
+
+  @override
+  String get ahPerformanceSummary =>
+      'Mode performa, ukuran teks, animasi, dan getaran';
+
+  @override
+  String get ahPerformanceMode => 'Mode performa';
+
+  @override
+  String get ahPerformanceDevice =>
+      'Hanya berlaku di perangkat ini. Pengaturan aksesibilitas tetap diutamakan.';
+
+  @override
+  String get ahPerformanceAuto =>
+      'Menyesuaikan efek dan pemuatan media dengan memori, baterai, dan kelancaran tampilan.';
+
+  @override
+  String ahPerformanceActive(String mode) {
+    return 'Mode aktif: $mode';
+  }
+
+  @override
+  String get ahLite => 'Ringan';
+
+  @override
+  String get ahLiteHelp =>
+      'Ketuk untuk memutar stiker. Dekorasi statis dan lebih sedikit media dimuat di awal.';
+
+  @override
+  String get ahBalanced => 'Seimbang';
+
+  @override
+  String get ahBalancedHelp =>
+      'Putar stiker yang terlihat dan batasi efek dekorasi.';
+
+  @override
+  String get ahHighHelp =>
+      'Tampilkan efek penuh dan muat lebih banyak media di awal.';
 
   @override
   String get ahDisableAnimations => 'Nonaktifkan animasi';
@@ -9127,18 +9588,27 @@ class AppLocalizationsId extends AppLocalizations {
   String get appIconTitle => 'Ikon Aplikasi';
 
   @override
-  String get appIconDescription => 'Pilih ikon Nova di layar utama Android.';
+  String get appIconDescription => 'Pilih tampilan ikon Nova di layar utama.';
 
   @override
   String get appIconDefault => 'Bawaan';
 
   @override
+  String get appIconPreview => 'Pratinjau layar utama';
+
+  @override
+  String get appIconApply => 'Terapkan Ikon';
+
+  @override
+  String get appIconRestore => 'Pulihkan Ikon Bawaan';
+
+  @override
   String get appIconSubscriberOnly =>
-      'Ikon launcher chibi tersedia untuk pengguna dengan langganan aktif.';
+      'Semua ikon bisa dipratinjau. Ikon terkunci hanya bisa digunakan dengan Nova Premium.';
 
   @override
   String get appIconSubscriberActive =>
-      'Langganan aktif. Semua ikon aplikasi bisa digunakan.';
+      'Nova Premium aktif. Semua ikon bisa digunakan.';
 
   @override
   String get appIconApplied => 'Sedang digunakan';
@@ -9147,7 +9617,21 @@ class AppLocalizationsId extends AppLocalizations {
   String get appIconApplying => 'Mengganti ikon…';
 
   @override
-  String get appIconChanged => 'Ikon aplikasi diperbarui';
+  String get appIconChanged => 'Ikon Aplikasi Diperbarui';
+
+  @override
+  String get appIconChangedBody => 'Ikon Nova yang baru sudah diterapkan.';
+
+  @override
+  String get appIconExpired => 'Masa aktif Premium berakhir';
+
+  @override
+  String get appIconRestored =>
+      'Ikon aplikasi telah dikembalikan ke ikon bawaan.';
+
+  @override
+  String get appIconUnsupported =>
+      'Perangkat ini tidak mendukung penggantian ikon aplikasi.';
 
   @override
   String get appIconVerifyFailed =>
@@ -9169,10 +9653,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get appIconChecking => 'Memeriksa langganan…';
 
   @override
-  String get appIconSubscribe => 'Lihat langganan';
+  String get appIconSubscribe => 'Lihat Nova Premium';
 
   @override
-  String get appIconLocked => 'Ikon pelanggan';
+  String get appIconLocked => 'Terkunci, memerlukan Nova Premium';
 
   @override
   String get settingsGroupSystem => 'Sistem & Info';
@@ -9479,9 +9963,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Dekorasi mengikuti sentuhan atau gerakan penunjuk.';
 
   @override
-  String get epKeepFrame => 'Pertahankan bingkai setelah animasi';
-
-  @override
   String get epEffectSettings => 'Animasi profil';
 
   @override
@@ -9742,8 +10223,28 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String msgEmptyChatGreeting(String name) {
-    return 'Belum ada pesan.\nSapa $name! 👋';
+    return 'Ketuk stiker di bawah untuk menyapa $name.';
   }
+
+  @override
+  String get msgEmptyChatHint => 'Ketuk stiker di bawah untuk menyapa.';
+
+  @override
+  String msgSendGreeting(String name) {
+    return 'Kirim stiker $name';
+  }
+
+  @override
+  String get msgBunnyWave => 'Kelinci melambai';
+
+  @override
+  String get msgBunnyJump => 'Kelinci melompat';
+
+  @override
+  String get msgBunnyWink => 'Kelinci mengedipkan mata';
+
+  @override
+  String get msgBunnyPeek => 'Kelinci cilukba';
 
   @override
   String get msgGifDisabled => 'Pencarian GIF tidak tersedia di build ini';
@@ -12068,9 +12569,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get ncGroupGeneral => 'Umum';
-
-  @override
-  String get ncAppIcon => 'Ikon aplikasi';
 
   @override
   String get ncAdvanced => 'Lanjutan';

@@ -1,20 +1,22 @@
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:kumaanime/core/app/featureFlags.dart';
-import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/core/auth/repositories/user_repository.dart';
 import 'package:kumaanime/core/auth/services/username_policy.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/avatar_decoration/screens/decoration_settings.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/features/profile/badge_collection_tile.dart';
 import 'package:kumaanime/features/profile/profile.dart';
+import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
+import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
 import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/logic/cosmetics.dart' as legacy;
 import 'package:kumaanime/ui/android/pages/account/androidCosmeticPicker.dart';
-import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,6 +29,9 @@ part 'profileEditorFields.dart';
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key, this.avatarTag})
     : _initial = _Section.identity;
+  const EditProfilePage.appearance({super.key})
+    : _initial = _Section.appearance,
+      avatarTag = null;
   const EditProfilePage.connections({super.key})
     : _initial = _Section.privacy,
       avatarTag = null;
@@ -71,6 +76,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   String? _takenHandle;
   Object? _loadError;
   int _linkCount = 1;
+  int _replay = 0;
 
   bool get _current => mounted && _uid == _social.uid && _social.isReady;
   String _selected(DecorationSlot slot) =>
@@ -109,6 +115,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Future<void> _load() async {
     _uid = _social.uid;
+    if (_uid == null) {
+      _loadFailed(const FormatException('profile_missing'));
+      return;
+    }
     try {
       final profile = await _social.profileForEditing();
       if (!_current) return;
@@ -187,7 +197,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     if (!_current || _loading || _failed || _busy) return;
     _selections.removeWhere((slot, id) => _cosmetics.selected(slot) == id);
     _selectionBase.removeWhere((slot, _) => !_selections.containsKey(slot));
-    _refresh(controls: _section == _Section.appearance);
+    _refresh();
   }
 
   bool get _changed {
@@ -364,30 +374,67 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _refresh();
   }
 
-  void _choose(DecorationSlot slot) {
+  void _stage(DecorationSlot slot, String id, String previous) {
+    if (id == _cosmetics.selected(slot)) {
+      _selections.remove(slot);
+      _selectionBase.remove(slot);
+    } else {
+      _selectionBase.putIfAbsent(slot, () => previous);
+      _selections[slot] = id;
+    }
+  }
+
+  Future<void> _choose(DecorationSlot slot) async {
     FocusScope.of(context).unfocus();
     final previous = _cosmetics.selected(slot);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => NovaCosmeticPicker(
-          imageUrl: _draft.avatar,
-          name: _draft.displayName,
-          initialSlot: slot,
-          initialId: _selected(slot),
-          onSelect: (id) {
-            if (!_current || _busy) return;
-            if (id == _cosmetics.selected(slot)) {
-              _selections.remove(slot);
-              _selectionBase.remove(slot);
-            } else {
-              _selectionBase.putIfAbsent(slot, () => previous);
-              _selections[slot] = id;
-            }
-            _refresh();
-          },
-        ),
-      ),
+    String? selected;
+    await Navigator.of(context).push<void>(
+      customizationRoute(NovaCosmeticPicker(
+        profile: _draft,
+        selection: _selected,
+        initialSlot: slot,
+        initialId: _selected(slot),
+        onSelect: (id) => selected = id,
+      )),
     );
+    if (!_current || selected == null || _busy) return;
+    _stage(slot, selected!, previous);
+    _refresh();
+    _replayPreview();
+  }
+
+  Future<void> _resetDecorations() async {
+    final loc = AppLocalizations.of(context);
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.resetDecorationTitle,
+      body: loc.resetDecorationDraft,
+      confirmLabel: loc.ncResetDefault,
+      danger: true,
+    );
+    if (!_current || !confirmed || _busy) return;
+    for (final slot in DecorationSlot.values) {
+      final current = _cosmetics.selected(slot);
+      if (_selected(slot) != 'none') _stage(slot, 'none', current);
+    }
+    _refresh();
+    _scrollToPreview(context);
+  }
+
+  void _fullscreen() {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push<void>(
+      customizationRoute(ProfileEditorPreview(
+        original: _original,
+        profile: _draft,
+        selection: _selected,
+      )),
+    );
+  }
+
+  void _replayPreview() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() => _replay++);
   }
 
   void _cancelUpload() {
@@ -415,7 +462,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
       _showError(_errors.keys.first);
       return;
     }
-    if (_selections.values.any((id) => !_cosmetics.canApply(id))) {
+    if (_selections.entries.any((entry) =>
+        !_cosmetics.canApply(entry.value) ||
+        (entry.value != 'none' && _cosmetics.productFor(entry.key, entry.value) == null))) {
       _switch(_Section.appearance);
       AppNotification.warning(
         _cosmetics.loading ? loc.ncCheckingEllipsis : loc.epApplyFailed,
@@ -608,8 +657,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget _body(BuildContext context, AppLocalizations loc) {
     final preview = ValueListenableBuilder<int>(
       valueListenable: _preview,
-      builder: (context, _, _) => ProfileEditorPreview(
+      builder: (context, _, _) => DraftProfileHeader(
         profile: _draft,
+        replay: _replay,
+        onReplay: _replayPreview,
         selection: _selected,
         avatarTag: widget.avatarTag,
         onPhoto: _editPhoto,
@@ -643,7 +694,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
       ],
     );
-    return CustomScrollView(
+    final viewport = CustomScrollView(
       controller: _scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
@@ -653,7 +704,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
             title: _draft.resolvedName.isEmpty
                 ? loc.epTitle
                 : _draft.resolvedName,
-            expandedTitle: loc.epTitle,
+            expandedTitle: widget._initial == _Section.appearance
+                ? loc.epAvatarDecoration
+                : loc.epTitle,
             actions: [
               if (_dirty)
                 AppIconButton(
@@ -661,6 +714,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   tooltip: loc.epReset,
                   onPressed: _busy ? null : () => _discard(leave: false),
                 ),
+              AppIconButton(
+                icon: Icons.fullscreen_rounded,
+                tooltip: loc.previewFullscreen,
+                onPressed: _busy ? null : _fullscreen,
+              ),
               AppIconButton(
                 icon: AppIcons.view,
                 tooltip: loc.epPreview,
@@ -691,6 +749,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
         ),
       ],
+    );
+    return DraftEffectViewport(
+      effectId: _selected(DecorationSlot.effect),
+      settings: _draft.profileEffect,
+      replay: _replay,
+      child: viewport,
     );
   }
 

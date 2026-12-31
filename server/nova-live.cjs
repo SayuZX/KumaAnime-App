@@ -128,6 +128,7 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
         return send({id, error: {code: 'resource-exhausted', message: 'too_many_watches'}});
       }
       let current = null, pending = false, running = false;
+      const incremental = frame.delta === true && !spec.count && /^chats\/[^/]+\/messages$/.test(spec.path);
       const projected = !spec.count && /^(?:users(?:\/[^/]+(?:\/friends(?:\/[^/]+)?)?)?|avatar_decorations\/[^/]+|nchat_locations\/[^/]+|chats(?:\/[^/]+(?:\/messages(?:\/[^/]+)?)?)?)$/.test(spec.path);
       const watch = {keys: new Set(), refresh: async () => {
         if (running) { pending = true; return; }
@@ -142,6 +143,28 @@ function mountLive(server, db, authenticate, failure, allow, mode) {
             // Policy changes can alter a projection without changing its source
             // version. Keep CAS versions intact and replace obsolete dependencies.
             if (projected) observe(watch, dependencies(claims.uid, spec.path, result.docs, keys));
+            if (incremental) {
+              // Indices refer only to the last published projection for this watch.
+              // Re-authorize and compare the full projection, not just CAS versions.
+              const next = new Map();
+              let changed = current?.size !== result.docs.length;
+              const delta = result.docs.map((row, index) => {
+                const json = JSON.stringify(row);
+                next.set(row.path, {index, json});
+                const old = current?.get(row.path);
+                if (old?.json === json) {
+                  if (old.index !== index) changed = true;
+                  return old.index;
+                }
+                changed = true;
+                return row;
+              });
+              if (changed) {
+                send(current ? {id, delta} : {id, result});
+                current = next;
+              }
+              continue;
+            }
             const state = projected ? JSON.stringify(result) :
               JSON.stringify([result.count, result.docs?.map(doc => [doc.path, doc.version])]);
             if (current !== state) {

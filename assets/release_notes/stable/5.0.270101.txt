@@ -1,0 +1,121 @@
+Nova Together — Premium Experience
+- Watch with friends in NChat Groups and Clans. Start a voice or video room, invite people or schedule a watch party.
+- Choose a public or private room, or return to a persistent Clan voice channel.
+- See which rooms are active, who has joined and who is speaking. Participant lists show profile decorations and Premium badges.
+
+Initial Rollout
+- Nova Together supports one active room at a time, with up to two participants including the host.
+- Room video and screen sharing support up to 360p at 15 FPS.
+- Watch Together plays the video locally on each participant’s device, so you can watch at higher quality when available.
+- More participants and higher streaming resolutions depend on further performance testing.
+
+Voice Rooms
+- Mute your microphone, deafen, use push-to-talk or raise your hand.
+- Adjust each participant’s volume independently.
+- Hosts and co-hosts can manage permissions and moderate participants.
+- Check connection quality at a glance. Rooms reconnect automatically after a connection drop.
+- Choose Bluetooth or wired headsets, speakers or the earpiece.
+
+Group Video Calls
+- The video layout adapts to participants. Pin a video, spotlight a speaker or switch to fullscreen.
+- Keep a floating preview visible or use Picture-in-Picture on compatible devices.
+- Improved camera switching, preview mirroring and adaptive video quality.
+- Swipe or double-tap to navigate the call.
+
+Screen Sharing
+- Share your screen in supported voice and video rooms. On compatible Android devices, you can share a single app instead.
+- Include internal audio when the device and source app allow it.
+- Pause, resume or stop sharing. View a shared screen in fullscreen or a floating preview.
+- Screen sharing uses system capture permissions and protects sensitive screens.
+
+Watch Together
+- Watch supported anime, movies, dramas, series and other eligible videos together. Each participant needs access to the selected title.
+- Play, pause, seek, change speed and switch episodes in sync. Playback catches up automatically when you join late or reconnect.
+- Choose your own subtitles, video quality and media volume without changing anyone else’s settings.
+- Build a shared queue, vote on what to watch, check who’s ready and start a countdown.
+- Revisit shared watch history. When the host leaves, another participant takes over automatically.
+
+Watch Together Player
+- A dedicated player brings voice, camera, live chat and reactions into the viewing screen.
+- Drag participant bubbles out of the way, collapse the participant panel or switch to Cinema Mode.
+- Improved fullscreen transitions. Playback controls hide automatically when not in use.
+
+Audio & Background Calls
+- Improved how calls, video playback and music share audio. Music pauses automatically during Watch Together sessions.
+- Added echo cancellation, noise suppression and automatic gain control where supported.
+- Keep calls running in the background with persistent mini-call controls, native notifications and lock-screen controls.
+
+Nova Premium
+- Nova Together uses your existing Nova Premium subscription. The server verifies subscription status and room access.
+- Preview Premium features and open subscription options from the room screen.
+- Personal voice and video calls remain available to all users.
+
+Social & Progression
+- Send room invitations in NChat or share a room link.
+- Earn Watch Together achievements and weekly quest rewards.
+- Customize rooms and wallpapers, and receive notifications for eligible Watch Together activities.
+
+Performance & Infrastructure
+- Dedicated Janus WebRTC SFU and Coturn relay services now handle room media and relay connections.
+- Improved real-time signaling, media routing, connection recovery and adaptive bandwidth management.
+- Added server-side room capacity controls, authorization checks and room lifecycle management.
+- Improved server memory management, automated service health monitoring and English and Indonesian translations.
+
+Telegram Sticker Packs
+- Fixed issues that prevented packs from loading or saving through NChat → Stickers → Import a pack when Telegram omitted optional details.
+- Missing previews now use the original sticker. NChat refreshes expired download links and can recover changed file IDs.
+- Recipients can view the full sticker without importing the sender’s pack. Older packs and messages remain supported.
+- Improved playback for static and animated WebP, TGS, GIF and WebM stickers, including transparent video stickers on Android.
+- Previously loaded stickers remain available offline while cached. Duplicate downloads are reduced and damaged cache entries are replaced.
+
+NChat Performance
+- Chats open faster from cache. Long conversations load older messages in smaller batches and keep your reading position when new messages arrive.
+- Reduced unnecessary message redraws during live updates and improved responsiveness when many messages arrive at once.
+- Improved keyboard transitions, message input, attachment previews, shared media galleries and member search.
+- Reduced background work in inactive conversations, inbox and presence updates, and voice and video call controls.
+
+Performance & Accessibility
+- Choose Automatic, Lite, Balanced or High in Settings → Performance & Accessibility.
+- Automatic adjusts effects and media loading based on available memory, battery and frame rate. Lite uses static decorations and lets you tap to play stickers.
+- Offscreen stickers, greetings, avatars, profile decorations, nameplates, wallpapers and badges pause when not in use.
+- Media and sticker caches now have size limits. Performance settings apply per device, and Reduce Motion always takes priority.
+
+Moderator Center
+- Authorized moderators can open Moderator Center from NChat Account or Settings.
+- The dashboard brings together user management, report queues, active violations and restrictions, pending appeals and moderation statistics.
+- Add internal notes, search moderation history and check a user’s Account Standing from a profile, search result or the Report Center.
+
+Moderation Tools
+- Moderators can open tools from a user’s profile or by long-pressing a message to issue a warning, apply a timeout, record a violation or restrict specific features.
+- Create a case from a message, review the attached evidence and confirm the action before applying it.
+- Reset inappropriate avatars, banners or display names, remove bios or Board posts, and submit suspension requests for administrator review.
+
+Account Standing
+- Track your status in real time across five levels: All Good, Limited, Very Limited, At Risk and Suspended.
+- Review your violation history, enforcement reasons, affected features, expiration dates and appeal status.
+- Your standing updates automatically when a violation is issued, expires or is revoked. Restrictions stay in sync across active sessions.
+
+Custom Restrictions
+- Moderators can restrict messages, images and videos, stickers and GIFs, voice notes, calls or friend requests.
+- Restrictions also cover group and clan creation, profile editing, Board posts, community features, Voice Rooms and Watch Together.
+- Temporary restrictions range from 5 minutes to 7 days and expire automatically based on server time.
+
+Reports & Appeals
+- The redesigned Report Center organizes cases into Pending, Under Review, Assigned to Me, Resolved, Dismissed and Escalated.
+- Moderators can claim cases, review evidence, record decisions and escalate reports to administrators.
+- A different moderation team member reviews each appeal. Approved appeals automatically restore affected permissions.
+
+Notifications
+- Official Nova Moderation notices include the reason, duration, Case ID and updated Account Standing.
+- Open Account Standing or submit an appeal directly from the notice. Moderation alerts appear in Notification Center and on your device.
+
+Security & Privacy
+- The server checks permissions and role hierarchy for moderation actions. Cosmetic badges grant no moderation rights.
+- Permanent suspensions require administrator approval. Moderators can only reverse actions their role permits.
+- Access to private conversations is limited to evidence relevant to the report. Each case has a unique ID and an audit trail.
+- Strengthened validation of imported sticker packs and media references, and improved privacy checks during live message updates.
+
+General Improvements
+- Updated moderation screens to match NChat’s compact layout and added English and Indonesian translations.
+- Improved queue and history loading on lower-end devices and reduced delays between moderation actions and Account Standing updates.
+- Improved media recovery on slow or unstable connections and made offline sticker playback more reliable.

@@ -17,13 +17,13 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/data/watch_history.dart';
 import 'package:kumaanime/core/database/anilist/types.dart';
 import 'package:kumaanime/core/design_system/decorations/decoration_settings.dart';
-import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance_draft.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/kit/androidCards.dart';
 import 'package:kumaanime/ui/android/logic/quickListActions.dart';
@@ -86,6 +86,7 @@ Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
+    await SeasonalCalendar.load();
     final fonts = FontLoader('NotoSans');
     for (final weight in ['Regular', 'Bold']) {
       fonts.addFont(rootBundle.load('lib/assets/fonts/NotoSans-$weight.ttf'));
@@ -194,6 +195,12 @@ void main() {
       ).obtainKey(ImageConfiguration.empty);
       final artKeys = <Object>[
         cacheKey,
+        if (session)
+          await ResizeImage.resizeIfNeeded(
+            64,
+            null,
+            const CachedNetworkImageProvider(_art),
+          ).obtainKey(ImageConfiguration.empty),
         if (session)
           await const ResizeImage(
             CachedNetworkImageProvider(_art),
@@ -305,7 +312,7 @@ void main() {
                 disableAnimations: scale > 1,
               ),
               child: NovaEventScope(
-                now: () => DateTime(2026, 12, 25, 17),
+                now: () => DateTime.utc(2027, 1, 1),
                 child: child!,
               ),
             ),
@@ -328,11 +335,26 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 450));
       await _capture(tester, key, '$name-events');
+      if (_captureDir.isNotEmpty) {
+        final event = SeasonalCalendar.bundled.on(DateTime.utc(2027, 1, 1)).single;
+        await tester.runAsync(() => precacheImage(
+          ExactAssetImage(event.asset), tester.element(find.byType(Scaffold)),
+        ));
+      }
       if (width == 393) await appearance.applyAccentColor(0xffa13563);
       await tester.pumpWidget(app(const AndroidShell()));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
       await _capture(tester, key, '$name-top');
+      final hero = find.byType(CatalogCarousel);
+      final badge = tester.getRect(
+        find.descendant(of: hero, matching: find.byType(NovaDayBadge)),
+      );
+      expect(badge.width, inInclusiveRange(48, 64));
+      for (final label in [title, '8.5']) {
+        final caption = find.descendant(of: hero, matching: find.text(label));
+        expect(badge.overlaps(tester.getRect(caption)), isFalse);
+      }
       final loc = AppLocalizations.of(
         tester.element(find.byType(AndroidHomePage)),
       );
@@ -645,14 +667,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));
         expect(find.text(loc.nvSeries), findsOneWidget);
-        expect(find.text(loc.nvComics), findsOneWidget);
+        expect(find.text(loc.nvComics).hitTestable(), findsOneWidget);
         await capture('browse');
         await tester.binding.handlePopRoute();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));
         expect(find.text(loc.nvSeries), findsNothing);
         await tester.tap(
-          find.text(reduced ? loc.searchTitle : loc.homeSearchHint),
+          find.text(reduced ? loc.searchTitle : loc.nvSearch),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));

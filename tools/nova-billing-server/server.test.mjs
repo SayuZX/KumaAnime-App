@@ -306,6 +306,9 @@ test("end-to-end Nova billing server: Firebase JWT auth, AXIOM QRIS, recovery, s
     const sync = await call2("/subscriptionSyncAccess", {});
     assert.equal(sync.data.active, true);
     assert.equal(sync.data.tierId, "premium_weekly");
+    assert.equal(sync.data.activeUntil, stPaid.data.entitlement.activeUntil);
+    assert.equal(sync.data.lifetime, false);
+    assert.ok(sync.data.serverTimeMs >= stPaid.data.serverTimeMs && sync.data.serverTimeMs < sync.data.activeUntil);
     const hist = await call2("/subscriptionHistory", {});
     assert.equal(hist.data.transactions.length, 1);
 

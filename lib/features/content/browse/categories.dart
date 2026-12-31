@@ -71,7 +71,7 @@ class CategoryPicker extends StatelessWidget {
           child: BrowseStrip(
             children: [
               for (final key in entries)
-                _Choice(
+                CatalogChoice(
                   key: ValueKey(key),
                   label: l.category(key),
                   selected: key == selected,
@@ -90,8 +90,8 @@ class CategoryPicker extends StatelessWidget {
   }
 }
 
-class _Choice extends StatefulWidget {
-  const _Choice({
+class CatalogChoice extends StatefulWidget {
+  const CatalogChoice({
     super.key,
     required this.label,
     required this.selected,
@@ -101,10 +101,10 @@ class _Choice extends StatefulWidget {
   final bool selected;
   final VoidCallback onTap;
   @override
-  State<_Choice> createState() => _ChoiceState();
+  State<CatalogChoice> createState() => _CatalogChoiceState();
 }
 
-class _ChoiceState extends State<_Choice> {
+class _CatalogChoiceState extends State<CatalogChoice> {
   @override
   void initState() {
     super.initState();
@@ -112,7 +112,7 @@ class _ChoiceState extends State<_Choice> {
   }
 
   @override
-  void didUpdateWidget(_Choice oldWidget) {
+  void didUpdateWidget(CatalogChoice oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.selected) _reveal();
   }

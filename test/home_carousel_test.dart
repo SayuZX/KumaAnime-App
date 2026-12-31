@@ -1,10 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kumaanime/core/anime/providers/subIndoTypes.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/widgets/cards/catalogSpotlight.dart';
+import 'package:kumaanime/ui/models/widgets/cards/subIndoSpotlight.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await SeasonalCalendar.load();
+  });
   testWidgets(
     'Compact spotlight supports swipe and separate list actions at large text',
     (tester) async {
@@ -31,10 +38,14 @@ void main() {
               disableAnimations: true,
               textScaler: const TextScaler.linear(2.5),
             ),
-            child: child!,
+            child: NovaEventScope(
+              now: () => DateTime.utc(2027, 1, 1),
+              child: child!,
+            ),
           ),
           home: Scaffold(
             body: CatalogCarousel(
+              decoration: const SeasonalBannerDecoration(),
               controller: controller,
               page: 0,
               count: 2,
@@ -64,10 +75,29 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pump(const Duration(milliseconds: 350));
       expect(controller.page, 0);
-      await tester.drag(find.byType(CatalogSpotlight), const Offset(-250, 0));
+      final badge = find.byType(NovaDayBadge);
+      final corner = tester.getRect(badge);
+      expect(corner.size, const Size.square(48));
+      final hero = tester.getRect(find.byType(PageView));
+      expect(corner.left - hero.left, AppSpacing.sm);
+      expect(corner.top - hero.top, AppSpacing.sm);
+      expect(
+        corner.overlaps(tester.getRect(find.text('Frieren: Beyond Journey’s End 0'))),
+        isFalse,
+      );
+      expect(corner.overlaps(tester.getRect(find.byIcon(Icons.add))), isFalse);
+      expect(
+        corner.overlaps(tester.getRect(find.text('Not yet rated'))),
+        isFalse,
+      );
+      await tester.tapAt(corner.center);
+      expect(opened, 0);
+      opened = null;
+      await tester.dragFrom(corner.center, const Offset(-250, 0));
       await tester.pumpAndSettle();
       expect(controller.page, 1);
       expect(changed, 1);
+      expect(tester.getRect(badge), corner);
       final loc = AppLocalizations.of(
         tester.element(find.byType(CatalogCarousel)),
       );
@@ -79,6 +109,47 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('Explore language spotlight leaves its poster and rating clear', (
+    tester,
+  ) async {
+    final anime = SubIndoAnime(
+      animeId: 'spring',
+      title: 'Spring',
+      poster: '',
+      score: '8.3',
+    );
+    SubIndoAnime? opened;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.build(AppColors.dark),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: NovaEventScope(
+            now: () => DateTime.utc(2027, 1, 1),
+            child: SubIndoSpotlight(
+              items: [anime],
+              count: 1,
+              eyebrow: 'Anime',
+              onOpen: (value) => opened = value,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final badge = tester.getRect(find.byType(NovaDayBadge));
+    expect(badge.size, const Size.square(64));
+    expect(badge.overlaps(tester.getRect(find.byType(FluentPoster))), isFalse);
+    expect(badge.overlaps(tester.getRect(find.text('8.3'))), isFalse);
+    await tester.tapAt(badge.center);
+    expect(opened, anime);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'A cached, offscreen spotlight stays put and resumes when visible',
     (tester) async {
