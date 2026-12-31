@@ -493,6 +493,41 @@ void main() {
     },
   );
 
+  test('message deltas order insertions, edits and redactions; rejoin starts from a full snapshot', () async {
+    final pages = <NovaPage>[];
+    const path = 'chats/group/messages';
+    final query = db.collection(path).orderBy('createdAt', descending: true).limit(30);
+    final sub = query.snapshots().listen(pages.add);
+    await pumpEventQueue();
+    final socket = sockets.single;
+    final id = socket.sent.single['id'] as int;
+    socket.publish(id, [
+      _row('$path/a', '1', {'text': 'old'}),
+      _row('$path/b', '1', {'text': 'untouched'}),
+      _row('$path/c', '1', {'text': 'deleted'}),
+    ]);
+    socket.incoming.add(jsonEncode({
+      'id': id,
+      'delta': [
+        _row('$path/d', '1', {'text': 'new'}),
+        _row('$path/a', '1', {'deleted': true}),
+        1,
+      ],
+    }));
+    await pumpEventQueue();
+    expect(pages.last.docs.map((row) => row.id), ['d', 'a', 'b']);
+    expect(pages.last.docs[1].data(), {'deleted': true});
+    expect(pages.last.docs[2].data()['text'], 'untouched');
+    expect(pages.last.docChanges.map((change) => change.doc.id), ['d', 'a', 'c']);
+    expect((await query.snapshots().first).docs.first.id, 'd');
+    await socket.close(4001);
+    await pumpEventQueue();
+    sockets.last.publish(id, [_row('$path/e', '2', {'text': 'after reconnect'})]);
+    await pumpEventQueue();
+    expect(pages.last.docs.single.id, 'e');
+    await sub.cancel();
+  });
+
   test(
     'privacy-only projections invalidate rows without a version change',
     () async {
