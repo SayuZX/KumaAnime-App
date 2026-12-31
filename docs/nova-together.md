@@ -25,7 +25,7 @@ Gunakan pemilih sistem setiap kali mulai berbagi. Android menawarkan satu aplika
 
 ## Hasil pengujian dan batas rilis
 
-**Status: belum siap produksi.** Gateway dan media diuji di lingkungan terisolasi. Rilis Nova, data pengguna, konfigurasi firewall dan layanan VPS tidak diganti. Angka pada baris berbeda mencakup pengujian ulang; jangan dijumlahkan sebagai jumlah skenario unik.
+**Gateway NChat sudah aktif di produksi. Media multipengguna belum aktif.** Backend memeriksa Premium dan izin, tetapi tidak menerima pembuatan atau sambungan room grup/klan tanpa konfigurasi SFU dan batas yang sudah diukur. Klien Android belum didistribusikan. Angka pada baris berbeda mencakup pengujian ulang; jangan dijumlahkan sebagai jumlah skenario unik.
 
 | Area | Hasil teramati | Yang belum dibuktikan |
 | --- | --- | --- |
@@ -34,8 +34,19 @@ Gunakan pemilih sistem setiap kali mulai berbagi. Android menawarkan satu aplika
 | Langganan | 15 tes store/server/QRIS dan 37 tes integrasi billing, signaling dan akses lulus. Termasuk cancel, renewal, grace, refund, tier selain Premium dan callback duplikat. | Tidak ada pembayaran merchant sungguhan. |
 | Katalog | 54 tes katalog lulus. `node server/content-live.integration.cjs togetherAnime drama commonsfilm` berhasil mengambil *Tarō’s Train*, *Red Heroine* episode 6, dan *How Animated Cartoons Are Made*. Dua akun mendapat otorisasi dan clock yang sama untuk ketiganya, tanpa URL sumber pada status bersama. FFmpeg mendekode empat frame WebM 240p per judul. | Ini bukan pengukuran selisih dua layar `media_kit`. Tidak mewakili semua wilayah, trailer dan provider. |
 | Dua klien Android di lab | Dua akun terautentikasi mengirim dan menerima video grup 320×180 dua arah. Mikrofon, push-to-talk, deafen, volume, foreground service setelah Home, transfer, keluar dan penggantian host lulus. Keduanya masuk kanal suara klan; kamera yang diaktifkan setelah masuk diterima 960×540. | Sistem menampilkan izin berbagi satu aplikasi atau seluruh layar. Pengujian berhenti pada konfirmasi; pengiriman frame layar, audio internal, jeda/lanjut, berhenti serta pemutaran bersama di dua ponsel belum lulus end-to-end. Percobaan ulang terdampak ANR sistem Android dan timeout. |
-| Pixel 8 Pro fisik | Android 17/API 37, ARM64. Instrumentasi terpisah tanpa izin memakai `TogetherAudio` yang dikompilasi dari aplikasi. Sampel PCM sintetis 48 kHz lulus uji gain, clipping, gate, pembukaan kembali dan penahanan konsonan. Paket uji dicopot. Sistem melaporkan AEC dan NS tersedia, AGC platform tidak tersedia, serta encoder hardware AVC/VP8 mendukung 1080p60. | Bukan panggilan penuh. Tidak mengakses mikrofon, layar, kamera, akun pribadi atau aplikasi Nova yang terpasang. Dukungan encoder bukan bukti bitrate atau FPS aktual. |
-| Audio dan iOS | `TogetherAudioTest` lulus di Gradle terisolasi. Tes fokus audio memverifikasi musik diblokir selama lease, pemutar ruang tidak merebut fokus dan pemilik sebelumnya dipulihkan setelah keluar. `plutil -lint` untuk plist/proyek serta parsing Swift lulus. | Belum ada pengukuran kebocoran akustik, Bluetooth, headset, panggilan layar terkunci, PiP atau AEC sambil memutar film di dua perangkat. SDK iPhoneOS tidak tersedia; build dan pengujian CallKit/ReplayKit belum dilakukan. |
+| Pixel 8 Pro fisik | Android 17/API 37, ARM64. Sampel PCM sintetis 48 kHz pada `TogetherAudio` lulus uji gain, clipping, gate, pembukaan kembali dan penahanan konsonan. Sistem melaporkan AEC dan NS tersedia, AGC platform tidak tersedia, serta encoder hardware AVC/VP8 mendukung 1080p60. | Dukungan encoder bukan bukti bitrate atau FPS aktual. |
+| Audio dan iOS | `TogetherAudioTest` lulus di Gradle terisolasi. Tes fokus audio memverifikasi musik diblokir selama lease, pemutar ruang tidak merebut fokus dan pemilik sebelumnya dipulihkan setelah keluar. `plutil -lint` untuk plist/proyek serta parsing Swift lulus. | Bluetooth, headset, panggilan layar terkunci, PiP dan kualitas suara di dua perangkat fisik belum diukur. SDK iPhoneOS tidak tersedia; build dan pengujian CallKit/ReplayKit belum dilakukan. |
+
+### Uji akustik fisik
+
+Dengan izin pemilik, dua peer WebRTC lokal pada satu Pixel memakai mikrofon, speaker, prosesor `TogetherAudio`, dan `libmpv` dari `media_kit`. Audio peer penerima dibisukan agar tidak membuat lingkar umpan balik. `libmpv` memutar dua pulsa 700/1.300 Hz. Tidak ada rekaman yang disimpan atau dikirim ke server; aplikasi uji terpisah dicopot.
+
+- **Pemutaran bersamaan lulus**: selama 3,88 detik pemutaran, 212 paket RTP diterima. WebRTC tetap tersambung, keluaran media aktif, laju masukan 48 kHz, AEC `PLATFORM` aktif.
+- Energi pada pita nada uji setelah pemrosesan: −50,49 dBFS sebelum nada, −48,40 dBFS saat pulsa pertama, −56,81 dBFS di sela, −62,19 dBFS saat pulsa kedua. Setiap pulsa diukur selama 120 blok 10 ms. Kebocoran awal masih terukur. Perbedaan ini bukan pengukuran ERLE karena tidak ada referensi mentah sebelum AEC. Hasil tidak menjamin percakapan bebas gema di jaringan atau perangkat lain.
+
+### Verifikasi produksi
+
+Kandidat disusun dari rilis aktif `nova-library-5Srz0Yai` dengan 15 berkas gateway terpilih. 68 tes regresi lulus untuk room, Together, signaling langsung, party, katalog dan progres. Pada VPS, proses uji memakai SQLite sementara dan akun layanan NChat. Setelah pergantian atomik ke `together-D1oAp29k`, health publik dan lokal aktif, panggilan tanpa autentikasi mendapat HTTP 401, registrasi HTTP 200, manifest pembaruan stabil tidak berubah. Nginx, billing, worker hadiah dan gateway aktif. Resolusi publik berhasil untuk *Tarō’s Train*, *Red Heroine* episode 6 dan *Partie d’écarté*. Ini membuktikan gateway dan sumber katalog aktif, bukan media room produksi. Rincian kapasitas ada di [hasil operasi](nova-together-infra.md).
 
 ### Ukuran Android ARM64
 
@@ -49,7 +60,8 @@ Gunakan pemilih sistem setiap kali mulai berbagi. Android menawarkan satu aplika
 `libjingle_peerconnection_so.so` memiliki SHA-256 identik pada kedua APK. Jembatan native memakai `compileOnly` dan tidak mengemas runtime WebRTC kedua. Selisih total −95,30 KiB bukan penghematan yang dapat diatribusikan ke Together: isi aplikasi, aset dan tanda tangan berbeda. Target sekitar 40 MiB tercapai, tetapi APK melebihi 40 MB desimal.
 
 Checkout bersama sempat gagal di `DirectYoutubeMusicSession.kt:33` dan tipe angka pada `media_action_bar.dart`/`media_album.dart`. Pengukuran memakai sumber Dart yang sudah di-commit, berkas lokal yang diperlukan, versi `novaSummary.dart` dan `general.dart` yang cocok dengan layar bantuan, `MusicChannel.kt` dari Git serta registrasi plugin tanpa `integration_test` khusus debug. Tidak ada perubahan pada modul musik, media lain atau penandatanganan produksi untuk mengatasi kegagalan tersebut. Build rilis final tetap perlu diuji dari snapshot yang konsisten.
-### Gerbang sebelum publikasi
+
+### Gerbang sebelum publikasi klien dan pembukaan media
 
 1. Gunakan dua perangkat fisik dan dua akun uji Premium pada staging. Pastikan akun gratis ditolak, panggilan personal tetap bisa digunakan, dan kedaluwarsa serta penghapusan keanggotaan membatalkan akses aktif.
 2. Tolak izin, lalu izinkan berbagi melalui dialog sistem. Pastikan penerima benar-benar melihat frame baru, indikator aktif, audio yang diizinkan, transisi orientasi, pause/resume dan penghentian dari OS. Periksa proteksi layar sensitif serta DRM. Jangan mengotomatisasi persetujuan pada ponsel pribadi.
