@@ -148,7 +148,7 @@ test('malformed or ambiguous configuration never creates a claim or a role bypas
 });
 
 test('only unique HTTPS WebP assets on approved CDNs can extend the public registry', () => {
-  for (const patch of [{group: 'profile'}, {group: 'rank'}, {id: 'nova_legend'}, {id: 'prototype'},
+  for (const patch of [{group: 'profile'}, {group: 'rank'}, {id: 'nova_legend'}, {id: 'prototype'}, {id: 'nova_day_01'},
     {name: {en: 'Bad\nName', id: 'Nama'}}, {metric: 'official'}, {metric: 'premium'}, {period: 'fortnight'},
     ...['http://res.cloudinary.com/nova/a.webp', 'https://127.0.0.1/a.webp', 'https://res.cloudinary.com.invalid/a.webp',
       'https://res.cloudinary.com@localhost/a.webp', 'https://res.cloudinary.com/nova/../a.webp',

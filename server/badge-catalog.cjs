@@ -11,7 +11,7 @@ const claimMetrics = new Set(['musicEvent', 'musicChallenge', 'retro', 'lucky', 
 const rarities = new Set(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'exclusive', 'limited']);
 const definitions = [];
 
-// The deployed server has no Flutter asset tree. The parity test checks all IDs,
+// The deployed server has no Flutter badge images. The parity test checks all IDs,
 // names, tiers, groups and asset paths against both original mobile manifests.
 function badge(group, slug, en, id, metric, target, rarity, task, taskId, options = {}) {
   const second = group === 'achievement';
@@ -331,7 +331,7 @@ function validRule(rule, original) {
 
 function extraBadge(row) {
   if (!fields(row, ['id', 'group', 'name', 'asset', ...ruleFields]) || typeof row.id !== 'string' ||
-      !/^nova_[a-z0-9][a-z0-9_]{0,57}$/.test(row.id) || assets.has(row.id) || !groups.has(row.group) ||
+      !/^nova_[a-z0-9][a-z0-9_]{0,57}$/.test(row.id) || row.id.startsWith('nova_day_') || assets.has(row.id) || !groups.has(row.group) ||
       !localized(row.name, 80) || !cdnAsset(row.asset)) return;
   const rule = {hidden: false, limited: row.rarity === 'limited', exclusive: row.rarity === 'exclusive',
     seasonal: row.period === 'seasonal', revocable: false, ...row};

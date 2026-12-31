@@ -1,0 +1,866 @@
+[
+  {
+    "date": "2027-01-01",
+    "title": "Tahun Baru 2027",
+    "asset": "01.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-01-03",
+    "title": "Hari Amal Bakti Kementerian Agama",
+    "asset": "17.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-05",
+    "title": "Isra Mikraj Nabi Muhammad SAW",
+    "asset": "02.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-01-05",
+    "title": "Hari Korps Wanita Angkatan Laut",
+    "asset": "82.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-10",
+    "title": "Hari Gerakan Satu Juta Pohon",
+    "asset": "18.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-10",
+    "title": "Hari Tritura",
+    "asset": "56.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-12",
+    "title": "Hari Keselamatan dan Kesehatan Kerja",
+    "asset": "08.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-15",
+    "title": "Hari Dharma Samudera",
+    "asset": "19.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-15",
+    "title": "Hari Desa",
+    "asset": "37.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-01-25",
+    "title": "Hari Gizi Nasional",
+    "asset": "20.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-02-06",
+    "title": "Tahun Baru Imlek 2578 Kongzili",
+    "asset": "03.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-02-09",
+    "title": "Hari Pers Nasional",
+    "asset": "21.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-02-13",
+    "title": "Hari Persatuan Farmasi Indonesia",
+    "asset": "87.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-02-14",
+    "title": "Peringatan Pemberontakan PETA",
+    "asset": "58.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-02-20",
+    "title": "Hari Pekerja Indonesia",
+    "asset": "112.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-02-21",
+    "title": "Hari Peduli Sampah Nasional",
+    "asset": "22.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-01",
+    "title": "Hari Penegakan Kedaulatan Negara",
+    "asset": "23.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-01",
+    "title": "Hari Pemadam Kebakaran dan Penyelamatan",
+    "asset": "93.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-01",
+    "title": "Hari Kehakiman Nasional",
+    "asset": "105.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-08",
+    "title": "Hari Suci Nyepi · Tahun Baru Saka 1949",
+    "asset": "04.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-03-09",
+    "title": "Hari Musik Nasional",
+    "asset": "24.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-10",
+    "title": "Idulfitri 1448 H",
+    "asset": "05.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-03-11",
+    "title": "Idulfitri 1448 H",
+    "asset": "05.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-03-11",
+    "title": "Peringatan Supersemar",
+    "asset": "25.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-17",
+    "title": "Hari Perawat Nasional",
+    "asset": "71.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-18",
+    "title": "Hari Arsitektur Indonesia",
+    "asset": "70.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-24",
+    "title": "Peringatan Bandung Lautan Api",
+    "asset": "58.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-03-26",
+    "title": "Wafat Yesus Kristus",
+    "asset": "06.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-03-28",
+    "title": "Paskah",
+    "asset": "07.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-03-30",
+    "title": "Hari Film Nasional",
+    "asset": "26.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-01",
+    "title": "Hari Penyiaran Nasional",
+    "asset": "94.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-06",
+    "title": "Hari Nelayan Nasional",
+    "asset": "27.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-09",
+    "title": "Hari TNI Angkatan Udara",
+    "asset": "103.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-16",
+    "title": "Hari Kopassus",
+    "asset": "100.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-18",
+    "title": "Peringatan Konferensi Asia Afrika",
+    "asset": "29.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-19",
+    "title": "Hari Perlindungan Masyarakat",
+    "asset": "23.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-20",
+    "title": "Hari Konsumen Nasional",
+    "asset": "95.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-21",
+    "title": "Hari Kartini",
+    "asset": "30.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-24",
+    "title": "Hari Angkutan Nasional",
+    "asset": "31.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-25",
+    "title": "Hari Otonomi Daerah",
+    "asset": "74.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-26",
+    "title": "Hari Kesiapsiagaan Bencana",
+    "asset": "93.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-27",
+    "title": "Hari Bakti Pemasyarakatan",
+    "asset": "32.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-28",
+    "title": "Hari Puisi Nasional",
+    "asset": "69.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-04-30",
+    "title": "Hari Keterbukaan Informasi Nasional",
+    "asset": "108.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-01",
+    "title": "Hari Buruh Internasional",
+    "asset": "08.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-05-02",
+    "title": "Hari Pendidikan Nasional",
+    "asset": "33.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-06",
+    "title": "Kenaikan Yesus Kristus",
+    "asset": "09.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-05-17",
+    "title": "Iduladha 1448 H",
+    "asset": "10.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-05-17",
+    "title": "Hari Buku Nasional",
+    "asset": "34.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-17",
+    "title": "Hari Lahir Perpustakaan Nasional RI",
+    "asset": "102.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-18",
+    "title": "Hari Kearsipan Nasional",
+    "asset": "89.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-20",
+    "title": "Hari Raya Waisak 2571 BE",
+    "asset": "11.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-05-20",
+    "title": "Hari Kebangkitan Nasional",
+    "asset": "35.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-20",
+    "title": "Hari Bakti Dokter Indonesia",
+    "asset": "110.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-21",
+    "title": "Peringatan Reformasi",
+    "asset": "56.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-27",
+    "title": "Hari Jamu Nasional",
+    "asset": "87.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-05-29",
+    "title": "Hari Lanjut Usia Nasional",
+    "asset": "91.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-06-01",
+    "title": "Hari Lahir Pancasila",
+    "asset": "12.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-06-03",
+    "title": "Hari Pasar Modal Indonesia",
+    "asset": "57.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-06-06",
+    "title": "Tahun Baru Islam 1449 H",
+    "asset": "13.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-06-06",
+    "title": "Hari Tempe Nasional",
+    "asset": "97.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-06-21",
+    "title": "Hari Krida Pertanian",
+    "asset": "90.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-06-24",
+    "title": "Hari Bidan Nasional",
+    "asset": "104.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-06-29",
+    "title": "Hari Keluarga Nasional",
+    "asset": "106.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-01",
+    "title": "Hari Bhayangkara",
+    "asset": "38.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-02",
+    "title": "Hari Kelautan Nasional",
+    "asset": "107.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-05",
+    "title": "Hari Bank Nasional",
+    "asset": "72.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-07",
+    "title": "Hari Pustakawan Indonesia",
+    "asset": "83.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-09",
+    "title": "Hari Satelit Palapa",
+    "asset": "73.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-12",
+    "title": "Hari Koperasi Indonesia",
+    "asset": "39.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-22",
+    "title": "Hari Bhakti Adhyaksa",
+    "asset": "40.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-23",
+    "title": "Hari Anak Nasional",
+    "asset": "41.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-24",
+    "title": "Hari Kebaya Nasional",
+    "asset": "81.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-26",
+    "title": "Hari Puisi Indonesia",
+    "asset": "69.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-29",
+    "title": "Hari Bakti TNI Angkatan Udara",
+    "asset": "103.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-07-30",
+    "title": "Hari Ikrar Gerakan Pramuka",
+    "asset": "96.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-07",
+    "title": "Hari Hutan Indonesia",
+    "asset": "111.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-10",
+    "title": "Hari Veteran Nasional",
+    "asset": "67.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-10",
+    "title": "Hari Kebangkitan Teknologi Nasional",
+    "asset": "42.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-10",
+    "title": "Hari Konservasi Alam Nasional",
+    "asset": "36.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-12",
+    "title": "Hari UMKM Nasional",
+    "asset": "98.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-14",
+    "title": "Hari Pramuka",
+    "asset": "43.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-15",
+    "title": "Maulid Nabi Muhammad SAW",
+    "asset": "14.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-08-17",
+    "title": "HUT ke-82 Kemerdekaan Republik Indonesia",
+    "asset": "15.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-08-18",
+    "title": "Hari Konstitusi Republik Indonesia",
+    "asset": "44.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-19",
+    "title": "Hari Pengayoman",
+    "asset": "40.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-20",
+    "title": "Hari Indonesia Menabung",
+    "asset": "57.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-21",
+    "title": "Hari Juang Polri",
+    "asset": "38.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-08-24",
+    "title": "Hari Televisi Nasional",
+    "asset": "80.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-01",
+    "title": "Hari Polisi Wanita",
+    "asset": "99.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-02",
+    "title": "Hari Lahir Kejaksaan Republik Indonesia",
+    "asset": "105.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-04",
+    "title": "Hari Pelanggan Nasional",
+    "asset": "45.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-09",
+    "title": "Hari Olahraga Nasional",
+    "asset": "46.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-10",
+    "title": "Hari TNI Angkatan Laut",
+    "asset": "101.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-11",
+    "title": "Hari Radio Nasional",
+    "asset": "47.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-12",
+    "title": "Hari Kesehatan Gigi Nasional",
+    "asset": "55.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-14",
+    "title": "Hari Kunjung Perpustakaan",
+    "asset": "83.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-17",
+    "title": "Hari Perhubungan Nasional",
+    "asset": "28.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-17",
+    "title": "Hari Palang Merah Indonesia",
+    "asset": "48.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-22",
+    "title": "Hari Lalu Lintas Bhayangkara",
+    "asset": "31.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-23",
+    "title": "Hari Maritim Nasional",
+    "asset": "66.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-24",
+    "title": "Hari Tani Nasional",
+    "asset": "49.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-26",
+    "title": "Hari Statistik Nasional",
+    "asset": "85.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-27",
+    "title": "Hari Bakti Pos dan Telekomunikasi",
+    "asset": "75.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-28",
+    "title": "Hari Kereta Api Nasional",
+    "asset": "50.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-29",
+    "title": "Hari Sarjana Indonesia",
+    "asset": "33.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-09-30",
+    "title": "Peringatan Peristiwa 30 September 1965",
+    "asset": "51.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-01",
+    "title": "Hari Kesaktian Pancasila",
+    "asset": "84.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-02",
+    "title": "Hari Batik Nasional",
+    "asset": "52.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-05",
+    "title": "Hari Tentara Nasional Indonesia",
+    "asset": "53.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-12",
+    "title": "Hari Museum Indonesia",
+    "asset": "88.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-16",
+    "title": "Hari Parlemen Indonesia",
+    "asset": "72.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-22",
+    "title": "Hari Santri",
+    "asset": "54.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-24",
+    "title": "Hari Dokter Nasional",
+    "asset": "55.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-24",
+    "title": "Hari Ekonomi Kreatif Nasional",
+    "asset": "92.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-27",
+    "title": "Hari Listrik Nasional",
+    "asset": "77.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-27",
+    "title": "Hari Penerbangan Nasional",
+    "asset": "28.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-28",
+    "title": "Hari Sumpah Pemuda",
+    "asset": "56.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-10-30",
+    "title": "Hari Oeang Republik Indonesia",
+    "asset": "57.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-05",
+    "title": "Hari Cinta Puspa dan Satwa Nasional",
+    "asset": "78.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-07",
+    "title": "Hari Wayang Nasional",
+    "asset": "76.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-08",
+    "title": "Hari Tata Ruang Nasional",
+    "asset": "74.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-10",
+    "title": "Hari Pahlawan",
+    "asset": "58.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-11",
+    "title": "Hari Bangunan Indonesia",
+    "asset": "70.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-12",
+    "title": "Hari Kesehatan Nasional",
+    "asset": "59.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-12",
+    "title": "Hari Ayah Nasional",
+    "asset": "60.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-14",
+    "title": "Hari Korps Brimob Polri",
+    "asset": "38.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-21",
+    "title": "Hari Ikan Nasional",
+    "asset": "27.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-22",
+    "title": "Hari Perhubungan Darat Nasional",
+    "asset": "31.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-25",
+    "title": "Hari Guru Nasional",
+    "asset": "61.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-28",
+    "title": "Hari Menanam Pohon Indonesia",
+    "asset": "62.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-11-29",
+    "title": "Hari Korps Pegawai Republik Indonesia",
+    "asset": "63.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-03",
+    "title": "Hari Bakti Pekerjaan Umum",
+    "asset": "79.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-09",
+    "title": "Hari Armada Republik Indonesia",
+    "asset": "101.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-12",
+    "title": "Hari Bakti Transmigrasi",
+    "asset": "86.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-13",
+    "title": "Hari Nusantara",
+    "asset": "65.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-15",
+    "title": "Hari Juang TNI Angkatan Darat",
+    "asset": "53.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-19",
+    "title": "Hari Bela Negara",
+    "asset": "23.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-19",
+    "title": "Peringatan Trikora",
+    "asset": "25.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-20",
+    "title": "Hari Kesetiakawanan Sosial Nasional",
+    "asset": "68.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-22",
+    "title": "Hari Ibu",
+    "asset": "64.webp",
+    "holiday": false
+  },
+  {
+    "date": "2027-12-25",
+    "title": "Hari Natal",
+    "asset": "16.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-12-26",
+    "title": "Isra Mikraj Nabi Muhammad SAW",
+    "asset": "02.webp",
+    "holiday": true
+  },
+  {
+    "date": "2027-12-30",
+    "title": "Hari Satuan Pengamanan",
+    "asset": "109.webp",
+    "holiday": false
+  }
+]

@@ -24,7 +24,8 @@ for (const [file, digest] of Object.entries(expected)) {
 NODE
 stage=$(mktemp -d "${out}.stage.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/server/media"
+mkdir -p "$stage/server/media" "$stage/assets/seasonal"
+cp "$root/assets/seasonal/calendar.json" "$stage/assets/seasonal/"
 cp "$base/server/nchat.cjs" "$stage/server/"
 # This entrypoint retains the existing media forwarding guard and workers. The
 # checkout also contains schedulers that the production gateway has not enabled.
@@ -32,6 +33,7 @@ patch -s -p1 -F 0 -d "$stage" < "$root/tool/updates/auth-gateway.patch"
 node --check "$stage/server/nchat.cjs"
 cp "$root/server/"{package.json,package-lock.json,nchat.nginx} "$stage/server/"
 cp "$root/server/sticker-assets.cjs" "$stage/server/"
+cp "$root/server/"{badge-activity,badge-catalog,badge-media,badge-rank,badge-service,seasonal}.cjs "$stage/server/"
 cp "$root/server/"{google-auth,recovery,registration,registration-email,transactional-email}.cjs "$root/server/"*-mail.cjs "$stage/server/"
 cp "$root/server/"{nchat-security,nchat-notifications,nchat-settings,nchat-privacy,nova-access,nova-access-profiles,nova-access-reads,nova-access-chat,nova-live,social-profile,sticker-pack,call-rooms}.cjs "$stage/server/"
 cp "$root/server/"{nova-access-common,nchat-location,progression,progression-activity,progression-catalog,progression-rewards,progression-state,leaderboard,watch-rewards,reward-projection,updates,updates-manifest}.cjs "$stage/server/"
@@ -45,7 +47,7 @@ for dir in content_engine content_engine/{core,providers,providers/cinema,schedu
 done
 for module in nchat/{privacy,outbox,notifications,greetings,messages,standing,policy,board,callables,guild} \
   notifications/{center,policy,messageNotifications,contentRelease,push,standing} requests/{notifications,access,comments} \
-  friends/callables quests/{dispatch,missions,progress} watch/callables; do
+  friends/callables avatarDecorations/callables quests/{dispatch,missions,progress,badgeActivity,xp} world/{badgeProgress,worldLogic} watch/callables; do
   dest="functions/lib/src/$module.js"
   mkdir -p "$stage/${dest%/*}"
   cp "$root/$dest" "$stage/$dest"

@@ -8,6 +8,7 @@ const {recordMilestones, windowAt} = require('../functions/lib/src/quests/progre
 const {accessPolicy} = require('../functions/lib/src/nchat/privacy.js');
 const {allow, valid, fail, uidKey, list, text, canChat, FieldValue} = require('./nova-access-common.cjs');
 const {badgeCatalog, claimMetrics} = require('./badge-catalog.cjs');
+const {grantSeasonal, ownsSeasonal, seasonalReceipts} = require('./seasonal.cjs');
 const {badgeMetrics, profileMetrics} = require('./badge-activity.cjs');
 const {badgeActivity, notify} = require('./progression-activity.cjs');
 const {rankState, recordRanks, xpPolicy, rewardXp} = require('./badge-rank.cjs');
@@ -91,8 +92,9 @@ function inventoryFor(ctx) {
       exclusive:!!exclusive, seasonal:!!seasonal, eventId:eventId ?? null};
   });
   const owned = new Set(rows.filter(item => item.owned).map(item => item.id));
-  account.badgeFresh = [...fresh].filter(id => owned.has(id));
-  account.equipped = (account.equipped ?? []).filter(id => owned.has(id));
+  const keep = id => owned.has(id) || ownsSeasonal(account, id);
+  account.badgeFresh = [...fresh].filter(keep);
+  account.equipped = (account.equipped ?? []).filter(keep);
   return rows;
 }
 
@@ -178,16 +180,30 @@ async function collection({tx, uid, now, root, account, user, input, config, pre
   const promoted = recordRanks(account, tiers, xp, count(source.seasonal.earned), now);
   const ranks = rankState(account, source, xp, now, config);
   const inventory = inventoryFor(ctx);
+  if (input.action === 'badges' && await grantSeasonal(tx, account, now)) patch.socialRevision = FieldValue.serverTimestamp();
+  const seasonal = input.seasonalVersion === 1 ? seasonalReceipts(account) : undefined;
+  const legacyView = !seasonal && account.seasonalBadges;
+  const visible = id => !legacyView || !ownsSeasonal(account, id);
   if (input.action === 'equipBadges') {
     const {equipped} = input;
     valid(list(equipped, 5) && new Set(equipped).size === equipped.length && equipped.every(uidKey));
-    for (const id of equipped) allow(inventory.some(row => row.id === id && row.owned));
-    account.equipped = equipped;
+    for (const id of equipped) {
+      allow(seasonal && ownsSeasonal(account, id) || inventory.some(row => row.id === id && row.owned));
+    }
+    if (legacyView) {
+      // A legacy client edits only the slots it can see. Never evict a hidden badge.
+      const next = [...equipped];
+      account.equipped.forEach((id, index) => {
+        if (!visible(id)) next.splice(index, 0, id);
+      });
+      valid(next.length <= 5);
+      account.equipped = next;
+    } else account.equipped = equipped;
   }
   if (input.action === 'ackBadges') {
-    valid(list(input.ids, prepared.badges.length) && input.ids.every(uidKey));
+    valid(list(input.ids, prepared.badges.length + (seasonal?.length ?? 0)) && input.ids.every(uidKey));
     const seen = new Set(input.ids);
-    account.badgeFresh = account.badgeFresh.filter(id => !seen.has(id));
+    account.badgeFresh = account.badgeFresh.filter(id => !seen.has(id) || !visible(id));
   }
   if (!isDeepStrictEqual(before.equipped ?? [], account.equipped)) {
     patch.socialRevision = FieldValue.serverTimestamp();
@@ -200,7 +216,9 @@ async function collection({tx, uid, now, root, account, user, input, config, pre
     notify(tx, db, uid);
   }
   if (Object.keys(patch).length) tx.update(db.doc(`users/${uid}`), patch);
-  return {uid,now,xp,...ranks,dailyXpLimit,multiplier,inventory,equipped:account.equipped,fresh:account.badgeFresh,
+  return {uid,now,xp,...ranks,dailyXpLimit,multiplier,inventory,...(seasonal ? {seasonal} : {}),
+    equipped:legacyView ? account.equipped.filter(visible) : account.equipped,
+    fresh:legacyView ? account.badgeFresh.filter(visible) : account.badgeFresh,
     level:calculateLevel(xp), streak:count(account.streak), seasonEnd:windowAt('seasonal',now).end,
     events:prepared.events.map(item => mission(item, ctx)),missions:prepared.missions.map(item => mission(item, ctx)),
     extras:prepared.extras};
@@ -216,10 +234,10 @@ async function badgeRows(tx, viewer, uids, now) {
     const user = profile.data();
     const account = state.data() ?? {};
     rows[uid] = [];
-    if (!user || user.deletedAt || !canChat(user) || !account.equipped?.length) continue;
+    if (!user || user.deletedAt || user.uid && user.uid !== uid || !canChat(user) || !account.equipped?.length) continue;
     const permits = await accessPolicy(tx, db, uid, viewer);
     if (uid !== viewer) {
-      if (!permits('activityPrivacy') || !permits('achievementPrivacy') || account.privacy === 'nobody') continue;
+      if (!permits('activityPrivacy') || !permits('achievementPrivacy') || !['everyone', 'friends'].includes(account.privacy ?? 'everyone')) continue;
       if (account.privacy === 'friends') {
         const friends = await tx.getAll(db.doc(`users/${uid}/friends/${viewer}`), db.doc(`users/${viewer}/friends/${uid}`));
         if (!friends.every(f => f.get('status') === 'accepted')) continue;
@@ -228,6 +246,7 @@ async function badgeRows(tx, viewer, uids, now) {
     const [admin, membership] = await tx.getAll(grants.doc(uid), db.doc(`entitlements/${uid}`));
     const live = profileMetrics(user, membership.data(), now);
     rows[uid] = account.equipped.filter(id => {
+      if (ownsSeasonal(account, id)) return true;
       const badge = catalog.get(id);
       if (!badge) return false;
       if ((badge.group === 'screen' || [legacy.anime, legacy.movie, legacy.manga].includes(id)) && !permits('watchingPrivacy')) return false;

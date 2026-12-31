@@ -11,13 +11,15 @@ const {catalog} = require('./progression-catalog.cjs');
 const {dailyXp, configure, rewards} = require('./progression-rewards.cjs');
 const {notify, badgeActivity} = require('./progression-activity.cjs');
 const {settings, metrics, collection, badgeRows, collectedBadgeIds} = require('./badge-service.cjs');
+const {ownsSeasonal, seasonalReceipts} = require('./seasonal.cjs');
 const {mediaAction} = require('./badge-media.cjs');
 const {xpPolicy, rewardXp} = require('./badge-rank.cjs');
 const {count, totals, increment, progress, unlock, view, history} = require('./progression-state.cjs');
 
 const members = db.collection('users');
 const accounts = db.collection('nova_progression');
-const collectionActions = {badges: [], equipBadges: ['equipped'], claimBadgeEvent: ['key'], ackBadges: ['ids']};
+const collectionActions = {badges: ['seasonalVersion'], equipBadges: ['equipped', 'seasonalVersion'],
+  claimBadgeEvent: ['key', 'seasonalVersion'], ackBadges: ['ids', 'seasonalVersion']};
 const actions = {...collectionActions, badgeMedia: ['media'], badgeRows: ['uids'], state: ['uid', 'rankVersion'],
   login: [], claim: ['key', 'rankVersion'], showcase: ['pinned', 'privacy', 'rankVersion'], history: ['before'], configure: ['config']};
 const privacy = ['everyone', 'friends', 'nobody'];
@@ -171,7 +173,14 @@ async function run(tx, uid, input, verified) {
   const source = self ? await metrics(tx, uid, user, account, now, prepared, base) : base;
   const ctx = {tx, input, root, now, uid: target, self, user, patch, counters, account, totals: source, definitions, windows, config,
     permits, receipts: new Map(), page: {claims: [], claimsMore: false}};
-  if (!self) return view(ctx);
+  if (!self) {
+    const result = view(ctx);
+    if (input.rankVersion === 2) {
+      result.seasonal = seasonalReceipts(account);
+      result.equippedSeasonal = (account.equipped ?? []).filter(id => ownsSeasonal(account, id));
+    }
+    return result;
+  }
   ctx.shop = await rewards(tx, uid, definitions, now, config);
   const records = await tx.getAll(...definitions.map(item => root.collection('claims').doc(item.key)));
   for (const doc of records) if (doc.exists) ctx.receipts.set(doc.id, doc.data());
@@ -204,6 +213,7 @@ const novaProgression = {async run(request) {
   allow(uidKey(uid) && input?.owner === uid);
   valid(typeof input.action === 'string' && Object.hasOwn(actions, input.action) && only(input, ['owner', 'action', ...actions[input.action]]));
   valid(input.rankVersion === undefined || input.rankVersion === 2);
+  valid(input.seasonalVersion === undefined || input.seasonalVersion === 1);
   const readOnly = input.action === 'history' || input.action === 'badgeRows' ||
     input.action === 'state' && input.uid !== undefined && input.uid !== uid;
   return db.runTransaction(tx => run(tx, uid, input, emailVerified), {readOnly});

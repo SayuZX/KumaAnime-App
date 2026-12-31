@@ -19,7 +19,7 @@ const questFields = columns('title sponsor bannerUrl thumbUrl description multip
 const decorationFields = columns('id validUntil effectId effectValidUntil nameplateId nameplateValidUntil');
 const stickerFields = columns('fileUniqueId emoji format url thumbUrl order assetVersion animated width height');
 const stickerMessageFields = columns('stickerId packId assetVersion format animated thumbnail');
-const publicConfig = new Set(['clans', 'avatar_decorations', 'subscription_catalog', 'referral_event']);
+const publicConfig = new Set(['clans', 'avatar_decorations', 'subscription_catalog', 'referral_event', 'nova_seasonal']);
 const privateChildren = new Map([
   ['friends', ['status', 'since']], ['blocks', ['createdAt']], ['spaceInvites', ['expiresAt']],
   ['request_updates', ['read', 'at']], ['mutedChats', []], ['devices', []], ['stickerPacks', []],
@@ -234,7 +234,7 @@ async function grant(ctx, keys, query = {}) {
     case 'app_config':
       if (id) allow(publicConfig.has(id));
       else allow(query.where?.some(([field, op, value]) => field === '__name__' &&
-        ((op === '==' && publicConfig.has(value)) || (op === 'in' && list(value, 4) && value.every(k => publicConfig.has(k))))));
+        ((op === '==' && publicConfig.has(value)) || (op === 'in' && list(value, publicConfig.size) && value.every(k => publicConfig.has(k))))));
       return {guard: (_, key) => publicConfig.has(key)};
     case 'nchat_security':
       allow(id === uid && ctx.registered);
