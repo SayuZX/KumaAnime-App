@@ -1,10 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
+import 'package:kumaanime/core/design_system/decorations/nova_seasonal_decoration.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/widgets/cards/catalogSpotlight.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(NovaEventDecoration.loadCalendar);
   testWidgets(
     'Compact spotlight supports swipe and separate list actions at large text',
     (tester) async {
@@ -31,10 +35,14 @@ void main() {
               disableAnimations: true,
               textScaler: const TextScaler.linear(2.5),
             ),
-            child: child!,
+            child: NovaEventScope(
+              now: () => DateTime(2027, 1, 1),
+              child: child!,
+            ),
           ),
           home: Scaffold(
             body: CatalogCarousel(
+              placement: NovaBannerPlacement.homeContent,
               controller: controller,
               page: 0,
               count: 2,
@@ -64,10 +72,20 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pump(const Duration(milliseconds: 350));
       expect(controller.page, 0);
-      await tester.drag(find.byType(CatalogSpotlight), const Offset(-250, 0));
+      final badge = find.byType(NovaSeasonalDecoration);
+      final corner = tester.getRect(badge);
+      expect(
+        corner.overlaps(tester.getRect(find.text('Not yet rated'))),
+        isFalse,
+      );
+      await tester.tapAt(corner.center);
+      expect(opened, 0);
+      opened = null;
+      await tester.dragFrom(corner.center, const Offset(-250, 0));
       await tester.pumpAndSettle();
       expect(controller.page, 1);
       expect(changed, 1);
+      expect(tester.getRect(badge), corner);
       final loc = AppLocalizations.of(
         tester.element(find.byType(CatalogCarousel)),
       );

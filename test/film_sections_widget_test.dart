@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/anime/providers/lk21Types.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
+import 'package:kumaanime/core/design_system/decorations/nova_seasonal_decoration.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/film/androidFilmPoster.dart';
 import 'package:kumaanime/ui/android/pages/film/androidFilmSections.dart';
@@ -37,6 +39,8 @@ Lk21Film _film({
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(NovaEventDecoration.loadCalendar);
   setUp(() {
     currentUserSettings = SettingsModal(darkMode: true, cardScale: 1.0);
     appTheme = AppColors.dark;
@@ -112,15 +116,18 @@ void main() {
       Lk21Film? opened;
       await tester.pumpWidget(
         _host(
-          FilmHero(
-            films: [
-              _film(),
-              _film(title: 'Mayday'),
-            ],
-            controller: PageController(),
-            page: 0,
-            onPageChanged: (_) {},
-            onOpen: (film) => opened = film,
+          NovaEventScope(
+            now: () => DateTime(2027, 1, 1),
+            child: FilmHero(
+              films: [
+                _film(),
+                _film(title: 'Mayday'),
+              ],
+              controller: PageController(),
+              page: 0,
+              onPageChanged: (_) {},
+              onOpen: (film) => opened = film,
+            ),
           ),
         ),
       );
@@ -130,6 +137,8 @@ void main() {
       expect(find.text('Sengkolo: Petaka Satu Suro'), findsOneWidget);
       expect(find.textContaining('Drama'), findsOneWidget);
       expect(find.textContaining('Horror'), findsOneWidget);
+      expect(find.byType(NovaSeasonalDecoration), findsNothing);
+      expect(find.text('5.3'), findsOneWidget);
       await tester.tap(find.text('Sengkolo: Petaka Satu Suro'));
       expect(opened?.filmId, 'sengkolo');
       await tester.pumpWidget(const SizedBox.shrink());

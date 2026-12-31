@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/monetization/remoteFlags.dart';
 import 'package:kumaanime/core/update/storage/resource_assets.dart';
 import 'package:kumaanime/core/update/storage/resource_manager.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+
+enum NovaBannerPlacement { homePromotion, homeEvent, homeContent }
 
 @immutable
 class NovaEventDecoration {
@@ -16,37 +20,59 @@ class NovaEventDecoration {
     this.artwork,
     this.color,
     this.priority = 0,
+    this.banners = const {
+      NovaBannerPlacement.homePromotion,
+      NovaBannerPlacement.homeEvent,
+      NovaBannerPlacement.homeContent,
+    },
   });
   final String id;
   final DateTime startsAt, endsAt;
   final Uri? artwork;
   final Color? color;
   final int priority;
+  final Set<NovaBannerPlacement> banners;
 
   bool activeAt(DateTime now) =>
       !now.isBefore(startsAt) && now.isBefore(endsAt);
 
   static const schemaVersion = 1;
-  static final festive = Map<String, NovaEventDecoration>.unmodifiable({
-    for (final (id, start, end) in [
-      ('christmas', DateTime(2026, 12, 15), DateTime(2026, 12, 26)),
-      ('combined', DateTime(2026, 12, 26), DateTime(2026, 12, 31)),
-      ('new_year', DateTime(2026, 12, 31), DateTime(2027, 1, 8)),
-    ])
-      id: NovaEventDecoration(id: id, startsAt: start, endsAt: end),
-  });
+  static const nova2027 = 'nova_2027';
+  static List<NovaEventDecoration> _bundled = const [];
+  static Future<void>? _calendar;
+
+  static Future<void> loadCalendar() => _calendar ??= _loadCalendar();
+
+  static Future<void> _loadCalendar() async {
+    try {
+      final raw = await rootBundle.loadString('assets/seasonal/events.json');
+      _bundled = parse(raw, localDates: true);
+    } catch (error, stack) {
+      _calendar = null;
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error, stack: stack, library: 'Nova seasonal calendar',
+      ));
+    }
+  }
+
+  bool get bannerOnly => id == nova2027;
 
   static NovaEventDecoration? resolve(
     List<NovaEventDecoration> events,
-    DateTime now, {
-    String mode = 'auto',
-  }) =>
-      festive[mode] ?? events.where((event) => event.activeAt(now)).firstOrNull;
+    DateTime now,
+  ) => events.where((event) => event.activeAt(now)).firstOrNull;
 
-  static List<NovaEventDecoration> schedule(String json) =>
-      json.trim() == '[]' ? List.unmodifiable(festive.values) : parse(json);
+  static List<NovaEventDecoration> schedule(
+    String json, {
+    bool enabled = true,
+    String? installed,
+  }) {
+    if (!enabled) return const [];
+    final raw = json.trim() == '[]' ? installed ?? json : json;
+    return raw.trim() == '[]' ? _bundled : parse(raw);
+  }
 
-  static List<NovaEventDecoration> parse(String json) {
+  static List<NovaEventDecoration> parse(String json, {bool localDates = false}) {
     final Object? raw;
     try {
       raw = jsonDecode(json);
@@ -63,17 +89,22 @@ class NovaEventDecoration {
     for (final entry in rows.take(64)) {
       if (entry is! Map || entry['enabled'] == false) continue;
       final id = entry['id'];
+      if (const {'christmas', 'combined', 'new_year'}.contains(id)) continue;
       if (id is! String || !RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id))
         continue;
       final start = DateTime.tryParse('${entry['startsAt']}');
       final end = DateTime.tryParse('${entry['endsAt']}');
       if (start == null ||
           end == null ||
-          !start.isUtc ||
-          !end.isUtc ||
+          (!localDates && (!start.isUtc || !end.isUtc)) ||
           !start.isBefore(end) ||
           !ids.add(id))
         continue;
+      final targets = entry['banners'];
+      final banners = NovaBannerPlacement.values
+          .where((value) => targets == null || targets is List && targets.contains(value.name))
+          .toSet();
+      if (banners.isEmpty) continue;
       final color = entry['color'];
       final uri = Uri.tryParse('${entry['artwork']}');
       events.add(
@@ -82,6 +113,7 @@ class NovaEventDecoration {
           startsAt: start,
           endsAt: end,
           priority: entry['priority'] is int ? entry['priority'] : 0,
+          banners: Set.unmodifiable(banners),
           color: color is String && RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(color)
               ? Color(0xff000000 | int.parse(color.substring(1), radix: 16))
               : null,
@@ -107,7 +139,8 @@ extension NovaEventContext on BuildContext {
   NovaEventDecoration? get eventDecoration =>
       dependOnInheritedWidgetOfExactType<_EventTheme>()?.active;
   bool get animateEvent =>
-      dependOnInheritedWidgetOfExactType<_EventTheme>()?.animate ?? true;
+      (dependOnInheritedWidgetOfExactType<_EventMotion>()?.animate ?? true) &&
+      NChatPerformance.effectsTier(this) != NChatTier.lite;
   DateTime get eventTime =>
       dependOnInheritedWidgetOfExactType<_EventTheme>()?.now() ??
       DateTime.now();
@@ -115,24 +148,22 @@ extension NovaEventContext on BuildContext {
       dependOnInheritedWidgetOfExactType<_EventTheme>()?.events ?? const [];
 }
 
-class _EventTheme extends InheritedWidget {
-  const _EventTheme(
-    this.events,
-    this.active,
-    this.animate,
-    this.now, {
-    required super.child,
-  });
-  final DateTime Function() now;
+class _EventMotion extends InheritedWidget {
+  const _EventMotion(this.animate, {required super.child});
   final bool animate;
+
+  @override
+  bool updateShouldNotify(_EventMotion old) => old.animate != animate;
+}
+
+class _EventTheme extends InheritedWidget {
+  const _EventTheme(this.events, this.active, this.now, {required super.child});
+  final DateTime Function() now;
   final List<NovaEventDecoration> events;
   final NovaEventDecoration? active;
   @override
   bool updateShouldNotify(_EventTheme old) =>
-      old.events != events ||
-      old.active != active ||
-      old.animate != animate ||
-      old.now != now;
+      old.events != events || old.active != active || old.now != now;
 }
 
 /// One schedule and timer for the entire app, never a timer per scrolling row.
@@ -165,7 +196,7 @@ class _NovaEventScopeState extends State<NovaEventScope>
   Timer? _timer;
   List<NovaEventDecoration> _events = const [];
   NovaEventDecoration? _active;
-  String? _raw;
+  (String, String?, bool)? _source;
   ResourceManager? _packs;
   String? _scheduleOverride;
   bool _visible = true;
@@ -173,12 +204,21 @@ class _NovaEventScopeState extends State<NovaEventScope>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    final binding = WidgetsBinding.instance;
+    _visible =
+        binding.lifecycleState == null ||
+        binding.lifecycleState == AppLifecycleState.resumed;
+    binding.addObserver(this);
     remote.revision.addListener(_load);
     _preferences.addListener(_schedule);
     ResourceScope.current.addListener(_bindResources);
     _bindResources();
     _load();
+    unawaited(NovaEventDecoration.loadCalendar().then((_) {
+      if (!mounted) return;
+      _source = null;
+      _load();
+    }));
   }
 
   void _bindResources() {
@@ -201,16 +241,23 @@ class _NovaEventScopeState extends State<NovaEventScope>
         debugPrint('Invalid seasonal schedule: ${error.runtimeType}');
       }
     }
-    if (!mounted || file?.path != _packs?.file('themes', 'events.json')?.path) return;
+    if (!mounted || file?.path != _packs?.file('themes', 'events.json')?.path)
+      return;
     _scheduleOverride = value;
     _load();
   }
 
   void _load() {
-    final raw = _scheduleOverride ?? remote.cardEvents;
-    if (_raw == raw) return;
-    _raw = raw;
-    _events = NovaEventDecoration.schedule(raw);
+    final raw = remote.cardEvents;
+    final enabled = remote.getBool(RemoteFlagKeys.seasonalEnabled);
+    final source = (raw, _scheduleOverride, enabled);
+    if (_source == source) return;
+    _source = source;
+    _events = NovaEventDecoration.schedule(
+      raw,
+      enabled: enabled,
+      installed: _scheduleOverride,
+    );
     _schedule(refresh: true);
   }
 
@@ -225,13 +272,7 @@ class _NovaEventScopeState extends State<NovaEventScope>
     final animate =
         !settings.flag('disableAnimations') &&
         settings.number('motionPercent') > 0;
-    final active = disabled
-        ? null
-        : NovaEventDecoration.resolve(
-            _events,
-            now,
-            mode: settings.text('seasonalMode'),
-          );
+    final active = disabled ? null : NovaEventDecoration.resolve(_events, now);
     DateTime? next;
     for (final event in _events) {
       final boundary = now.isBefore(event.startsAt)
@@ -252,11 +293,14 @@ class _NovaEventScopeState extends State<NovaEventScope>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _visible = state == AppLifecycleState.resumed;
-    if (_visible) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_visible == resumed) return;
+    _visible = resumed;
+    if (resumed) {
       _schedule(refresh: true);
     } else {
       _timer?.cancel();
+      setState(() => _animate = false);
     }
   }
 
@@ -272,6 +316,10 @@ class _NovaEventScopeState extends State<NovaEventScope>
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _EventTheme(_events, _active, _animate, widget.now, child: widget.child);
+  Widget build(BuildContext context) => _EventTheme(
+    _events,
+    _active,
+    widget.now,
+    child: _EventMotion(_visible && _animate, child: widget.child),
+  );
 }

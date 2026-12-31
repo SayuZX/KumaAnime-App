@@ -50,6 +50,7 @@ class _HomeSpotlightState extends State<_HomeSpotlight> {
         ? items.length.clamp(1, _heroLimit)
         : _fallbackHeroCount(fallback.length);
     return CatalogCarousel(
+      placement: NovaBannerPlacement.homeContent,
       controller: _hero,
       page: _page.clamp(0, count - 1),
       count: count,

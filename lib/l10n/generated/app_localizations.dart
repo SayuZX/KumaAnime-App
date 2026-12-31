@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -3434,12 +3431,6 @@ abstract class AppLocalizations {
   /// **'Participants'**
   String get grParticipants;
 
-  /// No description provided for @nsFestiveCombined.
-  ///
-  /// In en, this message translates to:
-  /// **'Combined'**
-  String get nsFestiveCombined;
-
   /// No description provided for @nsPreviewLimit.
   ///
   /// In en, this message translates to:
@@ -6287,7 +6278,7 @@ abstract class AppLocalizations {
   /// No description provided for @nsSeasonal.
   ///
   /// In en, this message translates to:
-  /// **'Seasonal card decorations'**
+  /// **'Seasonal decorations'**
   String get nsSeasonal;
 
   /// No description provided for @nsDataLimit.
@@ -6296,17 +6287,11 @@ abstract class AppLocalizations {
   /// **'Disabled by data saving settings'**
   String get nsDataLimit;
 
-  /// No description provided for @nsChristmas.
+  /// No description provided for @nsNova2027.
   ///
   /// In en, this message translates to:
-  /// **'Christmas'**
-  String get nsChristmas;
-
-  /// No description provided for @nsNewYear.
-  ///
-  /// In en, this message translates to:
-  /// **'New Year'**
-  String get nsNewYear;
+  /// **'Nova 2027'**
+  String get nsNova2027;
 
   /// No description provided for @nsRamadan.
   ///

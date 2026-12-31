@@ -2,7 +2,7 @@ name: kumaanime
 description: "Discover, stream, and download anime with Nova."
 publish_to: "none" #Dont remove this!
 
-version: 5.0.27010103+270101030
+version: 5.0.27010105+270101050
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
@@ -179,6 +179,8 @@ flutter:
     - assets/nova_world/
     - assets/img/bunny/
     - assets/img/greetings/
+    - assets/img/Nova-2027-Mobile.webp
+    - assets/seasonal/events.json
     - assets/stickers/bunny/compact/v1/
     - assets/stickers/bunny/v1/Bunny-01-Dadah.png
     - assets/stickers/bunny/v1/Bunny-02-Lompat.png

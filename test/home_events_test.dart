@@ -6,7 +6,6 @@ import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/design_system/design_system.dart';
-import 'package:kumaanime/core/design_system/decorations/event_ornament.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance_config.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance_draft.dart';
@@ -16,6 +15,8 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(NovaEventDecoration.loadCalendar);
   final settings = NChatSettings.instance;
   late Box box;
   setUp(() async {
@@ -30,11 +31,51 @@ void main() {
     currentUserSettings = null;
   });
 
+  test('remote switch and explicit schedule override installed artwork', () {
+    const custom =
+        '[{"id":"nova_2027","startsAt":"2027-01-01T00:00Z","endsAt":"2027-01-02T00:00Z"}]';
+    expect(
+      NovaEventDecoration.schedule('[]', enabled: false, installed: custom),
+      isEmpty,
+    );
+    expect(NovaEventDecoration.schedule(custom, enabled: false), isEmpty);
+    expect(
+      NovaEventDecoration.schedule('[]', installed: custom).single.startsAt,
+      DateTime.utc(2027),
+    );
+    expect(
+      NovaEventDecoration.schedule('{"v":1,"events":[]}', installed: custom),
+      isEmpty,
+    );
+    expect(
+      NovaEventDecoration.schedule(
+        custom.replaceFirst('{', '{"enabled":false,'),
+      ),
+      isEmpty,
+    );
+    for (final id in ['christmas', 'combined', 'new_year']) {
+      expect(
+        NovaEventDecoration.schedule(custom.replaceFirst('nova_2027', id)),
+        isEmpty,
+      );
+    }
+  });
+
+  test('a calendar limits a campaign to configured Home placements', () {
+    const raw = '{"v":1,"events":[{"id":"nova_2027","startsAt":"2027-01-01T00:00:00Z",'
+        '"endsAt":"2027-01-02T00:00:00Z","banners":["homePromotion","profile","subscription"]}]}';
+    final events = NovaEventDecoration.schedule(raw);
+    expect(events.single.banners, {NovaBannerPlacement.homePromotion});
+    expect(NovaEventDecoration.schedule(raw.replaceAll('homePromotion', 'clan')), isEmpty);
+    expect(NovaEventDecoration.resolve(events, DateTime.utc(2027, 1, 1)), isNotNull);
+    expect(NovaEventDecoration.resolve(events, DateTime.utc(2027, 1, 2)), isNull);
+  });
+
   test('versioned calendar overrides local dates and rejects future formats', () {
     const remote =
         '{"v":1,"events":[{"id":"ramadan","startsAt":"2027-02-12T00:00Z","endsAt":"2027-02-14T00:00Z"}]}';
     final events = NovaEventDecoration.schedule(remote);
-    expect(NovaEventDecoration.resolve(events, DateTime(2026, 12, 25)), isNull);
+    expect(NovaEventDecoration.resolve(events, DateTime(2026, 12, 31)), isNull);
     expect(
       NovaEventDecoration.resolve(events, DateTime.utc(2027, 2, 12))?.id,
       'ramadan',
@@ -66,28 +107,20 @@ void main() {
 
     await reopen();
     final draft = AppearanceDraft(null)
-      ..edit({'mode': 'dark', 'seasonalMode': 'combined'});
+      ..edit({'mode': 'dark', 'disableSeasonal': true});
     expect(await draft.save(), isTrue);
     expect(
       AppearanceConfig.exportTheme(draft.values),
-      isNot(contains('seasonalMode')),
+      isNot(contains('disableSeasonal')),
     );
     draft.dispose();
     await reopen();
-    final restored = AppearanceDraft(null);
-    expect(restored.get<String>('seasonalMode'), 'combined');
-    restored.change('disableSeasonal', true);
-    expect(await restored.save(), isTrue);
-    restored.dispose();
-    await reopen();
     expect(settings.flag('disableSeasonal'), isTrue);
-    expect(settings.text('seasonalMode'), 'combined');
     final reset = AppearanceDraft(null)..reset(AppearanceConfig.seasonalKeys);
     expect(await reset.save(), isTrue);
     reset.dispose();
     await reopen();
     expect(settings.flag('disableSeasonal'), isFalse);
-    expect(settings.text('seasonalMode'), 'auto');
   });
 
   Widget app(Widget home, DateTime Function() now) => MaterialApp(
@@ -103,51 +136,47 @@ void main() {
   );
 
   testWidgets(
-    'midnight, manual override and master switches preserve layout and action',
+    'schedule ignores legacy overrides and respects master switches',
     (tester) async {
-      var now = DateTime(2026, 12, 25, 23, 59, 59);
+      settings.detach();
+      await box.put('nchat_settings_v1:guest', {
+        'version': 1,
+        'device': {
+          'account': {'seasonalMode': 'combined'},
+        },
+      });
+      settings.attach(box, null);
+      expect(settings.overridden('seasonalMode'), isFalse);
+      var now = DateTime(2026, 12, 30, 23, 59, 59);
       var taps = 0;
       final key = GlobalKey();
       await tester.pumpWidget(
         app(
           Scaffold(
-            body: Column(
+            body: Stack(
               children: [
-                NovaEventCard(
+                GestureDetector(
+                  key: key,
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => taps++,
-                  child: SizedBox(key: key, width: 180, height: 52),
+                  child: const SizedBox(width: 200, height: 100),
                 ),
-                const NovaSettingsCard(child: Text('Menu')),
-                const NovaChatCard(child: Text('Message')),
+                const NovaSeasonalDecoration(placement: NovaBannerPlacement.homeContent),
               ],
             ),
           ),
           () => now,
         ),
       );
-      final target = find.byKey(key);
-      final ornament = find.byType(NovaEventOrnament);
       String? current() => key.currentContext!.eventDecoration?.id;
+      final target = find.byKey(key);
       final bounds = tester.getRect(target);
-      expect(current(), 'christmas');
-      expect(ornament, findsOneWidget);
-      expect(tester.getRect(ornament).overlaps(bounds), isFalse);
-      await tester.tapAt(tester.getCenter(ornament));
-      expect(taps, 1);
-      now = DateTime(2026, 12, 26);
-      await tester.pump(const Duration(seconds: 1));
-      expect(current(), 'combined');
-      now = DateTime(2026, 12, 31);
-      await tester.pump(const Duration(days: 5));
-      expect(current(), 'new_year');
-      now = DateTime(2027, 1, 8);
-      await tester.pump(const Duration(days: 8));
       expect(current(), isNull);
-      expect(ornament, findsNothing);
-      expect(tester.getRect(target), bounds);
-      await settings.update({'seasonalMode': 'christmas'});
-      await tester.pump();
-      expect(current(), 'christmas');
+      now = DateTime(2026, 12, 31);
+      await tester.pump(const Duration(seconds: 1));
+      expect(current(), 'nova_2027');
+      await tester.tapAt(bounds.topLeft + const Offset(40, 25));
+      expect(taps, 1);
       for (final flag in [
         'disableSeasonal',
         'dataSaver',
@@ -158,37 +187,40 @@ void main() {
         expect(current(), isNull);
         await settings.update({flag: false});
         await tester.pump();
-        expect(current(), 'christmas');
+        expect(current(), 'nova_2027');
       }
+      now = DateTime(2027, 1, 8);
+      await tester.pump(const Duration(days: 8));
+      expect(current(), isNull);
+      expect(tester.getRect(target), bounds);
       await tester.tapAt(tester.getCenter(target));
       expect(taps, 2);
       await tester.pumpWidget(const SizedBox());
     },
   );
 
-  testWidgets('banner shimmer settles by 2.6s and obeys reduced motion', (
+  testWidgets('upcoming preview respects data and decoration limits', (
     tester,
   ) async {
-    final banner = app(
-      const Scaffold(body: NovaEventOrnament(banner: true)),
-      () => DateTime(2026, 12, 31),
+    final draft = AppearanceDraft(null);
+    addTearDown(draft.dispose);
+    await tester.pumpWidget(
+      app(
+        Scaffold(body: NovaDecorationSettings(draft: draft)),
+        () => DateTime(2026, 12, 25),
+      ),
     );
-    await tester.pumpWidget(banner);
-    await tester.pump(const Duration(milliseconds: 650));
-    final opacity = find.descendant(
-      of: find.byType(NovaEventOrnament),
-      matching: find.byType(Opacity),
-    );
-    expect(tester.widget<Opacity>(opacity).opacity, lessThan(1));
-    await tester.pump(const Duration(milliseconds: 1950));
-    expect(tester.widget<Opacity>(opacity).opacity, 1);
-    await tester.pump(const Duration(milliseconds: 16));
-    tester.binding.debugAssertNoTransientCallbacks(
-      'Banner animation is still running',
-    );
-    await settings.update({'disableAnimations': true});
-    await tester.pump();
-    expect(opacity, findsNothing);
+    final preview = find.textContaining('Nova 2027');
+    expect(preview, findsOneWidget);
+    expect(tester.element(preview).eventDecoration, isNull);
+    for (final flag in ['dataSaver', 'disableDecorations']) {
+      await settings.update({flag: true});
+      await tester.pump();
+      expect(preview, findsNothing);
+      await settings.update({flag: false});
+      await tester.pump();
+      expect(preview, findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -214,7 +246,7 @@ void main() {
               ),
             ),
           ),
-          () => DateTime(2026, 12, 25),
+          () => DateTime(2026, 12, 31),
         ),
       );
       final loc = AppLocalizations.of(launcher.currentContext!);
@@ -228,6 +260,7 @@ void main() {
       Future<void> select(String name) async {
         await tester.tap(find.text(loc.nsSeasonal));
         await tester.pumpAndSettle();
+        expect(find.byType(AppSheetOption), findsNWidgets(2));
         final option = find.descendant(
           of: find.byType(AppSheetOption),
           matching: find.text(name),
@@ -238,26 +271,36 @@ void main() {
       }
 
       await open();
-      await select(loc.nsFestiveCombined);
-      expect(settings.text('seasonalMode'), 'auto');
-      expect(find.text(loc.epPreview), findsOneWidget);
+      final preview = find.text(
+        loc.nsEventPreview(
+          loc.nsNova2027,
+          DateTime(2026, 12, 31),
+          DateTime(2027, 1, 7),
+        ),
+      );
+      expect(preview, findsOneWidget);
+      await select(loc.nciOff);
+      expect(settings.flag('disableSeasonal'), isFalse);
+      expect(preview, findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text(loc.naDiscard));
       await tester.pumpAndSettle();
-      expect(settings.text('seasonalMode'), 'auto');
-      await open();
-      await select(loc.nsNewYear);
-      await tester.tap(find.byTooltip(loc.ncSave));
-      await tester.pumpAndSettle();
-      expect(settings.text('seasonalMode'), 'new_year');
-      expect(launcher.currentContext!.eventDecoration?.id, 'new_year');
+      expect(settings.flag('disableSeasonal'), isFalse);
       await open();
       await select(loc.nciOff);
       await tester.tap(find.byTooltip(loc.ncSave));
       await tester.pumpAndSettle();
       expect(settings.flag('disableSeasonal'), isTrue);
       expect(launcher.currentContext!.eventDecoration, isNull);
+      await open();
+      await select(loc.nsAuto);
+      expect(preview, findsOneWidget);
+      expect(settings.flag('disableSeasonal'), isTrue);
+      await tester.tap(find.byTooltip(loc.ncSave));
+      await tester.pumpAndSettle();
+      expect(settings.flag('disableSeasonal'), isFalse);
+      expect(launcher.currentContext!.eventDecoration?.id, 'nova_2027');
       await tester.pumpWidget(const SizedBox());
     },
   );

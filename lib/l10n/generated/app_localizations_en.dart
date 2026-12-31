@@ -1847,9 +1847,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get grParticipants => 'Participants';
 
   @override
-  String get nsFestiveCombined => 'Combined';
-
-  @override
   String get nsPreviewLimit => 'Allow previews across chats';
 
   @override
@@ -3499,16 +3496,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get nsSeasonal => 'Seasonal card decorations';
+  String get nsSeasonal => 'Seasonal decorations';
 
   @override
   String get nsDataLimit => 'Disabled by data saving settings';
 
   @override
-  String get nsChristmas => 'Christmas';
-
-  @override
-  String get nsNewYear => 'New Year';
+  String get nsNova2027 => 'Nova 2027';
 
   @override
   String get nsRamadan => 'Ramadan';

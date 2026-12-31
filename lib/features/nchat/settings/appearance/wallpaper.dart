@@ -134,7 +134,8 @@ class WallpaperSurface extends StatelessWidget {
       'dynamic',
       'seasonal',
     }.contains(kind);
-    final event = kind == 'seasonal' ? context.eventDecoration : null;
+    final candidate = kind == 'seasonal' ? context.eventDecoration : null;
+    final event = candidate?.bannerOnly == true ? null : candidate;
     final start = look.color(
       look.paperKey('start'),
       painted ? colors.accentSoft : look.background,

@@ -79,9 +79,10 @@ class NovaCard extends StatelessWidget {
       NovaCardVariant.rank => true,
       _ => false,
     };
-    final event = seasonal
+    final selected = seasonal
         ? (decoration ?? (eligible ? context.eventDecoration : null))
         : null;
+    final event = selected?.bannerOnly == true ? null : selected;
     final colors = context.appColors;
     final ink = event?.color ?? colors.accent;
     final compact =

@@ -1851,9 +1851,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get grParticipants => 'Peserta';
 
   @override
-  String get nsFestiveCombined => 'Gabungan';
-
-  @override
   String get nsPreviewLimit => 'Izinkan pratinjau di semua chat';
 
   @override
@@ -3432,16 +3429,13 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get nsSeasonal => 'Dekorasi kartu musiman';
+  String get nsSeasonal => 'Dekorasi musiman';
 
   @override
   String get nsDataLimit => 'Dinonaktifkan oleh pengaturan hemat data';
 
   @override
-  String get nsChristmas => 'Natal';
-
-  @override
-  String get nsNewYear => 'Tahun Baru';
+  String get nsNova2027 => 'Nova 2027';
 
   @override
   String get nsRamadan => 'Ramadan';

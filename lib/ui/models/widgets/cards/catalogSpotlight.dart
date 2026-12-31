@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
-import 'package:kumaanime/core/design_system/decorations/event_ornament.dart';
+import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
+import 'package:kumaanime/core/design_system/decorations/nova_seasonal_decoration.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +45,7 @@ class CatalogCarousel extends StatefulWidget {
   final ValueChanged<int> onPageChanged;
   final IndexedWidgetBuilder builder;
   final Duration? interval;
+  final NovaBannerPlacement? placement;
 
   const CatalogCarousel({
     super.key,
@@ -53,6 +55,7 @@ class CatalogCarousel extends StatefulWidget {
     required this.onPageChanged,
     required this.builder,
     this.interval,
+    this.placement,
   });
 
   @override
@@ -228,9 +231,11 @@ class _CatalogCarouselState extends State<CatalogCarousel>
                             onPageChanged: widget.onPageChanged,
                             itemBuilder: widget.builder,
                           ),
+                          if (widget.placement case final target?)
+                            NovaSeasonalDecoration(placement: target),
                           if (multiple && showButtons)
-                            PositionedDirectional(
-                              end: AppSpacing.xs,
+                            Positioned(
+                              right: AppSpacing.xs,
                               top: AppSpacing.xs,
                               child: Row(
                                 children: [
@@ -460,11 +465,6 @@ class CatalogSpotlight extends StatelessWidget {
                 stops: wide ? const [0, .54, .88] : const [0, .32, 1],
               ),
             ),
-          ),
-          const PositionedDirectional(
-            top: AppSpacing.sm,
-            start: AppSpacing.md,
-            child: NovaEventOrnament(banner: true),
           ),
           Material(
             type: MaterialType.transparency,

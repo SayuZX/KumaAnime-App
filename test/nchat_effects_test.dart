@@ -43,6 +43,7 @@ Widget _host(Widget child, {bool reduced = false}) => MaterialApp(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(NovaEventDecoration.loadCalendar);
   final settings = NChatSettings.instance;
   final visibility = VisibilityDetectorController.instance;
   setUp(() async {
@@ -68,11 +69,11 @@ void main() {
   ) async {
     await settings.update({'performanceMode': 'lite'});
     await tester.runAsync(DecorationCache.instance.load);
-    final banner = NovaSeasonalDecoration.preview(
-      event: NovaEventDecoration(
-        id: NovaEventDecoration.nova2027,
-        startsAt: DateTime.utc(2026),
-        endsAt: DateTime.utc(2027),
+    final banner = NovaEventScope(
+      now: () => DateTime(2027, 1, 1),
+      child: NovaSeasonalDecoration.overlay(
+        const SizedBox(width: 180, height: 96),
+        placement: NovaBannerPlacement.homeEvent,
       ),
     );
     await tester.pumpWidget(_host(Column(

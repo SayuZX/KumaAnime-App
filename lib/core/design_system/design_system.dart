@@ -1,5 +1,6 @@
 export 'cards/nova_card.dart';
 export 'decorations/event_decoration.dart';
+export 'decorations/nova_seasonal_decoration.dart';
 export 'decorations/decoration_settings.dart';
 export '../ui/ui.dart'
     show
