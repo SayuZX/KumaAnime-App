@@ -196,6 +196,7 @@ functions/.secret*
 !/assets/nova_badges/
 !/assets/nova_badges_v2/
 !/docs/nova-badges.md
+!/docs/nchat-performance.md
 !/functions/src/quests/
 /functions/src/quests/*
 !/functions/src/quests/xp.ts
