@@ -11,6 +11,7 @@ import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_controls.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_stage.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nova_together/presentation/premium/together_offer.dart';
 import 'package:kumaanime/features/nova_together/presentation/room_settings/screen_share.dart';
 import 'package:kumaanime/features/nova_together/services/screen_share_service.dart';
@@ -33,6 +34,7 @@ class AndroidCallPage extends StatefulWidget {
 
 class _AndroidCallPageState extends State<AndroidCallPage> {
   CallController get call => widget.controller;
+  late final _updates = Listenable.merge([call, CallNative.inPip]);
   Timer? _endTimer;
   Timer? _hideTimer;
   bool _visible = true;
@@ -365,7 +367,7 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([call, CallNative.inPip]),
+      listenable: _updates,
       builder: (context, _) {
         final pip = CallNative.inPip.value;
         final controls = !pip && (_visible || !_immersive);
@@ -422,13 +424,17 @@ class _AndroidCallPageState extends State<AndroidCallPage> {
                     child: IgnorePointer(
                       ignoring: !controls,
                       child: AnimatedOpacity(
-                        duration: NChatTokens.fast,
+                        duration: NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
+                                AppAnimations.disabled(context) ||
+                                NChatPerformance.watch(context) == NChatTier.lite
+                            ? Duration.zero
+                            : NChatTokens.fast,
                         opacity: controls ? 1 : 0,
                         child: Padding(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           child: Column(
                             children: [
-                              _header(context),
+                              TickerMode(enabled: controls, child: _header(context)),
                               const Spacer(),
                               _actions(context),
                             ],

@@ -6,6 +6,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_controller.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_controls.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,8 +28,14 @@ class CallStage extends StatefulWidget {
 
 class _CallStageState extends State<CallStage> {
   bool _swapped = false;
-  Offset? _position;
+  final _position = ValueNotifier<Offset?>(null);
   CallController get call => widget.call;
+
+  @override
+  void dispose() {
+    _position.dispose();
+    super.dispose();
+  }
 
   Widget _feed(bool local) {
     final shared = local ? call.sharing : call.remoteSharing;
@@ -58,6 +65,10 @@ class _CallStageState extends State<CallStage> {
     final showPreview = local && (remote || call.phase != CallPhase.ringing);
     final showLocal = swapped || (local && !showPreview);
     final showFeed = remote || showLocal;
+    final lite = NChatPerformance.watch(context) == NChatTier.lite;
+    final reduced = lite || NChatTokens.reduceMotion ||
+        MediaQuery.disableAnimationsOf(context) || AppAnimations.disabled(context);
+    final preview = showPreview ? _feed(!swapped) : null;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -68,7 +79,7 @@ class _CallStageState extends State<CallStage> {
         if (showPreview)
           SafeArea(
             child: AnimatedPadding(
-              duration: NChatTokens.fast,
+              duration: reduced ? Duration.zero : NChatTokens.fast,
               padding: EdgeInsets.fromLTRB(
                 12,
                 widget.controls ? 96 : 12,
@@ -90,40 +101,45 @@ class _CallStageState extends State<CallStage> {
                   final maxX = box.maxWidth - width;
                   final maxY = box.maxHeight - height;
                   final rtl = Directionality.of(context) == TextDirection.rtl;
-                  final position = Offset(
-                    (_position?.dx ?? (rtl ? 0.0 : maxX))
-                        .clamp(0.0, maxX)
-                        .toDouble(),
-                    (_position?.dy ?? 0.0).clamp(0.0, maxY).toDouble(),
+                  Offset clamp(Offset? p) => Offset(
+                    (p?.dx ?? (rtl ? 0.0 : maxX)).clamp(0.0, maxX).toDouble(),
+                    (p?.dy ?? 0.0).clamp(0.0, maxY).toDouble(),
                   );
-                  void snap() => setState(
-                    () => _position = Offset(
+                  void snap() {
+                    final position = clamp(_position.value);
+                    _position.value = Offset(
                       position.dx > maxX / 2 ? maxX : 0,
                       position.dy > maxY / 2 ? maxY : 0,
-                    ),
-                  );
-                  void move() => setState(
-                    () => _position = Offset(
+                    );
+                  }
+                  void move() {
+                    final position = clamp(_position.value);
+                    _position.value = Offset(
                       position.dx > maxX / 2 ? 0 : maxX,
                       position.dy,
-                    ),
-                  );
-                  return Stack(
-                    children: [
-                      Positioned(
-                        left: position.dx,
-                        top: position.dy,
-                        width: width,
-                        height: height,
-                        child: Semantics(
+                    );
+                  }
+                  return ValueListenableBuilder<Offset?>(
+                    valueListenable: _position,
+                    builder: (_, offset, child) {
+                      final position = clamp(offset);
+                      return Stack(children: [
+                        Positioned(
+                          left: position.dx,
+                          top: position.dy,
+                          width: width,
+                          height: height,
+                          child: child!,
+                        ),
+                      ]);
+                    },
+                    child: Semantics(
                           button: true,
                           label: canSwap ? loc.directSwap : loc.directMove,
                           onLongPress: move,
                           child: GestureDetector(
-                            onPanUpdate: (event) => setState(
-                              () => _position =
-                                  (_position ?? position) + event.delta,
-                            ),
+                            onPanUpdate: (event) => _position.value =
+                                clamp(clamp(_position.value) + event.delta),
                             onPanEnd: (_) => snap(),
                             onPanCancel: snap,
                             onLongPress: move,
@@ -138,19 +154,17 @@ class _CallStageState extends State<CallStage> {
                                 border: Border.all(
                                   color: context.appColors.strokeStrong,
                                 ),
-                                boxShadow: AppTokens.shadow(2),
+                                boxShadow: lite ? null : AppTokens.shadow(2),
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(
                                   AppRadius.lg,
                                 ),
-                                child: _feed(!swapped),
+                                child: preview,
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ],
+                    ),
                   );
                 },
               ),

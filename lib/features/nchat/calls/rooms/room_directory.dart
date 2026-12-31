@@ -53,6 +53,8 @@ class _RoomDirectoryPageState extends State<RoomDirectoryPage>
   @override
   void initState() {
     super.initState();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -67,13 +69,18 @@ class _RoomDirectoryPageState extends State<RoomDirectoryPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _active = state == AppLifecycleState.resumed;
+    final active = state == AppLifecycleState.resumed;
+    if (_active == active) return;
+    _active = active;
     _schedule();
   }
 
   void _schedule() {
     _timer?.cancel();
-    if (!_active || !_ticker) return;
+    if (!_active || !_ticker) {
+      _refresh = false;
+      return;
+    }
     unawaited(_load(force: true));
     _timer = Timer.periodic(const Duration(seconds: 8), (_) => _load());
   }
@@ -86,6 +93,7 @@ class _RoomDirectoryPageState extends State<RoomDirectoryPage>
   }
 
   Future<void> _load({bool force = false}) async {
+    if (!_active || !_ticker) return;
     if (_loading) {
       if (force) _refresh = true;
       return;
@@ -94,6 +102,7 @@ class _RoomDirectoryPageState extends State<RoomDirectoryPage>
     if (_error != null) setState(() => _error = null);
     try {
       _convId ??= await _repository.resolve(widget.roomId!);
+      if (!mounted || !_active || !_ticker || !_repository.active) return;
       final id = _convId!;
       if (_subtitle == null) unawaited(_title(id));
       final directory = await _repository.list(id);

@@ -28,7 +28,7 @@ class CallSessionHost extends StatefulWidget {
 class _CallSessionHostState extends State<CallSessionHost>
     with WidgetsBindingObserver {
   final _sessions = CallSessionManager.instance;
-  Offset? _position;
+  final _position = ValueNotifier<Offset?>(null);
   bool _background = false;
 
   @override
@@ -66,6 +66,7 @@ class _CallSessionHostState extends State<CallSessionHost>
       NChatPermissionSheet.navigator = null;
     }
     CallNative.unbind();
+    _position.dispose();
     super.dispose();
   }
 
@@ -110,29 +111,28 @@ class _CallSessionHostState extends State<CallSessionHost>
                           ),
                     );
                     final rtl = Directionality.of(context) == TextDirection.rtl;
-                    final position = Offset(
-                      (_position?.dx ?? (rtl ? 0.0 : maxX))
-                          .clamp(0.0, maxX)
-                          .toDouble(),
-                      (_position?.dy ?? 0.0).clamp(0.0, maxY).toDouble(),
+                    Offset clamp(Offset? p) => Offset(
+                      (p?.dx ?? (rtl ? 0.0 : maxX)).clamp(0.0, maxX).toDouble(),
+                      (p?.dy ?? 0.0).clamp(0.0, maxY).toDouble(),
                     );
-                    return Stack(
-                      children: [
-                        Positioned(
-                          left: position.dx,
-                          top: position.dy,
-                          width: width,
-                          child: GestureDetector(
-                            onPanUpdate: (details) => setState(
-                              () => _position = position + details.delta,
-                            ),
-                            child: _Minimized(
-                              session: session,
-                              restore: _restore,
-                            ),
+                    return ValueListenableBuilder<Offset?>(
+                      valueListenable: _position,
+                      builder: (_, offset, child) {
+                        final position = clamp(offset);
+                        return Stack(children: [
+                          Positioned(
+                            left: position.dx,
+                            top: position.dy,
+                            width: width,
+                            child: child!,
                           ),
-                        ),
-                      ],
+                        ]);
+                      },
+                      child: GestureDetector(
+                        onPanUpdate: (event) => _position.value =
+                            clamp(clamp(_position.value) + event.delta),
+                        child: _Minimized(session: session, restore: _restore),
+                      ),
                     );
                   },
                 ),

@@ -10,6 +10,7 @@ import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/calls/rooms/room_repository.dart';
 import 'package:kumaanime/features/nchat/calls/session/call_native.dart';
 import 'package:kumaanime/features/nchat/calls/widgets/call_controls.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidCallPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
@@ -25,7 +26,7 @@ class AndroidIncomingCallPage extends StatefulWidget {
 }
 
 class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   CallController get call => widget.call;
   late final _pulse = AnimationController(
     vsync: this,
@@ -33,6 +34,8 @@ class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
     lowerBound: .96,
     upperBound: 1.04,
   );
+  bool _motion = false;
+  bool _foreground = true;
   bool _left = false;
   bool _replaced = false;
   bool _replying = false;
@@ -41,6 +44,9 @@ class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     call.addListener(_change);
     if (previewAllowed(call.selfUid, call.chatId)) {
       unawaited(CallNative.utils('setCallMode', {'active': true}));
@@ -51,9 +57,21 @@ class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_replaced ||
-        NChatTokens.reduceMotion ||
-        MediaQuery.disableAnimationsOf(context)) {
+    _motion = TickerMode.valuesOf(context).enabled &&
+        !NChatTokens.reduceMotion && !MediaQuery.disableAnimationsOf(context) &&
+        !AppAnimations.disabled(context) &&
+        NChatPerformance.watch(context) != NChatTier.lite;
+    _syncPulse();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncPulse();
+  }
+
+  void _syncPulse() {
+    if (_replaced || !_motion || !_foreground) {
       _pulse.stop();
       _pulse.value = 1;
     } else if (!_pulse.isAnimating) {
@@ -63,6 +81,7 @@ class _AndroidIncomingCallPageState extends State<AndroidIncomingCallPage>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     call.removeListener(_change);
     if (!_replaced) {
       unawaited(CallNative.utils('setCallMode', {'active': false}));

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart' show IterableEquality;
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
@@ -7,6 +8,7 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatInbox.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
@@ -55,17 +57,35 @@ class _NewCallState extends State<NewCall> {
   bool get _active => mounted && widget.history.valid;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = NChatPerformance.active(context);
+    if (visible == _visible) return;
+    _visible = visible;
+    if (!visible) {
+      _stop();
+      return;
+    }
     _watch();
+    if (_searching) _search(_lastSearch);
   }
 
-  @override
-  void dispose() {
+  bool _visible = false;
+  String _lastSearch = '';
+
+  void _stop() {
+    _revision++;
     _debounce?.cancel();
     _initialTimeout?.cancel();
     unawaited(_inbox?.cancel());
     unawaited(_contacts?.cancel());
+    _inbox = null;
+    _contacts = null;
+  }
+
+  @override
+  void dispose() {
+    _stop();
     _actions.dispose();
     super.dispose();
   }
@@ -122,6 +142,12 @@ class _NewCallState extends State<NewCall> {
           if (direct.length < 40 || widget.history.favorite(room.id))
             direct[peer] = room.id;
         }
+        if (!_loading && !_inboxFailed &&
+            const IterableEquality<String>().equals(_rooms.keys, direct.keys) &&
+            const IterableEquality<String>().equals(_rooms.values, direct.values) &&
+            direct.keys.every((uid) => _cards.containsKey(uid) || _pending.contains(uid))) {
+          return;
+        }
         setState(() {
           _rooms = direct;
           _inboxFailed = false;
@@ -144,19 +170,20 @@ class _NewCallState extends State<NewCall> {
         .where((peer) => !_cards.containsKey(peer) && _pending.add(peer))
         .toList();
     if (missing.isEmpty) {
-      if (_loading) setState(() => _loading = false);
+      if (_loading && _pending.isEmpty) setState(() => _loading = false);
       return;
     }
     final cards = await _chat.peerCards(missing);
+    _pending.removeAll(missing);
     if (!_active) return;
     setState(() {
-      _pending.removeAll(missing);
       _cards.addAll(cards);
       _loading = false;
     });
   }
 
   void _search(String text) {
+    _lastSearch = text;
     _debounce?.cancel();
     final revision = ++_revision;
     final query = text.trim().replaceFirst(RegExp(r'^@'), '');
