@@ -1,0 +1,39 @@
+// Only this explicit debug entry point can use cleartext loopback or demo Firebase.
+gradle.beforeProject { p ->
+    if (p.path != ':app' || p.rootDir.name != 'android') return
+    def origin = 'NOVA_API_BASE_URL=https://nova.invalid'.bytes.encodeBase64().toString()
+    if (gradle.startParameter.taskNames != [':app:assembleDebug'] ||
+        p.findProperty('target') != 'integration_test/together_device.dart' || p.findProperty('dart-defines') != origin) {
+        throw new GradleException('Requires the Together debug test target and isolated origin')
+    }
+    p.layout.buildDirectory.set(p.rootProject.layout.buildDirectory.dir('together-qa/app'))
+    p.pluginManager.withPlugin('com.android.application') {
+        p.androidComponents.finalizeDsl { dsl ->
+            dsl.defaultConfig.applicationId = 'app.kumaanime.togetherqa'
+            def manifest = p.layout.buildDirectory.file('together/AndroidManifest.xml').get().asFile
+            manifest.parentFile.mkdirs()
+            manifest.text = '''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:name="${applicationName}" android:label="Nova Together QA"
+        android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="true">
+        <activity android:name="app.kumaanime.MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:supportsPictureInPicture="true" android:theme="@style/LaunchTheme" android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+        </activity>
+        <meta-data android:name="flutterEmbedding" android:value="2" />
+        <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="${novaImpeller}" />
+        <meta-data android:name="firebase_data_collection_default_enabled" android:value="false" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+    </application>
+</manifest>'''
+            dsl.sourceSets.main.manifest.srcFile(manifest)
+        }
+        p.tasks.matching { it.name in ['processDebugGoogleServices', 'keepNovaDebug'] }.configureEach { enabled = false }
+    }
+}
