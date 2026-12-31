@@ -96,10 +96,10 @@ async function packApp(specs, release, object, previous, options) {
 
 function changelog(channel, scope, version = process.env.NOVA_DISPLAY_VERSION) {
   if (scope === 'app' && version && channels.has(channel)) {
-    // Builds reserved on the same release day share notes across ABIs and retries.
     const day = describeVersion(version).displayVersion.slice(0, -3);
-    const file = join(__dirname, '../../assets/release_notes', channel, `${day}.txt`);
-    if (existsSync(file)) {
+    for (const name of [version, day]) {
+      const file = join(__dirname, '../../assets/release_notes', channel, `${name}.txt`);
+      if (!existsSync(file)) continue;
       const notes = readFileSync(file, 'utf8').trim();
       check(notes && notes.length <= 16384, 'App release notes must contain 1–16384 characters');
       return notes;

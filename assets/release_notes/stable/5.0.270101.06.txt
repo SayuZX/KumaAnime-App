@@ -1,0 +1,26 @@
+Startup and recovery
+- Fixed the grey screen some Android devices showed after installing the previous release.
+- Open Nova while offline or while sign-in is still connecting. If startup fails, you can retry without clearing app data.
+
+NChat nameplates
+- Nameplates now follow the sender in chats and the member in group, community and clan lists. Rounded artwork stays clear of the avatar, message and timestamp.
+- Preview chat and member layouts in Profile Customization. Nameplates no longer appear on the main profile.
+
+Profiles and Home
+- Profile covers fill the screen width and fade softly at the top and bottom. Avatar decorations and profile effects stay in place.
+- Nova 2027 is limited to scheduled Home banners. Profile, group, clan and Premium screens stay free of seasonal overlays.
+
+Nova Premium
+- Compare plan prices and benefits, see when access ends or changes, and review pending payments.
+- If a payment has arrived but access is still being activated, Nova shows that status instead of asking you to pay again.
+
+Asian drama
+- Browse drama by region, genre, rating and year from Home, Explore, Search or Library.
+- Watch eligible films in Nova or open an official distributor when available. Silent editions are marked before playback. Selected films include Indonesian intertitles.
+
+Manga, manhwa and manhua
+- Find titles by region and browse editions available in Indonesian. Read vertically or horizontally, change reading direction and zoom in on a panel.
+- Resume long translated pages where you left off. Offline reading is available when the source permits downloads.
+
+Update Center
+- Release notes now have a separate card for each topic. Updates published on the same day can carry different notes, including when viewed offline.

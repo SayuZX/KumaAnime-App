@@ -123,7 +123,7 @@ class _ImportPatchState extends State<_ImportPatch> {
             _PackageSummary(info.size, info.fullSize, info.steps),
             if (info.notes.isNotEmpty) ...[
               _Heading(l.updateHighlights),
-              Text(info.notes, style: type.body),
+              ..._topicCards(info.notes),
             ],
             const SizedBox(height: AppSpacing.lg),
             Text(l._confirmPatch, style: type.bodySub),

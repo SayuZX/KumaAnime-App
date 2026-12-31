@@ -223,9 +223,11 @@ test('the dated stable app notes reach signed clients and changelog without repl
   const {context, signingKey, stage, start, live, temp} = await fixture(t);
   await promote(await stage(1));
   const world = (await live()).payload.modules;
-  const expected = (await readFile(resolve(__dirname, '../assets/release_notes/stable/5.0.270101.txt'), 'utf8')).trim();
+  const notes = async name => (await readFile(resolve(__dirname, `../assets/release_notes/stable/${name}.txt`), 'utf8')).trim();
+  const day = await notes('5.0.270101');
+  const revision = await notes('5.0.270101.06');
   const request = await start();
-  for (const displayVersion of ['5.0.270101.01', '5.0.270101.02']) {
+  for (const [displayVersion, expected] of [['5.0.270101.01', day], ['5.0.270101.02', day], ['5.0.270101.06', revision]]) {
     const target = {...context, stage: join(temp, displayVersion)};
     await stageRelease({...target, signingKey, app, floor, release: {displayVersion}});
     await promote(target);

@@ -312,10 +312,12 @@ class UpdateController extends ChangeNotifier {
           )
         : null;
     final day = currentVersion.substring(0, currentVersion.lastIndexOf('.'));
-    final asset = 'assets/release_notes/${VersionManager.channel}/$day.txt';
     final assets = await AssetManifest.loadFromAssetBundle(rootBundle);
-    if (assets.getAssetVariants(asset) != null) {
+    for (final version in [currentVersion, day]) {
+      final asset = 'assets/release_notes/${VersionManager.channel}/$version.txt';
+      if (assets.getAssetVariants(asset) == null) continue;
       _installedNotes = (await rootBundle.loadString(asset)).trim();
+      break;
     }
     _history = UpdateHistoryRepository(store);
     await _history!.open(
