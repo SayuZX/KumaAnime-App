@@ -6,6 +6,8 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +39,21 @@ class NChatEmptyConversation extends StatefulWidget {
 class _EmptyConversationState extends State<NChatEmptyConversation> {
   bool _pressed = false;
   bool _sending = false;
+  String? _preloaded;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sticker = widget.controller.sticker;
+    if (!NChatPerformance.active(context) || ModalRoute.isCurrentOf(context) == false) return;
+    final animate = NChatPerformance.watch(context) != NChatTier.lite &&
+        roomMotion(context) != Duration.zero &&
+        NChatSettings.instance.flag('animateStickers', room: widget.room);
+    final path = animate ? sticker.animation : sticker.still;
+    if (_preloaded == path) return;
+    _preloaded = path;
+    unawaited(precacheImage(AssetImage(path), context));
+  }
 
   Future<void> _send() async {
     final send = widget.onSend;

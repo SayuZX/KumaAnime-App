@@ -109,6 +109,13 @@ void main() {
       expect(restored.localPath, isEmpty);
       expect(restored.message.id, pending.message.id);
       expect(restored.message.type, MessageType.sticker);
+      expect(restored.message.extras, containsPair('stickerId', id));
+      expect(restored.message.extras, containsPair('packId', 'bunny'));
+      expect(restored.message.extras, containsPair('assetVersion', 1));
+      expect(restored.message.extras, containsPair('animated', true));
+      expect(restored.message.extras, containsPair('format', 'webp'));
+      expect(restored.message.extras, containsPair('width', 256));
+      expect(restored.message.extras, containsPair('height', 256));
       for (final asset in [sticker.animation, sticker.still]) {
         final animated = asset == sticker.animation;
         final data = await rootBundle.load(asset);
@@ -147,6 +154,19 @@ void main() {
         }
       }
     }
+  });
+
+  testWidgets('a receiver resolves a Bunny ID without the sender URL or picker cache', (tester) async {
+    final row = ChatMessage.fromMap({
+      'type': 'sticker', 'stickerId': 'nchat.bunny.peek.v1', 'packId': 'bunny',
+      'assetVersion': 1, 'format': 'webp', 'animated': true, 'width': 256, 'height': 256,
+    }, 'received');
+    await tester.pumpWidget(surface(NChatBubble(
+      message: ChatMessage.fromMap(row.toMap(), row.id), mine: false, delivery: NChatDelivery.sent,
+    )));
+    final art = tester.widget<AnimatedSticker>(find.byType(AnimatedSticker));
+    expect(art.sticker.stickerId, 'nchat.bunny.peek.v1');
+    expect(find.image(AssetImage(art.sticker.still)), findsOneWidget);
   });
 
   test('routes avoid the last greeting and retain their own selection', () {

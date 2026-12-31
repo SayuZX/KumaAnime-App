@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:kumaanime/features/nchat/performance/performance.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatStickerSlots.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
@@ -33,6 +37,18 @@ class _AnimatedStickerState extends State<AnimatedSticker>
       _settings.changes(key),
   ]);
   late bool _foreground;
+  late final _slots = NChatStickerSlots(() {
+    if (mounted) setState(() {});
+  });
+  Timer? _interaction;
+
+  void _preview() {
+    _interaction?.cancel();
+    _interaction = Timer(const Duration(milliseconds: 2880), () {
+      if (mounted) setState(() => _interaction = null);
+    });
+    setState(() {});
+  }
 
   @override
   void initState() {
@@ -51,6 +67,8 @@ class _AnimatedStickerState extends State<AnimatedSticker>
 
   @override
   void dispose() {
+    _interaction?.cancel();
+    _slots.release();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -76,6 +94,7 @@ class _AnimatedStickerState extends State<AnimatedSticker>
       excludeFromSemantics: true,
       errorBuilder: (_, _, _) => _still(),
     );
+    if (NChatPerformance.watch(context) == NChatTier.lite) return compact;
     final original = StickerCacheService.original(
       sticker,
       widget.size * MediaQuery.devicePixelRatioOf(context),
@@ -101,7 +120,8 @@ class _AnimatedStickerState extends State<AnimatedSticker>
         child: ListenableBuilder(
           listenable: _motion,
           builder: (context, _) {
-            final play =
+            final tier = NChatPerformance.watch(context);
+            final eligible =
                 widget.visible &&
                 _foreground &&
                 TickerMode.valuesOf(context).enabled &&
@@ -109,8 +129,12 @@ class _AnimatedStickerState extends State<AnimatedSticker>
                 roomMotion(context) != Duration.zero &&
                 NovaMotion.intensity > 0 &&
                 _settings.flag('animateStickers', room: widget.room);
-            // Removing the WebP listener also suspends the engine's multi-frame codec.
-            return play ? _animated(context) : _still();
+            final lite = tier == NChatTier.lite;
+            final play = _slots.request(eligible && (!lite || _interaction != null), tier);
+            final art = play ? _animated(context) : _still();
+            if (!eligible || !lite) return art;
+            // Pointer feedback must not compete with tap-to-send or long-press actions.
+            return Listener(onPointerDown: (_) => _preview(), child: art);
           },
         ),
       ),
