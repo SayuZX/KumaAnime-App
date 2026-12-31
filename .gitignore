@@ -122,6 +122,7 @@ functions/.secret*
 /assets/stickers/*
 !/assets/stickers/bunny/
 !/assets/policies/
+!/assets/release_notes/
 !/shaders/
 /shaders/*
 !/shaders/nova_profile_alpha.frag
