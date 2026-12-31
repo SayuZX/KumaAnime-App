@@ -116,6 +116,20 @@ void main() {
     }
   });
 
+  test('sticker backup preserves stable IDs and strips expiring URLs, even for old Telegram messages', () {
+    final telegram = chatProjection(const ChatMessage(
+      id: 'legacy', senderId: 'me', type: MessageType.sticker, mediaUrl: 'tg:valid_84',
+    ));
+    expect(telegram['mediaUrl'], 'tg:valid_84');
+    final saved = chatProjection(ChatMessage.fromMap({
+      'type': 'sticker', 'mediaUrl': 'https://cdn.example/a?sig=secret',
+      'thumbnail': 'https://cdn.example/t?sig=secret', 'stickerId': 'item',
+      'packId': 'owl', 'assetVersion': 2, 'format': 'gif', 'animated': true,
+    }, 'catalog'));
+    expect(saved, isNot(contains('mediaUrl')));
+    expect(saved, isNot(contains('thumbnail')));
+    expect(ChatMessage.fromMap(saved, 'catalog').extras['stickerId'], 'item');
+  });
   test('backup projection does not copy signed URLs, arbitrary grants or hidden reply previews', () {
     const source = ChatMessage(
       id: 'message',

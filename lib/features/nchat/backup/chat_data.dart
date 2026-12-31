@@ -91,11 +91,12 @@ Data chatProjection(ChatMessage row) {
       ..remove('replySenderId')
       ..remove('replySenderName');
   }
-  for (final field in const ['mediaUrl', 'senderAvatar', 'thumbnailUrl']) {
+  for (final field in const ['mediaUrl', 'senderAvatar', 'thumbnailUrl', 'thumbnail']) {
     final value = data[field];
     if (value is String) {
-      if (field == 'mediaUrl' && row.type == MessageType.sticker &&
-          StickerRegistry.registered(value)) continue;
+      if (row.type == MessageType.sticker &&
+          (field == 'mediaUrl' && StickerRegistry.registered(value) ||
+              (field == 'mediaUrl' || field == 'thumbnail') && _telegram.hasMatch(value))) continue;
       final uri = Uri.tryParse(value);
       if (uri == null ||
           uri.userInfo.isNotEmpty ||
@@ -109,6 +110,7 @@ Data chatProjection(ChatMessage row) {
   return _safe(data) as Data;
 }
 
+final _telegram = RegExp(r'^tg:[\w-]{1,512}$');
 final _sensitive = RegExp(
   r'(?:token|secret|password|authorization|privatekey|credential|session|proof|envelope|accesskey|recoverykey|signedurl)',
   caseSensitive: false,

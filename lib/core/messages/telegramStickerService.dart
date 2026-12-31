@@ -25,6 +25,8 @@ class TelegramSticker {
   final String emoji;
   final bool animated;
   final bool video;
+  final int? width;
+  final int? height;
 
   const TelegramSticker({
     required this.fileId,
@@ -33,6 +35,8 @@ class TelegramSticker {
     this.emoji = '',
     this.animated = false,
     this.video = false,
+    this.width,
+    this.height,
   });
 
   factory TelegramSticker.fromMap(Map<String, dynamic> map) {
@@ -66,10 +70,17 @@ class TelegramSticker {
       emoji: emoji,
       animated: animated,
       video: video,
+      width: _dimension(map['width']),
+      height: _dimension(map['height']),
     );
   }
 
-  CatalogSticker toCatalog(int order) => CatalogSticker(
+  static int? _dimension(Object? value) => value is int && value > 0 && value <= 4096 ? value : null;
+
+  CatalogSticker toCatalog(int order, {String packId = ''}) => CatalogSticker(
+    packId: packId,
+    width: width ?? 512,
+    height: height ?? 512,
     fileUniqueId: uniqueId,
     emoji: emoji,
     format: video
@@ -91,6 +102,7 @@ class TelegramSticker {
     'emoji': emoji,
     'is_animated': animated,
     'is_video': video,
+    if (width != null && height != null) ...{'width': width, 'height': height},
   };
 }
 
@@ -150,13 +162,52 @@ enum StickerPackError {
   failed,
 }
 
+abstract interface class StickerPackRepository {
+  String? get currentUid;
+  Future<Map<String, Map<String, dynamic>>> read(String uid);
+  Future<void> save(String uid, TelegramStickerPack pack);
+  Future<void> remove(String uid, String name);
+}
+
+final class _NovaStickerPacks implements StickerPackRepository {
+  const _NovaStickerPacks(this.store);
+  final NovaStore store;
+
+  @override
+  String? get currentUid => store.currentUid;
+
+  NovaCollection _packs(String uid) => store.collection('users/$uid/stickerPacks');
+
+  @override
+  Future<Map<String, Map<String, dynamic>>> read(String uid) async {
+    final page = await _packs(uid).get(serverOnly: true);
+    return {for (final row in page.docs) row.id: row.data()};
+  }
+
+  @override
+  Future<void> save(String uid, TelegramStickerPack pack) => _packs(uid).doc(pack.name).set({
+    ...pack.toMap(),
+    'source': 'telegram',
+    'updatedAt': NovaField.serverTimestamp(),
+  });
+
+  @override
+  Future<void> remove(String uid, String name) => _packs(uid).doc(name).delete();
+}
+
 class TelegramStickerService extends ChangeNotifier {
   TelegramStickerService({
     required NovaStore store,
     required String? Function() memberUid,
     Future<http.Response> Function(String, Map<String, dynamic>) post =
         NovaGateway.post,
-  }) : _store = store,
+  }) : this.withRepository(repository: _NovaStickerPacks(store), memberUid: memberUid, post: post);
+
+  TelegramStickerService.withRepository({
+    required StickerPackRepository repository,
+    required String? Function() memberUid,
+    required Future<http.Response> Function(String, Map<String, dynamic>) post,
+  }) : _store = repository,
        _memberUid = memberUid,
        _post = post;
 
@@ -168,10 +219,12 @@ class TelegramStickerService extends ChangeNotifier {
   static const freePackLimit = 3;
   static const _linkTtl = Duration(minutes: 45);
   static const _timeout = Duration(seconds: 15);
-  final NovaStore _store;
+  final StickerPackRepository _store;
   final String? Function() _memberUid;
   final Future<http.Response> Function(String, Map<String, dynamic>) _post;
   final _links = <String, _CachedLink>{};
+  final _resolving = <(String, String), Future<String?>>{};
+  final _renewals = <(String, String), ({DateTime until, Future<TelegramStickerPack?> pack})>{};
   final _legacy = <String>{};
   String? _owner;
   String? _restoredUid;
@@ -198,7 +251,8 @@ class TelegramStickerService extends ChangeNotifier {
           title: pack.title,
           packFormat: 'telegram',
           stickers: [
-            for (final (i, item) in pack.stickers.indexed) item.toCatalog(i),
+            for (final (i, item) in pack.stickers.indexed)
+              item.toCatalog(i, packId: pack.name),
           ],
         ),
       ),
@@ -219,6 +273,8 @@ class TelegramStickerService extends ChangeNotifier {
       _packs = const [];
       _legacy.clear();
       _links.clear();
+      _resolving.clear();
+      _renewals.clear();
     }
     if (uid == null) return Future.value();
     return _loading ??= _readPacks(uid, _revision);
@@ -278,16 +334,14 @@ class TelegramStickerService extends ChangeNotifier {
 
   Future<bool> _restore(String uid, int revision) async {
     try {
-      final page = await _store
-          .collection('users/$uid/stickerPacks')
-          .get(serverOnly: true);
+      final page = await _store.read(uid);
       if (!_current(uid) || _revision != revision) return false;
       final remote = <String, TelegramStickerPack>{};
-      for (final doc in page.docs) {
-        final data = doc.data();
-        if (data['source'] != 'telegram' || doc.id != data['name']) continue;
+      for (final entry in page.entries) {
+        final data = entry.value;
+        if (data['source'] != 'telegram' || entry.key != data['name']) continue;
         try {
-          remote[doc.id] = TelegramStickerPack.fromMap(data);
+          remote[entry.key] = TelegramStickerPack.fromMap(data);
         } on FormatException {
           continue;
         }
@@ -326,6 +380,43 @@ class TelegramStickerService extends ChangeNotifier {
   Future<StickerPackError?> removePack(String name) =>
       _change(name, remove: true);
 
+  Future<TelegramStickerPack?> _fetchPack(String uid, String name) async {
+    final response = await _post('stickers/set', {'name': name}).timeout(_timeout);
+    if (response.statusCode != 200 || owner != uid) return null;
+    final body = jsonDecode(utf8.decode(response.bodyBytes));
+    if (body is! Map || body['ok'] != true || body['result'] is! Map<String, dynamic>) return null;
+    final pack = TelegramStickerPack.fromMap(body['result']);
+    return pack.name.toLowerCase() == name.toLowerCase() ? pack : null;
+  }
+
+  /// File IDs are bot-specific. A recipient can resolve a stale ID from the
+  /// public pack without adding that pack to their own library or quota.
+  Future<String?> renewFile(String packId, String uniqueId, {required bool preview}) async {
+    final uid = owner;
+    if (uid == null || !_packName.hasMatch(packId) || !_fileId.hasMatch(uniqueId)) return null;
+    final key = (uid, packId);
+    try {
+      var pending = _renewals[key];
+      final now = DateTime.now();
+      if (pending == null || !pending.until.isAfter(now)) {
+        if (_renewals.length >= 8) _renewals.remove(_renewals.keys.first);
+        pending = _renewals[key] = (until: now.add(_linkTtl), pack: _fetchPack(uid, packId));
+      }
+      final pack = await pending.pack;
+      if (pack == null || owner != uid) {
+        if (identical(_renewals[key]?.pack, pending.pack)) _renewals.remove(key);
+        return null;
+      }
+      for (final item in pack.stickers) {
+        if (item.uniqueId == uniqueId) return preview ? item.thumbnailFileId : item.fileId;
+      }
+    } on Exception catch (error) {
+      _renewals.remove(key);
+      Logs.messages.log('Sticker pack refresh failed: ${error.runtimeType}');
+    }
+    return null;
+  }
+
   Future<StickerPackError?> _change(String name, {required bool remove}) async {
     final uid = owner;
     await load();
@@ -335,37 +426,21 @@ class TelegramStickerService extends ChangeNotifier {
     _writing = true;
     notifyListeners();
     try {
-      final collection = _store.collection('users/$uid/stickerPacks');
       TelegramStickerPack? pack;
       if (remove) {
         if (!_packs.any((p) => p.name == name)) return StickerPackError.failed;
-        await collection.doc(name).delete();
+        await _store.remove(uid, name);
       } else {
-        final response = await _post('stickers/set', {
-          'name': name,
-        }).timeout(_timeout);
-        if (!_current(uid) || revision != _revision)
-          return StickerPackError.changedAccount;
-        if (response.statusCode != 200) return StickerPackError.failed;
-        final body = jsonDecode(utf8.decode(response.bodyBytes));
-        if (body is! Map ||
-            body['ok'] != true ||
-            body['result'] is! Map<String, dynamic>) {
-          return StickerPackError.failed;
-        }
-        pack = TelegramStickerPack.fromMap(body['result']);
-        if (pack.name.toLowerCase() != name.toLowerCase())
-          return StickerPackError.failed;
-        await collection.doc(pack.name).set({
-          ...pack.toMap(),
-          'source': 'telegram',
-          'updatedAt': NovaField.serverTimestamp(),
-        });
+        pack = await _fetchPack(uid, name);
+        if (!_current(uid) || revision != _revision) return StickerPackError.changedAccount;
+        if (pack == null) return StickerPackError.failed;
+        await _store.save(uid, pack);
       }
       if (!_current(uid) || revision != _revision)
         return StickerPackError.changedAccount;
       final id = pack?.name ?? name;
       _legacy.remove(id);
+      _renewals.remove((uid, id));
       _publish([if (pack != null) pack, ..._packs.where((p) => p.name != id)]);
       await _persist(uid);
       return _current(uid) && revision == _revision
@@ -387,19 +462,41 @@ class TelegramStickerService extends ChangeNotifier {
     }
   }
 
-  Future<String?> resolve(String reference) async {
+  String _file(String reference) => reference.startsWith(urlPrefix)
+      ? reference.substring(urlPrefix.length)
+      : reference;
+
+  void invalidateLink(String reference, String url) {
+    final id = _file(reference);
+    if (_links[id]?.url == url) _links.remove(id);
+  }
+
+  Future<String?> resolve(String reference) {
     final uid = owner;
-    final fileId = reference.startsWith(urlPrefix)
-        ? reference.substring(urlPrefix.length)
-        : reference;
-    if (uid == null || !NovaGateway.available || !_fileId.hasMatch(fileId))
-      return null;
-    final cached = _links[fileId];
-    if (cached != null && cached.uid == uid && !cached.expired)
-      return cached.url;
+    final fileId = _file(reference);
+    if (uid == null || !NovaGateway.available || !_fileId.hasMatch(fileId)) {
+      return Future.value();
+    }
+    final cached = _links.remove(fileId);
+    if (cached != null && cached.uid == uid && !cached.expired) {
+      _links[fileId] = cached;
+      return Future.value(cached.url);
+    }
+    final key = (uid, fileId);
+    return _resolving.putIfAbsent(key, () {
+      late final Future<String?> pending;
+      pending = _resolveLink(uid, fileId).whenComplete(() {
+        if (identical(_resolving[key], pending)) _resolving.remove(key);
+      });
+      return pending;
+    });
+  }
+
+  Future<String?> _resolveLink(String uid, String fileId) async {
     try {
       final res = await _post('stickers/link', {
         'file_id': fileId,
+        'alphaWebp': true,
       }).timeout(_timeout);
       if (res.statusCode != 200 || uid != owner) return null;
       final body = jsonDecode(res.body);

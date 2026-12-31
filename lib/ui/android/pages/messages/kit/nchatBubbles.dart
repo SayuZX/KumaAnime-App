@@ -191,6 +191,7 @@ class NChatUnreadDivider extends StatelessWidget {
 class NChatBubble extends StatelessWidget {
   const NChatBubble({
     super.key,
+    this.telegram,
     required this.message,
     required this.mine,
     required this.delivery,
@@ -233,6 +234,7 @@ class NChatBubble extends StatelessWidget {
   });
 
   final ChatMessage message;
+  final TelegramStickerService? telegram;
   final bool mine;
   final NChatDelivery delivery;
   final bool showTail;
@@ -667,14 +669,19 @@ class NChatBubble extends StatelessWidget {
     final animate =
         !NChatTokens.reduceMotion && !MediaQuery.disableAnimationsOf(context);
     final extent = (screenWidth * 0.42).clamp(112.0, 168.0).toDouble();
-    final greeting = NovaGreeting.fromReference(message.mediaUrl);
-    final sticker = StickerRegistry.lookup(message.mediaUrl);
-    final catalogFormat = StickerCatalogService.formatOfUrl(message.mediaUrl);
-    final isTelegram =
-        message.mediaUrl.startsWith(TelegramStickerService.urlPrefix) ||
-        catalogFormat != null;
+    final id = message.extras['stickerId'] as String?;
+    final pack = message.extras['packId'] as String?;
+    final version = message.extras['assetVersion'] as int? ?? 1;
+    final reference = id ?? message.mediaUrl;
+    final greeting = NovaGreeting.fromReference(reference);
+    final sticker = StickerRegistry.lookup(reference);
+    final catalogFormat = message.extras['format'] as String? ??
+        StickerCatalogService.formatOfUrl(message.mediaUrl);
+    final source = reference.startsWith(TelegramStickerService.urlPrefix) ? reference : message.mediaUrl;
+    final remote = source.startsWith(TelegramStickerService.urlPrefix) ||
+        source.startsWith('https://') || id != null && pack != null;
     final private = mediaIdOf(message.mediaUrl) != null;
-    final provider = sticker != null || greeting != null || isTelegram || private
+    final provider = sticker != null || greeting != null || remote || private
         ? null
         : fluentImageProvider(message.mediaUrl);
     final glyph = message.text.isNotEmpty
@@ -686,10 +693,14 @@ class NChatBubble extends StatelessWidget {
         ? NovaGreetingSticker(greeting: greeting, size: extent)
         : private && conversationId.isNotEmpty
         ? NChatMediaBubble(room: conversationId, message: message, size: Size.square(extent), hero: false)
-        : isTelegram
+        : remote
         ? NChatRemoteSticker(
-            key: ValueKey(animate),
-            reference: message.mediaUrl,
+            reference: source,
+            telegram: telegram,
+            stickerId: id,
+            packId: pack,
+            assetVersion: version,
+            thumbnail: message.extras['thumbnail'] as String?,
             animate: animate,
             formatHint: catalogFormat,
             size: extent,

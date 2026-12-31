@@ -236,6 +236,28 @@ void main() {
     },
   );
 
+  test('rotation resolves by pack and unique ID on a recipient with no imported packs', () async {
+    var lookups = 0;
+    post = (operation, body) async {
+      lookups++;
+      final updated = _pack(body['name']);
+      final first = (updated['stickers'] as List).first as Map;
+      first['file_id'] = 'rotated';
+      first['thumbnail_file_id'] = 'next_preview';
+      return _reply(updated);
+    };
+    final files = await Future.wait([
+      service.renewFile('Owls', 'unique', preview: true),
+      service.renewFile('Owls', 'unique', preview: false),
+      service.renewFile('Owls', 'unknown', preview: false),
+    ]);
+    expect(files, ['next_preview', 'rotated', null]);
+    expect(lookups, 1);
+    expect(service.packs, isEmpty);
+    expect(writes, isEmpty);
+    expect(box.containsKey('telegram_sticker_packs:reader'), isFalse);
+  });
+
   test('restore reconciles confirmed deletions, retaining legacy packs and offline data', () async {
     await box.put('telegram_sticker_packs:reader', [
       _pack('Legacy'),
@@ -313,6 +335,7 @@ void main() {
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(375, 342);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       addTearDown(tester.view.reset);
       final loc = lookupAppLocalizations(const Locale('id'));
       final picked = <(MessageType, String)>[];
@@ -370,7 +393,13 @@ void main() {
 
       await tap(find.text(loc.msgTabStickers));
       expect(find.text(loc.msgStickerPackEmpty), findsOneWidget);
+      await tap(find.bySemanticsLabel('Kirim stiker Kelinci melompat'));
+      expect(picked.single, (MessageType.sticker, 'nchat.bunny.jump.v1'));
+      picked.clear();
       await tap(find.bySemanticsLabel('Kirim stiker Kelinci melambai'));
+      expect(picked.single, (MessageType.sticker, 'nchat.bunny.wave.v1'));
+      picked.clear();
+      await tap(find.bySemanticsLabel('Kirim stiker Kelinci melambai (Nova)'));
       expect(picked.single, (MessageType.sticker, 'nova:greeting/waving'));
       picked.clear();
       await tap(find.text(loc.msgStickerPackImport));
@@ -387,11 +416,10 @@ void main() {
       await tester.enterText(input, 'https://t.me/addstickers/$name');
       await tester.pumpAndSettle();
       await captureNova(tester, 'telegram-import');
-      final context = tester.element(find.byType(AndroidAttachmentSheet));
       await tester.runAsync(
         () => Future.wait([
-          precacheImage(FileImage(File(file)), context),
-          precacheImage(FileImage(File(other)), context),
+          NChatRemoteSticker.preload('tg:preview', telegram: service),
+          NChatRemoteSticker.preload('tg:owl_static', telegram: service),
         ]),
       );
       await tap(find.text(loc.msgStickerPackImport).last);
@@ -400,6 +428,13 @@ void main() {
       expect(catalog.recents, isEmpty);
       expect(find.byTooltip(loc.msgStickerPackImport), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+      final previews = find.descendant(of: find.byType(NChatRemoteSticker), matching: find.byType(RawImage));
+      for (var i = 0; i < 30; i++) {
+        if (previews.evaluate().length >= 3 && previews.evaluate().every((e) => (e.widget as RawImage).image != null)) break;
+        await tester.runAsync(() => File(file).readAsBytes());
+        await tester.pump(const Duration(milliseconds: 35));
+      }
+      expect(previews.evaluate().where((e) => (e.widget as RawImage).image != null), hasLength(3));
       await captureNova(tester, 'telegram-composer');
       tester.view.physicalSize = const Size(640, 164);
       await renderTray();
@@ -409,7 +444,7 @@ void main() {
       final tile = find.byWidgetPredicate(
         (w) =>
             w is NChatRemoteSticker &&
-            w.reference == 'tg:preview' &&
+            w.reference == 'tg:video_1' && w.thumbnail == 'tg:preview' &&
             w.size > 30,
       );
       expect(
@@ -421,6 +456,9 @@ void main() {
       tester.view.physicalSize = const Size(375, 342);
       await renderTray();
       expect(catalog.recents.single.url, 'tg:video_1');
+      expect(catalog.recents.single.metadata, containsPair('stickerId', 'unique'));
+      expect(catalog.recents.single.metadata, containsPair('packId', name));
+      expect(catalog.recents.single.metadata, containsPair('thumbnail', 'tg:preview'));
       await tap(find.byTooltip(loc.nfwdRemove('Night Owls')));
       await tap(find.text(loc.friendsRemove));
       expect(service.packs, isEmpty);

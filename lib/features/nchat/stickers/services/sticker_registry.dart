@@ -37,6 +37,21 @@ abstract final class StickerRegistry {
   static final _byId = {for (final item in greetings) item.stickerId: item};
 
   static StickerModel? lookup(String id) => _byId[id];
+
+  static Map<String, dynamic> metadata(String id) {
+    final sticker = lookup(id);
+    if (sticker == null && NovaGreeting.fromReference(id) == null) return const {};
+    final size = sticker == null ? 512 : 256;
+    return {
+      'stickerId': id,
+      'packId': sticker?.packId ?? 'greeting',
+      'assetVersion': sticker?.version ?? 1,
+      'format': 'webp',
+      'animated': true,
+      'width': size,
+      'height': size,
+    };
+  }
   static bool registered(String id) =>
       _byId.containsKey(id) || NovaGreeting.fromReference(id) != null;
 }

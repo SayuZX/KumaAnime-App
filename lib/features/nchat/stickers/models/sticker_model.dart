@@ -2,7 +2,7 @@ import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show novaApiBaseUrl;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
-/// Only [stickerId] travels with a message. Paths come from the local registry.
+/// The versioned ID resolves to packaged artwork, never to a sender-supplied path.
 final class StickerModel {
   StickerModel({
     required this.packId,

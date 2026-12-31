@@ -927,9 +927,13 @@ class ChatService {
     String replySenderName = '',
     String clientMessageId = '',
     String albumId = '',
+    Map<String, dynamic> sticker = const {},
   }) {
     return _sendMessage(convId, {
       'type': type.name,
+      if (type == MessageType.sticker)
+        for (final key in const ['stickerId', 'packId', 'assetVersion', 'format', 'animated', 'width', 'height', 'thumbnail'])
+          if (sticker[key] != null) key: sticker[key],
       if (albumId.isNotEmpty) 'albumId': albumId,
       if (replyTo != null && replySenderName.isNotEmpty)
         'replySenderName': String.fromCharCodes(replySenderName.runes.take(80)),

@@ -14,6 +14,7 @@ abstract final class StickerSendService {
       sender: sender,
       type: MessageType.sticker,
       url: sticker.stickerId,
+      extras: StickerRegistry.metadata(sticker.stickerId),
       text: '',
       reply: null,
       replyName: '',

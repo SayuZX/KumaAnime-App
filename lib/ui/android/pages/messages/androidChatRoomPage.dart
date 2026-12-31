@@ -1824,7 +1824,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     return StickerSendService.enqueue(widget.conversationId, _myUid, sticker);
   }
 
-  Future<void> _handleAttachment(MessageType type, String url) async {
+  Future<void> _handleAttachment(MessageType type, String url, {Map<String, dynamic>? sticker}) async {
     if (!_canPost || _composer.editing || _composer.sending) return;
     setState(() => _attachmentsOpen = false);
     if (url.startsWith('/') || url.startsWith('file:')) {
@@ -1834,12 +1834,13 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         original: true,
       );
     } else {
-      await _stageMedia(type, url: url);
+      await _stageMedia(type, url: url, sticker: sticker);
     }
   }
 
   Future<bool> _stageMedia(
     MessageType type, {
+    Map<String, dynamic>? sticker,
     String path = '',
     String url = '',
     String caption = '',
@@ -1872,6 +1873,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       replyName: replyName,
       extras: {
         ...dimensions,
+        if (type == MessageType.sticker) ...(sticker ?? StickerRegistry.metadata(url)),
         if (replyName.isNotEmpty)
           'replySenderName': String.fromCharCodes(replyName.runes.take(80)),
         if (quality != null) 'mediaQuality': quality,
@@ -3915,6 +3917,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                         onResult: _composer.editing || _composer.sending
                             ? null
                             : _handleAttachment,
+                        onCatalogSticker: (item) => _handleAttachment(
+                          MessageType.sticker, item.url, sticker: item.metadata,
+                        ),
                         onEmojiPicked: (emoji) {
                           if (!_canPost) return;
                           if (!_composer.applyPickerInput(emoji, maxLength: kChatTextLimit)) {

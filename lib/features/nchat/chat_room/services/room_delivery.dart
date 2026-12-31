@@ -548,6 +548,7 @@ class RoomDelivery {
         body.type,
         url,
         caption: body.text,
+        sticker: body.extras,
         clientMessageId: body.id,
         replyTo: item.reply,
         replySenderName: item.replyName,
