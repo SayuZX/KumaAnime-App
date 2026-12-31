@@ -42,6 +42,7 @@ class _FilterState extends State<NovaContentFilter> {
   late String _status = widget.filters['status'] ?? '';
   late bool _indo = widget.filters['sub'] == 'id';
   late bool _playable = widget.filters['playable'] == true;
+  late double _minimum = (widget.filters['minRating'] as num?)?.toDouble() ?? 0;
   late final _facets = {
     for (final key in [
       'country',
@@ -84,6 +85,7 @@ class _FilterState extends State<NovaContentFilter> {
       if (_status.isNotEmpty) 'status': _status,
       if (_indo && !widget.reading) 'sub': 'id',
       if (_playable) 'playable': true,
+      if (_minimum > 0) 'minRating': _minimum,
     });
   }
 
@@ -176,6 +178,17 @@ class _FilterState extends State<NovaContentFilter> {
                           ),
                         ),
                     ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text('${l.minimumRating} · ${_minimum == 0 ? l.cbAll : l.score(_minimum)}',
+                      style: context.appColors.typography.bodyStrong),
+                  Slider(
+                    value: _minimum,
+                    max: 10,
+                    divisions: 20,
+                    label: _minimum == 0 ? l.cbAll : l.score(_minimum),
+                    semanticFormatterCallback: (v) => v == 0 ? l.cbAll : l.score(v),
+                    onChanged: (value) => setState(() => _minimum = value),
                   ),
                   if (widget.scoped)
                     SwitchListTile.adaptive(

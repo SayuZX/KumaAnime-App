@@ -96,6 +96,37 @@ void main() {
     }
   });
 
+  test('rating filters exclude unknown ratings and still work on older catalogs', () async {
+    final repository = ContentRepository(client: MockClient((request) async {
+      final filters = (jsonDecode(request.body) as Map)['filters'];
+      expect(filters, {'country': 'KR'});
+      return _response({'items': [
+        {'kind': 'series', 'id': 'catalog:1', 'rating': 7.4},
+        {'kind': 'series', 'id': 'catalog:2', 'rating': 7.5},
+        {'kind': 'series', 'id': 'catalog:3'},
+      ]});
+    }));
+    addTearDown(repository.close);
+    final result = await repository.search(kind: 'series', filters: {'country': 'KR', 'minRating': 7.5});
+    expect(result.items.single.id, 'catalog:2');
+    await expectLater(repository.search(filters: {'minRating': 11}), throwsA(isA<ContentFailure>()));
+  });
+
+  test('Indonesian editions search by language across comic types, not publication country', () async {
+    final repository = ContentRepository(client: MockClient((request) async {
+      final input = jsonDecode(request.body) as Map;
+      expect(input['kind'], 'all');
+      expect(input['filters'], {'playable': true, 'language': 'id'});
+      return _response({'items': [
+        for (final kind in ['manga', 'comic', 'manhwa', 'manhua', 'series'])
+          {'kind': kind, 'id': 'index:$kind', 'playable': true, 'languageCode': 'id'},
+      ]});
+    }));
+    addTearDown(repository.close);
+    final result = await repository.search(kind: 'indonesian');
+    expect(result.items.map((e) => e.kind.name), ['manga', 'comic', 'manhwa', 'manhua']);
+  });
+
   test('provider throttle, invalid envelope and server outage are recoverable and not cached', () async {
     final queue = [
       http.Response('', 429),

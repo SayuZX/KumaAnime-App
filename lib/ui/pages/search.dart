@@ -7,6 +7,7 @@ import 'package:kumaanime/core/data/preferences.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/database/handler/handler.dart';
 import 'package:kumaanime/core/database/types.dart';
+import 'package:kumaanime/features/content/browse/destinations.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/kit/androidCards.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -125,6 +126,7 @@ class _SearchState extends State<Search> {
                   ],
                 ),
               ),
+            CatalogDestinations.search(_controller),
             Expanded(
               child: _Results(
                 controller: _controller,

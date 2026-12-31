@@ -6,6 +6,9 @@ extension DiscoveryLabels on AppLocalizations {
   String get comicTitle => _id ? 'Manga & komik' : 'Manga & comics';
   String get readHere => _id ? 'Baca di Nova' : 'Read on Nova';
   String get watchHere => _id ? 'Tonton di Nova' : 'Watch on Nova';
+  String get minimumRating => _id ? 'Rating minimum' : 'Minimum rating';
+  String get indonesianEditions => _id ? 'Baca dalam bahasa Indonesia' : 'Read in Indonesian';
+  String openDistributor(String host) => _id ? 'Buka di $host' : 'Open on $host';
 
   String dramaCategory(String key) => switch (key) {
     'KR' => _id ? 'Drama Korea' : 'Korean drama',
@@ -29,6 +32,7 @@ extension DiscoveryLabels on AppLocalizations {
     'manhwa' => _id ? 'Manhwa Korea' : 'Korean manhwa',
     'manhua' => _id ? 'Manhua Tiongkok' : 'Chinese manhua',
     'ID' => _id ? 'Komik Indonesia' : 'Indonesian comics',
+    'indonesian' => indonesianEditions,
     'comic' => cbComics,
     _ => key,
   };

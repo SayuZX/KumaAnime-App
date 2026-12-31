@@ -22,6 +22,7 @@ const sorts = new Set([
 ]);
 const filterKeys = [
   'playable',
+  'minRating',
   'year',
   'country',
   'language',
@@ -117,6 +118,7 @@ function parseInput(data) {
         if (k === 'genres') return Array.isArray(v) && v.length <= 12 && v.every((g) => text(g, 80));
         if (k === 'playable') return v === true;
         if (k === 'year') return integer(v, 1000, 2999);
+        if (k === 'minRating') return Number.isFinite(v) && v >= 0 && v <= 10;
         return text(v, 120);
       })
   );
@@ -457,6 +459,7 @@ function filterItems(rows, input) {
     if (input.sort === 'chapters' && !['comic', 'manga', 'manhwa', 'manhua', 'novel'].includes(row.kind))
       return false;
     if (f.year && Number(row.year) !== f.year) return false;
+    if (f.minRating != null && (!Number.isFinite(row.rating) || row.rating < f.minRating)) return false;
     if (genres.length && !genres.every((genre) => row.genres?.some((g) => fold(g) === genre))) return false;
     if (
       choices.some(([field, term]) => {

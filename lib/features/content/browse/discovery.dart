@@ -72,8 +72,7 @@ class _DiscoveryState extends State<NovaContentPage> {
   String get _section {
     if (_drama)
       return _search.filters['country'] ?? _search.filters['collection'];
-    if (_search.kind == 'comic' && _search.filters['country'] == 'ID')
-      return 'ID';
+    if (_search.kind == 'comic' && _search.filters['country'] == 'ID') return 'ID';
     return _search.kind;
   }
 
@@ -205,10 +204,8 @@ class _DiscoveryState extends State<NovaContentPage> {
 
   List<String> get _sorts => [
     'popular',
-    if (!_scoped || (!_drama && _search.kind != 'comic')) ...[
-      'trending',
-      'weekly',
-    ],
+    if (!_scoped || !const {'comic', 'indonesian'}.contains(_search.kind)) 'trending',
+    if (!_scoped || (!_drama && !const {'comic', 'indonesian'}.contains(_search.kind))) 'weekly',
     if (_search.reading || _search.kind == 'all') 'chapters',
     'latest',
     'updated',
@@ -274,7 +271,9 @@ class _DiscoveryState extends State<NovaContentPage> {
   void _requestTitle() => openBrowsePage(
     context,
     AndroidRequestFormPage(
-      initialCategory: RequestCategory.fromName(_search.category),
+      initialCategory: RequestCategory.fromName(
+        _search.category == 'indonesian' ? 'comic' : _search.category,
+      ),
       initialTitle: _input.text.trim(),
     ),
   );
@@ -348,6 +347,8 @@ class _DiscoveryState extends State<NovaContentPage> {
                 final available = _drama ? l.watchHere : l.readHere;
                 final heading = !separate && featured.isNotEmpty
                     ? available
+                    : _drama && _search.sort == 'trending'
+                    ? l.sortTrending
                     : l.ordering(_search.sort, reading: _search.reading);
                 return RefreshIndicator(
                   onRefresh: _refresh,
@@ -419,6 +420,8 @@ class _DiscoveryState extends State<NovaContentPage> {
                                         label: Text(
                                           entry.key == 'playable'
                                               ? available
+                                              : entry.key == 'minRating'
+                                              ? '${l.minimumRating}: ${l.score((entry.value as num).toDouble())}'
                                               : '${l.category(entry.key == 'genres' ? 'genre' : entry.key)}: ${entry.value is List ? (entry.value as List).join(', ') : entry.value}',
                                         ),
                                         onDeleted: () {

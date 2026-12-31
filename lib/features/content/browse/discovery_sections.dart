@@ -40,18 +40,20 @@ class DiscoverySections extends StatelessWidget {
             'short-drama',
             'variety-show',
           ]
-        : const ['manga', 'manhwa', 'manhua', 'ID', 'comic'];
+        : const ['manga', 'manhwa', 'manhua', 'indonesian', 'ID', 'comic'];
     final label = drama ? l.dramaCategory : l.comicCategory;
     final orders = [
       'popular',
       if (drama) ...[
-        'schedule',
+        'trending',
+        'latest',
         'ongoing',
+        'schedule',
         'upcoming',
       ] else ...[
-        if (selected != 'ID' && selected != 'comic') 'trending',
+        if (!const {'ID', 'comic', 'indonesian'}.contains(selected)) 'trending',
         'chapters',
-        if (selected != 'ID' && selected != 'comic') 'weekly',
+        if (!const {'ID', 'comic', 'indonesian'}.contains(selected)) 'weekly',
       ],
       'completed',
       if (personalized) 'recommended',
@@ -102,7 +104,7 @@ class DiscoverySections extends StatelessWidget {
                 child: Semantics(
                   selected: value == sort,
                   child: Text(
-                    l.ordering(value, reading: !drama),
+                    drama && value == 'trending' ? l.sortTrending : l.ordering(value, reading: !drama),
                     style: value == sort
                         ? const TextStyle(
                             fontWeight: FontWeight.bold,

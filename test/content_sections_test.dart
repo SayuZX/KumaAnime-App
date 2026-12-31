@@ -26,6 +26,7 @@ class _Catalog extends ContentRepository {
   }) async {
     requests.add((kind: kind, sort: sort, filters: filters));
     final drama = kind == 'series';
+    if (kind == 'indonesian') kind = 'comic';
     return ContentPage(
       items: [
         ContentItem.fromMap({
@@ -131,6 +132,10 @@ void main() {
               : {'collection': code},
         );
       }
+      await tap(section(l.sortTrending));
+      expect(api.requests.last.sort, 'trending');
+      await tap(section(l.cbLatest));
+      expect(api.requests.last.sort, 'latest');
       for (final sort in ['ongoing', 'upcoming', 'completed', 'schedule']) {
         await tap(section(l.dramaCategory(sort)));
         expect(api.requests.last.sort, sort);
@@ -151,6 +156,8 @@ void main() {
         await tap(section(label));
         expect(api.requests.last.sort, sort);
       }
+      await tap(section(l.indonesianEditions));
+      expect(api.requests.last.kind, 'indonesian');
       await tap(section(l.comicCategory('ID')));
       expect(api.requests.last.kind, 'comic');
       expect(api.requests.last.sort, 'popular');

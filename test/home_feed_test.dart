@@ -305,7 +305,7 @@ void main() {
                 disableAnimations: scale > 1,
               ),
               child: NovaEventScope(
-                now: () => DateTime(2026, 12, 25, 17),
+                now: () => DateTime(2026, 12, 31, 17),
                 child: child!,
               ),
             ),
@@ -645,14 +645,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));
         expect(find.text(loc.nvSeries), findsOneWidget);
-        expect(find.text(loc.nvComics), findsOneWidget);
+        expect(find.text(loc.nvComics).hitTestable(), findsOneWidget);
         await capture('browse');
         await tester.binding.handlePopRoute();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));
         expect(find.text(loc.nvSeries), findsNothing);
         await tester.tap(
-          find.text(reduced ? loc.searchTitle : loc.homeSearchHint),
+          find.text(reduced ? loc.searchTitle : loc.nvSearch),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 650));
