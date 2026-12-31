@@ -2,7 +2,7 @@ name: kumaanime
 description: "Discover, stream, and download anime with Nova."
 publish_to: "none" #Dont remove this!
 
-version: 5.0.27010101+270101010
+version: 5.0.27010103+270101030
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
