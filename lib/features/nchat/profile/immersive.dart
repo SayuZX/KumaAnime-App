@@ -19,9 +19,11 @@ part 'space_header.dart';
 /// geometry for the cover, overlap, system insets and toolbar transition.
 abstract final class NovaProfileMetrics {
   static const contentWidth = 720.0;
-  static const _minCover = AppSpacing.touchTarget * 3;
   static const _maxCover = AppSpacing.touchTarget * 8;
   static const bannerAspect = 2.5;
+  // The gallery composes the transparent layers on one portrait stage, even
+  // when a layer uses a narrower texture or double the pixel density.
+  static const effectAspect = 450 / 880;
   static const _parallax = .14;
   static const _avatarShrink = .34;
   static const _viewportLimit = .44;
@@ -42,10 +44,7 @@ abstract final class NovaProfileMetrics {
   );
 
   static double cover(BuildContext context, double width) {
-    final min = math.max(
-      _minCover,
-      toolbar(context) + diameter(width) / 2 + AppSpacing.lg,
-    );
+    final min = toolbar(context) + diameter(width) / 2 + AppSpacing.lg;
     final max = math.max(
       min,
       math.min(MediaQuery.sizeOf(context).height * _viewportLimit, _maxCover),
@@ -116,14 +115,15 @@ class NovaProfileScroll<T extends Object> extends ScrollController {
 }
 
 class NovaBannerGradient extends StatelessWidget {
-  const NovaBannerGradient({super.key, required this.height});
+  const NovaBannerGradient({super.key, required this.height, this.edgeColor});
   final double height;
+  final Color? edgeColor;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
     final top = palette.scrim;
-    final bottom = palette.background;
+    final bottom = edgeColor ?? palette.background;
     final titleCenter =
         ((MediaQuery.paddingOf(context).top +
                     NovaProfileMetrics.toolbar(context)) /
@@ -158,6 +158,7 @@ class NovaProfileBanner extends StatelessWidget {
     required this.label,
     required this.accent,
     required this.tint,
+    this.edgeColor,
     this.fallback,
     this.focalPoint = Alignment.center,
     this.heroTag,
@@ -168,6 +169,7 @@ class NovaProfileBanner extends StatelessWidget {
   final ImageProvider? image;
   final String label;
   final Color accent, tint;
+  final Color? edgeColor;
   final Widget? fallback;
   final Alignment focalPoint;
   final Object? heroTag;
@@ -243,7 +245,7 @@ class NovaProfileBanner extends StatelessWidget {
                 Positioned.fill(
                   bottom: -1 / MediaQuery.devicePixelRatioOf(context),
                   child: IgnorePointer(
-                    child: NovaBannerGradient(height: height),
+                    child: NovaBannerGradient(height: height, edgeColor: edgeColor),
                   ),
                 ),
               ],
@@ -325,7 +327,8 @@ class NovaProfileHeader extends StatelessWidget {
               NChatPerformance.active(context)
           ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
           : null;
-      return Column(
+      final edge = banner.edgeColor;
+      final body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Stack(
@@ -382,6 +385,29 @@ class NovaProfileHeader extends StatelessWidget {
             ),
             child: child,
           ),
+        ],
+      );
+      if (edge == null) return body;
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            top: height,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    edge,
+                    context.appColors.tint(banner.accent),
+                    context.appColors.background,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          body,
         ],
       );
     },

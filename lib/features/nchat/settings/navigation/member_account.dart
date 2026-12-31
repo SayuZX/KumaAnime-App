@@ -16,6 +16,7 @@ import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dar
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
+import 'package:kumaanime/ui/models/widgets/profile/profileAppearance.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
 import 'package:material_ui/material_ui.dart';
@@ -377,6 +378,9 @@ class _AccountIdentity extends StatelessWidget {
       tonal: true,
     );
     return NovaProfileCard(
+      color: profile.themeId > 1 || profile.accentColor != null
+          ? profileTint(context, profile)
+          : null,
       child: LayoutBuilder(
         builder: (context, constraints) {
           const gap = AppSpacing.sm;

@@ -94,6 +94,7 @@ Widget _member({
   String email = 'alya.rose@example.com',
   bool emailVerified = true,
   bool standing = false,
+  int themeId = 1,
   StandingRepository? repository,
   List<String>? actions,
 }) {
@@ -101,6 +102,7 @@ Widget _member({
     username: username,
     displayName: displayName,
     avatarUrl: avatar,
+    themeId: themeId,
     anonymous: false,
   );
   final events = actions ?? <String>[];
@@ -178,6 +180,7 @@ void main() {
         tester,
         _member(
           avatar: 'data:image/webp;base64,${base64Encode(photo)}',
+          themeId: 4,
           actions: actions,
         ),
       );
@@ -187,6 +190,8 @@ void main() {
       );
       expect(overlay.effectId, 'effect_rain');
       expect(overlay.playId, _uid);
+      expect(tester.widget<NovaProfileCard>(find.byType(NovaProfileCard)).color,
+          AppColors.dark.tint(nchatAccentThemes['rose']!.dark));
       final avatar = find.byType(NovaAvatarDecoration);
       final images = find.descendant(of: avatar, matching: find.byType(Image));
       for (final element in images.evaluate()) {

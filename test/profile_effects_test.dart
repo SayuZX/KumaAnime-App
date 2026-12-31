@@ -23,6 +23,7 @@ import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart'
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import 'fixtures/profile_effect_catalog.dart';
 
@@ -503,8 +504,15 @@ void main() {
           scale: scale,
         ),
       );
+      final detector = VisibilityDetectorController.instance;
+      final interval = detector.updateInterval;
+      detector.updateInterval = Duration.zero;
+      addTearDown(() => detector.updateInterval = interval);
       await tester.pumpWidget(preview(1));
       await _waitForMotion(tester);
+      final layer = find.byType(NovaProfileEffectOverlay);
+      expect(tester.getBottomLeft(layer).dy, lessThan(tester.getTopLeft(find.text('Replay Preview')).dy));
+      expect(find.descendant(of: layer, matching: find.byType(Slider)), findsNothing);
       await tester.pump(const Duration(milliseconds: 1200));
       await _pixels(tester, key, 'preview');
       await tester.pumpAndSettle();

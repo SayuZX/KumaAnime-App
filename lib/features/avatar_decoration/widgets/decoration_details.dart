@@ -5,6 +5,7 @@ import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart' show NovaProfileMetrics;
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
@@ -254,6 +255,8 @@ class _DecorationDetailsState extends State<DecorationDetails> {
           _ => state.label.label(id),
         };
         final fullProfile = placement == null && _surface == AvatarPreviewSurface.profile;
+        final effect = fullProfile ? selection(DecorationSlot.effect) : 'none';
+        final framed = fullProfile && (item.slot == DecorationSlot.effect || effect.startsWith('effect_'));
         final Widget preview;
         if (placement != null) {
           preview = NameplatePreview(
@@ -268,10 +271,16 @@ class _DecorationDetailsState extends State<DecorationDetails> {
             dark: dark,
           );
         } else if (fullProfile) {
-          preview = DraftProfileHeader(
-            profile: profile,
-            selection: selection,
+          preview = DraftEffectViewport(
+            effectId: effect,
+            settings: profile.profileEffect,
             replay: _replay,
+            complete: framed,
+            child: DraftProfileHeader(
+              profile: profile,
+              selection: selection,
+              replay: _replay,
+            ),
           );
         } else {
           preview = DraftAvatarSizes(
@@ -311,50 +320,68 @@ class _DecorationDetailsState extends State<DecorationDetails> {
                     ? () => _save(selected, remove: remove)
                     : null,
               );
-        final content = SingleChildScrollView(
-          controller: _scroll,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PreviewPalette(
-                dark: dark,
-                child: Padding(
-                  padding: switch (_surface) {
-                    AvatarPreviewSurface.sizes =>
-                      const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                    _ when fullProfile => EdgeInsets.zero,
-                    _ => AppSpacing.cardInsetsCompact,
-                  },
-                  child: reduceMotion
-                      ? MediaQuery(
-                          data: MediaQuery.of(context).copyWith(disableAnimations: true),
-                          child: preview,
-                        )
-                      : preview,
-                ),
-              ),
-              if (!_fullscreen)
-                _PreviewInfo(
-                  item: item,
-                  state: state,
-                  message: message,
-                  failed: _failed,
-                  hint: hint,
-                  draft: widget.draftId != null,
-                  onRetry: _controller.error == 'unavailable' ? _controller.refresh : null,
-                  onRemove: !remove && selected != 'none' && !saving && _controller.canApply('none')
-                      ? () => _save(selected, remove: true)
-                      : null,
-                ),
-            ],
+        final surface = PreviewPalette(
+          dark: dark,
+          child: Padding(
+            padding: switch (_surface) {
+              AvatarPreviewSurface.sizes => const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              _ when fullProfile => EdgeInsets.zero,
+              _ => AppSpacing.cardInsetsCompact,
+            },
+            child: reduceMotion
+                ? MediaQuery(
+                    data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                    child: preview,
+                  )
+                : preview,
           ),
         );
-        final viewport = !fullProfile ? content : DraftEffectViewport(
-          effectId: selection(DecorationSlot.effect),
-          settings: profile.profileEffect,
-          replay: _replay,
-          child: content,
+        final info = _PreviewInfo(
+          item: item,
+          state: state,
+          message: message,
+          failed: _failed,
+          hint: hint,
+          draft: widget.draftId != null,
+          onRetry: _controller.error == 'unavailable' ? _controller.refresh : null,
+          onRemove: !remove && selected != 'none' && !saving && _controller.canApply('none')
+              ? () => _save(selected, remove: true)
+              : null,
         );
+        final viewport = LayoutBuilder(builder: (context, bounds) {
+          final card = framed && !_fullscreen;
+          final wide = card && bounds.maxWidth >= NovaResponsive.mediumWidth;
+          Widget stage = surface;
+          if (card) {
+            final reserve = wide ? 0.0 : AppSpacing.touchTarget * 2;
+            // Scale banner, avatar and border together. On short screens let
+            // the whole card scroll instead of shrinking the text and targets.
+            final width = ((bounds.maxHeight - reserve) * NovaProfileMetrics.effectAspect)
+                .clamp(AppSpacing.touchTarget * 6, NovaResponsive.mediumWidth);
+            stage = Center(
+              heightFactor: 1,
+              child: SizedBox(
+                width: width,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  child: surface,
+                ),
+              ),
+            );
+          }
+          return SingleChildScrollView(
+            controller: _scroll,
+            child: wide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [Expanded(child: stage), Expanded(child: info)],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [stage, if (!_fullscreen) info],
+                  ),
+          );
+        });
         return PopScope<String>(
           canPop: !saving && !_fullscreen,
           onPopInvokedWithResult: (popped, _) {
@@ -382,7 +409,8 @@ class _DecorationDetailsState extends State<DecorationDetails> {
               top: _fullscreen && !fullProfile,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: _fullscreen ? double.infinity : 600),
+                  constraints: BoxConstraints(maxWidth: _fullscreen && fullProfile
+                      ? NovaProfileMetrics.contentWidth : NovaResponsive.mediumWidth),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

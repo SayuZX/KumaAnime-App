@@ -44,7 +44,8 @@ class ProfileEffectSettingsTile extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     final settings = profile.profileEffect;
     final duration = settings.seconds == ProfileEffectSettings.maxSeconds
-        ? loc.originalTiming : loc.epEffectSeconds(settings.seconds);
+        ? loc.originalTiming
+        : loc.epEffectSeconds(settings.seconds);
     return FluentNavTile(
       icon: AppIcons.layers01,
       title: loc.epEffectSettings,
@@ -78,9 +79,7 @@ class ProfileEffectPreview extends StatefulWidget {
 
 class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
   late final _draft = widget.profile.copy()
-    ..displayName = widget.name.isEmpty
-        ? widget.profile.resolvedName
-        : widget.name;
+    ..displayName = widget.name.isEmpty ? widget.profile.resolvedName : widget.name;
   final _scroll = ScrollController();
   int _replay = 0;
 
@@ -90,8 +89,7 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
     super.dispose();
   }
 
-  void _update(ProfileEffectSettings next) =>
-      setState(() => _draft.profileEffect = next);
+  void _update(ProfileEffectSettings next) => setState(() => _draft.profileEffect = next);
 
   @override
   Widget build(BuildContext context) {
@@ -119,113 +117,98 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
       appBar: FluentAppBar(
         title: loc.epEffectSettings,
         actions: [
-          AppButton.subtle(
-            label: loc.genresApply,
-            onPressed: () => Navigator.of(context).pop(s),
-          ),
+          AppButton.subtle(label: loc.genresApply, onPressed: () => Navigator.of(context).pop(s)),
         ],
       ),
-      body: DraftEffectViewport(
-        effectId: id,
-        replay: _replay,
-        settings: s,
-        child: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: SingleChildScrollView(
-                controller: _scroll,
-                padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    DraftProfileHeader(
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: NovaResponsive.mediumWidth),
+            child: SingleChildScrollView(
+              controller: _scroll,
+              padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DraftEffectViewport(
+                    effectId: id,
+                    replay: _replay,
+                    settings: s,
+                    child: DraftProfileHeader(
                       profile: _draft,
-                      selection:
-                          widget.selection ??
-                          DecorationController.instance.selected,
+                      selection: widget.selection ?? DecorationController.instance.selected,
                       replay: _replay,
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    if (id != 'none')
-                      AppButton.secondary(
-                        icon: AppIcons.refresh,
-                        label: loc.epReplayPreview,
-                        expand: true,
-                        onPressed: reduced || s.intensity == 0
-                            ? null
-                            : () {
-                                _scroll.jumpTo(0);
-                                setState(() => _replay++);
-                              },
-                      ),
-                    const SizedBox(height: AppSpacing.lg),
-                    AppSurface(
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        children: [
-                          FluentSliderTile(
-                            icon: AppIcons.clock01,
-                            title: loc.maxEffectDuration,
-                            valueLabel: s.seconds == ProfileEffectSettings.maxSeconds
-                                ? loc.originalTiming : loc.epEffectSeconds(s.seconds),
-                            value: s.seconds.toDouble(),
-                            min: ProfileEffectSettings.minSeconds.toDouble(),
-                            max: ProfileEffectSettings.maxSeconds.toDouble(),
-                            divisions:
-                                ProfileEffectSettings.maxSeconds -
-                                ProfileEffectSettings.minSeconds,
-                            enabled: !reduced,
-                            onChanged: (value) =>
-                                _update(s.copyWith(seconds: value.round())),
-                          ),
-                          FluentSliderTile(
-                            icon: AppIcons.sparkles,
-                            title: loc.apAnimationIntensity,
-                            valueLabel: '${(s.intensity * 100).round()}%',
-                            value: s.intensity,
-                            min: 0,
-                            max: 1,
-                            divisions: 20,
-                            onChanged: (value) =>
-                                _update(s.copyWith(intensity: value)),
-                          ),
-                          FluentSwitchTile(
-                            title: loc.epParallax,
-                            description: loc.epParallaxDetail,
-                            value: s.parallax,
-                            onChanged: reduced
-                                ? null
-                                : (value) =>
-                                      _update(s.copyWith(parallax: value)),
-                          ),
-                          FluentSwitchTile(
-                            title: loc.apReduceMotion,
-                            value: s.reducedMotion,
-                            onChanged: (value) =>
-                                _update(s.copyWith(reducedMotion: value)),
-                          ),
-                          AppButton.text(
-                            label: loc.ncResetDefault,
-                            onPressed: () =>
-                                _update(const ProfileEffectSettings()),
-                          ),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (id != 'none')
+                    AppButton.secondary(
+                      icon: AppIcons.refresh,
+                      label: loc.epReplayPreview,
+                      expand: true,
+                      onPressed: reduced || s.intensity == 0
+                          ? null
+                          : () {
+                              _scroll.jumpTo(0);
+                              setState(() => _replay++);
+                            },
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                      child: Text(
-                        loc.epEffectHint,
-                        style: colors.typography.bodySub,
-                      ),
+                  const SizedBox(height: AppSpacing.lg),
+                  AppSurface(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        FluentSliderTile(
+                          icon: AppIcons.clock01,
+                          title: loc.maxEffectDuration,
+                          valueLabel: s.seconds == ProfileEffectSettings.maxSeconds
+                              ? loc.originalTiming
+                              : loc.epEffectSeconds(s.seconds),
+                          value: s.seconds.toDouble(),
+                          min: ProfileEffectSettings.minSeconds.toDouble(),
+                          max: ProfileEffectSettings.maxSeconds.toDouble(),
+                          divisions:
+                              ProfileEffectSettings.maxSeconds - ProfileEffectSettings.minSeconds,
+                          enabled: !reduced,
+                          onChanged: (value) => _update(s.copyWith(seconds: value.round())),
+                        ),
+                        FluentSliderTile(
+                          icon: AppIcons.sparkles,
+                          title: loc.apAnimationIntensity,
+                          valueLabel: '${(s.intensity * 100).round()}%',
+                          value: s.intensity,
+                          min: 0,
+                          max: 1,
+                          divisions: 20,
+                          onChanged: (value) => _update(s.copyWith(intensity: value)),
+                        ),
+                        FluentSwitchTile(
+                          title: loc.epParallax,
+                          description: loc.epParallaxDetail,
+                          value: s.parallax,
+                          onChanged: reduced
+                              ? null
+                              : (value) => _update(s.copyWith(parallax: value)),
+                        ),
+                        FluentSwitchTile(
+                          title: loc.apReduceMotion,
+                          value: s.reducedMotion,
+                          onChanged: (value) => _update(s.copyWith(reducedMotion: value)),
+                        ),
+                        AppButton.text(
+                          label: loc.ncResetDefault,
+                          onPressed: () => _update(const ProfileEffectSettings()),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                    child: Text(loc.epEffectHint, style: colors.typography.bodySub),
+                  ),
+                ],
               ),
             ),
           ),

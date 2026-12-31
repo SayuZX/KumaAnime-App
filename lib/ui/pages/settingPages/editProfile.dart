@@ -700,7 +700,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
       ],
     );
-    final viewport = CustomScrollView(
+    return CustomScrollView(
       controller: _scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
@@ -733,7 +733,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
             ],
           ),
         ),
-        SliverToBoxAdapter(child: preview),
+        SliverToBoxAdapter(
+          child: DraftEffectViewport(
+            effectId: _selected(DecorationSlot.effect),
+            settings: _draft.profileEffect,
+            replay: _replay,
+            child: preview,
+          ),
+        ),
         SliverToBoxAdapter(
           child: SafeArea(
             top: false,
@@ -755,12 +762,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
         ),
       ],
-    );
-    return DraftEffectViewport(
-      effectId: _selected(DecorationSlot.effect),
-      settings: _draft.profileEffect,
-      replay: _replay,
-      child: viewport,
     );
   }
 

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
-/// Only the profile participates in layout and hit testing. Scroll offsets
-/// never enter the effect transform, including when the avatar moves.
+/// Only the profile determines the bounds. Parallax cannot bleed into nearby
+/// controls, and the input and semantics trees belong to the profile alone.
 class NovaProfileEffectLayer extends StatelessWidget {
   const NovaProfileEffectLayer({super.key, required this.child, this.effect});
 
@@ -17,7 +17,7 @@ class NovaProfileEffectLayer extends StatelessWidget {
       if (effect case final art?)
         Positioned.fill(
           child: IgnorePointer(
-            child: ExcludeSemantics(child: RepaintBoundary(child: art)),
+            child: ExcludeSemantics(child: ClipRect(child: RepaintBoundary(child: art))),
           ),
         ),
     ],

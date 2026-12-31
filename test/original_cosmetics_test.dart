@@ -10,7 +10,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/avatar_decoration/widgets/decoration_details.dart';
+import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
 import 'package:kumaanime/features/profile_customization/renderers/original_motion.dart';
 import 'package:kumaanime/features/profile_customization/services/apng_decoder.dart';
@@ -144,6 +147,32 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('short profile viewports keep the frame at the banner edges', (tester) async {
+    final cdn = NovaCosmeticCdnService.instance;
+    final previous = cdn.catalog.value;
+    final priorSettings = currentUserSettings;
+    currentUserSettings = SettingsModal(darkMode: true);
+    addTearDown(() {
+      cdn.catalog.value = previous;
+      currentUserSettings = priorSettings;
+    });
+    final item = CosmeticItem.decode(manifest([effect])).values.single;
+    cdn.catalog.value = {item.id: item};
+    cdn.primeForTest(item.motion, png);
+    for (final height in [244.0, 735.0]) {
+      await tester.pumpWidget(MaterialApp(home: Center(child: SizedBox(
+        width: 375, height: height,
+        child: NovaProfileEffectOverlay(effectId: item.id, child: const SizedBox.expand()),
+      ))));
+      final art = tester.getRect(find.byType(OriginalMotion));
+      final viewport = tester.getRect(find.byType(NovaProfileEffectOverlay));
+      expect(art.topLeft, viewport.topLeft);
+      expect(art.width, viewport.width);
+      expect(art.height, closeTo(375 * 880 / 450, .01));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   if (const bool.fromEnvironment('NOVA_ORIGINALS')) {
     test('all original avatars, layers, timing records and stable IDs resolve', () async {
       final items = _catalog();
@@ -177,6 +206,95 @@ void main() {
       }
       print('Decoded $frames APNG frames across ${assets.length} original motion references');
     }, timeout: const Timeout(Duration(minutes: 30)));
+
+    testWidgets('original avatar and layered effects share the live colored profile, not the shop', (tester) async {
+      const effectId = 'effect_1202061510529257522';
+      const avatarId = 'avatar_0f4f1b40921ce680b60007e94427d1f2';
+      final cdn = NovaCosmeticCdnService.instance;
+      final previous = cdn.catalog.value;
+      final visibility = VisibilityDetectorController.instance;
+      final interval = visibility.updateInterval;
+      final priorSettings = currentUserSettings;
+      visibility.updateInterval = Duration.zero;
+      currentUserSettings = SettingsModal(darkMode: true);
+      final profile = UserProfile(displayName: 'Alya Rose', username: 'alyarose',
+          bio: 'Reading a new chapter', bannerSeed: 73, themeId: 3)
+        ..accentColor = Colors.red.toARGB32();
+      final controller = DecorationController.instance;
+      final originalProducts = controller.items;
+      final selected = controller.selectedEffectId;
+      addTearDown(() {
+        cdn.catalog.value = previous;
+        controller.items = originalProducts;
+        visibility.updateInterval = interval;
+        currentUserSettings = priorSettings;
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final items = _catalog();
+      final decoration = items[avatarId]!;
+      final effect = items[effectId]!;
+      await tester.runAsync(() async {
+        await loadNovaFonts();
+        await DecorationRepository().catalog();
+      });
+      cdn.catalog.value = items;
+      controller.items = DecorationRepository().merge(const [], items);
+      for (final asset in [decoration.thumbnail, decoration.motion, effect.thumbnail,
+          ...effect.layers.map((layer) => layer.motion)]) {
+        cdn.primeForTest(asset, File('$_base/${asset.path}').readAsBytesSync());
+      }
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.build(AppColors.dark),
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('id'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
+        home: DecorationDetails(
+          item: controller.productFor(DecorationSlot.effect, effectId)!,
+          profile: profile,
+          selection: (slot) => slot == DecorationSlot.avatar ? avatarId : 'none',
+        ),
+      ));
+      final loc = AppLocalizations.of(tester.element(find.byType(DecorationDetails)));
+      final motion = find.byType(OriginalMotion);
+      final effectCanvas = find.byWidgetPredicate((w) => w is OriginalMotion && w.item.id == effectId);
+      final profileBounds = find.byType(NovaProfileEffectOverlay);
+      final cover = find.byType(NovaProfileBanner);
+      for (var i = 0; i < 100; i++) {
+        await tester.pump();
+        if (motion.evaluate().length == 2 &&
+            find.descendant(of: motion, matching: find.byType(CustomPaint)).evaluate().length >= 2 &&
+            find.byType(AppLoading).evaluate().isEmpty) break;
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+      }
+      expect(motion, findsNWidgets(2));
+      expect(tester.widget<NovaAvatarDecoration>(find.byType(NovaAvatarDecoration)).decorationId, avatarId);
+      expect(tester.widget<NovaProfileBanner>(cover).edgeColor, isNotNull);
+      final frame = tester.getRect(effectCanvas);
+      expect(frame.topLeft, tester.getTopLeft(cover));
+      expect(frame.right, closeTo(tester.getTopRight(cover).dx, .01));
+      expect(frame.overlaps(tester.getRect(find.text(effect.collection))), isFalse);
+      expect(tester.getRect(profileBounds).bottom, closeTo(frame.bottom, .01));
+      expect(tester.getCenter(find.byType(NovaAvatarOverlay)).dy, closeTo(tester.getBottomLeft(cover).dy, .01));
+      if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+        await tester.pump();
+        for (var i = 0; i < 35; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+          await tester.pump(const Duration(milliseconds: 32));
+        }
+        await captureNova(tester, 'profile-originals');
+      }
+      await tester.tap(find.byTooltip(loc.epReplayPreview));
+      await tester.pump();
+      expect(tester.getRect(effectCanvas), frame);
+      expect(controller.selectedEffectId, selected);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.binding.transientCallbackCount, 0);
+    });
 
     testWidgets('full Nova Store uses only visible original thumbnails', (tester) async {
       final cdn = NovaCosmeticCdnService.instance;

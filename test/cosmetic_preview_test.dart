@@ -10,7 +10,9 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
+import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/features/profile/nova_banner_generator.dart';
+import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
 import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
@@ -178,14 +180,54 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('profile border stays with the banner and clear of the shop in both orientations', (tester) async {
+    profile.themeId = 3;
+    profile.accentColor = Colors.red.toARGB32();
+    await open(tester);
+    final loc = AppLocalizations.of(tester.element(find.byType(DecorationDetails)));
+    final info = find.text(loc.decorationDraftHint);
+    final frame = find.byType(NovaProfileEffectOverlay);
+    final banner = find.byType(NovaProfileBanner);
+    final avatar = find.byType(NovaAvatarOverlay);
+    final tint = tester.widget<NovaProfileBanner>(banner).tint;
+    expect(tester.widget<NovaProfileBanner>(banner).edgeColor, tint);
+    for (final size in [const Size(375, 812), const Size(844, 390), const Size(1024, 768)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(frame);
+      final cover = tester.getRect(banner);
+      expect(cover.topLeft, bounds.topLeft);
+      expect(cover.width, bounds.width);
+      expect(tester.getCenter(avatar).dy, closeTo(cover.bottom, .01));
+      expect(bounds.width / bounds.height, closeTo(450 / 880, .001));
+      expect(bounds.overlaps(tester.getRect(info)), isFalse);
+      expect(find.descendant(of: frame, matching: info), findsNothing);
+      await tester.tap(find.byTooltip('Fullscreen preview'));
+      await tester.pumpAndSettle();
+      expect(find.text('Apply'), findsNothing);
+      expect(info, findsNothing);
+      expect(tester.getRect(banner).topLeft, tester.getRect(frame).topLeft);
+      expect(tester.widget<NovaProfileBanner>(banner).edgeColor, tint);
+      await tester.tap(find.byTooltip('Exit fullscreen'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(frame), bounds);
+    }
+    expect(account.writes, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('replay returns to the draft avatar after scrolling past it', (tester) async {
     profile.bio = List.generate(30, (i) => 'Part $i').join('\n');
     await open(tester);
     final avatar = find.byType(NovaAvatarDecoration);
     final origin = tester.getCenter(avatar);
+    final frame = find.byType(NovaProfileEffectOverlay);
+    final start = tester.getTopLeft(frame);
     await tester.drag(avatar, const Offset(0, -600));
     await tester.pumpAndSettle();
     expect(tester.getCenter(avatar).dy, lessThan(origin.dy - tester.getSize(avatar).height));
+    expect((tester.getTopLeft(frame) - start).dy,
+        closeTo((tester.getCenter(avatar) - origin).dy, .01));
     await tester.tap(find.byTooltip('Replay Preview'));
     await tester.pumpAndSettle();
     expect(tester.getCenter(avatar), origin);

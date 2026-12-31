@@ -37,7 +37,8 @@ MaterialPageRoute<T> customizationRoute<T>(Widget child) {
   );
 }
 
-/// Keep the entrance fixed to the viewport, not a scrolling banner or card.
+/// A standalone preview reserves the entire source canvas. Long bios can
+/// extend below it without rescaling the artwork or the avatar.
 class DraftEffectViewport extends StatelessWidget {
   const DraftEffectViewport({
     super.key,
@@ -45,8 +46,10 @@ class DraftEffectViewport extends StatelessWidget {
     required this.settings,
     required this.replay,
     required this.child,
+    this.complete = false,
   });
 
+  final bool complete;
   final String effectId;
   final ProfileEffectSettings settings;
   final int replay;
@@ -68,7 +71,14 @@ class DraftEffectViewport extends StatelessWidget {
         intensity: prefs.enabled ? settings.intensity : 0,
         interactive: settings.parallax && !reduced,
         loadingIndicator: const AppLoading(),
-        child: child!,
+        child: !complete ? child! : LayoutBuilder(
+          builder: (context, bounds) => ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: bounds.maxWidth / NovaProfileMetrics.effectAspect,
+            ),
+            child: child,
+          ),
+        ),
       );
     },
   );

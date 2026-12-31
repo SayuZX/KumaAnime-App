@@ -59,29 +59,36 @@ class _ProfileEditorPreviewState extends State<ProfileEditorPreview> {
       final selection = _before ? _controller.selected : widget.selection;
       final dark = _dark ?? context.appColors.isDark;
       final canReplay = canReplayPreview(context, profile.profileEffect, selection);
+      final effect = selection(DecorationSlot.effect);
       return PreviewPalette(
         dark: dark,
         child: Scaffold(
           body: Column(
             children: [
               Expanded(
-                child: DraftEffectViewport(
-                  effectId: selection(DecorationSlot.effect),
-                  settings: profile.profileEffect,
-                  replay: _replay,
-                  child: CustomScrollView(
-                    controller: _scroll,
-                    slivers: [
-                      NovaCollapsibleAppBar(title: AppLocalizations.of(context).epPreview),
-                      SliverToBoxAdapter(
-                        child: DraftProfileHeader(
-                          profile: profile,
-                          selection: selection,
-                          replay: _replay,
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    NovaCollapsibleAppBar(title: AppLocalizations.of(context).epPreview),
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: NovaProfileMetrics.contentWidth),
+                          child: DraftEffectViewport(
+                            effectId: effect,
+                            settings: profile.profileEffect,
+                            replay: _replay,
+                            complete: effect.startsWith('effect_'),
+                            child: DraftProfileHeader(
+                              profile: profile,
+                              selection: selection,
+                              replay: _replay,
+                            ),
+                          ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               SafeArea(

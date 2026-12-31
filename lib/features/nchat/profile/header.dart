@@ -227,6 +227,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         focalPoint: widget.focalPoint,
         accent: theme,
         tint: tint,
+        edgeColor: profile.themeId > 1 || profile.accentColor != null ? tint : null,
         heroTag: _coverTag,
         motion: motion,
         onTap:

@@ -15,8 +15,8 @@ import '../services/cosmetic_cdn_service.dart';
 import '../providers/cosmetic_provider.dart';
 import 'nova_profile_effect_layer.dart';
 
-/// Wrap the viewport, not the scrollable's children. Changing selections never
-/// replaces the profile or triggers a second entrance for the same opening.
+/// Public profiles own the viewport. Embedded previews own just the profile
+/// surface, never the surrounding editor, purchase controls or product copy.
 class NovaProfileEffectOverlay extends StatefulWidget {
   const NovaProfileEffectOverlay({
     super.key,

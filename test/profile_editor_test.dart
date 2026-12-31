@@ -15,6 +15,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/avatar_decoration/services/decoration_cache.dart';
 import 'package:kumaanime/features/badges/badges.dart';
 import 'package:kumaanime/features/nchat/profile/header.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
 import 'package:material_ui/material_ui.dart';
@@ -234,6 +235,7 @@ void main() {
       );
       open();
       await tester.pumpAndSettle();
+      final savedEdge = banner().edgeColor;
       await tap(find.text('Appearance'));
       for (final name in ['Blue', 'Purple', 'Amber', 'Rose']) {
         await tap(find.byTooltip(name));
@@ -248,6 +250,10 @@ void main() {
       await tap(find.byTooltip('Preview'));
       final tint = banner().tint;
       expect(tint, isNot(before));
+      expect(banner().edgeColor, tint);
+      final overlay = find.byType(NovaProfileEffectOverlay);
+      expect(find.descendant(of: overlay, matching: find.text('Appearance')), findsNothing);
+      expect(tester.getRect(overlay).overlaps(tester.getRect(find.text('Appearance'))), isFalse);
       expect(SocialService.instance.profile.accentColor, isNot(color.toARGB32()));
       await captureNova(tester, '19-theme-editor-${size.width.toInt()}');
       await tap(find.byTooltip('Fullscreen preview'));
@@ -256,8 +262,10 @@ void main() {
       await captureNova(tester, 'customization-fullscreen-${size.width.toInt()}');
       await tap(find.text('Before'));
       expect(banner().tint, isNot(tint));
+      expect(banner().edgeColor, savedEdge);
       await tap(find.text('After'));
       expect(banner().tint, tint);
+      expect(banner().edgeColor, tint);
       await tap(find.byTooltip('Exit fullscreen'));
       expect(SocialService.instance.profile.accentColor, isNot(color.toARGB32()));
       await tap(find.text('Save changes'));
@@ -266,6 +274,16 @@ void main() {
       final profile = await SocialService.instance.profileForEditing();
       expect(profile.themeId, 4);
       expect(profile.accentColor, color.toARGB32());
+      navigator.currentState!.push<void>(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(body: SingleChildScrollView(
+          child: NChatProfileHeader(uid: 'owner', document: profile.toMap()),
+        )),
+      ));
+      await tester.pumpAndSettle();
+      expect(banner().edgeColor, tint);
+      expect(tester.widget<NovaBannerGradient>(find.byType(NovaBannerGradient)).edgeColor, tint);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
       open();
       await tester.pumpAndSettle();
       expect(banner().tint, tint);
