@@ -74,7 +74,12 @@ class _NovaBadgeUnlockState extends State<NovaBadgeUnlock>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       _timer?.cancel();
+      if (_motion.isAnimating) _motion.stop();
+    } else if (_closing) {
+      _closing = false;
+      _dismiss();
     } else if (_current != null) {
+      _motion.value = 1;
       _startTimer();
     } else {
       _schedule();

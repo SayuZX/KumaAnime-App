@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import '../presentation/badge_labels.dart';
 
@@ -33,6 +35,9 @@ class _BadgeRevealState extends State<BadgeReveal>
   late final AnimationController _pulse;
   Offset _tilt = Offset.zero;
   bool _started = false, _tracking = false, _returning = false;
+  bool _visible = false, _enabled = false;
+  Key? _visibility;
+  NChatTier _tier = NChatTier.high;
 
   bool get _profile => widget.motion == BadgeMotion.profile;
 
@@ -45,24 +50,59 @@ class _BadgeRevealState extends State<BadgeReveal>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (AppAnimations.disabled(context)) {
-      _pulse.value = 1;
-      _tilt = Offset.zero;
-      _tracking = false;
+    _tier = NChatPerformance.effectsTier(context);
+    _enabled = _tier != NChatTier.lite &&
+        !AppAnimations.disabled(context) &&
+        NChatPerformance.active(context) &&
+        ModalRoute.isCurrentOf(context) != false;
+    if (!_enabled) {
+      _settle();
       _started = true;
-    } else if (!_started && TickerMode.valuesOf(context).enabled) {
-      _started = true;
+      return;
+    }
+    if (Scrollable.maybeOf(context) != null) {
+      _visibility ??= UniqueKey();
+    } else if (_visibility case final key?) {
+      VisibilityDetectorController.instance.forget(key);
+      _visibility = null;
+      _visible = false;
+    }
+    if (!_started && (_visibility == null || _visible)) _play();
+  }
+
+  void _settle() {
+    _tilt = Offset.zero;
+    _tracking = _returning = false;
+    if (_pulse.isAnimating || _pulse.value != 1) _pulse.value = 1;
+  }
+
+  void _visibilityChanged(VisibilityInfo info) {
+    final visible = !info.visibleBounds.isEmpty;
+    if (!mounted || visible == _visible) return;
+    _visible = visible;
+    if (!visible) {
+      if (_tracking) {
+        setState(_settle);
+      } else {
+        _settle();
+      }
+    } else if (!_started && _enabled) {
       _play();
     }
   }
 
   @override
   void dispose() {
+    if (_visibility case final key?) {
+      VisibilityDetectorController.instance.forget(key);
+    }
     _pulse.dispose();
     super.dispose();
   }
 
   void _play() {
+    if (!_enabled) return;
+    _started = true;
     _tracking = _returning = false;
     _tilt = Offset.zero;
     _pulse.duration = AppAnimations.slow * (_profile ? 1.6 : 2.6);
@@ -70,6 +110,8 @@ class _BadgeRevealState extends State<BadgeReveal>
   }
 
   void _track(Offset pointer) {
+    if (!_enabled || (_visibility != null && !_visible)) return;
+    _started = true;
     final size = context.size!;
     if (size.isEmpty) return;
     final offset = Offset(
@@ -94,8 +136,9 @@ class _BadgeRevealState extends State<BadgeReveal>
 
   @override
   Widget build(BuildContext context) {
-    if (AppAnimations.disabled(context)) return widget.child;
+    if (!_enabled) return widget.child;
     final style = _Light.forBadge(context, widget.id, widget.rarity);
+    final points = _tier == NChatTier.high ? style.points : style.points ~/ 2;
     Widget result = AnimatedBuilder(
       animation: _pulse,
       child: widget.child,
@@ -140,7 +183,7 @@ class _BadgeRevealState extends State<BadgeReveal>
         );
         if (_profile || manual || t >= .86) return art;
         return CustomPaint(
-          foregroundPainter: _Burst(t / .86, style, promotion),
+          foregroundPainter: _Burst(t / .86, style, promotion, points),
           child: art,
         );
       },
@@ -171,7 +214,14 @@ class _BadgeRevealState extends State<BadgeReveal>
         ),
       );
     }
-    return RepaintBoundary(child: result);
+    result = RepaintBoundary(child: result);
+    final key = _visibility;
+    if (key == null) return result;
+    return VisibilityDetector(
+      key: key,
+      onVisibilityChanged: _visibilityChanged,
+      child: result,
+    );
   }
 }
 
@@ -199,11 +249,12 @@ class _Light {
 }
 
 class _Burst extends CustomPainter {
-  const _Burst(this.progress, this.style, this.promotion);
+  const _Burst(this.progress, this.style, this.promotion, this.points);
 
   final double progress;
   final _Light style;
   final bool promotion;
+  final int points;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -220,8 +271,8 @@ class _Burst extends CustomPainter {
       canvas.drawCircle(center, side * (.22 + travel * .26), paint);
     }
     paint.style = PaintingStyle.fill;
-    for (var i = 0; i < style.points; i++) {
-      final ray = Offset.fromDirection(i * math.pi * 2 / style.points + .18);
+    for (var i = 0; i < points; i++) {
+      final ray = Offset.fromDirection(i * math.pi * 2 / points + .18);
       final radius = .2 + travel * (i.isEven ? .29 : .24);
       final point = center + ray * (side * radius);
       final color = i.isEven ? style.primary : style.secondary;
@@ -238,5 +289,6 @@ class _Burst extends CustomPainter {
 
   @override
   bool shouldRepaint(_Burst old) =>
-      old.progress != progress || old.style != style || old.promotion != promotion;
+      old.progress != progress || old.style != style ||
+      old.promotion != promotion || old.points != points;
 }

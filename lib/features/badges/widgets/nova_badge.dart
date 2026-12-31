@@ -70,13 +70,15 @@ class NovaBadge extends StatelessWidget {
             )
           : null,
     );
-    if (motion == BadgeMotion.still) return art;
+    // Badge motion is provided by BadgeReveal, not a second WebP timeline.
+    final image = remote ? TickerMode(enabled: false, child: art) : art;
+    if (motion == BadgeMotion.still) return image;
     return BadgeReveal(
       key: ValueKey(entry.id),
       id: entry.id,
       rarity: BadgeController.instance.entry(entry.id)?.rarity ?? entry.rarity,
       motion: motion,
-      child: art,
+      child: image,
     );
   }
 }

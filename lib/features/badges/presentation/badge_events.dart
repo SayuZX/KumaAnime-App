@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/progression/progress_text.dart' show ProgressText;
 import 'package:material_ui/material_ui.dart';
 
@@ -48,7 +49,7 @@ class _BadgeEventsState extends State<BadgeEvents> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _visible = TickerMode.valuesOf(context).enabled && ModalRoute.isCurrentOf(context) != false;
+    _visible = NChatPerformance.active(context) && ModalRoute.isCurrentOf(context) != false;
     _schedule();
   }
 
@@ -244,8 +245,18 @@ class _EventCard extends StatelessWidget {
     final window = _window(event, clock.value);
     final claimed = event.claimedAt;
     final remote = event.banner.startsWith('https://');
+    final cap = switch (NChatPerformance.effectsTier(context)) {
+      NChatTier.lite => 640,
+      NChatTier.balanced => 960,
+      NChatTier.high => 1440,
+    };
     final ImageProvider art = remote
-        ? CachedNetworkImageProvider(event.banner, maxWidth: 1440)
+        ? ResizeImage(
+            CachedNetworkImageProvider(event.banner, maxWidth: 1440),
+            width: cap,
+            height: cap,
+            policy: ResizeImagePolicy.fit,
+          )
         : ExactAssetImage(event.banner);
     final banner = Image(
       image: art,

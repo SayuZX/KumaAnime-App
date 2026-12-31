@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/profile_effect.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../profile_customization/renderers/profile_effect_renderer.dart';
+import '../animation/cosmetic_art.dart';
 import '../providers/cosmetic_provider.dart';
 import 'nova_profile_effect_layer.dart';
 
@@ -40,6 +44,8 @@ class NovaProfileEffectOverlay extends StatefulWidget {
 class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
   Offset _target = Offset.zero;
   String? _openingEffect;
+  NChatTier? _openingTier;
+  Timer? _stillExpiry;
   bool _suppressed = false;
 
   @override
@@ -52,6 +58,7 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
 
   @override
   void dispose() {
+    _stillExpiry?.cancel();
     ProfileDecorationFlags.effects.removeListener(_settingsChanged);
     super.dispose();
   }
@@ -60,7 +67,11 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
   void didUpdateWidget(NovaProfileEffectOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.playId != oldWidget.playId) {
+      _stillExpiry?.cancel();
+      _stillExpiry = null;
+      _target = Offset.zero;
       _openingEffect = null;
+      _openingTier = null;
       _suppressed = false;
     }
     if (_openingEffect != null &&
@@ -99,22 +110,39 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
     final enabled =
         !flags.flag('disableProfileEffects') &&
         !flags.flag('disableDecorations');
-    if (selected) {
+    if (selected && !_suppressed) {
+      final tier = NChatPerformance.effectsTier(context);
       _openingEffect ??= id;
+      _openingTier ??= tier;
       if (!enabled ||
+          tier.index < _openingTier!.index ||
           flags.flag('dataSaver') ||
           flags.flag('simplifiedChat') ||
           flags.flag('disableAnimations') ||
           flags.number('motionPercent') <= 0 ||
           widget.intensity == 0 ||
           widget.duration <= Duration.zero ||
-          !TickerMode.valuesOf(context).enabled ||
+          !NChatPerformance.active(context) ||
+          ModalRoute.isCurrentOf(context) == false ||
           AppAnimations.disabled(context)) {
         _suppressed = true;
       }
     }
     final visible = selected && !_suppressed;
-    final observe = visible && widget.interactive;
+    final still = _openingTier == NChatTier.lite;
+    final observe = visible &&
+        widget.interactive && _openingTier == NChatTier.high;
+    const limited = Duration(seconds: ProfileEffectSettings.minSeconds);
+    final duration = _openingTier != NChatTier.high && widget.duration > limited
+        ? limited
+        : widget.duration;
+    // A static entrance is not a persistent veil over the profile text.
+    if (visible && still) {
+      _stillExpiry ??= Timer(duration, _finish);
+    } else {
+      _stillExpiry?.cancel();
+      _stillExpiry = null;
+    }
     return MouseRegion(
       opaque: false,
       onExit: observe ? _release : null,
@@ -133,11 +161,17 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
                     if (item == null || item.slot != DecorationSlot.effect) {
                       return const SizedBox.shrink();
                     }
+                    if (still) {
+                      return Opacity(
+                        opacity: widget.intensity,
+                        child: CosmeticArt(item: item, thumbnail: true),
+                      );
+                    }
                     return ProfileEffectRenderer(
                       item: item,
                       intensity: widget.intensity,
                       playId: widget.playId,
-                      duration: widget.duration,
+                      duration: duration,
                       parallax: observe ? _parallax : null,
                       onFinished: _finish,
                       loadingIndicator: widget.loadingIndicator,

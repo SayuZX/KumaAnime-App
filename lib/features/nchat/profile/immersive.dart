@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile/nova_banner_art.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,7 +65,9 @@ abstract final class NovaProfileMetrics {
       margin(context, width) + AppSpacing.gutter(width);
 
   static bool reduced(BuildContext context) =>
-      AppAnimations.disabled(context) || NChatTokens.reduceMotion;
+      AppAnimations.disabled(context) ||
+      NChatTokens.reduceMotion ||
+      NChatPerformance.effectsTier(context) == NChatTier.lite;
 }
 
 /// Tab contents can arrive after an access or media request. Restore deep
@@ -185,7 +188,8 @@ class NovaProfileBanner extends StatelessWidget {
       final width = box.maxWidth;
       final height = NovaProfileMetrics.cover(context, width);
       final animate = motion && !NovaProfileMetrics.reduced(context);
-      final position = animate
+      final active = NChatPerformance.active(context);
+      final position = animate && active
           ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
           : null;
       final provider = image;
@@ -204,10 +208,13 @@ class NovaProfileBanner extends StatelessWidget {
               ],
             ),
           ),
-          child: NovaBannerArt(
-            image: provider,
-            alignment: focalPoint,
-            fallback: fallback,
+          child: TickerMode(
+            enabled: active && animate,
+            child: NovaBannerArt(
+              image: provider,
+              alignment: focalPoint,
+              fallback: fallback,
+            ),
           ),
         ),
       );
@@ -308,7 +315,9 @@ class NovaProfileHeader extends StatelessWidget {
       final diameter = NovaProfileMetrics.diameter(width);
       final radius = diameter / 2 + AppSpacing.xs;
       final collapse = height - NovaProfileMetrics.toolbar(context);
-      final position = avatar.motion && !NovaProfileMetrics.reduced(context)
+      final position = avatar.motion &&
+              !NovaProfileMetrics.reduced(context) &&
+              NChatPerformance.active(context)
           ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
           : null;
       return Column(

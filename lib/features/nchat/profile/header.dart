@@ -7,6 +7,7 @@ import 'package:kumaanime/core/social/userIdentity.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/profile/nova_banner_generator.dart';
 import 'package:kumaanime/features/profile_customization/models/preview_motion.dart';
@@ -59,6 +60,12 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
   bool _entranceEnded = false;
   Timer? _presenceExpiry;
   DateTime? _onlineUntil;
+
+  @override
+  void didUpdateWidget(NChatProfileHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) _entranceEnded = false;
+  }
 
   @override
   void dispose() {
@@ -143,7 +150,8 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         !prefs.reduceMotion &&
         !prefs.batterySaver &&
         !flags.flag('dataSaver');
-    if (!preview && (!motion || !TickerMode.valuesOf(context).enabled)) {
+    final active = NChatPerformance.active(context);
+    if (!preview && (!motion || !active)) {
       _entranceEnded = true;
     }
     final animate = motion && (preview || !_entranceEnded);
@@ -153,9 +161,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     final plate = widget.selection?.call(DecorationSlot.nameplate);
     final until = nchatOnlineUntil(doc);
     final online = until?.isAfter(DateTime.now()) == true;
-    _schedulePresence(
-      online && TickerMode.valuesOf(context).enabled ? until : null,
-    );
+    _schedulePresence(online && active ? until : null);
     final hero = widget.heroTag ?? _avatarTag;
     final avatar = FluentAvatar(
       key: preview ? ValueKey(widget.previewPlayId) : null,
@@ -211,7 +217,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             uid: widget.uid,
             verified: verified,
             size: 22,
-            reveal: motion && !preview,
+            reveal: animate && !preview,
             child: ProfileDisplayName(
               profile: profile,
               name: name,

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/profile_effect.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile_customization/animations/entrance.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -68,6 +69,8 @@ class _CosmeticArtState extends State<CosmeticArt>
   Duration _next = Duration.zero;
   Duration _duration = Duration.zero;
   VoidCallback? _ticket;
+  NChatTier _tier = NChatTier.high;
+  double _pixelRatio = 1;
   ValueNotifier<Offset>? _tilt;
 
   @override
@@ -84,9 +87,22 @@ class _CosmeticArtState extends State<CosmeticArt>
       _stop();
       _played = false;
     } else if (oldWidget.item.motion.sha256 != widget.item.motion.sha256) {
-      _stop();
+      _cancelEntrance();
     }
     _sync();
+  }
+
+  void _cancelEntrance() {
+    final notify = _request != null && widget.onFinished != null;
+    _stop();
+    if (!notify) return;
+    final play = widget.playId;
+    final id = widget.item.id;
+    scheduleMicrotask(() {
+      if (mounted && widget.playId == play && widget.item.id == id) {
+        widget.onFinished?.call();
+      }
+    });
   }
 
   void _sync() {
@@ -94,32 +110,43 @@ class _CosmeticArtState extends State<CosmeticArt>
       _stop();
       return;
     }
+    final tier = NChatPerformance.effectsTier(context);
     final life = WidgetsBinding.instance.lifecycleState;
     if (widget.duration <= Duration.zero ||
+        tier == NChatTier.lite ||
+        (_request != null && tier.index < _tier.index) ||
         (life != null && life != AppLifecycleState.resumed) ||
-        !TickerMode.valuesOf(context).enabled ||
+        !NChatPerformance.active(context) ||
+        ModalRoute.isCurrentOf(context) == false ||
         AppAnimations.disabled(context)) {
       _played = true;
-      _stop();
+      _cancelEntrance();
       return;
     }
     if (_played) return;
-    if (Scrollable.maybeOf(context) != null && !_inView) {
+    // The avatar wrapper also gates its local Wraith renderer and interactions.
+    if (widget.item.slot != DecorationSlot.avatar &&
+        Scrollable.maybeOf(context) != null && !_inView) {
       _visibilityKey ??= UniqueKey();
       return;
     }
     _played = true;
-    if (widget.claimEntrance?.call() == false) return;
+    if (widget.claimEntrance?.call() == false) {
+      _stop();
+      return;
+    }
     WidgetsBinding.instance.addObserver(this);
     final request = _request = Object();
-    if (widget.item.slot == DecorationSlot.nameplate) {
-      _ticket = () => unawaited(_load(request));
-      if (!NameplateBudget.request(_ticket!, _finish)) {
-        _ticket = null;
-        _stop();
-      }
-    } else {
-      unawaited(_load(request));
+    _tier = tier;
+    _pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    _ticket = () => unawaited(_load(request));
+    if (!CosmeticBudget.request(
+      _ticket!,
+      _finish,
+      limit: tier == NChatTier.high ? 3 : 2,
+    )) {
+      _ticket = null;
+      _cancelEntrance();
     }
   }
 
@@ -133,10 +160,9 @@ class _CosmeticArtState extends State<CosmeticArt>
     scheduleMicrotask(() {
       if (!mounted || info.key != _visibilityKey) return;
       if (_inView) {
-        if (widget.loadingIndicator == null) {
-          _sync();
-        } else {
-          setState(_sync);
+        _sync();
+        if (_visibilityKey == null || widget.loadingIndicator != null) {
+          setState(() {});
         }
       } else if (_played) {
         _finish();
@@ -161,7 +187,31 @@ class _CosmeticArtState extends State<CosmeticArt>
         widget.duration,
         effect: widget.item.slot == DecorationSlot.effect,
       );
-      codec = await ui.instantiateImageCodec(data);
+      final box = context.findRenderObject() as RenderBox?;
+      final limit = switch (widget.item.slot) {
+        DecorationSlot.avatar => 288,
+        DecorationSlot.nameplate => 352,
+        DecorationSlot.effect => _tier == NChatTier.high ? 768 : 384,
+      };
+      final target = box != null && box.hasSize && !box.size.isEmpty
+          ? box.size * _pixelRatio
+          : Size.square(limit.toDouble());
+      final buffer = await ui.ImmutableBuffer.fromUint8List(data);
+      if (request != _request) {
+        buffer.dispose();
+        return;
+      }
+      codec = await ui.instantiateImageCodecWithSize(
+        buffer,
+        getTargetSize: (width, height) {
+          final fitted = applyBoxFit(
+            BoxFit.contain,
+            Size(width.toDouble(), height.toDouble()),
+            target,
+          ).destination;
+          return _fit(width, height, fitted.longestSide.ceil().clamp(1, limit));
+        },
+      );
     } on Exception catch (error) {
       _failed(request, error);
       return;
@@ -235,7 +285,9 @@ class _CosmeticArtState extends State<CosmeticArt>
     final tilt = _tilt;
     if (parallax == null || tilt == null) return;
     final target = parallax();
-    if (target != tilt.value) tilt.value += (target - tilt.value) * .15;
+    if (target == tilt.value) return;
+    final delta = target - tilt.value;
+    tilt.value = delta.distanceSquared < .01 ? target : tilt.value + delta * .15;
   }
 
   void _stop() {
@@ -248,7 +300,7 @@ class _CosmeticArtState extends State<CosmeticArt>
     if (_request == null) return;
     _request = null;
     if (_ticket case final ticket?) {
-      NameplateBudget.release(ticket);
+      CosmeticBudget.release(ticket);
       _ticket = null;
     }
     WidgetsBinding.instance.removeObserver(this);
@@ -358,6 +410,10 @@ class _CosmeticArtState extends State<CosmeticArt>
   }
 }
 
+ui.TargetImageSize _fit(int width, int height, int pixels) => width >= height
+    ? ui.TargetImageSize(width: width.clamp(1, pixels))
+    : ui.TargetImageSize(height: height.clamp(1, pixels));
+
 /// Share one decoded still per content hash, including across chat rows.
 class _Thumbnail extends ImageProvider<_Thumbnail> {
   const _Thumbnail(this.asset);
@@ -373,7 +429,10 @@ class _Thumbnail extends ImageProvider<_Thumbnail> {
 
   Future<ImageInfo> _load(ImageDecoderCallback decode) async {
     final bytes = await NovaCosmeticCdnService.instance.load(asset);
-    final codec = await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    final codec = await decode(
+      await ui.ImmutableBuffer.fromUint8List(bytes),
+      getTargetSize: (width, height) => _fit(width, height, 384),
+    );
     try {
       return ImageInfo(image: (await codec.getNextFrame()).image);
     } finally {

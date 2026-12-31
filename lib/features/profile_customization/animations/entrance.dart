@@ -32,25 +32,33 @@ Duration entranceDuration(
   return Duration(milliseconds: ms.clamp(minimum > cap ? cap : minimum, cap));
 }
 
-/// A waiting row keeps its cached still. An offscreen row withdraws its ticket.
-class NameplateBudget {
-  static const _limit = 3;
-  static final _waiting = <void Function(), void Function()>{};
+/// Profile, avatar and nameplate entrances share one decoder budget. A waiting
+/// row keeps its still and withdraws its ticket as soon as it leaves the view.
+abstract final class CosmeticBudget {
+  static final _waiting = <void Function(), ({void Function() cancel, int limit})>{};
   static final _playing = <void Function(), void Function()>{};
   static final _clock = Stopwatch()..start();
   static int _overruns = 0, _cooldownUntil = 0;
+  static bool _scheduled = false;
 
-  static bool request(void Function() start, void Function() cancel) {
-    if (_clock.elapsedMilliseconds < _cooldownUntil) return false;
+  static bool request(
+    void Function() start,
+    void Function() cancel, {
+    required int limit,
+  }) {
+    if (_clock.elapsedMilliseconds < _cooldownUntil ||
+        _waiting.length >= limit * 2) {
+      return false;
+    }
     if (_playing.isEmpty && _waiting.isEmpty) {
       _overruns = 0;
       SchedulerBinding.instance.addTimingsCallback(_timings);
     }
-    if (_playing.length < _limit && _waiting.isEmpty) {
+    if (_playing.length < limit && _waiting.isEmpty) {
       _playing[start] = cancel;
       start();
     } else {
-      _waiting[start] = cancel;
+      _waiting[start] = (cancel: cancel, limit: limit);
     }
     return true;
   }
@@ -66,7 +74,10 @@ class NameplateBudget {
       if (_overruns < 3) continue;
       _cooldownUntil = _clock.elapsedMilliseconds + 4000;
       // Each cancellation also releases its ticket. Cancel the queue first.
-      for (final stop in [..._waiting.values, ..._playing.values]) {
+      for (final stop in [
+        for (final ticket in _waiting.values) ticket.cancel,
+        ..._playing.values,
+      ]) {
         stop();
       }
       return;
@@ -78,16 +89,20 @@ class NameplateBudget {
     if (!wasPlaying && _waiting.remove(start) == null) return;
     if (_playing.isEmpty && _waiting.isEmpty) {
       SchedulerBinding.instance.removeTimingsCallback(_timings);
-    } else if (wasPlaying && _waiting.isNotEmpty) {
+    } else if (!_scheduled && _waiting.isNotEmpty) {
+      _scheduled = true;
       scheduleMicrotask(_startNext);
     }
   }
 
   static void _startNext() {
-    while (_playing.length < _limit && _waiting.isNotEmpty) {
-      final next = _waiting.keys.first;
-      _playing[next] = _waiting.remove(next)!;
-      next();
+    _scheduled = false;
+    while (_waiting.isNotEmpty) {
+      final next = _waiting.entries.first;
+      if (_playing.length >= next.value.limit) break;
+      _waiting.remove(next.key);
+      _playing[next.key] = next.value.cancel;
+      next.key();
     }
   }
 }

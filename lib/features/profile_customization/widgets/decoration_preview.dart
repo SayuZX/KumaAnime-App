@@ -9,6 +9,7 @@ import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/features/nchat/profile/repository.dart'
     show ProfileRepository, ProfileSession;
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Modal routes must stop displaying the private editor draft on sign-out.
@@ -58,7 +59,8 @@ class DraftEffectViewport extends StatelessWidget {
           settings.reducedMotion ||
           prefs.reduceMotion ||
           prefs.batterySaver ||
-          NovaProfileMetrics.reduced(context);
+          AppAnimations.disabled(context) ||
+          NChatTokens.reduceMotion;
       return NovaProfileEffectOverlay(
         effectId: effectId,
         playId: (effectId, replay),

@@ -152,6 +152,16 @@ class _NovaEventScopeState extends State<NovaEventScope>
     with WidgetsBindingObserver {
   final settings = NChatSettings.instance;
   final remote = RemoteFlags.instance;
+  late final _preferences = Listenable.merge([
+    for (final key in const [
+      'disableSeasonal',
+      'disableDecorations',
+      'dataSaver',
+      'disableAnimations',
+      'motionPercent',
+    ])
+      settings.changes(key),
+  ]);
   Timer? _timer;
   List<NovaEventDecoration> _events = const [];
   NovaEventDecoration? _active;
@@ -165,7 +175,7 @@ class _NovaEventScopeState extends State<NovaEventScope>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     remote.revision.addListener(_load);
-    settings.addListener(_schedule);
+    _preferences.addListener(_schedule);
     ResourceScope.current.addListener(_bindResources);
     _bindResources();
     _load();
@@ -256,7 +266,7 @@ class _NovaEventScopeState extends State<NovaEventScope>
     remote.revision.removeListener(_load);
     ResourceScope.current.removeListener(_bindResources);
     _packs?.removeListener(_readSchedule);
-    settings.removeListener(_schedule);
+    _preferences.removeListener(_schedule);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
@@ -52,8 +53,12 @@ class _NovaNameplateState extends State<NovaNameplate> {
   int _replay = 0;
 
   bool _claimEntrance() {
-    final id = widget.chatEntryId;
-    if (id == null || _replay != 0) return true;
+    final entry = widget.chatEntryId;
+    if (entry == null || _replay != 0) return true;
+    // Balanced plays the first visible group per sender, not every message.
+    final id = NChatPerformance.effectsTier(context) == NChatTier.balanced
+        ? ''
+        : entry;
     final bucket = PageStorage.maybeOf(context);
     if (bucket == null) return true;
     const key = ValueKey('nova.chat.nameplate.entrances');
@@ -68,9 +73,21 @@ class _NovaNameplateState extends State<NovaNameplate> {
     return true;
   }
 
+  bool get _visible {
+    final flags = NChatSettings.instance;
+    return !flags.flag('disableDecorations') &&
+        (widget.previewId != null ||
+            (_controller.preferences.enabled &&
+                (!widget.inChat || flags.flag('showNameplatesInChat'))));
+  }
+
   void _bind() {
     final uid = widget.uid;
-    if (uid != null && SocialService.validProfileUid(uid)) {
+    if (!_visible) {
+      _unbind(uid);
+      return;
+    }
+    if (_selection == null && uid != null && SocialService.validProfileUid(uid)) {
       _selection = _controller.selections.retain(
         uid,
         slot: DecorationSlot.nameplate,
@@ -86,13 +103,14 @@ class _NovaNameplateState extends State<NovaNameplate> {
   }
 
   void _changed() => setState(() {});
+  void _preferencesChanged() => setState(_bind);
 
   @override
   void initState() {
     super.initState();
     _bind();
-    _controller.settings.addListener(_changed);
-    ProfileDecorationFlags.effects.addListener(_changed);
+    _controller.settings.addListener(_preferencesChanged);
+    ProfileDecorationFlags.effects.addListener(_preferencesChanged);
   }
 
   @override
@@ -106,6 +124,8 @@ class _NovaNameplateState extends State<NovaNameplate> {
       _unbind(oldWidget.uid);
       _openingPlate = null;
       _suppressed = false;
+    }
+    if (oldWidget.uid != widget.uid || oldWidget.inChat != widget.inChat) {
       _bind();
     }
   }
@@ -113,8 +133,8 @@ class _NovaNameplateState extends State<NovaNameplate> {
   @override
   void dispose() {
     _unbind(widget.uid);
-    _controller.settings.removeListener(_changed);
-    ProfileDecorationFlags.effects.removeListener(_changed);
+    _controller.settings.removeListener(_preferencesChanged);
+    ProfileDecorationFlags.effects.removeListener(_preferencesChanged);
     super.dispose();
   }
 
@@ -123,23 +143,23 @@ class _NovaNameplateState extends State<NovaNameplate> {
     final prefs = _controller.preferences;
     final id = widget.previewId ?? _selection?.value;
     final flags = NChatSettings.instance;
-    final visible =
-        !flags.flag('disableDecorations') &&
-        (widget.previewId != null ||
-            (prefs.enabled &&
-                (!widget.inChat || flags.flag('showNameplatesInChat'))));
+    final visible = _visible;
     final profile = !widget.inChat && widget.uid != null;
     if (profile && id != null && id.startsWith('nameplate_')) {
       _openingPlate ??= id;
     }
+    final decorated = visible && id != null && id.startsWith('nameplate_');
     final motion =
+        decorated &&
         widget.animate &&
+        NChatPerformance.effectsTier(context) != NChatTier.lite &&
         !flags.flag('dataSaver') &&
         !flags.flag('simplifiedChat') &&
         !flags.flag('disableAnimations') &&
         flags.number('motionPercent') > 0 &&
         !flags.flag('disableProfileEffects') &&
-        TickerMode.valuesOf(context).enabled &&
+        NChatPerformance.active(context) &&
+        ModalRoute.isCurrentOf(context) != false &&
         !prefs.batterySaver &&
         !prefs.reduceMotion &&
         !AppAnimations.disabled(context);
@@ -149,7 +169,6 @@ class _NovaNameplateState extends State<NovaNameplate> {
       _suppressed = true;
     }
     final play = motion && !_suppressed;
-    final decorated = visible && id != null && id.startsWith('nameplate_');
     return NameplateContainer(
       onReplay: decorated && play && widget.inChat
           ? () => setState(() => _replay++)

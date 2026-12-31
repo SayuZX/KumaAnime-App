@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/auth/models/user_badge.dart';
 import 'package:kumaanime/features/content/tracking/tracking.dart' show NovaContentLibraryPage;
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile/badge_collection_tile.dart';
 import 'package:kumaanime/features/profile/profile_strings.dart';
 import 'package:kumaanime/core/social/socialService.dart';
@@ -61,7 +62,7 @@ class _ProfileActivityState extends State<ProfileActivity> {
       rows.add(FluentTile(icon: icon, title: title, description: label));
     }
     if (earliest == null) return const SizedBox.shrink();
-    if (TickerMode.valuesOf(context).enabled) {
+    if (NChatPerformance.active(context)) {
       _expiry = Timer(Duration(milliseconds: earliest - now), () {
         if (mounted) setState(() {});
       });

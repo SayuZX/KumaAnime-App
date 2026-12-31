@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
 import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -156,15 +157,18 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
     setState(() => _previewing = true);
     try {
       final draft = widget.onSelect != null;
+      final details = DecorationDetails(
+        item: item,
+        profile: widget.profile,
+        imageUrl: widget.imageUrl,
+        name: widget.name,
+        selection: widget.selection ?? _controller.selected,
+        draftId: draft ? widget.initialId ?? _controller.selected(_slot) : null,
+      );
       final selected = await Navigator.of(context).push<String>(
-        customizationRoute(DecorationDetails(
-          item: item,
-          profile: widget.profile,
-          imageUrl: widget.imageUrl,
-          name: widget.name,
-          selection: widget.selection ?? _controller.selected,
-          draftId: draft ? widget.initialId ?? _controller.selected(_slot) : null,
-        )),
+        customizationRoute(NChatPerformance.inChat(context)
+            ? NChatPerformanceActivity(child: details)
+            : details),
       );
       if (mounted && selected != null && draft) _select(selected);
     } finally {
@@ -182,6 +186,7 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
           final prefs = _controller.preferences;
           final reduce =
               AppAnimations.disabled(context) ||
+              NChatPerformance.effectsTier(context) == NChatTier.lite ||
               prefs.reduceMotion ||
               prefs.batterySaver;
           return MediaQuery(

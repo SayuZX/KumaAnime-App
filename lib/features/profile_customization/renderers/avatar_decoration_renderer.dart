@@ -29,13 +29,13 @@ class AvatarDecorationRenderer extends StatelessWidget {
       id: id,
       builder: (context, asset) {
         if (asset == null || asset.slot != DecorationSlot.avatar) {
-          return item == null ? const SizedBox.shrink() : _still(item, false);
+          return item == null ? const SizedBox.shrink() : _still(item, thumbnail);
         }
         return CosmeticArt(
           item: asset,
           animate: animate,
           playId: playId,
-          thumbnail: thumbnail,
+          thumbnail: thumbnail && !animate,
           loadingIndicator: loadingIndicator,
         );
       },

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../animations/badge_reveal.dart';
@@ -58,6 +59,13 @@ class NovaBadgeRow extends StatelessWidget {
         builder: (context, constraints) {
           final count = strip.visible(constraints.maxWidth);
           if (count == 0) return const SizedBox.shrink();
+          final animated = !reveal
+              ? 0
+              : switch (NChatPerformance.effectsTier(context)) {
+                  NChatTier.lite => 0,
+                  NChatTier.balanced => 1,
+                  NChatTier.high => count,
+                };
           return Row(
             mainAxisSize: MainAxisSize.min,
             spacing: _StripMetrics.gap,
@@ -68,7 +76,7 @@ class NovaBadgeRow extends StatelessWidget {
                   id: ids[i],
                   size: size,
                   verified: verified && i == 0,
-                  motion: reveal ? BadgeMotion.profile : BadgeMotion.still,
+                  motion: i < animated ? BadgeMotion.profile : BadgeMotion.still,
                 ),
             ],
           );

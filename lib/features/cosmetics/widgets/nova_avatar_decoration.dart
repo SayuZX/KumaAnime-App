@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/core/ui/media/image_provider.dart';
@@ -74,10 +75,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
   void didUpdateWidget(NovaAvatarDecoration oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.decorationId != widget.decorationId) {
-      _touch?.cancel();
-      _touch = null;
-      _stopMotion?.cancel();
-      _stopMotion = null;
+      _stop();
       _finished = false;
       if (_cache.catalog.isEmpty && widget.decorationId != null)
         unawaited(_load());
@@ -93,20 +91,20 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
     }
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled ||
-        AppAnimations.disabled(context)) {
-      _finished = true;
-    }
+  void _stop() {
+    _touch?.cancel();
+    _touch = null;
+    _stopMotion?.cancel();
+    _stopMotion = null;
+    _hover = false;
+    _finished = true;
   }
 
   void _visibilityChanged(VisibilityInfo info) {
     final now = !info.visibleBounds.isEmpty;
     if (mounted && now != _visible) {
       setState(() {
-        if (!now) _finished = true;
+        if (!now) _stop();
         _visible = now;
       });
     }
@@ -127,8 +125,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
 
   @override
   void dispose() {
-    _touch?.cancel();
-    _stopMotion?.cancel();
+    _stop();
     VisibilityDetectorController.instance.forget(_visibility);
     ProfileDecorationFlags.avatar.removeListener(_flagsChanged);
     super.dispose();
@@ -148,23 +145,40 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
           show && (widget.decorationId?.startsWith('avatar_') ?? false);
       final decorated = item != null || remote;
       final motion = widget.preview ? DecorationMotion.always : prefs.motion;
+      final tier = decorated && widget.animated && !widget.thumbnail
+          ? NChatPerformance.effectsTier(context)
+          : NChatTier.lite;
+      final selected = widget.onProfile ||
+          widget.preview || motion == DecorationMotion.interaction;
       final canPlay =
-          decorated &&
-          widget.animated &&
+          tier != NChatTier.lite &&
+          (tier == NChatTier.high || (!wraith && selected)) &&
           !_flags.flag('dataSaver') &&
           !_flags.flag('simplifiedChat') &&
           !_flags.flag('disableAnimations') &&
           _flags.number('motionPercent') > 0 &&
           !_flags.flag('disableAvatarAnimation') &&
-          !widget.inChat &&
-          !widget.thumbnail &&
+          (!widget.inChat ||
+              (!wraith &&
+                  tier == NChatTier.high &&
+                  NChatPerformance.inChat(context))) &&
           !prefs.reduceMotion &&
           !prefs.batterySaver &&
           !AppAnimations.disabled(context) &&
-          TickerMode.valuesOf(context).enabled &&
+          NChatPerformance.active(context) &&
+          ModalRoute.isCurrentOf(context) != false &&
           (motion != DecorationMotion.profileOnly || widget.onProfile);
+      if (!canPlay &&
+          ((decorated && !_finished) || _touch != null || _stopMotion != null)) {
+        _stop();
+      }
       final interactive = canPlay && motion == DecorationMotion.interaction;
-      final trackVisibility = canPlay && Scrollable.maybeOf(context) != null;
+      final trackVisibility = canPlay &&
+          (!_finished || interactive) && Scrollable.maybeOf(context) != null;
+      if (!trackVisibility && _visible) {
+        VisibilityDetectorController.instance.forget(_visibility);
+        _visible = false;
+      }
       final animate =
           canPlay &&
           (!trackVisibility || _visible) &&
@@ -210,7 +224,9 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
                         local: item,
                         animate: animate,
                         playId: _interaction,
-                        thumbnail: widget.thumbnail,
+                        thumbnail: widget.thumbnail ||
+                            (NChatPerformance.inChat(context) &&
+                                size * MediaQuery.devicePixelRatioOf(context) <= 144),
                         loadingIndicator: widget.preview && animate
                             ? const SizedBox.square(
                                 dimension: 20,
@@ -232,8 +248,18 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       if (interactive) {
         result = MouseRegion(
           opaque: false,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
+          onEnter: (_) => setState(() {
+            _hover = true;
+            _finished = false;
+            _interaction++;
+          }),
+          onExit: (_) => setState(() {
+            _hover = false;
+            if (_touch == null) {
+              _stopMotion?.cancel();
+              _stopMotion = null;
+            }
+          }),
           child: Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (_) => _activate(item?.durationMs ?? 3000),
@@ -311,6 +337,11 @@ class _AvatarPhotoState extends State<AvatarPhoto> {
       );
     }
 
+    final photo = _image;
+    final resolution = photo == null
+        ? null
+        : ((size * MediaQuery.devicePixelRatioOf(context) / 16).ceil() * 16)
+            .clamp(16, 1024);
     return RepaintBoundary(
       child: ClipOval(
         child: Container(
@@ -322,18 +353,24 @@ class _AvatarPhotoState extends State<AvatarPhoto> {
                   shape: BoxShape.circle,
                   border: Border.all(color: widget.ring!, width: 2),
                 ),
-          child: _image == null
+          child: photo == null
               ? fallback()
-              : Image(
-                  image: ResizeImage.resizeIfNeeded(
-                    (size * MediaQuery.devicePixelRatioOf(context))
-                        .ceil()
-                        .clamp(1, 1024),
-                    null,
-                    _image!,
+              : TickerMode(
+                  enabled: NChatPerformance.effectsTier(context) != NChatTier.lite &&
+                      NChatPerformance.active(context) &&
+                      !AppAnimations.disabled(context),
+                  child: Image(
+                    image: ResizeImage(
+                      photo,
+                      width: resolution,
+                      height: resolution,
+                      policy: ResizeImagePolicy.fit,
+                    ),
+                    fit: BoxFit.cover,
+                    frameBuilder: widget.account ? null : (_, child, frame, _) =>
+                        frame == null ? fallback() : child,
+                    errorBuilder: (_, _, _) => fallback(),
                   ),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => fallback(),
                 ),
         ),
       ),

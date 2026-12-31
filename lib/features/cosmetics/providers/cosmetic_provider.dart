@@ -21,7 +21,26 @@ class _CosmeticProviderState extends State<CosmeticProvider> {
   @override
   void initState() {
     super.initState();
+    _cdn.catalog.addListener(_refreshItem);
     _load();
+  }
+
+  CosmeticItem? _item;
+
+  void _refreshItem() {
+    final next = _cdn.catalog.value[widget.id];
+    if (identical(next, _item)) return;
+    if (next != null && _item != null &&
+        next.slot == _item!.slot &&
+        next.thumbnail.sha256 == _item!.thumbnail.sha256 &&
+        next.thumbnail.bytes == _item!.thumbnail.bytes &&
+        next.motion.sha256 == _item!.motion.sha256 &&
+        next.motion.bytes == _item!.motion.bytes &&
+        next.title == _item!.title &&
+        next.collection == _item!.collection) {
+      return;
+    }
+    setState(() => _item = next);
   }
 
   @override
@@ -30,16 +49,17 @@ class _CosmeticProviderState extends State<CosmeticProvider> {
     if (oldWidget.id != widget.id) _load();
   }
 
+  @override
+  void dispose() {
+    _cdn.catalog.removeListener(_refreshItem);
+    super.dispose();
+  }
+
   void _load() {
+    _item = _cdn.catalog.value[widget.id];
     if (widget.id != null && widget.id != 'none') unawaited(_cdn.refresh());
   }
 
   @override
-  Widget build(BuildContext context) {
-    final id = widget.id;
-    return ValueListenableBuilder(
-      valueListenable: _cdn.catalog,
-      builder: (context, items, _) => widget.builder(context, items[id]),
-    );
-  }
+  Widget build(BuildContext context) => widget.builder(context, _item);
 }
