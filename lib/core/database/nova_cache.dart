@@ -27,6 +27,8 @@ final class _ReadCache {
   String? _collection(String path) {
     final parts = path.split('/');
     switch (parts.first) {
+      case 'app_config':
+        if (path != 'app_config/nova_seasonal') return null;
       case 'users':
         if (parts.length < 3 || !const {'friends', 'blocks'}.contains(parts[2])) {
           return null;

@@ -108,6 +108,10 @@ def stage_assets(args, stage):
         os.link(source, target)
     require((world | MANIFESTS) <= staged, 'Incomplete release assets: missing manifests or Nova World')
     require('assets/img/Nova-2027-Mobile.webp' in staged, 'Missing Nova 2027 banner in release payload')
+    seasonal = {f'assets/seasonal/badges/{i:02d}.webp' for i in range(1, 113)}
+    seasonal.update({'assets/seasonal/calendar.json', 'assets/seasonal/titles_en.json', 'assets/seasonal/events.json'})
+    require({key for key in staged if key.startswith('assets/seasonal/')} == seasonal,
+            'Unexpected seasonal assets: expected the calendar, campaign, translations and 112 mobile WebP files')
     if not args.godot:
         (stage / WORLD_DIR / 'index.html').write_bytes(world_document(merged / 'flutter_assets' / WORLD_DIR))
     for entry in merged.iterdir():

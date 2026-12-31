@@ -255,6 +255,23 @@ void main() {
     },
   );
 
+  test('calendar stays available offline without caching private config', () async {
+    const key = 'app_config/nova_seasonal';
+    const private = 'app_config/nova_badges';
+    handle = (query) async => _reply({
+      'docs': [_row(query['path'] as String, 'v1', {'zone': 'WITA'})],
+    });
+    await db.doc(key).get();
+    await db.doc(private).get();
+    handle = (_) async => throw const SocketException('offline');
+    final cached = await db.doc(key).get();
+    expect(cached.fromCache, isTrue);
+    expect(cached.data()?['zone'], 'WITA');
+    await expectLater(db.doc(private).get(), _code('unavailable'));
+    auth.switchTo(_User('bob'));
+    await expectLater(db.doc(key).get(), _code('unavailable'));
+  });
+
   test(
     'offline results require the same account, credentials and query',
     () async {

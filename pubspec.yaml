@@ -179,6 +179,11 @@ flutter:
     - assets/nova_world/
     - assets/img/bunny/
     - assets/img/greetings/
+    - assets/img/Nova-2027-Mobile.webp
+    - assets/seasonal/events.json
+    - assets/seasonal/calendar.json
+    - assets/seasonal/titles_en.json
+    - assets/seasonal/badges/
     - assets/stickers/bunny/compact/v1/
     - assets/stickers/bunny/v1/Bunny-01-Dadah.png
     - assets/stickers/bunny/v1/Bunny-02-Lompat.png
