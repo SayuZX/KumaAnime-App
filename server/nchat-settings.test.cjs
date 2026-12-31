@@ -34,6 +34,19 @@ test('private scopes, invalid device updates and stale cross-device writes remai
   assert.equal((await get('users/anna')).data.nchatPrefs.sendReadReceipts,false);
   assert.deepEqual((await get(doc('anna'))).data.values.pinned,['r2','r1']);
 });
+test('animation controls are private across sessions and cannot become room overrides', async t => {
+  const {get, set} = await fixture(t);
+  const values = {decorationEnabled: true, decorationChat: false, decorationMotion: 'profileOnly',
+    decorationQuality: 'balanced', decorationDataSaver: false, decorationReduceMotion: true, decorationBatterySaver: false};
+  await set(write('anna', 1, values));
+  await set(write('anna', 2, {decorationDataSaver: true}));
+  assert.deepEqual((await get(doc('anna'))).data.values, {...values, decorationDataSaver: true});
+  await assert.rejects(get(doc('anna'), 'bruno'), {code: 'permission-denied'});
+  for (const patch of [{decorationQuality:'lite'}, {decorationMotion:'random'}, {decorationChat:'true'}]) {
+    await assert.rejects(set(write('anna', 3, patch)), {code:'invalid-argument'});
+  }
+  await assert.rejects(set(write('anna', 1, values, 'room_main')), {code:'invalid-argument'});
+});
 test('chat nameplates are a private boolean account preference, not a room or avatar setting', async t => {
   const {get, set} = await fixture(t);
   await set(write('anna', 1, {showNameplatesInChat: false}));

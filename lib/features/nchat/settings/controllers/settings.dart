@@ -132,6 +132,14 @@ class NChatSettings extends ChangeNotifier {
     if (legacy is Map && legacy['version'] == null && legacy['showInChat'] is bool) {
       unawaited(migrate({'showNameplatesInChat': legacy['showInChat']}));
     }
+    if (uid != null && legacy is Map && legacy['version'] == 2) {
+      final patch = <String, dynamic>{};
+      for (final entry in PreferenceSchema.decorationFields.entries) {
+        final value = legacy[entry.key];
+        if (value != null && PreferenceSchema.accepts(entry.value, value, false)) patch[entry.value] = value;
+      }
+      if (patch.isNotEmpty) unawaited(migrate(patch));
+    }
   }
 
   void _watch(String uid) {

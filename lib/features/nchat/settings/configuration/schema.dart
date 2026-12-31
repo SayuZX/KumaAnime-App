@@ -1,5 +1,14 @@
 abstract final class PreferenceSchema {
   static const version = 1;
+  static const decorationFields = {
+    'enabled': 'decorationEnabled',
+    'showInChat': 'decorationChat',
+    'motion': 'decorationMotion',
+    'reduceMotion': 'decorationReduceMotion',
+    'batterySaver': 'decorationBatterySaver',
+    'dataSaver': 'decorationDataSaver',
+    'quality': 'decorationQuality',
+  };
   static const defaults = <String, dynamic>{
     'archivedAt': 0,
     'presence': 'online',
@@ -13,6 +22,13 @@ abstract final class PreferenceSchema {
     'autoDraft': true,
     'showUnread': true,
     'showNameplatesInChat': true,
+    'decorationEnabled': true,
+    'decorationChat': true,
+    'decorationMotion': 'always',
+    'decorationReduceMotion': false,
+    'decorationBatterySaver': false,
+    'decorationDataSaver': false,
+    'decorationQuality': 'automatic',
     'keepArchived': true,
     'linkPreview': true,
     'haptics': true,
@@ -259,6 +275,12 @@ abstract final class PreferenceSchema {
         (perRoom ? !room.contains(key) : roomOnly.contains(key)))
       return false;
     if (value == null) return true;
+    if (key == 'decorationMotion') {
+      return const {'always', 'interaction', 'profileOnly'}.contains(value);
+    }
+    if (key == 'decorationQuality') {
+      return const {'automatic', 'balanced', 'high'}.contains(value);
+    }
     if (key == 'performanceMode') {
       return const {'automatic', 'lite', 'balanced', 'high'}.contains(value);
     }

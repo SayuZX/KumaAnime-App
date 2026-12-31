@@ -10,10 +10,13 @@ for(const field of accountProfile.slice(1))flags.add(field);
 roomKeys.add('archivedAt');
 flags.add('contentReleaseNotifications');
 flags.add('showNameplatesInChat');
+for (const key of ['decorationEnabled', 'decorationChat', 'decorationReduceMotion', 'decorationBatterySaver', 'decorationDataSaver']) flags.add(key);
 const personal = new Set(['alwaysAllow','neverAllow','selected']);
 const rankVisibility = new Set(['avatarPrivacy','achievementPrivacy','activityPrivacy','watchingPrivacy','worldPrivacy',...personal]);
 const swipe = new Set(['read','pin','archive','mute']);
 const choices = {
+  decorationMotion: new Set(['always', 'interaction', 'profileOnly']),
+  decorationQuality: new Set(['automatic', 'balanced', 'high']),
   presence:new Set(['online','away','busy','offline']),
   wallpaper: new Set(['none','dots','waves','sakura','grid','glow','solid','gradient','abstract','anime','nature','minimal','dynamic','seasonal','gallery']),
   swipeRight:swipe,swipeRightFull:swipe,swipeLeft:swipe,swipeLeftFull:swipe,

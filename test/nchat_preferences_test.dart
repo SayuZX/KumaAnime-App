@@ -102,6 +102,25 @@ void main() {
     expect(prefs.overridden(key), isFalse);
   });
 
+  test('cosmetic controls migrate once, respect remote choices and remain account scoped', () async {
+    await box.put('avatarDecorationPreferences', {
+      'version': 2, 'showInChat': false, 'quality': 'balanced', 'motion': 'interaction',
+    });
+    server.revisions['next/account'] = const SettingsRecord(1, {'decorationMotion': 'profileOnly'});
+    prefs.attach(box, 'next');
+    await pumpEventQueue();
+    expect(prefs.text('decorationMotion'), 'profileOnly');
+    expect(prefs.flag('decorationChat'), isFalse);
+    expect(prefs.text('decorationQuality'), 'balanced');
+    expect(await prefs.update({'decorationQuality': 'other'}), isFalse);
+    expect(await prefs.update({'decorationDataSaver': true}, room: 'chat'), isFalse);
+    expect(await prefs.update({'decorationQuality': 'high', 'decorationReduceMotion': true}), isTrue);
+    expect(server.revisions['next/account']!.values['decorationQuality'], 'high');
+    server.events.add({'account': const SettingsRecord(5, {'decorationDataSaver': true})});
+    expect(prefs.flag('decorationDataSaver'), isTrue);
+    expect(prefs.flag('decorationReduceMotion'), isFalse);
+  });
+
   test('performance mode stays on this device and only in this profile', () async {
     const key = 'performanceMode';
     expect(prefs.text(key), 'automatic');
