@@ -571,7 +571,7 @@ class CatalogSession extends ChangeNotifier {
     _setEpisodes();
     failure = null;
     loading = false;
-    captions.configure(active!, offline: _offline);
+     captions.configure(active!, offline: _offline, unitId: unit.id);
     if (index + 1 == units.length) unawaited(loadMoreEpisodes());
     controls.showControls();
     notifyListeners();

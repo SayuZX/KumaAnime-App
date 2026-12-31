@@ -20,6 +20,7 @@ import 'package:kumaanime/ui/models/widgets/subtitles/subtitleSettings.dart';
 
 import '../content.dart';
 import '../downloads/transfer.dart' show downloadClient;
+ import 'bundled_captions.dart';
 import 'engine.dart';
 import 'policy.dart';
 
@@ -81,8 +82,9 @@ Future<CaptionIndex> _parse((Uint8List, SubtitleFormat) data) async {
 }
 
 class CatalogCaptions extends ChangeNotifier {
-  CatalogCaptions(this._engine, this._strings, String itemId, String account)
-    : _key =
+   CatalogCaptions(this._engine, this._strings, String itemId, String account)
+     : _itemId = itemId,
+       _key =
           'catalog.captions.${sha256.convert(utf8.encode(jsonEncode([account, itemId])))}' {
     _engine.snapshot.addListener(_tick);
     _subscription = _engine.embedded.listen((lines) {
@@ -101,7 +103,9 @@ class CatalogCaptions extends ChangeNotifier {
   }
   final CatalogEngine _engine;
   final AppLocalizations _strings;
-  final String _key;
+   final String _key, _itemId;
+   static const _bundledId = 'bundled:id';
+   CaptionIndex? _bundled;
   late final StreamSubscription<List<String>> _subscription;
   final current = ValueNotifier<List<Subtitle>>(const []);
   final _external = <String, ContentData>{};
@@ -117,7 +121,9 @@ class CatalogCaptions extends ChangeNotifier {
   List<NovaSubtitleTrack> tracks = const [];
   SubtitleSettings style = const SubtitleSettings();
   Timer? _write, _expiry;
-  String? get credit => _external[selected]?['license'] as String?;
+   String? get credit => selected == _bundledId
+       ? 'Nova · Bahasa Indonesia · Wikimedia Commons'
+       : _external[selected]?['license'] as String?;
   String? get creditUrl => _external[selected]?['creditUrl'] as String?;
   bool _dirty = false;
   SubtitleSettings get _global =>
@@ -150,14 +156,25 @@ class CatalogCaptions extends ChangeNotifier {
     busy = false;
     selected = 'off';
     _external.clear();
+     _bundled = null;
     _failed.clear();
     tracks = const [];
     _index = null;
     current.value = const [];
   }
 
-  void configure(ContentSource source, {required bool offline}) {
-    clear();
+   void configure(
+     ContentSource source, {
+     required bool offline,
+     required String unitId,
+   }) {
+     clear();
+     if (source.provider == 'commonsdrama' &&
+         hasIndonesianCaptions(_itemId) &&
+         sourceRejection(source, offline: offline) == null) {
+       final cues = indonesianIntertitles(_itemId, unitId, _engine.duration);
+       if (cues != null) _bundled = CaptionIndex(cues);
+     }
     final urls = <String>{};
     for (final data in source.subtitles) {
       final row = ContentSource.fromMap(data);
@@ -208,6 +225,7 @@ class CatalogCaptions extends ChangeNotifier {
         continue;
       add('embedded:${track.id}', track.title, track.language, track.codec);
     }
+     if (_bundled != null) add(_bundledId, 'Bahasa Indonesia', 'id', 'Nova');
     for (final entry in _external.entries) {
       final row = ContentSource.fromMap(entry.value);
       add(entry.key, row.label, row.language, row.format);
@@ -259,8 +277,11 @@ class CatalogCaptions extends ChangeNotifier {
         track.id.startsWith('embedded:') ? track.id.substring(9) : null,
       );
       if (gen != _generation) return;
-      if (row != null) {
-        final source = ContentSource.fromMap(row);
+       if (track.id == _bundledId) {
+         _index = _bundled;
+         _tick();
+       } else if (row != null) {
+         final source = ContentSource.fromMap(row);
         final index = await _load(source);
         if (gen != _generation) return;
         if (source.expired) throw const ContentFailure('expired');

@@ -11,6 +11,7 @@ import '../content.dart';
 import '../downloads/downloads.dart';
 import '../playback/playback.dart';
 import '../playback/policy.dart' show playableEpisode;
+import '../playback/official_edition.dart' show approvedEditionUrl, officialEdition;
 import '../reader/reader.dart';
 import '../tracking/tracking.dart';
 import 'cards.dart';
@@ -53,6 +54,7 @@ class _DetailsState extends State<NovaContentDetailPage> {
   UnitCatalog? _catalog;
   Completer<void>? _signal;
   List<ContentItem> _similar = const [];
+  Future<String?>? _distributor;
   String? _error;
   bool _substituted = false;
   bool _switching = false;
@@ -143,6 +145,9 @@ class _DetailsState extends State<NovaContentDetailPage> {
         _item = result;
         _catalog = catalog;
         _similar = const [];
+        _distributor = result.isDrama && result.data['playable'] != true
+            ? officialEdition(result, abortTrigger: signal.future)
+            : null;
       });
       previous?.dispose();
       unawaited(_tracking.remember(result));
@@ -317,14 +322,11 @@ class _DetailsState extends State<NovaContentDetailPage> {
                     slivers: [
                       if (item != null)
                         SliverToBoxAdapter(
-                          child: AppSwap(
-                            child: NovaContentBanner(
-                              key: ValueKey(item.id),
-                              item: item,
-                              heroTag: item.id == widget.id
-                                  ? widget.heroTag
-                                  : null,
-                            ),
+                          child: NovaContentBanner(
+                            item: item,
+                            heroTag: item.id == widget.id
+                                ? widget.heroTag
+                                : null,
                           ),
                         ),
                       if (_switching) block(const LinearProgressIndicator()),
@@ -388,6 +390,23 @@ class _DetailsState extends State<NovaContentDetailPage> {
                                     label: l.unitTitle(schedule, item.readable),
                                     onRelease: _released,
                                   ),
+                                ),
+                              if (!_switching && _distributor != null)
+                                FutureBuilder<String?>(
+                                  key: ValueKey(('distributor', item.id)),
+                                  future: _distributor,
+                                  builder: (context, snapshot) {
+                                    final link = snapshot.data;
+                                    if (link == null || !approvedEditionUrl(link)) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final host = Uri.parse(link).host.replaceFirst(RegExp(r'^www\.'), '');
+                                    return AppButton.secondary(
+                                      label: l.openDistributor(host),
+                                      icon: AppIcons.arrowUpRight01,
+                                      onPressed: () => openSource(context, link),
+                                    );
+                                  },
                                 ),
                               if (item.trailer.isNotEmpty)
                                 AppButton.secondary(

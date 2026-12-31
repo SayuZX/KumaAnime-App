@@ -55,7 +55,8 @@ function verifiedVideo(page, locale, edition, provider, kind) {
     authors: edition.authors, cast: edition.cast || [], studios: edition.studios || [],
     genres: [...edition.genres, 'Silent', ...(edition.format === 'serial' ? [] : ['Short'])],
     ...(edition.collections && {collections: edition.collections, directors: edition.directors, crew: edition.crew}),
-    duration: Math.ceil(seconds / 60), durationSeconds: seconds, subtitleLanguages: subtitles.map(track => track.language),
+     duration: Math.ceil(seconds / 60), durationSeconds: seconds,
+     subtitleLanguages: [...new Set([...(edition.bundledCaptions || []), ...subtitles.map(track => track.language)])],
     externalIds: {commons: String(page.pageid), ...(edition.wikidata ? {wikidata: edition.wikidata} : {})},
   };
   const files = [];
@@ -64,11 +65,14 @@ function verifiedVideo(page, locale, edition, provider, kind) {
     if (height >= info.height) continue;
     const key = `${height}p.vp9.webm`;
     const expected = `${transcode}.${key}`;
-    if (info.derivatives?.some(row => row.height === height && row.transcodekey === key && row.src === expected)) {
-      files.push({format: 'webm', height, url: expected});
-    }
+     const variant = info.derivatives?.find(row => row.height === height && row.transcodekey === key && row.src === expected);
+     if (variant) {
+       const bitrate = variant.bandwidth;
+       files.push({format: 'webm', height, url: expected, ...(Number.isSafeInteger(bitrate) && bitrate > 0 && {bitrate})});
+     }
   }
-  files.push({format: 'webm', height: info.height, url: original, bytes: info.size});
+   files.push({format: 'webm', height: info.height, url: original, bytes: info.size,
+     ...(Number.isSafeInteger(info.size) && info.size > 0 && {bitrate: Math.round(info.size * 8 / seconds)})});
   if (edition.manifests) {
     for (const format of ['hls', 'dash']) {
       const url = `${transcode}.3x1080p.vp9.fmp4.${format === 'hls' ? 'm3u8' : 'mpd'}`;
@@ -191,7 +195,7 @@ module.exports = function commonsVideo({id: providerId, kind, name, editions, he
     async health(ctx) {
       const request = {...ctx, id: healthId};
       const {item, files, subtitles} = await find(request);
-      if (!await probeFile(request, files[0])) return false;
+       if (!(await available(request, files, probeFile)).length) return false;
       if (!editions[healthId].captions || kind === 'series') return true;
       const id = subtitles.find(track => track.language === 'id');
       return !!id && await checkCaption(ctx, id, item.durationSeconds);

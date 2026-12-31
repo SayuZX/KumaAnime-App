@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/settings/storage/controls.dart'
+    show formatTraffic;
 import 'package:kumaanime/features/player/player.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,10 +20,12 @@ class NovaProviderSelector extends StatelessWidget {
     super.key,
     required this.sources,
     required this.active,
+    required this.providerName,
     required this.onSelected,
   });
   final List<ContentSource> sources;
   final ContentSource? active;
+  final String providerName;
   final ValueChanged<ContentSource> onSelected;
 
   @override
@@ -32,13 +36,14 @@ class NovaProviderSelector extends StatelessWidget {
         AppSheetOption(
           icon: AppIcons.serverStack01,
           label: [
-            row.provider,
+            providerName,
             if (row.label.isNotEmpty)
               row.label
             else if (row.height > 0)
               '${row.height}p',
             if (!row.label.toLowerCase().contains(row.format.toLowerCase()))
               row.format.toUpperCase(),
+            if (row.bytes > 0) formatTraffic(context, row.bytes),
           ].join(' · '),
           description: row.license,
           selected: active?.url == row.url,
@@ -116,6 +121,9 @@ extension PlayerSheets on CatalogSession {
             url: source.url,
             label: qualityLabel(source),
             height: source.height,
+            bitrate: source.integer('bitrate') > 0
+                ? source.integer('bitrate')
+                : null,
             isSelected: source == active,
           ),
     ];
@@ -228,6 +236,7 @@ extension PlayerSheets on CatalogSession {
             builder: (ctx) => NovaProviderSelector(
               sources: choices,
               active: active,
+              providerName: providerName,
               onSelected: (s) => Navigator.pop(ctx, s),
             ),
           ),

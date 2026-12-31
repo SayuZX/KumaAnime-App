@@ -381,6 +381,7 @@ class _Failure extends StatelessWidget {
                       NovaProviderSelector(
                         sources: s.choices,
                         active: s.active,
+                        providerName: s.providerName,
                         onSelected: (source) =>
                             s.open(s.unit, selected: source),
                       ),

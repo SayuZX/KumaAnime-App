@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/features/content/content.dart';
 import 'package:kumaanime/features/content/downloads/downloads.dart';
+import 'package:kumaanime/features/content/playback/bundled_captions.dart';
+import 'package:kumaanime/features/content/playback/captions.dart';
 import 'package:kumaanime/features/content/playback/engine.dart';
 import 'package:kumaanime/features/content/playback/policy.dart';
 import 'package:kumaanime/features/content/playback/selectors.dart';
@@ -93,6 +95,8 @@ class _EmptyDownloads extends Fake implements ContentDownloads {
 class _Decoder extends Fake implements CatalogEngine {
   @override
   final viewport = CatalogViewport();
+  @override
+  Duration get duration => snapshot.value.duration;
   @override
   final tracks = ValueNotifier(const kit.Tracks());
   @override
@@ -247,7 +251,11 @@ void main() {
       addTearDown(player.dispose);
       const english = kit.SubtitleTrack('1', 'English', 'en');
       engine.tracks.value = const kit.Tracks(subtitle: [english]);
-      player.captions.configure(ContentSource.fromMap({}), offline: false);
+       player.captions.configure(
+         ContentSource.fromMap({}),
+         offline: false,
+         unitId: player.unit.id,
+       );
       await tester.pump();
       expect(engine.subtitles.last, '1');
       engine.tracks.value = const kit.Tracks(
@@ -258,6 +266,44 @@ void main() {
     },
   );
 
+  testWidgets('Indonesian intertitles follow seeks and stay tied to the licensed cut', (tester) async {
+    const item = 'commonsdrama:33151090';
+    const duration = Duration(milliseconds: 1324160);
+    final engine = _Decoder();
+    addTearDown(engine.dispose);
+    final captions = CatalogCaptions(engine, lookupAppLocalizations(const Locale('id')), item, 'guest');
+    addTearDown(captions.dispose);
+    final source = ContentSource.fromMap({
+      'provider': 'commonsdrama',
+      'license': 'Wikimedia Commons · Public domain',
+      'url': 'https://upload.wikimedia.org/wikipedia/commons/1/14/Laborer%27s_Love_%281922%29.webm',
+      'format': 'webm',
+    });
+    void seek(int seconds) => engine.snapshot.value = NovaPlaybackSnapshot(
+      duration: duration,
+      position: Duration(seconds: seconds),
+    );
+    seek(0);
+    captions.configure(source, offline: false, unitId: 'film');
+    await tester.pump();
+    expect(captions.current.value.single.dialogue, contains('Cheng'));
+    seek(357);
+    expect(captions.current.value.single.dialogue, contains('kacamataku'));
+    seek(360);
+    expect(captions.current.value, isEmpty);
+    seek(139);
+    expect(captions.current.value.single.dialogue, contains('Dokter'));
+    await captions.select(captions.tracks.first, remember: false);
+    seek(357);
+    expect(captions.current.value, isEmpty);
+    captions.configure(source, offline: false, unitId: '6');
+    expect(captions.tracks.where((track) => !track.isOff), isEmpty);
+    expect(indonesianIntertitles('commonsdrama:157394252', 'film', duration), isNull);
+    expect(indonesianIntertitles('tvmaze:33151090', 'film', duration), isNull);
+    final boy = CaptionIndex(indonesianIntertitles('commonsdrama:157394252', 'film', const Duration(seconds: 816))!);
+    expect(boy.at(const Duration(seconds: 102)).single.dialogue, contains('siput'));
+    expect(boy.at(const Duration(seconds: 812)).single.dialogue, contains('Tamat'));
+  });
   test('episode grants never come from catalog credits, blocked sources, or another edition', () {
     final metadata = ContentItem.fromMap({..._series.data, 'playable': false});
     final source = {
