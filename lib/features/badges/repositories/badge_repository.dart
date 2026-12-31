@@ -1,17 +1,23 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/features/seasonal/services/badge_reward_service.dart';
 
 class BadgeRepository {
   const BadgeRepository();
 
   Stream<String?> sessions() => FirebaseAuth.instance.userChanges()
       .map((user) => user == null || user.isAnonymous ? null : user.uid)
+      .distinct();
+
+  Stream<bool> connectivity() => Connectivity().onConnectivityChanged
+      .map((links) => links.any((link) => link != ConnectivityResult.none))
       .distinct();
 
   Stream<Object?> revisions(String owner) => NovaStore.instance
@@ -33,6 +39,7 @@ class BadgeRepository {
   ) => novaMemberCall('novaProgression', const Duration(seconds: 20), {
     'owner': owner,
     'action': action,
+    if (action != 'badgeRows') 'seasonalVersion': BadgeRewardService.version,
     ...payload,
   });
 

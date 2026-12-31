@@ -5,14 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/seasonal/widgets/badge_unlock_notification.dart';
 import 'package:material_ui/material_ui.dart';
-
-import '../animations/badge_reveal.dart';
 import '../controllers/badge_controller.dart';
 import '../data/badge_registry.dart';
 import '../domain/badge_models.dart';
-import '../presentation/badge_labels.dart';
-import 'nova_badge.dart';
 
 /// Mount once under MaterialApp.builder. The navigator stays out of the
 /// animation builder and keeps receiving input outside the top capsule.
@@ -27,9 +24,9 @@ class NovaBadgeUnlock extends StatefulWidget {
 }
 
 class _Notice {
-  const _Notice(this.entry, this.ids, {this.promotion = false});
+  const _Notice(this.entries, this.ids, {this.promotion = false});
 
-  final BadgeEntry entry;
+  final List<BadgeEntry> entries;
   final List<String> ids;
   final bool promotion;
 }
@@ -152,9 +149,12 @@ class _NovaBadgeUnlockState extends State<NovaBadgeUnlock>
         final item = data.entry(id);
         return item?.group == 'rank' && item?.source == 'rank';
       }).toList();
-      _show(_Notice(rank, earned, promotion: true));
+      _show(_Notice([rank], earned, promotion: true));
     } else if (unseen.isNotEmpty) {
-      _show(_Notice(data.entry(unseen.first)!, unseen));
+      final entries = unseen.map(data.entry).whereType<BadgeEntry>().toList(growable: false);
+      final event = entries.where((entry) => entry.group == 'event').firstOrNull;
+      // Give each occasion its own capsule, including on multi-event days.
+      _show(event == null ? _Notice(entries, unseen) : _Notice([event], [event.id]));
     }
   }
 
@@ -222,7 +222,11 @@ class _NovaBadgeUnlockState extends State<NovaBadgeUnlock>
                 padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: AnimatedBuilder(
                   animation: _motion,
-                  child: _Capsule(notice: notice, dismiss: _dismiss),
+                  child: BadgeUnlockNotification(
+                    entries: notice.entries,
+                    promotion: notice.promotion,
+                    dismiss: _dismiss,
+                  ),
                   builder: (context, child) {
                     final t = _motion.value;
                     final value = _closing ? t : NovaMotion.spring.transform(t);
@@ -240,97 +244,3 @@ class _NovaBadgeUnlockState extends State<NovaBadgeUnlock>
   }
 }
 
-class _Capsule extends StatelessWidget {
-  const _Capsule({required this.notice, required this.dismiss});
-
-  final _Notice notice;
-  final VoidCallback dismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final labels = BadgeLabels.of(context);
-    final title = notice.promotion
-        ? labels.rankUp
-        : labels.unlockedCount(notice.ids.length);
-    final name = notice.promotion || notice.ids.length == 1
-        ? notice.entry.name(labels.locale)
-        : notice.ids
-            .map((id) => BadgeRegistry.instance.byId(id)?.name(labels.locale))
-            .whereType<String>()
-            .join(', ');
-    const radius = BorderRadius.all(Radius.circular(AppRadius.sheet));
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      onDismiss: dismiss,
-      child: GestureDetector(
-        onVerticalDragUpdate: (details) {
-          if (details.localPosition.dy < 0) dismiss();
-        },
-        onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) < 0) dismiss();
-        },
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 460),
-          decoration: BoxDecoration(
-            color: colors.isAmoled ? colors.background : colors.layer,
-            borderRadius: radius,
-            border: Border.all(color: colors.stroke, width: .8),
-            boxShadow: AppTokens.shadow(2),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: radius,
-              enableFeedback: false,
-              onTap: dismiss,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 20, 10),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: AppSpacing.md,
-                  children: [
-                    ExcludeSemantics(
-                      child: NovaBadge(
-                        id: notice.entry.id,
-                        size: AppSpacing.touchTarget,
-                        motion: notice.promotion
-                            ? BadgeMotion.promotion
-                            : BadgeMotion.unlock,
-                      ),
-                    ),
-                    Flexible(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              title,
-                              style: colors.typography.bodySub,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Flexible(
-                            child: Text(
-                              name,
-                              style: colors.typography.subtitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

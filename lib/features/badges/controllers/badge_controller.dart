@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/features/seasonal/models/seasonal_calendar.dart';
 
 import '../data/badge_decoder.dart';
 import '../data/badge_registry.dart';
@@ -29,6 +30,12 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
   final _elapsed = Stopwatch();
   StreamSubscription<String?>? _auth;
   StreamSubscription<Object?>? _revisions;
+  StreamSubscription<bool>? _connectivity;
+  final _clockRevision = ValueNotifier(0);
+  ValueListenable<int> get clockRevision => _clockRevision;
+  SeasonalCalendar? _calendar;
+  SeasonalCalendar get calendar => _calendar ?? SeasonalCalendar.bundled;
+  List<BadgeEntry>? _inventory;
   Timer? _revisionTimer, _boundary;
   int _generation = 0;
   bool _active = true, _disposed = false;
@@ -41,7 +48,14 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
   String? get owner => _owner;
   String? get error => _error;
   bool get loading => _loading;
-  List<BadgeEntry> get inventory => _snapshot?.inventory ?? const [];
+  List<BadgeEntry> get inventory {
+    final state = _snapshot;
+    if (state == null) return const [];
+    return _inventory ??= List.unmodifiable([
+      for (final entry in state.byId.values) if (entry.group != 'event') entry,
+      for (final design in _registry.designs) state.byId[design.id] ?? design,
+    ]);
+  }
   List<String> get equipped => _snapshot?.equipped ?? const [];
   List<String> get fresh => _snapshot?.fresh ?? const [];
   List<BadgeEvent> get events => _snapshot?.events ?? const [];
@@ -65,12 +79,39 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
   BadgeEntry? entry(String id) =>
       _snapshot?.byId[BadgeRegistry.canonicalId(id)] ?? _registry.byId(id);
 
+  void calendarChanged(SeasonalCalendar calendar, String day) {
+    final previous = _calendar;
+    _calendar = calendar;
+    _registry.setCalendar(calendar, day);
+    _inventory = null;
+    if (_owner == null || _disposed) return;
+    final state = _snapshot;
+    if (state != null && identical(previous, calendar) &&
+        calendar.dateKey(DateTime.fromMillisecondsSinceEpoch(state.now, isUtc: true)) == day) return;
+    // A request begun before midnight may still be in flight. Re-check after it
+    // settles instead of accepting yesterday's response as today's check-in.
+    final generation = _generation;
+    final pending = _refresh;
+    scheduleMicrotask(() async {
+      if (pending != null) await pending;
+      if (_generation != generation || !_active || _calendar != calendar) return;
+      final missing = calendar.onDate(day).any((event) => entry(event.id)?.owned != true);
+      if (missing) {
+        await refresh();
+      } else {
+        notifyListeners();
+      }
+    });
+  }
+
   ValueListenable<List<String>> watchRow(String uid) => _rows.watchRow(uid);
   List<String> row(String uid) => watchRow(uid).value;
 
   void start() {
     if (_auth != null || _disposed) return;
-    WidgetsBinding.instance.addObserver(this);
+    final binding = WidgetsBinding.instance;
+    _active = binding.lifecycleState == null || binding.lifecycleState == AppLifecycleState.resumed;
+    binding.addObserver(this);
     _registry.addListener(_rows.invalidate);
     if (!_registry.ready) {
       unawaited(_registry.load().onError<Exception>((failure, stack) {
@@ -92,6 +133,8 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
     _stopListening();
     _owner = uid;
     _snapshot = null;
+    _inventory = null;
+    _clockRevision.value++;
     _error = null;
     _loading = uid != null && _active;
     _refresh = null;
@@ -144,6 +187,8 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _stopListening() {
+    _connectivity?.cancel();
+    _connectivity = null;
     _revisionTimer?.cancel();
     _revisionTimer = null;
     _boundary?.cancel();
@@ -153,7 +198,6 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive) return;
     final active = state == AppLifecycleState.resumed;
     if (_active == active) return;
     _active = active;
@@ -167,7 +211,11 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _set(BadgeSnapshot next) {
     _snapshot = next;
+    _inventory = null;
     _elapsed..reset()..start();
+    _clockRevision.value++;
+    final instant = DateTime.fromMillisecondsSinceEpoch(next.now, isUtc: true);
+    _registry.setCalendar(calendar, calendar.dateKey(instant));
     _rows.bind(next.uid);
     _rows.updateSelf(next.equipped);
     _boundary?.cancel();
@@ -234,14 +282,23 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
         final data = await _repository.request(uid, action, payload);
         if (generation != _generation) throw _changed;
         _set(decodeBadges(_registry, uid, data));
+        _connectivity?.cancel();
+        _connectivity = null;
         unawaited(_repository.store(uid, data));
       } on Exception catch (failure) {
         final problem = failure is NovaMemberException ? failure : _invalid;
         if (generation == _generation) {
           _error = problem.code;
+          if (_active && const {'unavailable', 'deadline-exceeded'}.contains(problem.code)) {
+            _connectivity ??= _repository.connectivity().listen((online) {
+              if (online && generation == _generation && _active) unawaited(refresh());
+            }, onError: (Object _) => _connectivity = null, cancelOnError: true);
+          }
           if (problem.code == 'unauthenticated' ||
               (read && const {'permission-denied', 'not-found'}.contains(problem.code))) {
             _snapshot = null;
+            _inventory = null;
+            _clockRevision.value++;
             _boundary?.cancel();
             _rows.bind(null);
             _registry.clearExtras();
@@ -268,6 +325,7 @@ class BadgeController extends ChangeNotifier with WidgetsBindingObserver {
     _auth?.cancel();
     _registry.removeListener(_rows.invalidate);
     _rows.dispose();
+    _clockRevision.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

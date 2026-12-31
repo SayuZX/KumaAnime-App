@@ -12,7 +12,7 @@ class BadgeCollectionTile extends StatelessWidget {
     return FluentNavTile(
       icon: AppIcons.award01,
       title: labels.title,
-      description: labels.choose,
+      description: labels.collectionHint,
       onTap: () {
         FocusScope.of(context).unfocus();
         Navigator.of(context).push<void>(

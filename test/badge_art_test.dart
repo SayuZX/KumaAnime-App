@@ -194,6 +194,22 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
+  testWidgets('each national day unlock has a separate capsule and receipt', (tester) async {
+    final session = _Session()..fresh = ['nova_day_02', 'nova_day_82'];
+    addTearDown(session.dispose);
+    await _mount(tester, const SizedBox.shrink(), session: session);
+    for (final id in ['nova_day_02', 'nova_day_82']) {
+      expect(find.text('Badge unlocked'), findsOneWidget);
+      expect(find.text(session.entry(id)!.name('en')), findsOneWidget);
+      await tester.tap(find.text('Badge unlocked'));
+      await tester.pumpAndSettle();
+      expect(session.receipts.last, [id]);
+    }
+    expect(session.fresh, isEmpty);
+    expect(find.text('Badge unlocked'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('rank promotion precedes grouped unlocks; no cross-account ack', (tester) async {
     final session = _Session()..rank = 2;
     addTearDown(session.dispose);

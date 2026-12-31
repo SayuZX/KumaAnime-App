@@ -10,6 +10,7 @@ import 'package:kumaanime/features/badges/controllers/badge_controller.dart';
 import 'package:kumaanime/features/badges/data/badge_decoder.dart';
 import 'package:kumaanime/features/badges/data/badge_registry.dart';
 import 'package:kumaanime/features/badges/repositories/badge_repository.dart';
+import 'package:kumaanime/features/seasonal/models/seasonal_calendar.dart';
 
 const _extra = {
   'id': 'nova_festival',
@@ -94,6 +95,10 @@ class _Repo extends BadgeRepository {
   final auth = StreamController<String?>.broadcast(sync: true);
   final changes = StreamController<Object?>.broadcast(sync: true);
   final audience = StreamController<Object?>.broadcast(sync: true);
+  final online = StreamController<bool>.broadcast(sync: true);
+  bool offline = false;
+  @override
+  Stream<bool> connectivity() => online.stream;
   final cache = <String, Map<String, dynamic>>{};
   final batches = <List<String>>[];
   final calls = <String>[];
@@ -124,6 +129,7 @@ class _Repo extends BadgeRepository {
     Map<String, dynamic> payload,
   ) async {
     calls.add('$owner:$action');
+    if (offline) throw const NovaMemberException('unavailable', 'offline');
     if (denied) throw const NovaMemberException('permission-denied', 'denied');
     if (action == 'badgeRows') {
       final uids = List<String>.from(payload['uids']);
@@ -160,7 +166,7 @@ void main() {
   });
 
   test('all 76 mobile WebP files decode at 96px and match the asset manifest', () async {
-    final catalog = registry.entries;
+    final catalog = registry.entries.where((badge) => badge.group != 'event');
     expect(catalog, hasLength(76));
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     final paths = manifest.listAssets().where((path) =>
@@ -216,6 +222,7 @@ void main() {
     expect(registry.byId('nova_festival'), isNull);
     for (final bad in [
       {..._extra, 'id': 'nova_bronze'},
+      {..._extra, 'id': 'nova_day_01'},
       {..._extra, 'group': 'rank'},
       {..._extra, 'asset': 'http://cdn.nova.example/festival.webp'},
       {..._extra, 'asset': 'https://cdn.nova.example/a/../b.webp'},
@@ -248,6 +255,62 @@ void main() {
       await repo.auth.close();
       await repo.changes.close();
       await repo.audience.close();
+      await repo.online.close();
+    });
+
+    testWidgets('server day, revision, cached unlocks and account switching never confer local ownership', (tester) async {
+      start();
+      final calendar = SeasonalCalendar.bundled;
+      const first = 'nova_day_08';
+      final receipt = {
+        'id': first, 'date': '2027-01-12', 'at': DateTime.utc(2027, 1, 11, 17).millisecondsSinceEpoch,
+        'title': 'Hari Keselamatan dan Kesehatan Kerja', 'holiday': false,
+      };
+      final latest = _snapshot(registry, 'a', equipped: [first])
+        ..['now'] = DateTime.utc(2027, 5, 1).millisecondsSinceEpoch
+        ..['seasonal'] = [receipt]
+        ..['fresh'] = [first];
+      repo.offline = true;
+      repo.auth.add('a');
+      await tester.pump();
+      expect(controller.error, 'unavailable');
+      expect(controller.entry(first)?.owned, isFalse);
+      repo.offline = false;
+      repo.pendingRead = Completer();
+      repo.online.add(true);
+      await tester.pump();
+      repo.pendingRead!.complete(latest);
+      await tester.pump();
+      expect(controller.inventory.where((entry) => entry.group == 'event'), hasLength(112));
+      expect(controller.entry(first)?.owned, isTrue);
+      expect(controller.entry(first)?.eventId, '2027-01-12');
+      expect(controller.entry(first)?.name('id'), receipt['title']);
+      expect(controller.row('a'), [first]);
+      expect(controller.fresh, [first]);
+      expect(controller.entry('nova_day_02')?.eventId, '2027-12-26');
+      expect(controller.entry('nova_day_05')?.eventId, '2027-03-11');
+      await expectLater(controller.equip(['nova_day_01']), throwsA(isA<NovaMemberException>()));
+      repo.pendingRead = Completer();
+      repo.changes.add(1);
+      await tester.pump(const Duration(milliseconds: 550));
+      repo.pendingRead!.complete({...latest, 'fresh': [], 'equipped': []});
+      await tester.pump();
+      expect(controller.fresh, isEmpty);
+      expect(controller.row('a'), isEmpty);
+      expect(controller.entry(first)?.obtainedAt, receipt['at']);
+      repo.pendingRead = null;
+      repo.auth.add('b');
+      await tester.pump();
+      expect(controller.entry(first)?.owned, isFalse);
+      expect(controller.row('b'), isEmpty);
+      final calls = repo.calls.length;
+      controller.calendarChanged(calendar, '2027-01-01');
+      await tester.pump();
+      expect(repo.calls.skip(calls), ['b:badges']);
+      expect(controller.entry('nova_day_01')?.owned, isFalse);
+      for (final rows in [[receipt, receipt], [{...receipt, 'id': 'nova_day_113'}], [{...receipt, 'at': -1}]]) {
+        expect(() => decodeBadges(registry, 'a', {...latest, 'seasonal': rows}), throwsFormatException);
+      }
     });
 
     testWidgets('batch audience reads, deduplicate IDs, avoid unrelated rebuilds and clear on logout', (tester) async {

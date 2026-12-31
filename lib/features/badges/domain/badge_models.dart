@@ -98,12 +98,11 @@ class BadgeSnapshot {
     required this.seasonHistory,
     required this.multiplier,
     required this.dailyXpLimit,
-  }) : inventory = List.unmodifiable(byId.values);
+  });
 
   final String uid;
   final int now;
   final Map<String, BadgeEntry> byId;
-  final List<BadgeEntry> inventory;
   final List<String> equipped, fresh;
   final List<BadgeEvent> events, missions;
   final int xp, rank, seasonXp, seasonRank, dailyXpLimit;

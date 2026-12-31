@@ -11,6 +11,7 @@ import 'progression_controller.dart';
 import 'progression_repository.dart';
 import 'progress_text.dart';
 import 'showcase.dart';
+import 'visitor_event_badges.dart';
 
 class ProfileProgress extends StatefulWidget {
   const ProfileProgress({
@@ -120,6 +121,14 @@ class _ProfileProgressState extends State<ProfileProgress> {
                 if (state.showcase.isNotEmpty || state.badges.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
                   AchievementShelf(state: state),
+                ],
+                if (!_progress.self && !_progress.busy && state.uid == widget.uid &&
+                    const {'', 'everyone', 'friends'}.contains(state.privacy) && state.seasonal.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  VisitorEventBadges(
+                    key: ValueKey((_progress.repository.owner, state.uid)),
+                    state: state,
+                  ),
                 ],
               ],
               if (_progress.self || state != null)

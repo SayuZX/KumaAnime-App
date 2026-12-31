@@ -30,11 +30,23 @@ class BadgeLabels {
   String _t(String en, String id) => loc.progressionText(en, id);
   String number(int value) => loc.number(value);
   String date(int ms) => loc.dateAt(ms, time: true);
+  String eventDate(String day) => DateFormat.yMMMd(locale).format(DateTime.parse(day));
   String ratio(int current, int target) => '${number(current)} / ${number(target)}';
   String get title => _t('Badge collection', 'Koleksi lencana');
   String get collection => _t('Collection', 'Koleksi');
   String get missions => _t('Missions', 'Misi');
   String get events => _t('Events', 'Acara');
+  String get eventBadges => _t('Event badges', 'Lencana acara');
+  String get eventHistory => _t('Event history', 'Riwayat acara');
+  String get upcomingEvents => _t('Upcoming events', 'Acara mendatang');
+  String get collectionProgress => _t('Collection progress', 'Progres koleksi');
+  String get collectionHint => _t('Browse event badges, achievements, ranks and special badges.', 'Lihat lencana acara, pencapaian, pangkat, dan lencana khusus.');
+  String get eventDates => _t('Event dates', 'Tanggal acara');
+  String get designCollected => _t('Design already collected', 'Desain sudah dikoleksi');
+  String get noPastEvents => _t('No past events yet.', 'Belum ada acara yang berlalu.');
+  String get noUpcomingEvents => _t('No upcoming events scheduled.', 'Belum ada jadwal acara mendatang.');
+  String get available => _t('Available', 'Tersedia');
+  String get expired => _t('Expired', 'Kedaluwarsa');
   String get rank => loc.rankLabel;
   String get locked => loc.lockedLabel;
   String get unlocked => loc.unlockedLabel;
@@ -100,6 +112,8 @@ class BadgeLabels {
 
   String category(BadgeCategory value) => switch (value) {
     BadgeCategory.all => _t('All badges', 'Semua lencana'),
+    BadgeCategory.event => eventBadges,
+    BadgeCategory.special => _t('Special badges', 'Lencana khusus'),
     BadgeCategory.equipped => equipped,
     BadgeCategory.unlocked => unlocked,
     BadgeCategory.locked => locked,

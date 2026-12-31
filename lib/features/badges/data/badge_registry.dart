@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:kumaanime/features/seasonal/models/seasonal_calendar.dart';
+import 'package:kumaanime/features/seasonal/services/badge_reward_service.dart';
 
 import '../domain/badge_models.dart';
 
@@ -60,9 +62,19 @@ class BadgeRegistry extends ChangeNotifier {
   Map<String, BadgeEntry> _entries = const {};
   Map<String, ({String en, String id})> _labels = const {};
 
+  Map<String, BadgeEntry> _designs = const {};
+  (SeasonalCalendar, String)? _day;
+
   bool get ready => _bundled.isNotEmpty;
-  Iterable<BadgeEntry> get entries => _entries.values;
-  BadgeEntry? byId(String id) => _entries[canonicalId(id)];
+  Iterable<BadgeEntry> get entries => _entries.values.followedBy(designs);
+  Iterable<BadgeEntry> get designs => _designs.values;
+  BadgeEntry? byId(String id) => _entries[canonicalId(id)] ?? _designs[id];
+
+  void setCalendar(SeasonalCalendar calendar, String today) {
+    if (_day == (calendar, today) || SeasonalCalendar.bundled.events.isEmpty) return;
+    _day = (calendar, today);
+    _designs = BadgeRewardService.catalog(calendar, today);
+  }
   String? groupName(String group, String locale) =>
       locale.startsWith('id') ? _labels[group]?.id : _labels[group]?.en;
 
@@ -70,9 +82,10 @@ class BadgeRegistry extends ChangeNotifier {
 
   Future<void> _readCatalogs() async {
     try {
-      final sources = await Future.wait([
-        for (final folder in _folders) _bundle.loadString('$folder/catalog.json'),
-      ]);
+      final (sources, calendar) = await (
+        Future.wait([for (final folder in _folders) _bundle.loadString('$folder/catalog.json')]),
+        SeasonalCalendar.load(),
+      ).wait;
       final catalog = <String, BadgeEntry>{};
       final labels = <String, ({String en, String id})>{};
       for (var i = 0; i < sources.length; i++) {
@@ -112,6 +125,7 @@ class BadgeRegistry extends ChangeNotifier {
           throw _invalid;
         }
       }
+      if (_day == null) setCalendar(calendar, calendar.dateKey(DateTime.now()));
       _labels = labels;
       _entries = _bundled = Map.unmodifiable(catalog);
       notifyListeners();
@@ -161,7 +175,8 @@ class BadgeRegistry extends ChangeNotifier {
     var changed = _entries.length != _bundled.length + extras.length;
     for (final row in extras) {
       final entry = _parseEntry(row);
-      if (next.containsKey(entry.id) ||
+      if (entry.id.startsWith(SeasonalOccasion.idPrefix) ||
+          next.containsKey(entry.id) ||
           !_groups.contains(entry.group) ||
           !validCdnAsset(entry.asset) ||
           !assets.add(entry.asset)) {

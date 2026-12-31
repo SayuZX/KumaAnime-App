@@ -1,3 +1,5 @@
+import 'package:kumaanime/features/seasonal/services/badge_reward_service.dart';
+
 import '../domain/badge_models.dart';
 import 'badge_registry.dart';
 
@@ -49,7 +51,7 @@ List<String> _ids(List items, Map<String, BadgeEntry> catalog, {
   return List.unmodifiable(unique);
 }
 
-Map<String, BadgeEntry> _inventory(List items, Map<String, BadgeEntry> catalog) {
+Map<String, BadgeEntry> _inventory(List items, Map<String, BadgeEntry> catalog, Object? seasonal) {
   if (items.length != catalog.length) throw _invalid;
   final result = <String, BadgeEntry>{};
   for (final row in items) {
@@ -79,6 +81,9 @@ Map<String, BadgeEntry> _inventory(List items, Map<String, BadgeEntry> catalog) 
       obtainedAt: _date(row['obtainedAt']),
       eventId: row['eventId'] as String?,
     );
+  }
+  for (final badge in BadgeRewardService.owned(seasonal)) {
+    result[badge.id] = badge;
   }
   return Map.unmodifiable(result);
 }
@@ -135,7 +140,7 @@ BadgeSnapshot decodeBadges(
   try {
     if (data['uid'] != owner) throw _invalid;
     final catalog = registry.withExtras(data['extras'] as List);
-    final inventory = _inventory(data['inventory'] as List, catalog);
+    final inventory = _inventory(data['inventory'] as List, catalog, data['seasonal']);
     final equipped = _ids(data['equipped'] as List, inventory, owned: true);
     final thresholds = List<int>.unmodifiable(data['thresholds'] as List);
     if (equipped.length > BadgeRegistry.maxFeaturedBadges ||

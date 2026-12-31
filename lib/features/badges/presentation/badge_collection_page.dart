@@ -13,6 +13,7 @@ import 'badge_labels.dart';
 import 'badge_query.dart';
 import 'badge_ranks.dart';
 import 'badge_showcase.dart';
+import 'event_badge_timeline.dart';
 
 class BadgeCollectionPage extends StatelessWidget {
   const BadgeCollectionPage({
@@ -53,6 +54,8 @@ class BadgeCollectionPage extends StatelessWidget {
 
 enum _Tab { collection, missions, events, rank }
 
+enum _EventView { badges, upcoming, history }
+
 class _Workspace extends StatefulWidget {
   const _Workspace({super.key, required this.controller, required this.initialTab});
   final BadgeController controller;
@@ -70,12 +73,14 @@ class _WorkspaceState extends State<_Workspace> {
   String _query = '';
   String _rarity = '';
   BadgeCategory _category = BadgeCategory.all;
+  _EventView _eventView = _EventView.badges;
   BadgeOrder _order = BadgeOrder.catalog;
   List<String>? _draft;
   bool _saving = false;
   bool _leaving = false;
 
   List<String> get _selection => _draft ?? _source.equipped;
+  String get _today => _source.calendar.dateKey(DateTime.fromMillisecondsSinceEpoch(_source.now, isUtc: true));
   bool get _dirty => _draft != null && !listEquals(_draft, _source.equipped);
 
   @override
@@ -126,12 +131,14 @@ class _WorkspaceState extends State<_Workspace> {
       child: ListenableBuilder(
         listenable: _source,
         builder: (context, _) {
-          if (!mounted || _source.owner != _owner) return const SizedBox.shrink();
+          if (!mounted || _source.owner != _owner || _source.inventory.isEmpty) return const SizedBox.shrink();
           final entry = _source.entry(badge.id);
           if (entry == null) return const SizedBox.shrink();
           return BadgeDetails(
             entry: entry,
             events: _source.events.where((event) => event.id == entry.eventId || event.badgeIds.contains(entry.id)),
+            today: _today,
+            occasions: entry.group == 'event' ? _source.calendar.forBadge(entry.id) : const [],
             equipped: _selection,
             editable: !_saving,
           );
@@ -191,6 +198,7 @@ class _WorkspaceState extends State<_Workspace> {
       _search.clear();
       _query = '';
       _category = category;
+      _eventView = _EventView.badges;
       _rarity = '';
       _order = BadgeOrder.catalog;
     });
@@ -285,15 +293,24 @@ class _WorkspaceState extends State<_Workspace> {
   Widget _collection(BadgeLabels labels) {
     final inventory = _source.inventory;
     final selected = _selection;
-    final matches = queryBadges(inventory,
+    final calendar = _source.calendar;
+    final today = _today;
+    final eventOnly = _category == BadgeCategory.event;
+    final timeline = eventOnly && _eventView != _EventView.badges;
+    final designs = eventOnly
+        ? inventory.where((entry) => entry.group == 'event').toList(growable: false)
+        : inventory;
+    final matches = timeline ? const <BadgeEntry>[] : queryBadges(designs,
       locale: labels.locale,
       equipped: selected,
-      category: _category,
+      category: eventOnly ? BadgeCategory.all : _category,
       rarity: _rarity,
       order: _order,
       search: _query,
+      matchOccasion: (entry, text) => calendar.forBadge(entry.id).any((occasion) =>
+          occasion.name(labels.locale).toLowerCase().contains(text) || occasion.date.contains(text)),
     );
-    final unlocked = inventory.where((entry) => entry.owned).length;
+    final unlocked = designs.where((entry) => entry.owned).length;
     final colors = context.appColors;
     return SliverMainAxisGroup(
       slivers: [
@@ -308,11 +325,29 @@ class _WorkspaceState extends State<_Workspace> {
                 onAdd: () => _reset(BadgeCategory.unlocked),
               ),
               const SizedBox(height: AppSpacing.lg),
-              Text('${labels.unlocked} · ${labels.ratio(unlocked, inventory.length)}', style: colors.typography.subtitle),
+              Text('${eventOnly ? labels.eventBadges : labels.collectionProgress} · ${labels.ratio(unlocked, designs.length)}',
+                style: colors.typography.subtitle),
               const SizedBox(height: AppSpacing.sm),
-              FluentProgressBar(value: unlocked / inventory.length),
-              const SizedBox(height: AppSpacing.lg),
-              Row(
+              FluentProgressBar(value: designs.isEmpty ? 0 : unlocked / designs.length),
+              const SizedBox(height: AppSpacing.md),
+              if (eventOnly) ...[
+                FluentSegmented<_EventView>(
+                  margin: EdgeInsets.zero,
+                  values: _EventView.values,
+                  selected: _eventView,
+                  labelOf: (view) => switch (view) {
+                    _EventView.badges => labels.collection,
+                    _EventView.upcoming => labels.upcomingEvents,
+                    _EventView.history => labels.eventHistory,
+                  },
+                  onChanged: (view) {
+                    FocusScope.of(context).unfocus();
+                    setState(() => _eventView = view);
+                  },
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (!timeline) Row(
                 children: [
                   Expanded(
                     child: AppSearchField(
@@ -342,6 +377,12 @@ class _WorkspaceState extends State<_Workspace> {
               Wrap(
                 spacing: AppSpacing.sm,
                 children: [
+                  if (!eventOnly && inventory.any((entry) => entry.group == 'event'))
+                    FluentChip(
+                      label: labels.eventBadges,
+                      icon: AppIcons.calendar03,
+                      onTap: () => _reset(BadgeCategory.event),
+                    ),
                   FluentChip(
                     label: labels.category(_category),
                     icon: AppIcons.filter,
@@ -352,10 +393,15 @@ class _WorkspaceState extends State<_Workspace> {
                         choices: {for (final category in BadgeCategory.values) category: labels.category(category)},
                         selected: _category,
                       );
-                      if (mounted && choice != null) setState(() => _category = choice);
+                      if (mounted && choice != null && choice != _category) {
+                        setState(() {
+                          _category = choice;
+                          _eventView = _EventView.badges;
+                        });
+                      }
                     },
                   ),
-                  FluentChip(
+                  if (!timeline) FluentChip(
                     label: labels.rarity(_rarity),
                     icon: AppIcons.star,
                     selected: _rarity.isNotEmpty,
@@ -368,7 +414,7 @@ class _WorkspaceState extends State<_Workspace> {
                       if (mounted && choice != null) setState(() => _rarity = choice);
                     },
                   ),
-                  if (matches.isNotEmpty && (_category != BadgeCategory.all || _rarity.isNotEmpty || _query.isNotEmpty))
+                  if (timeline || (matches.isNotEmpty && (_category != BadgeCategory.all || _rarity.isNotEmpty || _query.isNotEmpty)))
                     AppIconButton(icon: AppIcons.cancel01, tooltip: labels.reset, onPressed: _reset),
                 ],
               ),
@@ -376,12 +422,20 @@ class _WorkspaceState extends State<_Workspace> {
             ],
           ),
         ),
-        if (matches.isEmpty)
+        if (timeline)
+          EventBadgeTimeline(
+            history: _eventView == _EventView.history,
+            calendar: calendar,
+            entries: designs,
+            today: today,
+            onSelect: _preview,
+          )
+        else if (matches.isEmpty)
           SliverToBoxAdapter(
             child: NovaFeedback(icon: AppIcons.search01, message: labels.noMatch, actionLabel: labels.reset, onAction: _reset),
           )
         else
-          NovaBadgeGrid(entries: matches, equipped: selected, onSelect: _preview),
+          NovaBadgeGrid(entries: matches, equipped: selected, onSelect: _preview, today: today),
       ],
     );
   }

@@ -52,7 +52,7 @@ class NovaBadge extends StatelessWidget {
     final labels = BadgeLabels.of(context);
     final name = entry.name(labels.locale);
     final remote = entry.asset.startsWith('https://');
-    // Share one 96px decode across thumbnails, profile rows and details.
+    // ExactAssetImage shares the original mobile decode with banner and preview.
     final ImageProvider provider = remote
         ? CachedNetworkImageProvider(entry.asset, maxWidth: 96, maxHeight: 96)
         : ExactAssetImage(entry.asset);

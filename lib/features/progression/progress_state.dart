@@ -1,6 +1,9 @@
+import 'package:kumaanime/features/badges/data/badge_registry.dart';
+import 'package:kumaanime/features/badges/domain/badge_models.dart';
 import 'package:kumaanime/features/nchat/quests/period.dart';
 import 'package:kumaanime/features/nchat/quests/quest_repository.dart'
     show localizedQuestText;
+import 'package:kumaanime/features/seasonal/services/badge_reward_service.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
 typedef _Data = Map<String, dynamic>;
@@ -134,6 +137,7 @@ class ProgressState {
       recommended = data['recommended'] as String,
       pinned = List<String>.from(data['pinned'] as List),
       badges = List<String>.from(data['badges'] as List),
+      seasonal = BadgeRewardService.owned(data['seasonal']),
       fresh = List<String>.from(data['fresh'] as List),
       achievements = _items(data['achievements']),
       missions = _items(data['missions']),
@@ -147,6 +151,11 @@ class ProgressState {
         for (final entry in (data['report'] as _Data).entries)
           entry.key: Map<String, int>.from(entry.value as Map),
       } {
+    final pins = data['equippedSeasonal'];
+    equippedSeasonal = pins is List
+        ? pins.whereType<String>().where((id) => seasonal.any((entry) => entry.id == id))
+            .toSet().take(BadgeRegistry.maxFeaturedBadges).toList(growable: false)
+        : const [];
     thresholds = data['thresholds'] == null
         ? [for (final item in ranks) item.target]
         : List<int>.from(data['thresholds'] as List);
@@ -192,6 +201,8 @@ class ProgressState {
   final int seasonEnd, seasonXp, streak, balance;
   final NovaRank rank, seasonRank;
   final List<String> pinned, badges, fresh;
+  final List<BadgeEntry> seasonal;
+  late final List<String> equippedSeasonal;
   final List<ProgressItem> achievements, missions, ranks;
   final List<RankPromotion> history, seasonHistory;
   late final List<int> thresholds;

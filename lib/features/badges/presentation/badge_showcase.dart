@@ -1,4 +1,7 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/seasonal/models/seasonal_calendar.dart';
+import 'package:kumaanime/features/seasonal/widgets/event_badge_card.dart';
+import 'package:kumaanime/features/seasonal/widgets/event_badge_preview.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/badge_registry.dart';
@@ -66,7 +69,12 @@ class BadgeShowcase extends StatelessWidget {
   Widget _slot(BuildContext context, int index) {
     final badge = items[index];
     final colors = context.appColors;
-    final art = NovaBadge(id: badge.id, size: 40);
+    final labels = BadgeLabels.of(context);
+    final art = Semantics(
+      excludeSemantics: true,
+      label: labels.badgeName(badge.name(labels.locale)),
+      child: NovaBadge(id: badge.id, size: 40),
+    );
     final control = SizedBox.square(
       dimension: AppSpacing.touchTarget,
       child: InkWell(
@@ -105,12 +113,16 @@ class BadgeDetails extends StatelessWidget {
     required this.events,
     required this.equipped,
     required this.editable,
+    this.today,
+    this.occasions = const [],
   });
 
   final BadgeEntry entry;
   final Iterable<BadgeEvent> events;
   final List<String> equipped;
   final bool editable;
+  final String? today;
+  final List<SeasonalOccasion> occasions;
 
   @override
   Widget build(BuildContext context) {
@@ -121,11 +133,16 @@ class BadgeDetails extends StatelessWidget {
     final full = index < 0 && equipped.length >= BadgeRegistry.maxFeaturedBadges;
     final requirement = entry.requirement(labels.locale);
     final rarity = badgeRarityColor(context, entry.rarity);
+    final seasonal = entry.group == 'event';
+    final status = switch (today) {
+      final day? when seasonal => EventBadgeStatus.forEntry(entry, day).label(labels),
+      _ => entry.owned ? labels.unlocked : labels.locked,
+    };
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(child: NovaBadgePreview(id: entry.id)),
+        Center(child: seasonal ? EventBadgePreview(entry: entry) : NovaBadgePreview(id: entry.id)),
         const SizedBox(height: AppSpacing.md),
         Text(entry.name(labels.locale), textAlign: TextAlign.center, style: type.title),
         const SizedBox(height: AppSpacing.xs),
@@ -135,18 +152,24 @@ class BadgeDetails extends StatelessWidget {
           spacing: AppSpacing.sm,
           children: [
             FluentBadge(label: labels.rarity(entry.rarity), color: colors.tint(rarity), textColor: colors.text),
-            Text(index >= 0 ? labels.equipped : entry.owned ? labels.unlocked : labels.locked, style: type.bodyStrong),
+            Text(status, style: type.bodyStrong),
+            if (index >= 0) Text(labels.equipped, style: type.bodyStrong),
           ],
         ),
         if (entry.obtainedAt case final int at)
-          Text('${labels.collected} · ${labels.date(at)}', style: type.bodySub, textAlign: TextAlign.center),
+          Text('${labels.collected} · ${seasonal && entry.eventId != null ? labels.eventDate(entry.eventId!) : labels.date(at)}',
+            style: type.bodySub, textAlign: TextAlign.center),
         if (requirement.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
           Text(labels.requirement, style: type.subtitle),
           const SizedBox(height: AppSpacing.xs),
           Text(requirement, style: type.body),
         ],
-        if (!entry.owned && entry.target > 0) ...[
+        if (today case final day? when occasions.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          EventBadgeDates(entry: entry, occasions: occasions, today: day),
+        ],
+        if (!seasonal && !entry.owned && entry.target > 0) ...[
           const SizedBox(height: AppSpacing.sm),
           FluentProgressBar(value: (entry.progress / entry.target).clamp(0, 1)),
           const SizedBox(height: AppSpacing.xs),
