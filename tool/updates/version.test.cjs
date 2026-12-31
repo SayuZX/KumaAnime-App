@@ -31,6 +31,18 @@ test('UTC reservations distinguish display, platform and release identifiers', t
   assert.equal(next.iosBuild, '2701.1.1');
 });
 
+test('stable app reservations honor the planned release day without reusing a build or freezing later dates', t => {
+  const env = {...environment(t), NOVA_RELEASE_CHANNEL: 'stable'};
+  const eve = new Date('2026-12-31T23:00:00Z');
+  assert.equal(reserveVersion({...env, NOVA_RELEASE_CHANNEL: 'beta'}, eve).displayVersion, '5.0.261231.01');
+  const first = reserveVersion(env, eve);
+  assert.equal(first.displayVersion, '5.0.270101.01');
+  assert.equal(first.androidCode, 270101010);
+  assert.equal(reserveVersion(env, new Date('2027-01-01')).displayVersion, '5.0.270101.02');
+  assert.equal(reserveVersion({...env, NOVA_VERSION_FLOOR: '27010104'}, eve).displayVersion, '5.0.270101.05');
+  assert.equal(reserveVersion(env, new Date('2027-01-02')).displayVersion, '5.0.270102.01');
+});
+
 test('CI honors both persisted and external floors; one reservation serves all artifacts', t => {
   const env = environment(t);
   const now = new Date('2026-12-29');

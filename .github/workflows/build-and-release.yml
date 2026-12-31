@@ -21,6 +21,8 @@ jobs:
   version:
     needs: regression
     uses: ./.github/workflows/reserve-version.yml
+    with:
+      app_channel: ${{ inputs.channel }}
     permissions:
       contents: write
   windows:

@@ -1,6 +1,10 @@
 name: Reserve Nova version
 on:
   workflow_call:
+    inputs:
+      app_channel:
+        type: string
+        default: ''
     outputs:
       version:
         value: ${{ jobs.reserve.outputs.version }}
@@ -26,6 +30,7 @@ jobs:
         name: Reserve the next UTC sequence with an immutable Git ref
         env:
           GH_TOKEN: ${{ github.token }}
+          NOVA_RELEASE_CHANNEL: ${{ inputs.app_channel }}
         run: |
           floor=$(git tag -l 'nova-reserved-*' | grep -E '^nova-reserved-[0-9]{8}$' | sort | tail -1 || true)
           export NOVA_VERSION_FLOOR=${floor#nova-reserved-}
