@@ -2,16 +2,22 @@
 // resources out of the ordinary debug variant's build directory.
 gradle.beforeProject { project ->
     if (project.path != ':app' || project.rootDir.name != 'android') return
-    def target = 'integration_test/nchat_bunny_device.dart'
+    def target = project.findProperty('target')
     def origin = 'NOVA_API_BASE_URL=https://nova.invalid'.bytes.encodeBase64().toString()
-    if (gradle.startParameter.taskNames != [':app:assembleDebug'] ||
-            project.findProperty('target') != target || project.findProperty('dart-defines') != origin) {
-        throw new GradleException('Bunny QA requires the isolated debug entrypoint and test origin')
+    def benchmark = target == 'integration_test/nchat_performance.dart'
+    def importing = target == 'integration_test/nchat_import_device.dart'
+    def modes = benchmark ? ['Profile', 'Release'] : ['Debug']
+    if ((!benchmark && !importing && target != 'integration_test/nchat_bunny_device.dart') ||
+            !modes.any { gradle.startParameter.taskNames == [":app:assemble${it}".toString()] } ||
+            project.findProperty('dart-defines') != origin) {
+        throw new GradleException('Bunny QA requires an isolated QA target, matching mode and test origin')
     }
     project.layout.buildDirectory.set(project.rootProject.layout.buildDirectory.dir('bunny-qa/app'))
     project.pluginManager.withPlugin('com.android.application') {
         project.androidComponents.finalizeDsl { android ->
-            android.defaultConfig.applicationId = 'app.kumaanime.bunnyqa'
+            android.defaultConfig.applicationId = benchmark ? 'app.kumaanime.nchatbench' :
+                importing ? 'app.kumaanime.importqa' : 'app.kumaanime.bunnyqa'
+            if (benchmark) android.buildTypes.release.signingConfig = android.signingConfigs.debug
             // No production deep links, launcher aliases, services or automatic Firebase traffic.
             def manifest = project.layout.buildDirectory.file('bunny/AndroidManifest.xml').get().asFile
             manifest.parentFile.mkdirs()
@@ -19,7 +25,7 @@ gradle.beforeProject { project ->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <application android:name="${applicationName}" android:label="Nova Bunny QA"
+    <application android:name="${applicationName}" android:label="Nova NChat QA"
         android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="true">
         <activity android:name="app.kumaanime.MainActivity" android:exported="true"
             android:showWhenLocked="true" android:turnScreenOn="true"
@@ -38,7 +44,7 @@ gradle.beforeProject { project ->
             android.sourceSets.main.manifest.srcFile(manifest)
         }
         // The test initializes [DEFAULT] using FlutterFire's demoProjectId, never google-services.json.
-        project.tasks.matching { it.name in ['processDebugGoogleServices', 'keepNovaDebug'] }.configureEach {
+        project.tasks.matching { it.name ==~ /process(Debug|Profile|Release)GoogleServices|keepNova(Debug|Profile|Release)/ }.configureEach {
             enabled = false
         }
     }

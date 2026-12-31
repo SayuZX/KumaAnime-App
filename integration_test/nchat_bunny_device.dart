@@ -30,6 +30,7 @@ import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
 import 'package:kumaanime/features/nchat/services/space_service.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/security/session_client.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 import 'package:kumaanime/features/nchat/stickers/stickers.dart';
@@ -263,6 +264,11 @@ Future<void> _journey(Socket bridge) async {
     'Member or outbox not initialized',
   );
   final connected = NChatUsage.instance.network != NChatNetwork.unknown;
+  // On mdpi and small virtual displays the bundled 256px image is already
+  // native resolution. Only require the 512px original when it is requested.
+  final view = WidgetsBinding.instance.platformDispatcher.views.single;
+  final useHd = connected && view.physicalSize.width * .42 > 256 &&
+      view.devicePixelRatio * 168 > 256;
   if (connected) {
     _check(
       await NChatSettings.instance.update({
@@ -304,7 +310,7 @@ Future<void> _journey(Socket bridge) async {
       () => received.evaluate().length == 1,
     );
     _check(
-      await _animated(received, hd: connected) == setup['sticker'],
+      await _animated(received, hd: useHd) == setup['sticker'],
       'New device received the wrong sticker',
     );
     return finish('restored');
@@ -323,7 +329,7 @@ Future<void> _journey(Socket bridge) async {
     await _until('empty, loaded room', () => _greeting.evaluate().length == 1);
     final queue = delivery.box(uid, room);
     _check(queue.observed, 'Room does not own this outbox');
-    final hd = connected && !offline;
+    final hd = useHd && !offline;
     final selected = await _animated(_greeting, hd: hd);
     final expectedName = offline ? setup['nickname'] : 'Bunny Club';
     _check(
@@ -487,8 +493,9 @@ Future<void> main() async {
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
-      builder: (_, child) =>
-          AppNotificationHost(child: NovaEventScope(child: child!)),
+      builder: (_, child) => NChatPerformanceScope(
+        child: AppNotificationHost(child: NovaEventScope(child: child!)),
+      ),
       home: ValueListenableBuilder<Widget>(
         valueListenable: _page,
         builder: (_, page, _) => RepaintBoundary(key: _view, child: page),

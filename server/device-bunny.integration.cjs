@@ -1,6 +1,6 @@
 'use strict';
 
-// USB Pixel only. Build with integration_test/bunnyqa.init.gradle and run under
+// USB Pixel. Build with integration_test/bunnyqa.init.gradle and run under
 // `firebase emulators:exec --only auth --project demo-nova-nchat`.
 const assert = require('node:assert/strict');
 const {execFile} = require('node:child_process');
@@ -20,7 +20,8 @@ const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 assert.match(emulator, /^127\.0\.0\.1:\d+$/);
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-nova-nchat');
 const serial = process.env.ANDROID_SERIAL;
-assert.match(serial, /^[a-zA-Z0-9]+$/, 'Set ANDROID_SERIAL to the USB Pixel serial');
+assert.match(serial, /^[a-zA-Z0-9]+$/);
+const user = '0';
 const capture = process.argv.includes('--capture');
 const pkg = 'app.kumaanime.bunnyqa';
 const apk = resolve(__dirname, '../build/bunny-qa/app/outputs/flutter-apk/app-debug.apk');
@@ -50,7 +51,7 @@ server.prependListener('request', req => {
   if (req.method === 'GET' && req.url.startsWith('/v2/stickers/art/')) {
     const name = req.url.split('/').pop();
     downloads.set(name, (downloads.get(name) || 0) + 1);
-    console.log('Pixel: original WebP', name);
+    console.log('Android: original WebP', name);
   }
 });
 server.on('upgrade', (_req, socket) => {
@@ -69,7 +70,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 async function adb(...args) {
-  return (await run('adb', ['-s', serial, ...args], {timeout: 60000})).stdout.trim();
+  return (await run('adb', ['-s', serial, ...args], {timeout: args[0] === 'install' ? 240000 : 60000})).stdout.trim();
 }
 
 async function install() {
@@ -78,12 +79,12 @@ async function install() {
   assert.match(stdout, /^application-debuggable/m);
   assert.equal((await run('adb', ['-d', 'get-serialno'])).stdout.trim(), serial, 'Select one USB device');
   assert.equal(await adb('shell', 'getprop', 'ro.product.model'), 'Pixel 8 Pro');
-  assert.equal(await adb('shell', 'am', 'get-current-user'), '0');
-  const packages = (await adb('shell', 'pm', 'list', 'packages', '--user', '0', 'app.kumaanime')).split(/\s+/);
+  assert.equal(await adb('shell', 'am', 'get-current-user'), user);
+  const packages = (await adb('shell', 'pm', 'list', 'packages', '--user', user, 'app.kumaanime')).split(/\s+/);
   assert.ok(packages.includes('package:app.kumaanime'), 'Expected original app, which will not be touched');
   assert.ok(!packages.includes(`package:${pkg}`), 'Refusing to replace an existing QA install');
   interrupted.signal.throwIfAborted();
-  assert.match(await adb('install', '-R', '-t', '--user', '0', apk), /Success/);
+  assert.match(await adb('install', '-R', '-t', '--user', user, apk), /Success/);
   installed = true;
 }
 
@@ -130,12 +131,12 @@ async function connect() {
 }
 
 async function launch() {
-  assert.equal(await adb('shell', 'am', 'get-current-user'), '0');
+  assert.equal(await adb('shell', 'am', 'get-current-user'), user);
   const [[client]] = await Promise.all([
     once(bridge, 'connection', {signal: AbortSignal.any([interrupted.signal, AbortSignal.timeout(60000)])}),
-    adb('shell', 'am', 'start', '-W', '--user', '0', '-n', `${pkg}/app.kumaanime.MainActivity`).then(result => {
+    adb('shell', 'am', 'start', '-W', '--user', user, '-n', `${pkg}/app.kumaanime.MainActivity`).then(result => {
       assert.match(result, /Status: ok/);
-      console.log('Isolated Pixel QA activity started');
+      console.log('Isolated Android QA activity started');
     }),
   ]);
   socket = client;
@@ -155,7 +156,7 @@ async function launch() {
       throw new Error(`${stage}: ${event.failed}\n${event.at.join('\n')}`);
     }
     assert.equal(event.stage, stage);
-    console.log(`Pixel: ${stage}`);
+    console.log(`Android: ${stage}`);
     if (capture && ['empty', 'queued', 'received'].includes(stage)) {
       const frame = Buffer.from(event.pixels, 'base64');
       assert.equal(frame.subarray(1, 4).toString(), 'PNG');
@@ -221,6 +222,9 @@ async function main() {
     assert.equal(data.type, 'sticker');
     assert.equal(data.text, '');
     assert.equal(data.mediaUrl, empty.sticker);
+    assert.equal(data.stickerId, empty.sticker);
+    assert.equal(data.packId, 'bunny');
+    assert.deepEqual([data.assetVersion, data.width, data.height, data.format, data.animated], [1, 256, 256, 'webp', true]);
     assert.equal(data.clientMessageId, operation);
     for (const receipt of ['lastDelivered', 'lastRead']) {
       const read = receipt === 'lastRead';
@@ -290,7 +294,7 @@ async function endSession() {
 }
 
 async function uninstall() {
-  assert.match(await adb('uninstall', '--user', '0', pkg), /Success/);
+  assert.match(await adb('uninstall', '--user', user, pkg), /Success/);
   installed = false;
 }
 
