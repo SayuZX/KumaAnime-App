@@ -1,23 +1,25 @@
+import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
-import 'package:kumaanime/features/profile_customization/models/preview_motion.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
+import 'package:kumaanime/features/profile_customization/models/preview_motion.dart';
 import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
 import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/features/profile_customization/widgets/preview_controls.dart';
-import 'package:kumaanime/core/ui/notifications/app_notification.dart';
-import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/monetization/monetizationRoutes.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../cosmetics/controllers/decoration_controller.dart';
+import '../../cosmetics/widgets/nova_cosmetic_preview.dart';
 import '../models/decoration_model.dart';
 import '../models/decoration_product.dart';
-import '../../cosmetics/widgets/nova_cosmetic_preview.dart';
 
 class DecorationDetails extends StatefulWidget {
   const DecorationDetails({
@@ -44,14 +46,18 @@ class _DecorationDetailsState extends State<DecorationDetails> {
   final _social = SocialService.instance;
   late final _changes = Listenable.merge([
     _controller,
+    _controller.settings,
     _social.profileNotifier,
     ProfileDecorationFlags.avatar,
     ProfileDecorationFlags.effects,
     ProfileDecorationFlags.nameplates,
+    NChatPrefsService.instance,
     SubscriptionAccess.instance.state,
   ]);
   int _replay = 0;
-  bool _failed = false, _before = false, _fullscreen = false;
+  bool _failed = false, _fullscreen = false;
+  bool? _before;
+  AvatarPreviewSurface _surface = AvatarPreviewSurface.profile;
   bool? _dark;
   MemberPlacement _placement = MemberPlacement.groupChat;
 
@@ -61,10 +67,18 @@ class _DecorationDetailsState extends State<DecorationDetails> {
     super.dispose();
   }
 
-  void _play({bool? before, bool? fullscreen, bool? dark}) {
+  String get _selected => widget.draftId ?? _controller.selected(widget.item.slot);
+
+  void _play({
+    bool? before,
+    bool? fullscreen,
+    bool? dark,
+    AvatarPreviewSurface? surface,
+  }) {
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _before = before ?? _before;
+      _surface = surface ?? _surface;
       _fullscreen = fullscreen ?? _fullscreen;
       _dark = dark ?? _dark;
       _replay++;
@@ -76,19 +90,26 @@ class _DecorationDetailsState extends State<DecorationDetails> {
     if (profile != null) return profile;
     final account = _social.profile;
     final name = widget.name?.trim() ?? '';
-    if (name.isEmpty && widget.imageUrl == null && account.resolvedName.isNotEmpty) {
+    final image = widget.imageUrl ?? account.avatar;
+    final displayName = name.isNotEmpty ? name : account.resolvedName;
+    if (image == account.avatar &&
+        displayName.isNotEmpty &&
+        displayName == account.resolvedName) {
       return account;
     }
     return account.copy()
-      ..avatar = widget.imageUrl ?? account.avatar
-      ..displayName = name.isEmpty ? _social.nickname : name;
+      ..avatar = image
+      ..displayName = displayName.isEmpty ? _social.nickname : displayName;
   }
   bool get _id => Localizations.localeOf(context).languageCode == 'id';
 
-  Future<void> _save(bool remove) async {
+  Future<void> _save(String selected, {required bool remove}) async {
     final target = remove ? 'none' : widget.item.id;
-    if (_controller.saving || !_controller.canApply(target) ||
-        (!remove && _controller.productFor(widget.item.slot, target) == null)) {
+    if (selected != _selected ||
+        _controller.saving ||
+        !_controller.canApply(target) ||
+        (!remove &&
+            (_before == true || _controller.productFor(widget.item.slot, target) == null))) {
       return;
     }
     if (widget.draftId != null) {
@@ -132,6 +153,19 @@ class _DecorationDetailsState extends State<DecorationDetails> {
 
   @override
   Widget build(BuildContext context) {
+    final community = widget.item.slot == DecorationSlot.nameplate ||
+        _surface == AvatarPreviewSurface.chat ||
+        _surface == AvatarPreviewSurface.members;
+    if (!community) return _details(context);
+    return NChatAppearanceScope(
+      themeContent: false,
+      child: Builder(
+        builder: (context) => _details(context, look: NChatLook.of(context)),
+      ),
+    );
+  }
+
+  Widget _details(BuildContext context, {NChatLook? look}) {
     final colors = context.appColors;
     final loc = AppLocalizations.of(context);
     final item = widget.item;
@@ -143,22 +177,54 @@ class _DecorationDetailsState extends State<DecorationDetails> {
         final state = _controller.status(item, draftId: widget.draftId);
         final prefs = _controller.preferences;
         final flags = NChatSettings.instance;
-        final hidden = flags.flag('disableDecorations') || !prefs.enabled ||
-            (item.slot == DecorationSlot.effect && flags.flag('disableProfileEffects'));
         final saving = _controller.saving;
         final plate = item.slot == DecorationSlot.nameplate;
-        final selected = widget.draftId ?? _controller.selected(item.slot);
+        final avatar = item.slot == DecorationSlot.avatar;
+        final placement = switch (_surface) {
+          AvatarPreviewSurface.chat => MemberPlacement.groupChat,
+          AvatarPreviewSurface.members => MemberPlacement.groupMembers,
+          _ => plate ? _placement : null,
+        };
+        final chat = placement == MemberPlacement.groupChat ||
+            placement == MemberPlacement.clanChat;
+        final disabled = !prefs.enabled || flags.flag('disableDecorations');
+        final reduceMotion = previewMotionDisabled(prefs) ||
+            look?.animationIntensity == 0 ||
+            (!plate && profile.profileEffect.reducedMotion);
+        final hidePlate = chat && !flags.flag('showNameplatesInChat');
+        final selected = _selected;
         final remove = state.equipped;
-        final showing = _before ? (remove ? 'none' : selected) : item.id;
+        // Opening an equipped product compares its removal, not a re-apply.
+        final before = _before ?? remove;
+        final target = remove ? 'none' : item.id;
+        final showing = before ? selected : target;
         final available = _controller.productFor(item.slot, item.id) != null;
-        final supported = remove
-            ? _controller.canApply('none')
-            : available && _controller.canApply(item.id);
-        final dark = _dark ?? colors.isDark;
+        final supported = (remove || available) && _controller.canApply(target);
+        final dark = _dark ?? look?.colors.isDark ?? colors.isDark;
         String selection(DecorationSlot slot) => slot == item.slot ? showing : widget.selection(slot);
-        final chat = _placement == MemberPlacement.groupChat || _placement == MemberPlacement.clanChat;
-        final chatHidden = plate && chat && !flags.flag('showNameplatesInChat');
-        final replay = !chatHidden && canReplayPreview(context, profile.profileEffect, selection, slot: item.slot);
+        bool canReplay(DecorationSlot slot) =>
+            !reduceMotion &&
+            canReplayPreview(
+              context,
+              profile.profileEffect,
+              selection,
+              slot: slot,
+              inChat: chat,
+            );
+        final replay = canReplay(item.slot);
+        final hint = switch (item.slot) {
+          _ when disabled => loc.decorationsHidden,
+          DecorationSlot.effect when flags.flag('disableProfileEffects') =>
+            loc.decorationsHidden,
+          DecorationSlot.effect when !replay && showing != 'none' => id
+              ? 'Animasi efek profil dinonaktifkan.'
+              : 'Profile effect animation is disabled.',
+          DecorationSlot.avatar when chat && !prefs.showInChat => id
+              ? 'Dekorasi avatar disembunyikan di chat.'
+              : 'Avatar decorations are hidden in chat.',
+          DecorationSlot.nameplate when hidePlate => loc.chatNameplatesHidden,
+          _ => null,
+        };
         final subscription =
             available &&
             state.locked &&
@@ -187,31 +253,64 @@ class _DecorationDetailsState extends State<DecorationDetails> {
           },
           _ => state.label.label(id),
         };
-        final preview = plate
-            ? NameplatePreview(
-                profile: profile,
-                avatarId: selection(DecorationSlot.avatar),
-                plateId: hidden || chatHidden ? 'none' : showing,
-                placement: _placement,
-                onPlacement: (value) => setState(() => _placement = value),
-                animate: replay,
-                replay: _replay,
-                dark: dark,
-              )
-            : DraftProfileHeader(
-                profile: profile,
-                selection: selection,
-                replay: _replay,
-              );
+        final fullProfile = placement == null && _surface == AvatarPreviewSurface.profile;
+        final Widget preview;
+        if (placement != null) {
+          preview = NameplatePreview(
+            profile: profile,
+            avatarId: selection(DecorationSlot.avatar),
+            plateId: disabled || hidePlate ? 'none' : selection(DecorationSlot.nameplate),
+            placement: placement,
+            showPlacements: plate,
+            onPlacement: (value) => setState(() => _placement = value),
+            animate: plate ? replay : chat && canReplay(DecorationSlot.nameplate),
+            replay: _replay,
+            dark: dark,
+          );
+        } else if (fullProfile) {
+          preview = DraftProfileHeader(
+            profile: profile,
+            selection: selection,
+            replay: _replay,
+          );
+        } else {
+          preview = DraftAvatarSizes(
+            profile: profile,
+            avatarId: selection(DecorationSlot.avatar),
+            replay: _replay,
+          );
+        }
         final controls = PreviewControls(
-          before: _before,
-          onCompare: (value) => _play(before: value),
+          before: before,
+          onCompare: (value) {
+            if (value != before) _play(before: value);
+          },
           dark: dark,
           onBrightness: () => _play(dark: !dark),
           onReplay: replay ? _play : null,
           fullscreen: _fullscreen,
           onFullscreen: () => _play(fullscreen: !_fullscreen),
         );
+        final submit = subscription && !remove
+            ? AppButton.primary(
+                expand: true,
+                label: id ? 'Lihat Premium' : 'View Premium',
+                icon: AppIcons.diamond01,
+                onPressed: saving ? null : _subscribe,
+              )
+            : AppButton(
+                expand: true,
+                variant: remove ? AppButtonVariant.danger : AppButtonVariant.primary,
+                label: switch (item.slot) {
+                  _ when !remove => loc.genresApply,
+                  DecorationSlot.effect => loc.removeProfileEffect,
+                  _ => loc.removeDecoration,
+                },
+                loading: saving,
+                onPressed: !saving && supported && (remove || !before)
+                    ? () => _save(selected, remove: remove)
+                    : null,
+              );
         final content = SingleChildScrollView(
           controller: _scroll,
           child: Column(
@@ -220,65 +319,37 @@ class _DecorationDetailsState extends State<DecorationDetails> {
               PreviewPalette(
                 dark: dark,
                 child: Padding(
-                  padding: plate ? AppSpacing.cardInsetsCompact : EdgeInsets.zero,
-                  child: preview,
+                  padding: switch (_surface) {
+                    AvatarPreviewSurface.sizes =>
+                      const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                    _ when fullProfile => EdgeInsets.zero,
+                    _ => AppSpacing.cardInsetsCompact,
+                  },
+                  child: reduceMotion
+                      ? MediaQuery(
+                          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                          child: preview,
+                        )
+                      : preview,
                 ),
               ),
               if (!_fullscreen)
-                Padding(
-                  padding: AppSpacing.cardInsets,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(item.copy(id), style: colors.typography.body),
-                      const SizedBox(height: AppSpacing.sm),
-                      Row(
-                        children: [
-                          AppIcon(
-                            state.locked ? AppIcons.squareLock02 : state.free
-                                ? AppIcons.gift : AppIcons.checkmarkCircle02,
-                            size: AppIconSize.sm,
-                            color: colors.textSub,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(message, style: colors.typography.bodySub.copyWith(
-                                color: _failed ? colors.danger : colors.textSub,
-                              )),
-                            ),
-                          ),
-                          if (_controller.error == 'unavailable')
-                            AppButton.text(label: loc.retry, onPressed: _controller.refresh),
-                        ],
-                      ),
-                      if (hidden || chatHidden || widget.draftId != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.sm),
-                          child: Text(
-                            hidden ? loc.decorationsHidden : chatHidden
-                                ? loc.chatNameplatesHidden : loc.decorationDraftHint,
-                            style: colors.typography.bodySub,
-                          ),
-                        ),
-                      if (!remove && selected != 'none')
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: AppButton.subtleDanger(
-                            icon: AppIcons.delete02,
-                            label: item.slot == DecorationSlot.effect
-                                ? loc.removeProfileEffect : loc.removeDecoration,
-                            onPressed: !saving && _controller.canApply('none') ? () => _save(true) : null,
-                          ),
-                        ),
-                    ],
-                  ),
+                _PreviewInfo(
+                  item: item,
+                  state: state,
+                  message: message,
+                  failed: _failed,
+                  hint: hint,
+                  draft: widget.draftId != null,
+                  onRetry: _controller.error == 'unavailable' ? _controller.refresh : null,
+                  onRemove: !remove && selected != 'none' && !saving && _controller.canApply('none')
+                      ? () => _save(selected, remove: true)
+                      : null,
                 ),
             ],
           ),
         );
-        final viewport = plate ? content : DraftEffectViewport(
+        final viewport = !fullProfile ? content : DraftEffectViewport(
           effectId: selection(DecorationSlot.effect),
           settings: profile.profileEffect,
           replay: _replay,
@@ -308,7 +379,7 @@ class _DecorationDetailsState extends State<DecorationDetails> {
               ],
             ),
             body: SafeArea(
-              top: _fullscreen && plate,
+              top: _fullscreen && !fullProfile,
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: _fullscreen ? double.infinity : 600),
@@ -316,44 +387,23 @@ class _DecorationDetailsState extends State<DecorationDetails> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (!_fullscreen) controls,
+                      if (avatar && !_fullscreen)
+                        NovaTabBar<AvatarPreviewSurface>(
+                          values: AvatarPreviewSurface.values,
+                          selected: _surface,
+                          labelOf: (surface) => surface.label(loc),
+                          onChanged: (surface) {
+                            if (surface != _surface) _play(surface: surface);
+                          },
+                        ),
                       Expanded(key: const ValueKey('preview'), child: viewport),
                       if (_fullscreen)
                         PreviewPalette(dark: dark, child: controls)
-                      else Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: AppButton.text(
-                                label: loc.ncCancel,
-                                onPressed: saving ? null : () => Navigator.of(context).pop(),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              flex: 2,
-                              child: subscription && !remove
-                                  ? AppButton.primary(
-                                      expand: true,
-                                      label: id ? 'Lihat Premium' : 'View Premium',
-                                      icon: AppIcons.diamond01,
-                                      onPressed: saving ? null : _subscribe,
-                                    )
-                                  : AppButton(
-                                      expand: true,
-                                      variant: remove ? AppButtonVariant.danger : AppButtonVariant.primary,
-                                      label: remove
-                                          ? (item.slot == DecorationSlot.effect
-                                              ? loc.removeProfileEffect : loc.removeDecoration)
-                                          : loc.genresApply,
-                                      loading: saving,
-                                      onPressed: !saving && supported && (remove || !_before)
-                                          ? () => _save(remove) : null,
-                                    ),
-                            ),
-                          ],
+                      else
+                        PreviewActions(
+                          onCancel: saving ? null : () => Navigator.of(context).pop(),
+                          submit: submit,
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -362,6 +412,78 @@ class _DecorationDetailsState extends State<DecorationDetails> {
           ),
         );
       },
+    );
+  }
+}
+
+class _PreviewInfo extends StatelessWidget {
+  const _PreviewInfo({
+    required this.item,
+    required this.state,
+    required this.message,
+    required this.failed,
+    required this.hint,
+    required this.draft,
+    required this.onRetry,
+    required this.onRemove,
+  });
+
+  final DecorationProduct item;
+  final DecorationStatus state;
+  final String message;
+  final bool failed, draft;
+  final String? hint;
+  final VoidCallback? onRetry, onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final loc = AppLocalizations.of(context);
+    final description = item.copy(loc.localeName == 'id');
+    final icon = switch (state.label) {
+      DecorationFilter.free => AppIcons.gift,
+      DecorationFilter.equipped || DecorationFilter.owned => AppIcons.checkmarkCircle02,
+      _ => AppIcons.squareLock02,
+    };
+    return Padding(
+      padding: AppSpacing.cardInsets,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.sm,
+        children: [
+          if (description.isNotEmpty)
+            Text(description, style: colors.typography.body),
+          Row(
+            spacing: AppSpacing.sm,
+            children: [
+              AppIcon(icon, size: AppIconSize.sm, color: colors.textSub),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    style: colors.typography.bodySub.copyWith(
+                      color: failed ? colors.danger : colors.textSub,
+                    ),
+                  ),
+                ),
+              ),
+              if (onRetry != null)
+                AppButton.text(label: loc.retry, onPressed: onRetry),
+            ],
+          ),
+          if (hint case final text?) Text(text, style: colors.typography.bodySub),
+          if (draft) Text(loc.decorationDraftHint, style: colors.typography.bodySub),
+          if (onRemove != null)
+            AppButton.subtleDanger(
+              icon: AppIcons.delete02,
+              label: item.slot == DecorationSlot.effect
+                  ? loc.removeProfileEffect
+                  : loc.removeDecoration,
+              onPressed: onRemove,
+            ),
+        ],
+      ),
     );
   }
 }

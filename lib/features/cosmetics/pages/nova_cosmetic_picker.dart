@@ -2,22 +2,23 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:kumaanime/core/app/runtimeDatas.dart' show currentUserSettings;
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
+import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
+import 'package:kumaanime/features/profile_customization/presentation/catalog_filters.dart';
+import 'package:kumaanime/features/profile_customization/presentation/catalog_query.dart';
+import 'package:kumaanime/features/profile_customization/presentation/catalog_strings.dart';
 import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/core/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
-
-import '../controllers/decoration_controller.dart';
-
-import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../avatar_decoration/models/decoration_product.dart';
+import '../../avatar_decoration/screens/decoration_settings.dart';
 import '../../avatar_decoration/widgets/decoration_details.dart';
 import '../../avatar_decoration/widgets/decoration_grid.dart';
-import '../../avatar_decoration/screens/decoration_settings.dart';
+import '../controllers/decoration_controller.dart';
 
 class NovaCosmeticPicker extends StatefulWidget {
   const NovaCosmeticPicker({
@@ -29,12 +30,19 @@ class NovaCosmeticPicker extends StatefulWidget {
     this.initialSlot = DecorationSlot.avatar,
     this.initialId,
     this.onSelect,
-  });
+    this.onDraft,
+  }) : assert(onSelect == null || onDraft == null);
+
   final String? imageUrl, name, initialId;
   final UserProfile? profile;
   final String Function(DecorationSlot)? selection;
-  final ValueChanged<String>? onSelect;
   final DecorationSlot initialSlot;
+
+  /// Single-slot flows such as registration cannot accept a different slot.
+  final ValueChanged<String>? onSelect;
+
+  /// The profile editor stages these changes in its existing save transaction.
+  final ValueChanged<Map<DecorationSlot, String>>? onDraft;
 
   @override
   State<NovaCosmeticPicker> createState() => _NovaCosmeticPickerState();
@@ -43,12 +51,18 @@ class NovaCosmeticPicker extends StatefulWidget {
 class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
   final _controller = DecorationController.instance;
   final _search = TextEditingController();
+  late CatalogCategory _category = CatalogCategory.forSlot(widget.initialSlot);
+  CatalogFilters _filters = noCatalogFilters;
+  CatalogSort _sort = CatalogSort.catalog;
   bool _searching = false;
-  bool _previewing = false;
   String _query = '';
-  DecorationFilter _filter = DecorationFilter.all;
-  String? _collection;
-  late DecorationSlot _slot = widget.initialSlot;
+  final _offsets = PageStorageBucket();
+  PageStorageBucket? _searchOffsets;
+
+  bool get _single => widget.onSelect != null;
+  bool get _draft => _single || widget.onDraft != null;
+  String get _avatar => widget.profile?.avatar ?? widget.imageUrl ?? SocialService.instance.avatar;
+  String get _name => widget.profile?.resolvedName ?? widget.name ?? SocialService.instance.nickname;
 
   @override
   void initState() {
@@ -63,545 +77,437 @@ class _NovaCosmeticPickerState extends State<NovaCosmeticPicker> {
     super.dispose();
   }
 
-  bool get _id => Localizations.localeOf(context).languageCode == 'id';
-  bool get _filtered => _filter != DecorationFilter.all || _collection != null;
-  String get _avatar => widget.profile?.avatar ?? widget.imageUrl ?? SocialService.instance.avatar;
-  String get _name => widget.profile?.resolvedName ?? widget.name ?? SocialService.instance.nickname;
+  String _selected(DecorationSlot slot) {
+    if (_single && widget.initialSlot == slot && widget.initialId != null) {
+      return widget.initialId!;
+    }
+    return widget.selection?.call(slot) ?? _controller.selected(slot);
+  }
+
+  void _select(DecorationSlot slot, String id) {
+    if (_single) {
+      widget.onSelect!(id);
+    } else {
+      widget.onDraft!({slot: id});
+    }
+    Navigator.of(context).pop();
+  }
+
+  Widget _tabs(AppLocalizations loc) => NovaTabBar<CatalogCategory>(
+    values: CatalogCategory.values,
+    selected: _category,
+    labelOf: loc.categoryLabel,
+    onChanged: _changeCategory,
+  );
+
+  void _changeCategory(CatalogCategory next) {
+    if (next == _category) return;
+    setState(() {
+      final singleSlots = _category.slot != null && next.slot != null;
+      _filters = singleSlots
+          ? (access: _filters.access, slot: null, collection: null)
+          : noCatalogFilters;
+      _category = next;
+    });
+  }
+
+  void _changeQuery(String value) {
+    final query = value.trim().toLowerCase();
+    if (query == _query) return;
+    setState(() {
+      _query = query;
+      _searchOffsets = query.isEmpty ? null : PageStorageBucket();
+    });
+  }
 
   void _closeSearch({bool clearFilters = false}) {
     _search.clear();
     setState(() {
-      _query = '';
       _searching = false;
-      if (clearFilters) {
-        _filter = DecorationFilter.all;
-        _collection = null;
-      }
+      _query = '';
+      _searchOffsets = null;
+      if (clearFilters) _filters = noCatalogFilters;
     });
   }
 
-  Future<void> _filters(BuildContext context) async {
+  Future<void> _filter(BuildContext context) async {
     FocusScope.of(context).unfocus();
-    final id = _id;
-    final result = await AppBottomSheet.show<(DecorationFilter, String?)>(
+    final result = await AppBottomSheet.show<CatalogFilters>(
       context,
-      title: id ? 'Filter koleksi' : 'Filter collection',
-      child: _CollectionFilters(
-        filter: _filter,
-        collection: _collection,
-        collections:
-            _controller.groupsFor(_slot)
-                .map((group) => group.first.collectionTitle)
-                .toList(growable: false)
-              ..sort(),
+      title: AppLocalizations.of(context).catalogFilter,
+      child: CatalogFilterSheet(
+        category: _category,
+        filters: _filters,
+        collections: {
+          for (final slot in DecorationSlot.values)
+            if (_category.slot == null || slot == _category.slot)
+              slot: _controller.groupsFor(
+                slot,
+                filter: _category.scope,
+                draftId: _selected(slot),
+              ).map((row) => row.first.collectionTitle),
+        },
       ),
     );
-    if (mounted && result != null)
-      setState(() {
-        _filter = result.$1;
-        _collection = result.$2;
-      });
+    if (mounted && result != null) setState(() => _filters = result);
   }
 
-  void _select(String id) {
-    widget.onSelect!(id);
-    Navigator.of(context).pop();
+  Future<void> _sortBy(BuildContext context) async {
+    FocusScope.of(context).unfocus();
+    final loc = AppLocalizations.of(context);
+    final next = await AppBottomSheet.choose<CatalogSort>(
+      context,
+      title: loc.ncmSort,
+      choices: {for (final order in CatalogSort.values) order: loc.sortLabel(order)},
+      selected: _sort,
+    );
+    if (mounted && next != null) setState(() => _sort = next);
   }
 
-  Future<void> _reset() async {
-    final id = _id;
+  Future<void> _favorite(DecorationProduct item) async {
+    try {
+      await _controller.toggleFavorite(item.id);
+    } on Exception {
+      if (mounted) {
+        AppNotification.error(AppLocalizations.of(context).catalogFavoriteFailed);
+      }
+    }
+  }
+
+  Future<void> _reset(BuildContext context) async {
+    final loc = AppLocalizations.of(context);
     final uid = SocialService.instance.uid;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(id ? 'Atur ulang dekorasi?' : 'Reset decorations?'),
-        content: Text(
-          id
-              ? 'Lepas dekorasi avatar, efek profil, dan nameplate di semua perangkat.'
-              : 'Remove your avatar decoration, profile effect and nameplate on all devices.',
-        ),
-        actions: [
-          AppButton.text(
-            label: id ? 'Batal' : 'Cancel',
-            onPressed: () => Navigator.pop(context, false),
-          ),
-          AppButton.danger(
-            label: id ? 'Atur ulang' : 'Reset',
-            onPressed: () => Navigator.pop(context, true),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.resetDecorationTitle,
+      body: _draft ? loc.resetDecorationDraft : loc.resetCatalogBody,
+      confirmLabel: loc.epReset,
+      cancelLabel: loc.ncCancel,
+      danger: true,
     );
-    if (!mounted || confirm != true || uid != SocialService.instance.uid)
+    if (!context.mounted || !confirmed || uid != SocialService.instance.uid ||
+        !_controller.canApply('none') || _controller.saving) return;
+    if (_draft) {
+      widget.onDraft!({
+        for (final slot in DecorationSlot.values)
+          if (_selected(slot) != 'none') slot: 'none',
+      });
+      Navigator.of(context).pop();
       return;
+    }
     try {
       await _controller.reset();
-      if (mounted)
-        AppNotification.success(
-          id ? 'Dekorasi diatur ulang.' : 'Decorations reset.',
-        );
+      if (mounted) AppNotification.success(loc.catalogReset);
     } on Exception {
-      if (mounted)
-        AppNotification.error(
-          id
-              ? 'Gagal mengatur ulang dekorasi.'
-              : 'Could not reset decorations.',
-        );
+      if (mounted) AppNotification.error(loc.catalogResetFailed);
+    }
+  }
+
+  Future<void> _remove(BuildContext context, DecorationSlot slot) async {
+    if (!_controller.canApply('none') || _controller.saving) return;
+    if (_draft) {
+      _select(slot, 'none');
+      return;
+    }
+    final loc = AppLocalizations.of(context);
+    final uid = SocialService.instance.uid;
+    final current = _selected(slot);
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: loc.removeSlot(slot),
+      body: _controller.productFor(slot, current)?.title,
+      confirmLabel: loc.removeDecoration,
+      cancelLabel: loc.ncCancel,
+      danger: true,
+    );
+    if (!mounted || !confirmed || uid != SocialService.instance.uid ||
+        _selected(slot) != current) return;
+    try {
+      await _controller.apply('none', slot: slot);
+    } on Exception {
+      if (mounted) AppNotification.error(loc.catalogRemoveFailed);
     }
   }
 
   Future<void> _details(BuildContext context, DecorationProduct item) async {
     FocusScope.of(context).unfocus();
-    if (currentUserSettings?.hapticFeedback != false)
+    if (currentUserSettings?.hapticFeedback != false) {
       HapticFeedback.selectionClick();
-    setState(() => _previewing = true);
-    try {
-      final draft = widget.onSelect != null;
-      final details = DecorationDetails(
-        item: item,
-        profile: widget.profile,
-        imageUrl: widget.imageUrl,
-        name: widget.name,
-        selection: widget.selection ?? _controller.selected,
-        draftId: draft ? widget.initialId ?? _controller.selected(_slot) : null,
-      );
-      final selected = await Navigator.of(context).push<String>(
-        customizationRoute(NChatPerformance.inChat(context)
-            ? NChatPerformanceActivity(child: details)
-            : details),
-      );
-      if (mounted && selected != null && draft) _select(selected);
-    } finally {
-      if (mounted) setState(() => _previewing = false);
     }
+    final details = DecorationDetails(
+      item: item,
+      profile: widget.profile,
+      imageUrl: widget.imageUrl,
+      name: widget.name,
+      selection: _selected,
+      draftId: _draft ? _selected(item.slot) : null,
+    );
+    final selected = await Navigator.of(context).push<String>(
+      customizationRoute(NChatPerformance.inChat(context)
+          ? NChatPerformanceActivity(child: details)
+          : details),
+    );
+    if (mounted && selected != null && _draft) _select(item.slot, selected);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: Theme.of(context),
-      child: ListenableBuilder(
-        listenable: _controller,
-        builder: (context, _) {
-          final prefs = _controller.preferences;
-          final reduce =
-              AppAnimations.disabled(context) ||
-              NChatPerformance.effectsTier(context) == NChatTier.lite ||
-              prefs.reduceMotion ||
-              prefs.batterySaver;
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
-            child: Builder(
-              builder: (context) {
-                final colors = context.appColors;
-                return Scaffold(
-                  backgroundColor: colors.background,
-                  body: SafeArea(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 960),
-                        child: Column(
-                          children: [
-                            _header(context),
-                            if (_filtered)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                  ),
-                                  child: ActionChip(
-                                    label: Text(
-                                      [
-                                        if (_filter != DecorationFilter.all)
-                                          _filter.label(_id),
-                                        if (_collection != null) _collection!,
-                                      ].join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    labelStyle: colors.typography.caption,
-                                    avatar: const AppIcon(
-                                      NovaIcons.close,
-                                      size: 14,
-                                    ),
-                                    onPressed: () => setState(() {
-                                      _filter = DecorationFilter.all;
-                                      _collection = null;
-                                    }),
-                                  ),
-                                ),
-                              ),
-                            Expanded(
-                              child: TickerMode(
-                                enabled: !_previewing,
-                                child: AppSwap(
-                                  child: _catalog(context, !reduce),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _header(BuildContext context) {
     final colors = context.appColors;
-    final id = _id;
-    final local = MaterialLocalizations.of(context);
-    final loc = AppLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [colors.layer, colors.layerAlt, colors.background],
-        ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              children: [
-                AppIconButton(
-                  icon: NovaIcons.chevronLeft,
-                  tooltip: local.backButtonTooltip,
-                  onPressed: _searching
-                      ? _closeSearch
-                      : () => Navigator.of(context).maybePop(),
-                ),
-                if (_searching)
-                  Expanded(
-                    child: AppSearchField(
-                      controller: _search,
-                      hint: id ? 'Cari dekorasi' : 'Search decorations',
-                      compact: true,
-                      autofocus: true,
-                      margin: EdgeInsets.zero,
-                      debounce: Duration.zero,
-                      onChanged: (value) =>
-                          setState(() => _query = value.trim().toLowerCase()),
-                    ),
-                  )
-                else ...[
-                  const NovaMark(size: 26),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          widget.onSelect == null
-                              ? 'Nova'
-                              : switch (_slot) {
-                                  DecorationSlot.avatar =>
-                                    id
-                                        ? 'Dekorasi Avatar'
-                                        : 'Avatar Decorations',
-                                  DecorationSlot.effect =>
-                                    id ? 'Efek Profil' : 'Profile Effects',
-                                  DecorationSlot.nameplate => 'Nameplates',
-                                },
-                          style: colors.typography.display.copyWith(
-                            fontFamily: 'Poppins',
-                            fontSize: 23,
+    return ValueListenableBuilder<DecorationPreferences>(
+      valueListenable: _controller.settings,
+      builder: (context, prefs, _) {
+        final reduce = AppAnimations.disabled(context) ||
+            NChatPerformance.effectsTier(context) == NChatTier.lite ||
+            prefs.reduceMotion || prefs.batterySaver;
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+          child: Scaffold(
+            backgroundColor: colors.background,
+            body: SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: NovaResponsive.expandedWidth),
+                  child: LayoutBuilder(builder: (context, bounds) {
+                    final loc = AppLocalizations.of(context);
+                    final compact = bounds.maxHeight <
+                        AppSpacing.touchTarget * 4 + MediaQuery.textScalerOf(context).scale(96);
+                    return Column(
+                      children: [
+                        _header(context, loc),
+                        if (!_single && !compact) _tabs(loc),
+                        const Divider(height: 1),
+                        Expanded(
+                          child: ListenableBuilder(
+                            listenable: _controller,
+                            builder: (context, _) {
+                              final catalog = _catalog(context, loc, !reduce, compact);
+                              if (compact) return catalog;
+                              return Column(
+                                children: [
+                                  _toolbar(context, loc),
+                                  Expanded(child: catalog),
+                                ],
+                              );
+                            },
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                  if (widget.onSelect != null && (widget.initialId ?? _controller.selected(_slot)) != 'none')
-                    AppIconButton(
-                      icon: AppIcons.delete02,
-                      tooltip: _slot == DecorationSlot.effect
-                          ? loc.removeProfileEffect
-                          : loc.removeDecoration,
-                      onPressed: _controller.canApply('none') ? () => _select('none') : null,
-                    ),
-                  if (widget.onSelect == null && _controller.canApply('none'))
-                    AppIconButton(
-                      icon: AppIcons.refresh,
-                      tooltip: id ? 'Atur ulang' : 'Reset',
-                      onPressed: _controller.saving ? null : _reset,
-                    ),
-                  AppIconButton(
-                    icon: NovaIcons.search,
-                    tooltip: local.searchFieldLabel,
-                    onPressed: () => setState(() => _searching = true),
-                  ),
-                ],
-                AppIconButton(
-                  icon: AppIcons.filterHorizontal,
-                  color: _filtered ? colors.accent : colors.text,
-                  tooltip: id ? 'Filter koleksi' : 'Filter collection',
-                  onPressed: () => _filters(context),
+                      ],
+                    );
+                  }),
                 ),
-                if (!_searching && widget.onSelect == null)
-                  AppIconButton(
-                    icon: NovaIcons.settings,
-                    tooltip: loc.decorationPreferences,
-                    onPressed: () => Navigator.of(context).push<void>(
-                      customizationRoute(DecorationSettings(imageUrl: _avatar, name: _name)),
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
-          if (widget.onSelect == null)
-            DefaultTabController(
-              length: DecorationSlot.values.length,
-              initialIndex: _slot.index,
-              animationDuration: AppAnimations.disabled(context)
-                  ? Duration.zero
-                  : AppAnimations.normal,
-              child: TabBar(
-                labelColor: colors.text,
-                unselectedLabelColor: colors.textSub,
-                dividerColor: colors.hairline,
-                indicatorColor: colors.accent,
-                indicatorSize: TabBarIndicatorSize.tab,
-                indicatorPadding: const EdgeInsets.symmetric(horizontal: 15),
-                labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                labelStyle: colors.typography.bodyStrong.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-                onTap: (index) {
-                  if (_slot.index == index) return;
-                  setState(() {
-                    _slot = DecorationSlot.values[index];
-                    _collection = null;
-                  });
-                },
-                tabs: [
-                  for (final title in [
-                    id ? 'Dekorasi Avatar' : 'Avatar Decorations',
-                    id ? 'Efek Profil' : 'Profile Effects',
-                    'Nameplates',
-                  ])
-                    Tab(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(title),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _catalog(BuildContext context, bool animate) {
-    final id = _id;
-    final colors = context.appColors;
-    final controller = _controller;
-    if (controller.items.isEmpty && controller.loading)
-      return const Center(child: AppLoading());
-    final owned = _filter == DecorationFilter.owned;
-    final draftId = widget.onSelect == null ? null : widget.initialId;
-    final categories = controller.groupsFor(
-      _slot,
-      filter: _filter,
-      collection: _collection,
-      query: _query,
-      draftId: draftId,
-    );
-    final missing = categories.isEmpty && controller.groupsFor(_slot).isEmpty;
-    final guest = controller.error == 'sign_in_required';
-    final error = controller.error != null || controller.cdn.failed;
-    final avatar = _avatar, name = _name;
-    return ListView.builder(
-      key: ValueKey((_slot, _filter, _collection, _query)),
-      primary: false,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      itemCount: (error ? 1 : 0) + (categories.isEmpty ? 1 : categories.length),
-      itemBuilder: (context, index) {
-        if (error && index == 0) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Wrap(
-              spacing: 8,
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  controller.cdn.failed
-                      ? (id
-                            ? 'Katalog offline. Menampilkan koleksi tersimpan.'
-                            : 'Offline. Showing saved collections.')
-                      : guest
-                      ? (id
-                            ? 'Masuk untuk menerapkan dekorasi.'
-                            : 'Sign in to apply decorations.')
-                      : (id
-                            ? 'Akses dekorasi gagal dimuat.'
-                            : 'Could not load decoration access.'),
-                  style: colors.typography.bodySub,
-                ),
-                if (!guest || controller.cdn.failed)
-                  AppButton.subtle(
-                    label: id ? 'Coba lagi' : 'Retry',
-                    icon: AppIcons.refresh,
-                    onPressed: controller.refresh,
-                  ),
-              ],
-            ),
-          );
-        }
-        if (categories.isEmpty) {
-          if (controller.loading) return const Center(child: AppLoading());
-          if (controller.items.isEmpty) return const SizedBox.shrink();
-          if (missing)
-            return Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                _slot == DecorationSlot.nameplate
-                    ? (id
-                          ? 'Belum ada nameplate yang tersedia.'
-                          : 'No nameplates are available yet.')
-                    : (id
-                          ? 'Koleksi ini belum tersedia.'
-                          : 'This collection is not available yet.'),
-                textAlign: TextAlign.center,
-                style: colors.typography.bodySub,
-              ),
-            );
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                Text(
-                  id
-                      ? 'Tidak ada dekorasi yang cocok.'
-                      : 'No matching decorations.',
-                  style: colors.typography.body,
-                ),
-                AppButton.text(
-                  label: id ? 'Tampilkan semua' : 'Show all',
-                  onPressed: () => _closeSearch(clearFilters: true),
-                ),
-              ],
-            ),
-          );
-        }
-        final items = categories[index - (error ? 1 : 0)];
-        final collection = items.first.collectionTitle;
-        return DecorationGrid(
-          key: ValueKey(collection),
-          controller: controller,
-          draftId: draftId,
-          collection: items.first.collection,
-          items: items,
-          imageUrl: avatar,
-          name: name,
-          animated: animate,
-          title: owned
-              ? '${id ? 'Dimiliki' : 'Owned'} · $collection'
-              : collection,
-          onSelected: (item) => _details(context, item),
         );
       },
     );
   }
-}
 
-class _CollectionFilters extends StatefulWidget {
-  const _CollectionFilters({
-    required this.filter,
-    required this.collection,
-    required this.collections,
-  });
-  final DecorationFilter filter;
-  final String? collection;
-  final List<String> collections;
-
-  @override
-  State<_CollectionFilters> createState() => _CollectionFiltersState();
-}
-
-class _CollectionFiltersState extends State<_CollectionFilters> {
-  late DecorationFilter _filter = widget.filter;
-  late String? _collection = widget.collection;
-  String _query = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final id = Localizations.localeOf(context).languageCode == 'id';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+  Widget _header(BuildContext context, AppLocalizations loc) {
+    final local = MaterialLocalizations.of(context);
+    return Row(
       children: [
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final option in DecorationFilter.values)
-              ChoiceChip(
-                label: Text(option.label(id)),
-                selected: _filter == option,
-                onSelected: (_) => setState(() => _filter = option),
+        AppIconButton(
+          icon: NovaIcons.chevronLeft,
+          tooltip: local.backButtonTooltip,
+          onPressed: _searching ? _closeSearch : () => Navigator.of(context).maybePop(),
+        ),
+        if (_searching)
+          Expanded(
+            child: AppSearchField(
+              controller: _search,
+              hint: loc.catalogSearch,
+              compact: true,
+              autofocus: true,
+              margin: const EdgeInsetsDirectional.only(end: AppSpacing.md),
+              debounce: Duration.zero,
+              onChanged: _changeQuery,
+            ),
+          )
+        else ...[
+          const NovaMark(size: AppIconSize.action),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                _single ? loc.categoryLabel(_category) : _draft ? loc.epAvatarDecoration : loc.decorationStore,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.appColors.typography.subtitle,
               ),
+            ),
+          ),
+          AppIconButton(
+            icon: NovaIcons.search,
+            tooltip: local.searchFieldLabel,
+            onPressed: () => setState(() => _searching = true),
+          ),
+          if (!_single)
+            AppIconButton(
+              icon: NovaIcons.settings,
+              tooltip: loc.decorationPreferences,
+              onPressed: () => Navigator.of(context).push<void>(
+                customizationRoute(DecorationSettings(
+                  imageUrl: _avatar,
+                  name: _name,
+                  previewId: _draft ? _selected(DecorationSlot.avatar) : null,
+                )),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _toolbar(BuildContext context, AppLocalizations loc) {
+    final colors = context.appColors;
+    final active = _filters != noCatalogFilters;
+    final slot = _category.slot ?? _filters.slot;
+    final canRemove = _controller.canApply('none') && !_controller.saving;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Tooltip(
+                  message: loc.listsSortTooltip,
+                  child: AppButton.text(
+                    icon: AppIcons.sortByDown01,
+                    label: loc.sortLabel(_sort),
+                    onPressed: () => _sortBy(context),
+                  ),
+                ),
+              ),
+            ),
+            AppIconButton(
+              icon: AppIcons.filterHorizontal,
+              color: active ? colors.accent : colors.text,
+              tooltip: loc.catalogFilter,
+              onPressed: () => _filter(context),
+            ),
+            if (slot != null && _selected(slot) != 'none')
+              AppIconButton(
+                icon: AppIcons.delete02,
+                tooltip: loc.removeSlot(slot),
+                onPressed: canRemove ? () => _remove(context, slot) : null,
+              ),
+            if (!_single && DecorationSlot.values.any((s) => _selected(s) != 'none'))
+              AppIconButton(
+                icon: AppIcons.refresh,
+                tooltip: loc.epReset,
+                onPressed: canRemove ? () => _reset(context) : null,
+              ),
+            const SizedBox(width: AppSpacing.xs),
           ],
         ),
-        const SizedBox(height: 14),
-        Text(
-          id ? 'Kategori' : 'Category',
-          style: context.appColors.typography.bodyStrong,
-        ),
-        const SizedBox(height: 6),
-        if (widget.collections.length > 10)
-          TextField(
-            decoration: InputDecoration(
-              labelText: id ? 'Cari koleksi' : 'Search collections',
-            ),
-            onChanged: (value) =>
-                setState(() => _query = value.trim().toLowerCase()),
-          ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 232),
-          child: SingleChildScrollView(
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final option in [
-                  null,
-                  ...widget.collections.where(
-                    (c) => c.toLowerCase().contains(_query),
-                  ),
-                ])
-                  ChoiceChip(
-                    label: Text(
-                      option ?? DecorationFilter.all.label(id),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    selected: _collection == option,
-                    onSelected: (_) => setState(() => _collection = option),
-                  ),
-              ],
+        if (active)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: NovaResponsive.screenPadding(context)),
+            child: ActionChip(
+              label: Text(
+                [
+                  if (_filters.slot case final slot?) loc.slotLabel(slot),
+                  if (_filters.access != DecorationFilter.all)
+                    _filters.access.label(loc.localeName == 'id'),
+                  ?_filters.collection,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              avatar: const AppIcon(NovaIcons.close, size: AppIconSize.xs),
+              tooltip: MaterialLocalizations.of(context).clearButtonTooltip,
+              onPressed: () => setState(() => _filters = noCatalogFilters),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        AppButton.primary(
-          label: id ? 'Tampilkan hasil' : 'Show results',
-          expand: true,
-          onPressed: () => Navigator.of(context).pop((_filter, _collection)),
-        ),
       ],
+    );
+  }
+
+  Widget _catalog(BuildContext context, AppLocalizations loc, bool animate, bool compact) {
+    final groups = catalogGroups(
+      controller: _controller,
+      category: _category,
+      filters: _filters,
+      sort: _sort,
+      query: _query,
+      selection: _selected,
+    );
+    final guest = _controller.error == 'sign_in_required';
+    final offline = _controller.cdn.failed;
+    final error = _controller.error != null || offline;
+    final filtered = _filters != noCatalogFilters || _query.isNotEmpty;
+    final hasNotice = compact || error || groups.isEmpty;
+    final avatar = _avatar, name = _name;
+    return PageStorage(
+      bucket: _searchOffsets ?? _offsets,
+      child: ListView.builder(
+        key: PageStorageKey((_category, _filters, _sort, _query)),
+        primary: false,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+        itemCount: groups.length + (hasNotice ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (hasNotice && index == 0) {
+            return Column(
+              children: [
+                if (compact) ...[
+                  if (!_single) _tabs(loc),
+                  _toolbar(context, loc),
+                ],
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: NovaResponsive.screenPadding(context)),
+                  child: Column(
+                    children: [
+                      if (error)
+                        NovaFeedback(
+                          compact: groups.isNotEmpty,
+                          error: true,
+                          message: offline
+                              ? loc.catalogOffline
+                              : guest ? loc.catalogSignIn : loc.catalogAccessFailed,
+                          busy: _controller.loading,
+                          actionLabel: !guest || offline ? loc.retry : null,
+                          actionIcon: AppIcons.refresh,
+                          onAction: !guest || offline ? _controller.refresh : null,
+                        ),
+                      if (groups.isEmpty && !error)
+                        if (_controller.loading)
+                          const Padding(padding: AppSpacing.cardInsets, child: AppLoading())
+                        else
+                          NovaFeedback(
+                            message: filtered ? loc.catalogNoMatches : loc.emptyCatalog(_category),
+                            icon: _category == CatalogCategory.favorites
+                                ? NovaIcons.favorite : AppIcons.search01,
+                            actionLabel: filtered ? loc.catalogClear : null,
+                            onAction: filtered ? () => _closeSearch(clearFilters: true) : null,
+                          ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }
+          final items = groups[hasNotice ? index - 1 : index];
+          final first = items.first;
+          return DecorationGrid(
+            key: PageStorageKey((first.slot, first.collectionTitle)),
+            controller: _controller,
+            draftId: _draft ? _selected(first.slot) : null,
+            items: items,
+            subtitle: _category.slot == null ? loc.slotLabel(first.slot) : null,
+            imageUrl: avatar,
+            name: name,
+            animated: animate,
+            onSelected: (item) => _details(context, item),
+            onFavorite: _favorite,
+          );
+        },
+      ),
     );
   }
 }

@@ -23,6 +23,64 @@ class PreviewPalette extends StatelessWidget {
   }
 }
 
+enum AvatarPreviewSurface {
+  profile,
+  sizes,
+  chat,
+  members;
+
+  String label(AppLocalizations loc) {
+    final id = loc.localeName == 'id';
+    return switch (this) {
+      profile => loc.ncProfile,
+      sizes => id ? 'Ukuran' : 'Sizes',
+      chat => id ? 'Ruang chat' : 'Chat room',
+      members => id ? 'Daftar anggota' : 'Member list',
+    };
+  }
+}
+
+class PreviewActions extends StatelessWidget {
+  const PreviewActions({super.key, required this.onCancel, required this.submit});
+
+  final VoidCallback? onCancel;
+  final AppButton submit;
+
+  @override
+  Widget build(BuildContext context) {
+    final cancel = AppButton.text(
+      expand: true,
+      label: AppLocalizations.of(context).ncCancel,
+      onPressed: onCancel,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final scale = MediaQuery.textScalerOf(context).scale(14);
+          if (box.maxWidth < 14 * scale) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [submit, cancel],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: cancel),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(flex: 2, child: submit),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class PreviewControls extends StatelessWidget {
   const PreviewControls({
     super.key,
@@ -85,6 +143,8 @@ class PreviewControls extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final scale = MediaQuery.textScalerOf(context).scale(14);
+              // Reserve replay space in both states so comparison never moves
+              // the selected avatar when the other state has no animation.
               if (box.maxWidth < 10 * scale + 3 * AppSpacing.touchTarget) {
                 return Column(
                   mainAxisSize: MainAxisSize.min,

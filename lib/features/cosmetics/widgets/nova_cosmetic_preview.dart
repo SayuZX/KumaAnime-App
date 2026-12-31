@@ -1,15 +1,16 @@
-import 'package:intl/intl.dart';
+import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
 import 'package:kumaanime/core/social/userFields.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/features/chat/widgets/message_bubble_surface.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
 import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
@@ -47,7 +48,7 @@ class NovaCosmeticPreview extends StatelessWidget {
             animated: false,
             preview: true,
             onProfile: true,
-            thumbnail: size * MediaQuery.devicePixelRatioOf(context) <= 144,
+            thumbnail: true,
           ),
         );
       },
@@ -63,6 +64,7 @@ class NameplatePreview extends StatefulWidget {
     required this.plateId,
     required this.placement,
     required this.onPlacement,
+    this.showPlacements = true,
     required this.animate,
     required this.replay,
     required this.dark,
@@ -72,7 +74,7 @@ class NameplatePreview extends StatefulWidget {
   final String avatarId, plateId;
   final MemberPlacement placement;
   final ValueChanged<MemberPlacement> onPlacement;
-  final bool animate, dark;
+  final bool showPlacements, animate, dark;
   final int replay;
 
   @override
@@ -102,36 +104,39 @@ class _NameplatePreviewState extends State<NameplatePreview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: AppSpacing.xs,
-          children: [
-            for (final placement in MemberPlacement.values)
-              FluentChip(
-                label: switch (placement) {
-                  MemberPlacement.groupChat => loc.previewGroupChat,
-                  MemberPlacement.clanChat => loc.previewClanChat,
-                  MemberPlacement.groupMembers => loc.previewGroupMembers,
-                  MemberPlacement.clanMembers => loc.previewClanMembers,
-                  MemberPlacement.leaderboard => loc.rankingTitle,
-                },
-                selected: _placement == placement,
-                onTap: () {
-                  if (placement == _placement) return;
-                  _roster = null;
-                  widget.onPlacement(placement);
-                },
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        AppSurface(
-          child: NChatAppearanceScope(
-            previewDark: widget.dark,
+        if (widget.showPlacements) ...[
+          Wrap(
+            spacing: AppSpacing.xs,
+            children: [
+              for (final placement in MemberPlacement.values)
+                FluentChip(
+                  label: switch (placement) {
+                    MemberPlacement.groupChat => loc.previewGroupChat,
+                    MemberPlacement.clanChat => loc.previewClanChat,
+                    MemberPlacement.groupMembers => loc.previewGroupMembers,
+                    MemberPlacement.clanMembers => loc.previewClanMembers,
+                    MemberPlacement.leaderboard => loc.rankingTitle,
+                  },
+                  selected: _placement == placement,
+                  onTap: () {
+                    if (placement == _placement) return;
+                    _roster = null;
+                    widget.onPlacement(placement);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        NChatAppearanceScope(
+          previewDark: widget.dark,
+          child: AppSurface(
             child: ValueListenableBuilder<UserProfile>(
               valueListenable: _social.profileNotifier,
               builder: (context, _, _) {
                 final document = _social.accountDocument;
                 Widget member([int? rank, int? contribution]) => MemberIdentity.preview(
+                  key: ValueKey((_placement, widget.replay)),
                   uid: _social.uid,
                   profile: widget.profile,
                   document: document,
@@ -148,6 +153,7 @@ class _NameplatePreviewState extends State<NameplatePreview> {
                   final owner = _social.memberUid;
                   final ranked = _placement == MemberPlacement.leaderboard;
                   if (!ranked) {
+                    if (!widget.showPlacements) return member();
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -212,57 +218,64 @@ class _NameplatePreviewState extends State<NameplatePreview> {
                           ),
                   );
                 }
-                final look = NChatLook.of(context);
-                final clock = DateFormat.Hm(loc.localeName);
-                Widget bubble(bool mine, String text, DateTime time) {
-                  final colors = look.bubble(mine);
-                  return MessageBubbleSurface(
-                    mine: mine,
-                    joinedAbove: false,
-                    showTail: true,
-                    selected: false,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    child: Wrap(
-                      spacing: AppSpacing.sm,
-                      crossAxisAlignment: WrapCrossAlignment.end,
-                      children: [
-                        Text(text, style: look.colors.typography.body.copyWith(color: colors.text)),
-                        Text(clock.format(time), style: look.colors.typography.caption.copyWith(color: colors.timestamp)),
-                      ],
-                    ),
-                  );
-                }
-                return NChatBackdrop(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        member(),
-                        Padding(
-                          padding: EdgeInsetsDirectional.only(
-                            start: look.avatarSize + AppSpacing.md,
-                            top: AppSpacing.xs,
-                          ),
-                          child: bubble(false, loc.naPreviewIn, _stamp.subtract(const Duration(minutes: 1))),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: bubble(true, loc.naPreviewOut, _stamp),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
+                return _ChatPreview(sender: member(), stamp: _stamp);
               },
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ChatPreview extends StatelessWidget {
+  const _ChatPreview({required this.sender, required this.stamp});
+
+  final Widget sender;
+  final DateTime stamp;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final look = NChatLook.of(context);
+    return NChatBackdrop(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: sender,
+            ),
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: look.avatarSize + AppSpacing.sm,
+              ),
+              child: NChatBubble(
+                message: ChatMessage(
+                  id: 'preview-in',
+                  senderId: '',
+                  text: loc.naPreviewIn,
+                  createdAt: stamp.subtract(const Duration(minutes: 1)),
+                ),
+                mine: false,
+                delivery: NChatDelivery.delivered,
+              ),
+            ),
+            NChatBubble(
+              message: ChatMessage(
+                id: 'preview-out',
+                senderId: '',
+                text: loc.naPreviewOut,
+                createdAt: stamp,
+              ),
+              mine: true,
+              delivery: NChatDelivery.read,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

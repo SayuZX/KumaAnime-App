@@ -12,6 +12,8 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/preview_motion.dart';
+
 /// Modal routes must stop displaying the private editor draft on sign-out.
 MaterialPageRoute<T> customizationRoute<T>(Widget child) {
   final social = SocialService.instance;
@@ -57,10 +59,8 @@ class DraftEffectViewport extends StatelessWidget {
     builder: (context, prefs, child) {
       final reduced =
           settings.reducedMotion ||
-          prefs.reduceMotion ||
-          prefs.batterySaver ||
-          AppAnimations.disabled(context) ||
-          NChatTokens.reduceMotion;
+          previewMotionDisabled(prefs) ||
+          AppAnimations.disabled(context);
       return NovaProfileEffectOverlay(
         effectId: effectId,
         playId: (effectId, replay),
@@ -108,6 +108,65 @@ class DraftProfileHeader extends StatelessWidget {
         onPhoto: onPhoto,
         onBanner: onBanner,
       ),
+    );
+  }
+}
+
+/// Render at the actual chat, list and profile diameters rather than scaling
+/// one captured image. A replay replaces the decoders, not the scroll view.
+class DraftAvatarSizes extends StatelessWidget {
+  const DraftAvatarSizes({
+    super.key,
+    required this.profile,
+    required this.avatarId,
+    required this.replay,
+  });
+
+  final UserProfile profile;
+  final String avatarId;
+  final int replay;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final large = NovaProfileMetrics.diameter(box.maxWidth)
+            .clamp(0.0, box.maxWidth / 3);
+        final style = context.appColors.typography.bodySub;
+        Widget sample(String label, double diameter) => Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: AppSpacing.sm,
+            children: [
+              SizedBox(
+                height: large,
+                child: Center(
+                  child: FluentAvatar(
+                    avatar: profile.avatar,
+                    name: profile.resolvedName,
+                    frameId: profile.frame,
+                    size: diameter.clamp(0.0, large),
+                    draftPhoto: true,
+                    onProfile: true,
+                    previewDecorationId: avatarId,
+                  ),
+                ),
+              ),
+              Text(label, textAlign: TextAlign.center, style: style),
+            ],
+          ),
+        );
+        return Row(
+          key: ValueKey(replay),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            sample(loc.sizeSmall, NChatTokens.avatarSize),
+            sample(loc.sizeMedium, AppSpacing.touchTarget),
+            sample(loc.sizeLarge, large),
+          ],
+        );
+      },
     );
   }
 }

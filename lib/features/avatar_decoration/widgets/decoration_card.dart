@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../models/decoration_product.dart';
-import '../models/decoration_model.dart';
+import '../../cosmetics/animation/cosmetic_art.dart';
 import '../../cosmetics/widgets/nova_cosmetic_preview.dart';
+import '../models/decoration_model.dart';
+import '../models/decoration_product.dart';
 
 class DecorationCard extends StatelessWidget {
   const DecorationCard({
@@ -11,164 +15,183 @@ class DecorationCard extends StatelessWidget {
     required this.item,
     required this.status,
     required this.onPressed,
+    required this.onFavorite,
     required this.imageUrl,
     required this.name,
     required this.animated,
     required this.loading,
+    this.collectionLabel,
   });
 
   final DecorationProduct item;
   final DecorationStatus status;
   final String imageUrl, name;
+  final String? collectionLabel;
   final bool animated, loading;
   final VoidCallback onPressed;
+  final Future<void> Function() onFavorite;
 
-  static double height(BuildContext context, double width) {
+  static double height(BuildContext context, double width, DecorationSlot slot) {
     final scale = MediaQuery.textScalerOf(context);
-    return width * .94 + 44 + scale.scale(14) * 1.30 + scale.scale(12) * 4.0;
+    final art = slot == DecorationSlot.nameplate
+        ? width / CosmeticArt.nameplateAspect
+        : width * .86;
+    final footer = scale.scale(14) * 1.4 + scale.scale(12) * 1.4 + AppSpacing.xs;
+    return art + math.max(AppSpacing.touchTarget, footer) + AppSpacing.md;
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final id = Localizations.localeOf(context).languageCode == 'id';
+    final loc = AppLocalizations.of(context);
+    final id = loc.localeName == 'id';
     final label = status.label.label(id);
-    final ink = status.equipped
-        ? colors.success
-        : status.premium
-        ? colors.iris
-        : colors.text;
     final icon = switch (status.label) {
       DecorationFilter.equipped => AppIcons.checkmarkCircle02,
       DecorationFilter.owned => AppIcons.tick02,
       DecorationFilter.free => AppIcons.gift,
-      DecorationFilter.premium => AppIcons.diamond01,
-      _ => AppIcons.lock,
+      _ => AppIcons.squareLock02,
     };
-    return AppPressable(
-      semanticsLabel: [
-        item.title,
-        item.copy(id),
-        if (!loading) label,
-        if (status.locked && status.premium) DecorationFilter.locked.label(id),
-        if (status.favorite) id ? 'Favorit' : 'Favorite',
-      ].join(', '),
-      onTap: onPressed,
-      enableScale: animated,
-      selected: status.equipped,
-      color: colors.layer,
-      selectedColor: colors.layer,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      selectedBorderColor: colors.success,
-      focusedBorderColor: colors.accent,
-      child: ExcludeSemantics(
+    final ink = status.equipped
+        ? colors.success
+        : status.premium ? colors.iris : colors.textSub;
+    final standalone = collectionLabel != null;
+    final horizontal = standalone && item.slot != DecorationSlot.nameplate;
+    final art = RepaintBoundary(
+      child: NovaCosmeticPreview(item: item, imageUrl: imageUrl, name: name),
+    );
+    final caption = Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        AppSpacing.md, AppSpacing.xs, AppSpacing.touchTarget, AppSpacing.sm,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            AspectRatio(
-              aspectRatio: item.slot == DecorationSlot.nameplate
-                  ? 352 / 66
-                  : 1 / .94,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  NovaCosmeticPreview(
-                    item: item,
-                    imageUrl: imageUrl,
-                    name: name,
-                  ),
-                  if (status.favorite)
-                    Positioned(
-                      top: 7,
-                      left: 7,
-                      child: AppIcon(
-                        NovaIcons.favorite,
-                        size: 15,
-                        active: true,
-                        color: colors.peach,
-                      ),
-                    ),
-                  if (!loading && status.locked && status.premium)
-                    Positioned(
-                      top: 7,
-                      right: 7,
-                      child: AppIcon(
-                        AppIcons.squareLock02,
-                        size: 14,
-                        color: colors.textSub,
-                      ),
-                    ),
-                ],
+            if (collectionLabel case final collection?) ...[
+              Text(
+                collection,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: colors.typography.caption,
               ),
+              const SizedBox(height: AppSpacing.xs),
+            ],
+            Text(
+              item.title,
+              maxLines: standalone ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: colors.typography.bodyStrong,
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(9),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      item.title,
+            const SizedBox(height: AppSpacing.xs),
+            if (loading)
+              const AppLoading(size: AppIconSize.xs)
+            else
+              Row(
+                children: [
+                  AppIcon(icon, size: AppIconSize.xs, color: ink),
+                  const SizedBox(width: AppSpacing.xs),
+                  Flexible(
+                    child: Text(
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: colors.typography.bodyStrong.copyWith(
-                        height: 1.25,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.25,
-                      ),
+                      style: colors.typography.caption.copyWith(color: ink),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.summary(id),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: colors.typography.caption.copyWith(
-                        height: 1.32,
-                        color: Color.lerp(colors.textSub, colors.text, .4),
-                      ),
-                    ),
-                    const Spacer(),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: status.equipped
-                            ? colors.successSoft
-                            : colors.sheet,
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 7,
-                        ),
-                        child: loading
-                            ? const Center(child: AppLoading(size: 15))
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  AppIcon(icon, size: 14, color: ink),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: colors.typography.caption.copyWith(
-                                        color: ink,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ),
           ],
         ),
       ),
+    );
+    return Stack(
+      fit: standalone ? StackFit.passthrough : StackFit.expand,
+      children: [
+        AppPressable(
+          semanticsLabel: [
+            item.title,
+            collectionLabel ?? item.copy(id),
+            loading ? loc.ncCheckingEllipsis : label,
+            if (!loading && status.locked && status.premium)
+              DecorationFilter.locked.label(id),
+          ].join(', '),
+          onTap: onPressed,
+          enableScale: animated,
+          selected: status.equipped,
+          color: colors.layer,
+          selectedColor: colors.successSoft,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderColor: colors.hairline,
+          selectedBorderColor: colors.success,
+          focusedBorderColor: colors.accent,
+          child: ExcludeSemantics(
+            child: horizontal
+                ? Row(
+                    children: [
+                      const SizedBox(width: AppSpacing.sm),
+                      SizedBox.square(dimension: AppSpacing.touchTarget * 2, child: art),
+                      Expanded(child: caption),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: standalone ? MainAxisSize.min : MainAxisSize.max,
+                    children: [
+                      if (standalone)
+                        AspectRatio(aspectRatio: CosmeticArt.nameplateAspect, child: art)
+                      else
+                        Expanded(child: art),
+                      caption,
+                    ],
+                  ),
+          ),
+        ),
+        PositionedDirectional(
+          end: 0,
+          bottom: AppSpacing.sm,
+          child: _FavoriteButton(selected: status.favorite, onPressed: onFavorite),
+        ),
+      ],
+    );
+  }
+}
+
+class _FavoriteButton extends StatefulWidget {
+  const _FavoriteButton({required this.selected, required this.onPressed});
+  final bool selected;
+  final Future<void> Function() onPressed;
+
+  @override
+  State<_FavoriteButton> createState() => _FavoriteButtonState();
+}
+
+class _FavoriteButtonState extends State<_FavoriteButton> {
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await widget.onPressed();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final colors = context.appColors;
+    return AppIconButton(
+      icon: NovaIcons.favorite,
+      isSelected: widget.selected,
+      tooltip: widget.selected ? loc.novaInboxUnfavorite : loc.novaInboxFavorite,
+      color: widget.selected ? colors.peach : colors.textSub,
+      onPressed: _saving ? null : _save,
     );
   }
 }

@@ -142,6 +142,25 @@ extension _ProfileEditorFields on _EditProfilePageState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        FluentTileGroup(
+          margin: EdgeInsets.zero,
+          children: [
+            FluentTile(
+              icon: AppIcons.sparkles,
+              iconColor: colors.accent,
+              title: loc.epAvatarDecoration,
+              description: [
+                loc.epAvatarStyle,
+                loc.epProfileEffect,
+                loc.epNameplate,
+              ].join(' · '),
+              enabled: !_busy,
+              onTap: () => _choose(DecorationSlot.avatar),
+              trailing: AppIcon(NovaIcons.chevronRight, color: colors.textSub),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
         AppSurface(
           padding: AppSpacing.cardInsets,
           child: Column(
@@ -394,7 +413,9 @@ extension _ProfileEditorFields on _EditProfilePageState {
             label: '${loc.epDecorations} · ${loc.ncResetDefault}',
             icon: AppIcons.refresh,
             expand: true,
-            onPressed: _busy ? null : _resetDecorations,
+            onPressed: _busy || _cosmetics.saving || !_cosmetics.canApply('none')
+                ? null
+                : _resetDecorations,
           ),
       ],
     );
@@ -501,6 +522,7 @@ extension _ProfileEditorFields on _EditProfilePageState {
       description: id == 'none' ? loc.epDefault : item?.title ??
           (_cosmetics.loading ? loc.ncCheckingEllipsis : loc.plUnavailable),
       trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
+      enabled: !_busy,
       onTap: () => _choose(slot),
     );
   }

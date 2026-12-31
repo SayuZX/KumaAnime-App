@@ -385,25 +385,31 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Future<void> _choose(DecorationSlot slot) async {
+    if (!_current || _busy) return;
     FocusScope.of(context).unfocus();
-    final previous = _cosmetics.selected(slot);
-    String? selected;
+    final previous = {
+      for (final key in DecorationSlot.values) key: _cosmetics.selected(key),
+    };
+    Map<DecorationSlot, String>? changes;
     await Navigator.of(context).push<void>(
       customizationRoute(NovaCosmeticPicker(
         profile: _draft,
         selection: _selected,
         initialSlot: slot,
-        initialId: _selected(slot),
-        onSelect: (id) => selected = id,
+        onDraft: (selection) => changes = selection,
       )),
     );
-    if (!_current || selected == null || _busy) return;
-    _stage(slot, selected!, previous);
+    final selected = changes;
+    if (!_current || selected == null || selected.isEmpty || _busy) return;
+    for (final entry in selected.entries) {
+      _stage(entry.key, entry.value, previous[entry.key]!);
+    }
     _refresh();
     _replayPreview();
   }
 
   Future<void> _resetDecorations() async {
+    if (!_cosmetics.canApply('none') || _cosmetics.saving) return;
     final loc = AppLocalizations.of(context);
     final confirmed = await AppDialog.confirm(
       context,
@@ -412,7 +418,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       confirmLabel: loc.ncResetDefault,
       danger: true,
     );
-    if (!_current || !confirmed || _busy) return;
+    if (!_current || !confirmed || _busy || !_cosmetics.canApply('none') || _cosmetics.saving) return;
     for (final slot in DecorationSlot.values) {
       final current = _cosmetics.selected(slot);
       if (_selected(slot) != 'none') _stage(slot, 'none', current);

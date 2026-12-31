@@ -1238,6 +1238,89 @@ void main() {
     expect(controller.selectedEffectId, 'none');
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('mixed favorites stage the tapped slot, not the opening slot', (
+    tester,
+  ) async {
+    await _start(tester);
+    primeProfileEffects();
+    final draft = {DecorationSlot.avatar: 'cat', DecorationSlot.effect: aceEffect};
+    Map<DecorationSlot, String>? changes;
+    await tester.pumpWidget(_host(Builder(builder: (context) => TextButton(
+      onPressed: () => Navigator.push<void>(context, MaterialPageRoute(
+        builder: (_) => NovaCosmeticPicker(
+          name: 'Ray',
+          selection: (slot) => draft[slot] ?? 'none',
+          onDraft: (value) => changes = value,
+        ),
+      )),
+      child: const Text('Edit'),
+    )), reduce: true));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Edit'));
+    api.stars.add({'cat', aceEffect, sweetheartEffect});
+    await tester.pumpAndSettle();
+    await tap(find.text('Favorites'));
+    expect(find.text('Equipped'), findsNWidgets(2));
+    await tap(find.byKey(const ValueKey(aceEffect)));
+    await tap(find.text('Remove effect'));
+    expect(changes, {DecorationSlot.effect: 'none'});
+    expect(api.saved, isEmpty);
+    expect(controller.selectedEffectId, 'none');
+
+    await tap(find.text('Edit'));
+    await tap(find.byTooltip('Reset'));
+    await tap(find.text('Reset'));
+    expect(changes, {DecorationSlot.avatar: 'none', DecorationSlot.effect: 'none'});
+    expect(api.saved, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('favorite cards sort collections by their source release IDs', (
+    tester,
+  ) async {
+    await _start(tester);
+    primeProfileEffects();
+    await tester.pumpWidget(_host(const NovaCosmeticPicker(
+      initialSlot: DecorationSlot.effect,
+      name: 'Ray',
+    ), reduce: true));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    final ace = find.byKey(const ValueKey(aceEffect));
+    final sweetheart = find.byKey(const ValueKey(sweetheartEffect));
+    await tap(find.byTooltip('Sort'));
+    await tap(find.text('Collections A–Z'));
+    expect(tester.getTopLeft(sweetheart).dy, lessThan(tester.getTopLeft(ace).dy));
+    await tap(find.byTooltip('Sort'));
+    await tap(find.text('Newest collections'));
+    expect(tester.getTopLeft(sweetheart).dy, lessThan(tester.getTopLeft(ace).dy));
+    await tap(find.descendant(of: sweetheart, matching: find.byTooltip('Add to favorites')));
+    expect(controller.favorites, {sweetheartEffect});
+    await tap(find.text('Favorites'));
+    expect(ace, findsNothing);
+    expect(sweetheart, findsOneWidget);
+    await tap(find.byTooltip('Remove from favorites'));
+    expect(sweetheart, findsNothing);
+    expect(find.text('Tap the heart on a decoration to save it here.'), findsOneWidget);
+    await tap(find.text('My Collection'));
+    expect(find.byKey(const ValueKey('prisma')), findsOneWidget);
+    await tap(find.byTooltip('Search'));
+    await tester.enterText(find.byType(TextField), 'bundle');
+    await tester.pumpAndSettle();
+    expect(ace, findsOneWidget);
+    expect(sweetheart, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('picker tracks catalog replacements, grants and draft overrides', (
     tester,
   ) async {
