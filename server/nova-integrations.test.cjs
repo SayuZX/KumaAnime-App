@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {once} = require('node:events');
+const {execFileSync} = require('node:child_process');
 const {createRequire} = require('node:module');
 const {resolve, join} = require('node:path');
 const {mkdtempSync, rmSync} = require('node:fs');
@@ -67,6 +68,48 @@ test('only sticker media paths yield short-lived links; other endpoints are unre
   const {path}=await (await post('stickers/link',{file_id:'file'})).json();
   assert.match(path,/^stickers\/file\/[\w-]{32}\.webp$/);
   assert.equal(await (await fetch(base+path)).text(),'image');
+});
+
+test('chunked imported media, expired capabilities, size bounds and exact thumbnail dimensions', async t => {
+  const {base, post} = await start(t, async (url, options) => {
+    if (url.endsWith('/getStickerSet')) return Response.json({ok:true, result:{name:'Sky', title:'Sky',
+      stickers:[{file_id:'bird',file_unique_id:'owl',width:256,height:192}]}});
+    if (url.endsWith('/getFile')) return Response.json({ok:true,result:{file_path:`thumbnails/${options.body.get('file_id')}.jpeg`}});
+    if (url.endsWith('/old.jpeg')) return new Response(null, {status:404});
+    const chunk = url.endsWith('/large.jpeg') ? Buffer.alloc(524289) : Buffer.from([1,2,3]);
+    return new Response(new ReadableStream({start(stream) {stream.enqueue(chunk); stream.enqueue(chunk); stream.close();}}));
+  });
+  const pack = (await (await post('stickers/set', {name:'Sky'})).json()).result;
+  assert.deepEqual([pack.stickers[0].width, pack.stickers[0].height], [256,192]);
+  const link = async id => base + (await (await post('stickers/link', {file_id:id})).json()).path;
+  const small = await fetch(await link('small'));
+  assert.deepEqual([...new Uint8Array(await small.arrayBuffer())], [1,2,3,1,2,3]);
+  assert.equal((await fetch(await link('large'))).status, 502);
+  const old = await link('old');
+  assert.equal((await fetch(old)).status, 410);
+  assert.equal((await fetch(old)).status, 404);
+});
+
+test('a negotiated Telegram WebM preserves alpha and motion; old clients keep the original video', async t => {
+  const animation = execFileSync('ffmpeg', ['-v','error','-nostdin','-f','lavfi','-i',
+    'testsrc2=s=96x64:d=0.4:r=15,format=yuva420p,drawbox=x=0:y=0:w=32:h=32:color=black@0:t=fill:replace=1',
+    '-c:v','libvpx-vp9','-threads','1','-auto-alt-ref','0','-an','-f','webm','pipe:1']);
+  const {post, base} = await start(t, async url => url.endsWith('/getFile')
+    ? Response.json({ok:true,result:{file_path:'stickers/a.webm'}})
+    : new Response(animation, {headers:{'content-length':String(animation.length)}}));
+  for (const alphaWebp of [true, false]) {
+    const response = await post('stickers/link', {file_id:'alpha', alphaWebp});
+    const art = await fetch(base + (await response.json()).path);
+    const bytes = Buffer.from(await art.arrayBuffer());
+    if (!alphaWebp) {
+      assert.deepEqual(bytes, animation);
+      continue;
+    }
+    assert.equal(art.headers.get('content-type'), 'image/webp');
+    assert.equal(bytes.toString('ascii', 8, 16), 'WEBPVP8X');
+    assert.equal(bytes[20] & 0x12, 0x12, 'animated and transparent');
+    assert.ok(bytes.indexOf('ANMF') !== bytes.lastIndexOf('ANMF'));
+  }
 });
 
 test('import preserves the canonical name and full sticker ID, rejecting bad upstream results', async t => {
