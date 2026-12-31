@@ -34,6 +34,13 @@ migrate_working_dir/
 /output/nova-world/*.html.gz
 /output/nova-size/
 /.tmp/kuma-v31.*/
+!/tools/cosmetics/
+/tools/cosmetics/*
+!/tools/cosmetics/originals.py
+!/tools/cosmetics/catalog_core.py
+!/tools/cosmetics/activate-originals.cjs
+!/tools/cosmetics/activate-originals.test.cjs
+!/tools/cosmetics/cosmetics.nginx
 /tools/cosmetics/__pycache__/
 /.tmp/kuma-cosmetics.*/
 

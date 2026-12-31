@@ -1,0 +1,35 @@
+# Include inside the CDN server block whose root is NOVA_VPS_WEBROOT.
+location ~ "^/nova-world/[0-9a-f]{64}\.html\.gz$" {
+  limit_except GET { deny all; }
+  try_files $uri =404;
+  gzip off;
+  types { }
+  default_type application/gzip;
+  add_header Cache-Control "public, max-age=31536000, immutable, no-transform";
+  add_header X-Content-Type-Options nosniff always;
+}
+
+location = /cosmetics/manifests/catalog-v3.1.json {
+  limit_except GET { deny all; }
+  try_files $uri =404;
+  default_type application/json;
+  etag off;
+  if_modified_since off;
+  add_header Cache-Control "no-cache, no-transform" always;
+  add_header X-Content-Type-Options nosniff always;
+}
+
+location ^~ /cosmetics/ {
+  if ($uri !~ "^/cosmetics/((avatar-decorations|profile-effects|nameplates|thumbnails)/[0-9a-f]{64}\.webp|(avatar-decorations|profile-effects)/[0-9a-f]{64}\.png|manifests/[0-9a-f]{64}\.json)$") {
+    return 404;
+  }
+  limit_except GET { deny all; }
+  try_files $uri =404;
+  types { image/png png; image/webp webp; application/json json; }
+  gzip on;
+  gzip_vary on;
+  gzip_types application/json;
+  default_type application/octet-stream;
+  add_header Cache-Control "public, max-age=31536000, immutable, no-transform";
+  add_header X-Content-Type-Options nosniff always;
+}
