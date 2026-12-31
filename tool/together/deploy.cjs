@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const os = require('node:os');
-const {execFileSync, spawnSync} = require('node:child_process');
+const {spawnSync} = require('node:child_process');
 const {join} = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
 const {root, gatewayEnv, services, command, requireThat, network, limits, mediaConfigs,
@@ -82,7 +82,8 @@ async function preflight(site) {
   requireThat(command('timedatectl', 'show', '--property=NTPSynchronized', '--value') === 'yes', 'Synchronize clock before issuing TURN credentials');
   const [, major, minor] = command('/usr/bin/podman', '--version').match(/version (\d+)\.(\d+)/) ?? [];
   requireThat(major > 3 || major === '3' && minor >= 4, 'Require rootful Podman >= 3.4');
-  execFileSync('/usr/sbin/nft', ['--check', '-f', '-'], {input: firewall(site.local)});
+  // nft 1.0.9 rejects the socket-backed stdin of a Node child process as a rules file.
+  command('/usr/sbin/nft', '--check', firewall(site.local));
   if (site.image) {
     requireThat(/^[a-f0-9]{64}$/.test(site.image), 'Supply full local image ID without sha256:');
     const [image] = JSON.parse(command('/usr/bin/podman', 'image', 'inspect', site.image));
