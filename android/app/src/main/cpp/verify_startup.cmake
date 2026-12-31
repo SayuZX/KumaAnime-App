@@ -1,0 +1,10 @@
+execute_process(COMMAND "${NM}" -D --defined-only --format=posix "${LIB}"
+    RESULT_VARIABLE result OUTPUT_VARIABLE exports)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Cannot inspect the Nova startup library")
+endif()
+foreach(symbol integrity_ok self_checksum copyright_hash copyright session_token validate_token anti_debug)
+    if(NOT exports MATCHES "(^|\n)kuma_${symbol} T ")
+        message(FATAL_ERROR "Missing required Flutter FFI export: kuma_${symbol}")
+    endif()
+endforeach()

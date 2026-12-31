@@ -105,6 +105,17 @@ functions/.secret*
 !/android/app/src/main/cpp/
 /android/app/src/main/cpp/*
 !/android/app/src/main/cpp/nova_patch.c
+!/android/app/src/main/cpp/verify_startup.cmake
+!/android/kuma-release.gradle
+!/custom-engine/configs/
+!/custom-engine/configs/revisions.env
+!/custom-engine/patches/
+!/custom-engine/patches/*.patch
+!/custom-engine/scripts/common.sh
+!/custom-engine/scripts/packed_gradle.sh
+!/custom-engine/scripts/apply_patches.sh
+!/custom-engine/scripts/artifacts.py
+!/custom-engine/scripts/port.py
 !/android/app/src/main/cpp/hdiff/
 !/android/app/src/main/cpp/spatial/
 !/android/app/src/main/kotlin/app/kumaanime/spatial/
