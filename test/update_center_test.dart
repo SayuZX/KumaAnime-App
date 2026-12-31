@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/update.dart';
@@ -697,6 +698,33 @@ void main() {
     expect(find.text('What’s new'), findsOneWidget);
     expect(find.text(_core.notes), findsOneWidget);
     expect(updates.actions, ['auto']);
+  });
+
+  testWidgets('the New Year release is readable through the last section on a small screen', (tester) async {
+    final notes = (await rootBundle.loadString('assets/release_notes/stable/5.0.270101.txt')).trim();
+    final updates = _Updates()
+      ..modules = [
+        ModuleState(
+          id: 'core',
+          installedVersion: '5.0.261230.19',
+          latestVersion: '5.0.270101.01',
+          status: UpdateStatus.available,
+          notes: notes,
+        ),
+      ];
+    await _show(tester, updates, prompt: true, size: const Size(375, 812));
+    await _tap(tester, 'Changelog');
+    expect(find.textContaining('5.0.270101.01'), findsOneWidget);
+    final body = find.text(notes);
+    expect(tester.widget<Text>(body).maxLines, isNull);
+    await captureNova(tester, 'nova-new-year-notes');
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).last);
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(body).dy, lessThanOrEqualTo(812));
+    expect(find.text('Check for updates').hitTestable(), findsOneWidget);
+    expect(updates.actions, ['auto']);
+    await captureNova(tester, 'nova-new-year-notes-end');
   });
 
   testWidgets('history shows module-specific status and release notes', (

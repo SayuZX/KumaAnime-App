@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/app/version.dart';
@@ -39,6 +40,7 @@ class UpdateController extends ChangeNotifier {
   UpdateManifestService? _service;
   UpdateManifest? _manifest;
   ModuleRelease? _app;
+  String _installedNotes = '';
   UpdatePath? _path;
   bool _installing = false, _importing = false;
   bool get canImportPatch =>
@@ -142,6 +144,15 @@ class UpdateController extends ChangeNotifier {
     final app = id == 'core';
     final stored = app ? null : resources.release(id);
     final installed = app ? currentVersion : stored?.version;
+    final bundled = app && preferences.channel == VersionManager.channel
+        ? _installedNotes
+        : '';
+    // A manually installed build may be newer than the cached catalog.
+    if (bundled.isNotEmpty &&
+        latest != null &&
+        VersionComparator.compare(latest.version, currentVersion) < 0) {
+      latest = null;
+    }
     final entry = latest ?? stored;
     final queue = _queue;
     final job = queue?.jobs[id];
@@ -183,7 +194,9 @@ class UpdateController extends ChangeNotifier {
           : null,
       minAppVersion: entry?.minAppVersion,
       maxAppVersion: entry?.maxAppVersion,
-      notes: entry?.notes ?? '',
+      notes: entry == null || (entry.version == installed && entry.notes.isEmpty)
+          ? bundled
+          : entry.notes,
       required: entry?.required ?? false,
       releaseDate: entry?.releaseDate,
       mandatoryReason: entry?.mandatoryReason,
@@ -298,10 +311,18 @@ class UpdateController extends ChangeNotifier {
             'installResult',
           )
         : null;
+    final day = currentVersion.substring(0, currentVersion.lastIndexOf('.'));
+    final asset = 'assets/release_notes/${VersionManager.channel}/$day.txt';
+    final assets = await AssetManifest.loadFromAssetBundle(rootBundle);
+    if (assets.getAssetVariants(asset) != null) {
+      _installedNotes = (await rootBundle.loadString(asset)).trim();
+    }
     _history = UpdateHistoryRepository(store);
     await _history!.open(
       currentVersion,
-      _app?.version == currentVersion ? _app!.notes : '',
+      _app?.version == currentVersion && _app!.notes.isNotEmpty
+          ? _app!.notes
+          : _installedNotes,
       installError: installResult,
     );
     _queue = UpdateQueue(
