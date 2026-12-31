@@ -37,7 +37,7 @@ class NovaContentCard extends StatelessWidget {
       ].join(' · '),
       metaIcon: icon,
       rating: item.rating > 0 ? l.score(item.rating) : null,
-      badge: switch (item.text('relation').toLowerCase()) {
+      badge: item.silentEdition ? l.silentFilm : switch (item.text('relation').toLowerCase()) {
         'prequel' => l.cbPrequel,
         'sequel' => l.cbSequel,
         _ => badge(l),

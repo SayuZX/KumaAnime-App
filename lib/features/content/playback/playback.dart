@@ -220,6 +220,12 @@ class _Preparing extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
+                      if (s.item.silentEdition)
+                        Text(
+                          l.nvpAudioEmpty,
+                          textAlign: TextAlign.center,
+                          style: style.body.copyWith(color: AppTokens.overlayIcon),
+                        ),
                       Semantics(
                         liveRegion: true,
                         child: Text(

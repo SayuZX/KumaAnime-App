@@ -372,6 +372,22 @@ class _DetailsState extends State<NovaContentDetailPage> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               const SizedBox(height: AppSpacing.md),
+                              if (item.silentEdition)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                                  child: Row(
+                                    spacing: AppSpacing.sm,
+                                    children: [
+                                      const Icon(Icons.volume_off_outlined, size: AppIconSize.sm),
+                                      Expanded(
+                                        child: Text(
+                                          '${l.silentFilm} · ${l.nvpAudioEmpty}',
+                                          style: context.appColors.typography.bodySub,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (catalog != null) _primary(l, catalog),
                               if (drama)
                                 DramaOverview(

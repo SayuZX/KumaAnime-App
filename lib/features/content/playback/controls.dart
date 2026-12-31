@@ -12,6 +12,7 @@ import 'package:kumaanime/ui/models/widgets/player/gestureOverlay.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../browse/discovery_labels.dart';
 import 'caption_view.dart';
 import 'selectors.dart';
 import 'session.dart';
@@ -169,6 +170,7 @@ class _CatalogControlsState extends State<CatalogControls> {
       );
     }
     final summary = [
+      if (session.item.silentEdition && session.audioTracks.isEmpty) l.silentFilm,
       if (session.unit.season > 0) l.cbSeasonNumber(session.unit.season),
       if (session.unit.number > 0) l.dcEpisodeNumber(session.unit.number),
       ctrl.source.serverLabel,

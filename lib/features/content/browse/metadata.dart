@@ -278,7 +278,7 @@ class DetailMetadata extends StatelessWidget {
       if (item.text('demographic').isNotEmpty) item.text('demographic'),
     ];
     final languages = {
-      if (item.language.isNotEmpty) item.language,
+      if (item.language.isNotEmpty && !item.silentEdition) item.language,
       ...item.strings('languages'),
     };
     final reviews = item.rows('reviews');
