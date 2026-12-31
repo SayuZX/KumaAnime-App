@@ -96,7 +96,6 @@ class RankPodium extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     return RepaintBoundary(
       child: NovaRankCard(
-        seasonal: false,
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.sm,
           AppSpacing.lg,

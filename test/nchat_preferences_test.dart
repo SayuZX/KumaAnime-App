@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
-import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/ui/ui.dart' show AppColors;
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -576,14 +575,5 @@ void main() {
     expect(docs.map((item) => item.message.id), [
       for (var i = 0; i < 3100; i += 2) 'm$i',
     ]);
-  });
-  test('event schedule honors zone, priority and exact end without accepting local artwork', () {
-    final events = NovaEventDecoration.parse(
-      '[{"id":"a","startsAt":"2026-11-05T01:00:00+01:00","endsAt":"2026-11-06T00:00Z","artwork":"file:///private/image"},{"id":"b","priority":1,"startsAt":"2026-11-05T00:00Z","endsAt":"2026-11-05T00:30Z"},{"id":"wrong","startsAt":"2026-11-05","endsAt":"2026-11-06"}]',
-    );
-    expect(events.map((e) => e.id), ['b', 'a']);
-    expect(events.last.artwork, isNull);
-    expect(events.first.activeAt(DateTime.utc(2026, 11, 5)), isTrue);
-    expect(events.first.activeAt(DateTime.utc(2026, 11, 5, 0, 30)), isFalse);
   });
 }

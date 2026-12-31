@@ -1,5 +1,8 @@
 export 'cards/nova_card.dart';
-export 'decorations/event_decoration.dart';
+export 'decorations/nova_2027_decoration.dart';
+export 'package:kumaanime/features/seasonal/seasonal.dart'
+    show NovaDayBadge, NovaEventScope, NovaZone, SeasonalBannerDecoration,
+        SeasonalCalendar, SeasonalOccasion, SeasonalScheduler;
 export 'decorations/decoration_settings.dart';
 export '../ui/ui.dart'
     show

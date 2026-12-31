@@ -6,6 +6,7 @@ import 'package:kumaanime/features/content/browse/discovery.dart';
 import 'package:kumaanime/features/content/browse/discovery_labels.dart';
 import 'package:kumaanime/features/content/browse/discovery_sections.dart';
 import 'package:kumaanime/features/content/content.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,6 +53,9 @@ class _Catalog extends ContentRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadNovaFonts);
+  setUpAll(() async {
+    await SeasonalCalendar.load();
+  });
   for (final (size, language, scale) in const [
     (Size(375, 812), 'id', 1.0),
     (Size(812, 375), 'en', 1.6),
@@ -90,7 +94,10 @@ void main() {
                 disableAnimations: true,
                 textScaler: TextScaler.linear(scale),
               ),
-              child: child!,
+              child: NovaEventScope(
+                now: () => DateTime.utc(2027, 1, 1),
+                child: child!,
+              ),
             ),
             home: page,
           ),
@@ -109,8 +116,13 @@ void main() {
         of: find.byType(DiscoverySections),
         matching: find.text(label),
       );
+      await open(NovaContentPage(kind: 'movie', repository: api));
+      expect(find.byType(NovaDayBadge), findsOneWidget);
       await open(NovaContentPage.drama(repository: api));
       expect(find.text(l.watchHere), findsOneWidget);
+      final badge = tester.getRect(find.byType(NovaDayBadge));
+      expect(badge.overlaps(tester.getRect(find.text('Red Heroine'))), isFalse);
+      expect(badge.overlaps(tester.getRect(find.text(l.watchHere))), isFalse);
       await captureNova(tester, 'drama-$language');
       for (final code in [
         'KR',
@@ -131,11 +143,17 @@ void main() {
               : {'collection': code},
         );
       }
+      await tap(section(l.sortTrending));
+      expect(api.requests.last.sort, 'trending');
+      expect(find.byType(SeasonalBannerDecoration), findsNothing);
+      await tap(section(l.cbLatest));
+      expect(api.requests.last.sort, 'latest');
       for (final sort in ['ongoing', 'upcoming', 'completed', 'schedule']) {
         await tap(section(l.dramaCategory(sort)));
         expect(api.requests.last.sort, sort);
       }
       await open(NovaContentPage.comics(repository: api));
+      expect(find.byType(NovaDayBadge), findsOneWidget);
       expect(api.requests.last.kind, 'manga');
       expect(api.requests.last.filters, isEmpty);
       await captureNova(tester, 'comics-$language');
@@ -159,6 +177,7 @@ void main() {
       await tap(find.widgetWithText(SwitchListTile, l.readHere));
       await tap(find.text(l.cbApply));
       expect(api.requests.last.filters, {'country': 'ID', 'playable': true});
+      expect(find.byType(SeasonalBannerDecoration), findsNothing);
       expect(find.text('One Piece'), findsNothing);
       await tap(section(l.comicCategory('manhwa')));
       expect(api.requests.last.filters, {'playable': true});

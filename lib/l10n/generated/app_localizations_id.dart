@@ -1851,9 +1851,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get grParticipants => 'Peserta';
 
   @override
-  String get nsFestiveCombined => 'Gabungan';
-
-  @override
   String get nsPreviewLimit => 'Izinkan pratinjau di semua chat';
 
   @override
@@ -3432,41 +3429,13 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get nsSeasonal => 'Dekorasi kartu musiman';
+  String get nsSeasonal => 'Lencana hari nasional';
 
   @override
   String get nsDataLimit => 'Dinonaktifkan oleh pengaturan hemat data';
 
   @override
-  String get nsChristmas => 'Natal';
-
-  @override
-  String get nsNewYear => 'Tahun Baru';
-
-  @override
-  String get nsRamadan => 'Ramadan';
-
-  @override
-  String get nsEid => 'Idulfitri';
-
-  @override
-  String get nsHalloween => 'Halloween';
-
-  @override
-  String get nsValentine => 'Hari Valentine';
-
-  @override
-  String get nsAnniversary => 'Ulang tahun Nova';
-
-  @override
-  String nsEventPreview(String event, DateTime start, DateTime end) {
-    final intl.DateFormat startDateFormat = intl.DateFormat.yMMMd(localeName);
-    final String startString = startDateFormat.format(start);
-    final intl.DateFormat endDateFormat = intl.DateFormat.yMMMd(localeName);
-    final String endString = endDateFormat.format(end);
-
-    return '$event · $startString – $endString';
-  }
+  String get nsNova2027 => 'Nova 2027';
 
   @override
   String get nsChat => 'Pengaturan obrolan';

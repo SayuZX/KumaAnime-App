@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
-import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
-import 'package:kumaanime/core/design_system/decorations/nova_seasonal_decoration.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/avatar_decoration/services/decoration_cache.dart';
 import 'package:kumaanime/features/badges/badges.dart';
@@ -43,6 +42,7 @@ Widget _host(Widget child, {bool reduced = false}) => MaterialApp(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(SeasonalCalendar.load);
   final settings = NChatSettings.instance;
   final visibility = VisibilityDetectorController.instance;
   setUp(() async {
@@ -68,12 +68,9 @@ void main() {
   ) async {
     await settings.update({'performanceMode': 'lite'});
     await tester.runAsync(DecorationCache.instance.load);
-    final banner = NovaSeasonalDecoration.preview(
-      event: NovaEventDecoration(
-        id: NovaEventDecoration.nova2027,
-        startsAt: DateTime.utc(2026),
-        endsAt: DateTime.utc(2027),
-      ),
+    final banner = NovaEventScope(
+      now: () => DateTime.utc(2027, 1, 1),
+      child: SeasonalBannerDecoration.overlay(const SizedBox(width: 180, height: 96)),
     );
     await tester.pumpWidget(_host(Column(
       mainAxisSize: MainAxisSize.min,

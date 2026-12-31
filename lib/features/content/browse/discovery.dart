@@ -5,7 +5,9 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/requests/requests.dart'
     show AndroidRequestFormPage, RequestCategory;
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/models/widgets/cards/catalogSpotlight.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../content.dart';
@@ -20,6 +22,80 @@ import 'filters.dart';
 import 'presentation.dart';
 import 'search.dart';
 import 'shelves.dart';
+
+class _ExploreSpotlight extends StatefulWidget {
+  const _ExploreSpotlight({
+    super.key,
+    required this.items,
+    required this.label,
+    required this.repository,
+  });
+
+  final List<ContentItem> items;
+  final String label;
+  final ContentRepository? repository;
+
+  @override
+  State<_ExploreSpotlight> createState() => _ExploreSpotlightState();
+}
+
+class _ExploreSpotlightState extends State<_ExploreSpotlight> {
+  final _controller = PageController(keepPage: false);
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: CatalogCarousel(
+        decoration: const SeasonalBannerDecoration(),
+        gutter: 0,
+        controller: _controller,
+        count: widget.items.length,
+        page: _page.clamp(0, widget.items.length - 1),
+        onPageChanged: (page) => setState(() => _page = page),
+        interval: const Duration(seconds: 7),
+        builder: (context, index) {
+          final item = widget.items[index];
+          final tag = ('featured', item.id, index);
+          final poster = item.banner.isEmpty;
+          final art = FluentPoster(
+            url: poster ? item.poster : item.banner,
+            radius: 0,
+            alignment: poster ? const Alignment(0, -.48) : Alignment.center,
+          );
+          return CatalogSpotlight(
+            artwork: AppAnimations.disabled(context)
+                ? art
+                : Hero(tag: tag, child: art),
+            posterOnly: poster,
+            eyebrow: widget.label,
+            title: item.title,
+            rating: item.rating > 0 ? l.score(item.rating) : null,
+            details: [
+              l.label(item),
+              if (item.status.isNotEmpty) l.publication(item.status),
+            ],
+            action: l.adInfoTable,
+            onOpen: () => showContent(
+              context,
+              item,
+              tag,
+              repository: widget.repository,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
 
 class NovaContentPage extends StatefulWidget {
   const NovaContentPage({
@@ -330,24 +406,37 @@ class _DiscoveryState extends State<NovaContentPage> {
                     _search.field.isEmpty &&
                     filters.isEmpty &&
                     _search.sort == 'popular';
-                final featured = _scoped && browse
+                final playable = _scoped && browse
                     ? items
                           .where((item) => item.data['playable'] == true)
                           .take(8)
                           .toList(growable: false)
                     : const <ContentItem>[];
                 final separate =
-                    featured.isNotEmpty && featured.length < items.length;
+                    playable.isNotEmpty && playable.length < items.length;
+                // Promote the existing on-Nova selection first. Without a
+                // separate selection, keep most of the catalog in its grid.
+                final featured = separate
+                    ? playable
+                    : browse && items.isNotEmpty
+                    ? items
+                          .take((items.length ~/ 3).clamp(1, 8))
+                          .toList(growable: false)
+                    : const <ContentItem>[];
                 final display = _search.sort == 'schedule'
                     ? items.where((e) => upcoming(e)?.release == null).toList()
                     : separate
                     ? items.where((e) => !featured.contains(e)).toList()
-                    : items;
+                    : featured.isEmpty
+                    ? items
+                    : items.sublist(featured.length);
                 final film =
                     _search.kind == 'movie' || _search.kind == 'series';
                 final available = _drama ? l.watchHere : l.readHere;
-                final heading = !separate && featured.isNotEmpty
+                final heading = !separate && playable.isNotEmpty
                     ? available
+                    : _drama && _search.sort == 'trending'
+                    ? l.sortTrending
                     : l.ordering(_search.sort, reading: _search.reading);
                 return RefreshIndicator(
                   onRefresh: _refresh,
@@ -429,19 +518,19 @@ class _DiscoveryState extends State<NovaContentPage> {
                                       ),
                                   ],
                                 ),
+                              if (featured.isNotEmpty)
+                                _ExploreSpotlight(
+                                  key: ValueKey((_search.kind, _section)),
+                                  repository: widget.repository,
+                                  items: featured,
+                                  label: separate ? available : l.filmFeatured,
+                                ),
                               if (browse)
                                 DiscoveryShelves(
                                   repository: widget.repository,
                                   items: items,
                                   kind: _search.kind,
                                   scope: widget.scope,
-                                ),
-                              if (separate)
-                                ContentShelf(
-                                  repository: widget.repository,
-                                  title: available,
-                                  scope: 'available',
-                                  items: featured,
                                 ),
                               BrowseHeading(
                                 _search.field.isEmpty

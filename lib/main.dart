@@ -24,7 +24,7 @@ import 'package:kumaanime/features/registration/recovery.dart';
 import 'package:kumaanime/features/progression/daily_login.dart';
 import 'package:kumaanime/ui/pages/auth/sessionPage.dart';
 import 'package:kumaanime/core/messages/callService.dart';
-import 'package:kumaanime/core/design_system/decorations/event_decoration.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart' show NovaEventScope;
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
 import 'package:kumaanime/features/content/tracking/tracking.dart'
@@ -476,11 +476,11 @@ Future<void> _initBackgroundServices(AuthProvider? auth, Future<void> revealed) 
   unawaited(startService('notifications', () => NotificationService().init(requestPermission: false)));
   if (auth != null) {
     unawaited(startService('app-icon', () => AppIconController.instance.start()));
-    unawaited(startService('badges', () => BadgeController.instance.start()));
     unawaited(startService('news', () => NewsNotificationService.instance.syncSubscription()));
     unawaited(startService('push', () => PushNotificationService.instance.start(onOpen: _notifications.open)));
   }
   if (FirebaseBootstrap.initialized) {
+    unawaited(startService('badges', () => BadgeController.instance.start()));
     await startService('remote-flags', () => RemoteFlags.instance.init());
     unawaited(startService('subscription', () => SubscriptionAccess.instance.start()));
     unawaited(startService('referrals', () => ReferralService.instance.start()));

@@ -131,7 +131,6 @@ class RankOverview extends StatelessWidget {
       ],
     );
     return NovaRankCard(
-      seasonal: false,
       onTap: onTap,
       color: Color.alphaBlend(
         tint.withValues(alpha: colors.isDark ? .1 : .07),
@@ -234,7 +233,6 @@ class NovaAchievementCard extends StatelessWidget {
         : loc.lockedLabel;
     final reward = loc.rewardLabel(item.reward);
     return NovaQuestCard(
-      seasonal: false,
       onTap: onTap,
       color: current ? colors.accentSoft : null,
       child: Column(

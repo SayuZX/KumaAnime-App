@@ -20,7 +20,7 @@ abstract final class AppearanceConfig {
     'wallpaper',
   };
   static const localKeys = {'galleryPath', 'galleryDarkPath'};
-  static const seasonalKeys = {'disableSeasonal', 'seasonalMode'};
+  static const seasonalKeys = {'disableSeasonal', 'disableNova2027'};
   static const bubbleColors = {
     'incomingColor',
     'outgoingColor',
@@ -150,8 +150,7 @@ abstract final class AppearanceConfig {
         options[name]?.first ??
         switch (name) {
           'wallpaper' => 'dots',
-          'seasonalMode' => 'auto',
-          'disableSeasonal' => false,
+          'disableSeasonal' || 'disableNova2027' => false,
           'style' => 'nova',
           'parallax' => false,
           'art' || 'galleryPath' || 'galleryDarkPath' || 'quickReaction' => '',

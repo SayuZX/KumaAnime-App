@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image;
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/design_system/decorations/nova_2027_decoration.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/core/monetization/monetizationBackend.dart';
 import 'package:kumaanime/core/monetization/subscriptionModels.dart';
 import 'package:kumaanime/core/monetization/subscriptionService.dart';
@@ -308,6 +310,7 @@ Future<void> _show(
       ),
     );
   }
+  final content = home ?? AndroidSubscriptionPage(service: service);
   await tester.pumpWidget(
     RepaintBoundary(
       key: _boundary,
@@ -327,7 +330,9 @@ Future<void> _show(
           ),
           child: child!,
         ),
-        home: home ?? AndroidSubscriptionPage(service: service),
+        home: content is AndroidSubscriptionPage
+            ? NovaEventScope(now: () => DateTime.utc(2027, 1, 1), child: content)
+            : content,
       ),
     ),
   );
@@ -335,6 +340,12 @@ Future<void> _show(
     await tester.pump();
   } else {
     await tester.pumpAndSettle();
+  }
+  if (content is AndroidSubscriptionPage) {
+    final scope = SeasonalScheduler.maybeOf(tester.element(find.byType(AndroidSubscriptionPage)));
+    expect(scope?.primary.value?.id, 'nova_day_01');
+    expect(find.byType(SeasonalBannerDecoration), findsNothing);
+    expect(find.byType(Nova2027Decoration), findsNothing);
   }
 }
 
@@ -373,6 +384,7 @@ void main() {
       )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     }
   });
+  setUpAll(SeasonalCalendar.load);
 
   testWidgets(
     'download is a square PNG with exact modules and an opaque four-module quiet zone',

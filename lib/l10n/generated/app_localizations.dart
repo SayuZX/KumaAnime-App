@@ -3434,12 +3434,6 @@ abstract class AppLocalizations {
   /// **'Participants'**
   String get grParticipants;
 
-  /// No description provided for @nsFestiveCombined.
-  ///
-  /// In en, this message translates to:
-  /// **'Combined'**
-  String get nsFestiveCombined;
-
   /// No description provided for @nsPreviewLimit.
   ///
   /// In en, this message translates to:
@@ -6287,7 +6281,7 @@ abstract class AppLocalizations {
   /// No description provided for @nsSeasonal.
   ///
   /// In en, this message translates to:
-  /// **'Seasonal card decorations'**
+  /// **'National day badges'**
   String get nsSeasonal;
 
   /// No description provided for @nsDataLimit.
@@ -6296,53 +6290,11 @@ abstract class AppLocalizations {
   /// **'Disabled by data saving settings'**
   String get nsDataLimit;
 
-  /// No description provided for @nsChristmas.
+  /// No description provided for @nsNova2027.
   ///
   /// In en, this message translates to:
-  /// **'Christmas'**
-  String get nsChristmas;
-
-  /// No description provided for @nsNewYear.
-  ///
-  /// In en, this message translates to:
-  /// **'New Year'**
-  String get nsNewYear;
-
-  /// No description provided for @nsRamadan.
-  ///
-  /// In en, this message translates to:
-  /// **'Ramadan'**
-  String get nsRamadan;
-
-  /// No description provided for @nsEid.
-  ///
-  /// In en, this message translates to:
-  /// **'Eid Mubarak'**
-  String get nsEid;
-
-  /// No description provided for @nsHalloween.
-  ///
-  /// In en, this message translates to:
-  /// **'Halloween'**
-  String get nsHalloween;
-
-  /// No description provided for @nsValentine.
-  ///
-  /// In en, this message translates to:
-  /// **'Valentine’s Day'**
-  String get nsValentine;
-
-  /// No description provided for @nsAnniversary.
-  ///
-  /// In en, this message translates to:
-  /// **'Nova anniversary'**
-  String get nsAnniversary;
-
-  /// No description provided for @nsEventPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'{event} · {start} – {end}'**
-  String nsEventPreview(String event, DateTime start, DateTime end);
+  /// **'Nova 2027'**
+  String get nsNova2027;
 
   /// No description provided for @nsChat.
   ///

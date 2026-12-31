@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
-import 'package:kumaanime/core/design_system/decorations/event_ornament.dart';
 import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
@@ -75,7 +74,7 @@ Future<void> _screen(
           padding: const EdgeInsets.only(top: 24, bottom: 24),
         ),
         child: NovaEventScope(
-          now: () => DateTime(2026, 12, 28),
+          now: () => DateTime(2027, 1, 1),
           child: AppNotificationHost(child: child!),
         ),
       ),
@@ -189,16 +188,15 @@ void main() {
       await tester.pumpAndSettle();
       final art = tester.getRect(avatar);
       final card = tester.getRect(find.byType(NovaProfileCard));
-      final ornament = tester.getRect(find.byType(NovaEventOrnament));
+      expect(find.byType(NovaDayBadge), findsNothing);
+      expect(find.byType(Nova2027Decoration), findsNothing);
       final edit = find.ancestor(
         of: find.byTooltip('Edit Profile'),
         matching: find.byType(AppIconButton),
       );
       expect(card.deflate(4).contains(art.topLeft), isTrue);
       expect(card.deflate(4).contains(art.bottomRight), isTrue);
-      expect(card.deflate(4).contains(ornament.topLeft), isTrue);
-      expect(card.deflate(4).contains(ornament.bottomRight), isTrue);
-      expect(ornament.overlaps(tester.getRect(edit)), isFalse);
+      expect(art.overlaps(tester.getRect(edit)), isFalse);
       expect(art.right, lessThan(tester.getTopLeft(find.text('Alya Rose')).dx));
       expect(tester.getSize(edit).shortestSide, greaterThanOrEqualTo(48));
       expect(find.text('Premium'), findsNothing);

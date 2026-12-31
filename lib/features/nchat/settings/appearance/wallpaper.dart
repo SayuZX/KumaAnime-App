@@ -5,8 +5,6 @@ import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:kumaanime/core/design_system/design_system.dart'
-    show NovaEventContext;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/storage/resource_assets.dart';
 import 'package:kumaanime/features/nchat/performance/performance.dart';
@@ -134,16 +132,13 @@ class WallpaperSurface extends StatelessWidget {
       'dynamic',
       'seasonal',
     }.contains(kind);
-    final event = kind == 'seasonal' ? context.eventDecoration : null;
     final start = look.color(
       look.paperKey('start'),
       painted ? colors.accentSoft : look.background,
     );
     final end = look.color(
       look.paperKey('end'),
-      colors.tint(
-        event?.color ?? (kind == 'nature' ? colors.success : colors.iris),
-      ),
+      colors.tint(kind == 'nature' ? colors.success : colors.iris),
     );
     final motif = switch (kind) {
       'abstract' => 'glow',
@@ -179,11 +174,10 @@ class WallpaperSurface extends StatelessWidget {
         ? ResourceScope.file('nchat', 'wallpapers/$kind.webp')
         : null;
     final drift = kind == 'dynamic' && tier == NChatTier.high;
-    final image = skin != null || kind == 'anime' || event?.artwork != null;
+    final image = skin != null || kind == 'anime';
     final motion = !thumbnail &&
         (drift || image) &&
-        _allowMotion(context, look, tier) &&
-        (kind != 'seasonal' || context.animateEvent);
+        _allowMotion(context, look, tier);
     if (kind == 'gallery' && gallery == null && localFile.isEmpty) {
       wallpaper.add(
         NChatWallpaper.pattern('dots', look.accent.withValues(alpha: .06)),
@@ -201,16 +195,6 @@ class WallpaperSurface extends StatelessWidget {
       );
     } else if (skin != null) {
       wallpaper.add(_image(FileImage(skin), decodeSize(), alignment));
-    } else if (event?.artwork != null && !look.dataSaver) {
-      wallpaper.add(_image(
-        CachedNetworkImageProvider(
-          event!.artwork!.toString(),
-          maxWidth: cap,
-          maxHeight: cap,
-        ),
-        decodeSize(),
-        alignment,
-      ));
     } else if (kind == 'nature') {
       wallpaper.add(CustomPaint(painter: _Hills(colors.success, colors.peach)));
     }
@@ -218,7 +202,7 @@ class WallpaperSurface extends StatelessWidget {
         look.paper<int>('pattern') > 0 &&
         NChatWallpaper.ids.contains(motif)) {
       final ink =
-          (kind == 'seasonal' ? event?.color ?? colors.peach : look.accent)
+          (kind == 'seasonal' ? colors.peach : look.accent)
               .withValues(alpha: look.paper<int>('pattern') / 100);
       wallpaper.add(NChatWallpaper.pattern(motif, ink));
     }

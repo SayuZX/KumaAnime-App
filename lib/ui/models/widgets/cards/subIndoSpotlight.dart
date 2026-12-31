@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/anime/providers/subIndoTypes.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/models/widgets/cards/catalogSpotlight.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,7 @@ class _SubIndoSpotlightState extends State<SubIndoSpotlight> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     return CatalogCarousel(
+      decoration: const SeasonalBannerDecoration(),
       controller: _controller,
       page: _page.clamp(0, widget.count - 1),
       count: widget.count,
@@ -44,6 +46,7 @@ class _SubIndoSpotlightState extends State<SubIndoSpotlight> {
       builder: (context, i) {
         final anime = widget.items[i];
         return CatalogSpotlight(
+          posterOnly: true,
           title: anime.title,
           eyebrow: widget.eyebrow,
           action: loc.homeWatch,
