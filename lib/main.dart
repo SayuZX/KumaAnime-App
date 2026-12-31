@@ -52,6 +52,7 @@ import 'package:kumaanime/features/nchat/nchat.dart' show openSpaceLink;
 import 'package:kumaanime/core/messages/messageNotifier.dart';
 import 'package:kumaanime/core/messages/callModels.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidCallPage.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidMessagesPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidIncomingCallPage.dart';
@@ -855,7 +856,9 @@ class _KumaAnimeState extends State<KumaAnime> with WidgetsBindingObserver {
                             navigatorKey: KumaAnime.navigatorKey,
                             child: CallSessionHost(
                               navigatorKey: KumaAnime.navigatorKey,
-                              child: ResourceScope(child: child!),
+                              child: NChatPerformanceScope(
+                                child: ResourceScope(child: child!),
+                              ),
                             ),
                           ),
                         ),

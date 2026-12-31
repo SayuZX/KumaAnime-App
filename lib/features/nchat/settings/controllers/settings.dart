@@ -20,6 +20,8 @@ class NChatSettings extends ChangeNotifier {
   final _device = <String, SettingsMap>{};
   final _effective = <String, SettingsMap>{};
   final _subscribers = <String, ValueNotifier<int>>{};
+  final _syncActivity = ValueNotifier(false);
+  ValueListenable<bool> get syncActivity => _syncActivity;
   final _sending = <String, Future<bool>>{};
   final _migrated = <String>{};
   final _muted = <String>{};
@@ -166,6 +168,7 @@ class NChatSettings extends ChangeNotifier {
   }
 
   void _notify(Set<String> keys) {
+    _syncActivity.value = syncing;
     if (keys.contains('muteUntil')) _updateMutes();
     for (final key in keys) {
       final value = _subscribers[key];
@@ -484,6 +487,7 @@ class NChatSettings extends ChangeNotifier {
   @override
   void dispose() {
     detach();
+    _syncActivity.dispose();
     for (final notifier in _subscribers.values) {
       notifier.dispose();
     }

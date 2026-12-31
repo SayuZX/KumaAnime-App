@@ -4052,6 +4052,46 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ahUid => 'Nova user ID';
 
   @override
+  String get ahPerformanceAccessibility => 'Performance & Accessibility';
+
+  @override
+  String get ahPerformanceSummary =>
+      'Performance mode, text size, motion and touch feedback';
+
+  @override
+  String get ahPerformanceMode => 'Performance mode';
+
+  @override
+  String get ahPerformanceDevice =>
+      'Only on this device. Your accessibility settings always take priority.';
+
+  @override
+  String get ahPerformanceAuto =>
+      'Adjusts effects and media loading to memory, battery and frame rate.';
+
+  @override
+  String ahPerformanceActive(String mode) {
+    return 'Current mode: $mode';
+  }
+
+  @override
+  String get ahLite => 'Lite';
+
+  @override
+  String get ahLiteHelp =>
+      'Tap to play stickers. Use static decorations and load less media in advance.';
+
+  @override
+  String get ahBalanced => 'Balanced';
+
+  @override
+  String get ahBalancedHelp =>
+      'Play visible stickers and limit decorative effects.';
+
+  @override
+  String get ahHighHelp => 'Show full effects and load more media in advance.';
+
+  @override
   String get ahDisableAnimations => 'Disable animations';
 
   @override

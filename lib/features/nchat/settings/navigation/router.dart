@@ -79,7 +79,12 @@ HubCatalog hubCatalog(AppLocalizations l, PackageInfo? package) {
 
 Listenable hubChanges() => Listenable.merge([
   SocialService.instance.profileNotifier,
-  NChatSettings.instance,
+  NChatSettings.instance.syncActivity,
+  for (final key in const [
+    'presence', 'sendOnEnter', 'notifications', 'quietHours',
+    'cacheLimitMB', 'dataSaver', 'unreadMarks',
+  ])
+    NChatSettings.instance.changes(key),
   SubscriptionAccess.instance.state,
   NChatPrefsService.instance,
   EmojiFontService.instance.displayName,

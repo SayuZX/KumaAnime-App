@@ -87,6 +87,7 @@ abstract final class PreferenceSchema {
     'videoTransferQuality': 0,
     'stripMetadata': false,
     'saveToGallery': false,
+    'performanceMode': 'automatic',
     'motionPercent': 100,
     'callHistoryReadThrough': 0,
     'wallpaper': "dots",
@@ -171,6 +172,7 @@ abstract final class PreferenceSchema {
     'disableSeasonal',
     'seasonalMode',
     'simplifiedChat',
+    'performanceMode',
     'motionPercent',
     'galleryPath',
     'galleryDarkPath',
@@ -257,6 +259,9 @@ abstract final class PreferenceSchema {
         (perRoom ? !room.contains(key) : roomOnly.contains(key)))
       return false;
     if (value == null) return true;
+    if (key == 'performanceMode') {
+      return const {'automatic', 'lite', 'balanced', 'high'}.contains(value);
+    }
     if (privacy.contains(key)) {
       return const {'everyone', 'friends', 'selected', 'mutual', 'nobody'}.contains(value);
     }

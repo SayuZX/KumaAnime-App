@@ -103,6 +103,32 @@ void main() {
     expect(prefs.overridden(key), isFalse);
   });
 
+  test('performance mode stays on this device and only in this profile', () async {
+    const key = 'performanceMode';
+    expect(prefs.text(key), 'automatic');
+    expect(await prefs.update({key: 'turbo'}), isFalse);
+    expect(await prefs.update({key: 1}), isFalse);
+    expect(await prefs.update({key: 'lite'}, room: 'dm'), isFalse);
+    expect(await prefs.update({key: 'high'}), isTrue);
+    expect(server.revisions, isEmpty);
+    final remote = SettingsRecord.from(
+      const SettingsRecord(1, {key: 'lite'}).encode(),
+    );
+    server.events.add({'account': remote});
+    expect(prefs.text(key), 'high');
+    expect(remote.values, isNot(contains(key)));
+    prefs.detach();
+    await box.close();
+    box = await Hive.openBox(HiveBox.kumaanime.boxName);
+    prefs.attach(box, 'second');
+    expect(prefs.text(key), 'automatic');
+    prefs.attach(box, 'first');
+    expect(prefs.text(key), 'high');
+    expect(await prefs.reset([key]), isTrue);
+    expect(prefs.text(key), 'automatic');
+    expect(server.revisions, isEmpty);
+  });
+
   test('local transfer settings preserve legacy quality without syncing gallery consent', () async {
     int quality(bool video) => MediaPreferences.resolveQuality(prefs, 'one', video: video);
     await prefs.update({'compressImages': false, 'videoUploadQuality': 2});

@@ -274,8 +274,8 @@ HubCatalog buildHubCatalog(
   add(
     'accessibility',
     AppIcons.eye,
-    l.ncAccessibility,
-    l.novaSettingsAccessibilityDetail,
+    l.ahPerformanceAccessibility,
+    l.ahPerformanceSummary,
   );
   add('language', AppIcons.languageCircle, l.ahLanguage, language, [
     l.ctLanguage,
@@ -377,6 +377,13 @@ HubCatalog buildHubCatalog(
     'disableDecorations': l.nstoreDisableDecorations,
     'resetStats': l.nstoreReset,
   });
+  add(
+    'accessibility/performanceMode',
+    AppIcons.chartBarLine,
+    l.ahPerformanceMode,
+    l.ahPerformanceAccessibility,
+    [l.nsAuto, l.ahLite, l.ahBalanced, l.nstoreHigh],
+  );
   children('accessibility', accessibilityLabels(l));
   children('behavior', {
     'sendOnEnter': l.nsSendOnEnter,

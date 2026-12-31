@@ -7298,6 +7298,72 @@ abstract class AppLocalizations {
   /// **'Nova user ID'**
   String get ahUid;
 
+  /// No description provided for @ahPerformanceAccessibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance & Accessibility'**
+  String get ahPerformanceAccessibility;
+
+  /// No description provided for @ahPerformanceSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance mode, text size, motion and touch feedback'**
+  String get ahPerformanceSummary;
+
+  /// No description provided for @ahPerformanceMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance mode'**
+  String get ahPerformanceMode;
+
+  /// No description provided for @ahPerformanceDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Only on this device. Your accessibility settings always take priority.'**
+  String get ahPerformanceDevice;
+
+  /// No description provided for @ahPerformanceAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjusts effects and media loading to memory, battery and frame rate.'**
+  String get ahPerformanceAuto;
+
+  /// No description provided for @ahPerformanceActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Current mode: {mode}'**
+  String ahPerformanceActive(String mode);
+
+  /// No description provided for @ahLite.
+  ///
+  /// In en, this message translates to:
+  /// **'Lite'**
+  String get ahLite;
+
+  /// No description provided for @ahLiteHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to play stickers. Use static decorations and load less media in advance.'**
+  String get ahLiteHelp;
+
+  /// No description provided for @ahBalanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get ahBalanced;
+
+  /// No description provided for @ahBalancedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Play visible stickers and limit decorative effects.'**
+  String get ahBalancedHelp;
+
+  /// No description provided for @ahHighHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Show full effects and load more media in advance.'**
+  String get ahHighHelp;
+
   /// No description provided for @ahDisableAnimations.
   ///
   /// In en, this message translates to:

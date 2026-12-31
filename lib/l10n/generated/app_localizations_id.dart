@@ -3973,6 +3973,47 @@ class AppLocalizationsId extends AppLocalizations {
   String get ahUid => 'ID pengguna Nova';
 
   @override
+  String get ahPerformanceAccessibility => 'Performa & Aksesibilitas';
+
+  @override
+  String get ahPerformanceSummary =>
+      'Mode performa, ukuran teks, animasi, dan getaran';
+
+  @override
+  String get ahPerformanceMode => 'Mode performa';
+
+  @override
+  String get ahPerformanceDevice =>
+      'Hanya berlaku di perangkat ini. Pengaturan aksesibilitas tetap diutamakan.';
+
+  @override
+  String get ahPerformanceAuto =>
+      'Menyesuaikan efek dan pemuatan media dengan memori, baterai, dan kelancaran tampilan.';
+
+  @override
+  String ahPerformanceActive(String mode) {
+    return 'Mode aktif: $mode';
+  }
+
+  @override
+  String get ahLite => 'Ringan';
+
+  @override
+  String get ahLiteHelp =>
+      'Ketuk untuk memutar stiker. Dekorasi statis dan lebih sedikit media dimuat di awal.';
+
+  @override
+  String get ahBalanced => 'Seimbang';
+
+  @override
+  String get ahBalancedHelp =>
+      'Putar stiker yang terlihat dan batasi efek dekorasi.';
+
+  @override
+  String get ahHighHelp =>
+      'Tampilkan efek penuh dan muat lebih banyak media di awal.';
+
+  @override
   String get ahDisableAnimations => 'Nonaktifkan animasi';
 
   @override

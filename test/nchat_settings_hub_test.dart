@@ -107,6 +107,17 @@ void main() {
     expect(id.search('   '), isEmpty);
   });
 
+  test('performance choices link to the localized device settings section', () {
+    final target = Uri.parse('https://n.chat/settings/accessibility/performanceMode');
+    for (final (language, term) in [('en', 'Balanced'), ('id', 'Seimbang')]) {
+      final hub = catalog(language, member: false);
+      final mode = hub.resolve(target)!;
+      expect(mode.page, 'accessibility');
+      expect(hub.search(term), contains(mode));
+      expect(hub.search(mode.title).first, mode);
+    }
+  });
+
   test('backup and storage search respect account and platform support', () {
     final uri = Uri.parse('https://n.chat/settings/backup');
     final en = catalog('en');
