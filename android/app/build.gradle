@@ -370,6 +370,13 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     if (!tasks.names.contains(compileName)) return
     tasks.named(compileName).configure { task ->
         def mode = task.buildMode
+        if (mode == 'release') {
+            task.dartObfuscation = true
+            if (!task.splitDebugInfo) {
+                task.splitDebugInfo = rootProject.layout.buildDirectory.dir("debug-info/${packedAbi ?: 'release'}").get().asFile.absolutePath
+            }
+            if (packedAbi) dartOptions.KUMA_PACKED_ASSETS = 'true'
+        }
         def root = rootProject.rootDir.parentFile
         def output = Files.createTempDirectory('nova-music-').toFile()
         def config = new File(output, 'mobile.json')
