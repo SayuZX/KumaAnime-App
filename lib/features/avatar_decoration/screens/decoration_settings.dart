@@ -5,6 +5,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart' show ChatDecorationStrings;
 import 'package:kumaanime/features/nchat/settings/widgets/preference.dart' show applySettings;
+import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -105,8 +106,8 @@ class DecorationSettings extends StatelessWidget {
                                 ? 'Aktifkan dekorasi avatar dan profil'
                                 : 'Enable avatar and profile decorations',
                             description: id
-                                ? 'Hanya memengaruhi tampilan di perangkat ini.'
-                                : 'Only affects what you see on this device.',
+                                ? 'Atur tampilan dekorasi yang kamu lihat.'
+                                : 'Choose whether you see profile decorations.',
                             value: prefs.enabled,
                             onChanged: (v) =>
                                 _update(prefs.copyWith(enabled: v), id),
@@ -188,6 +189,12 @@ class DecorationSettings extends StatelessWidget {
                                 _update(prefs.copyWith(reduceMotion: v), id),
                           ),
                           FluentSwitchTile(
+                            title: loc.ahDataSaver,
+                            description: loc.decorationDataSaver,
+                            value: prefs.dataSaver,
+                            onChanged: (v) => _update(prefs.copyWith(dataSaver: v), id),
+                          ),
+                          FluentSwitchTile(
                             icon: AppIcons.zap,
                             title: id
                                 ? 'Mode hemat baterai'
@@ -199,6 +206,25 @@ class DecorationSettings extends StatelessWidget {
                             onChanged: (v) =>
                                 _update(prefs.copyWith(batterySaver: v), id),
                           ),
+                        ],
+                      ),
+                    ),
+                    SliverToBoxAdapter(child: FluentSectionHeader(title: loc.decorationQuality)),
+                    SliverToBoxAdapter(
+                      child: FluentTileGroup(
+                        children: [
+                          for (final quality in AnimationQuality.values)
+                            AppRadioTile(
+                              selected: quality == prefs.quality,
+                              label: switch (quality) {
+                                AnimationQuality.automatic => loc.automaticQuality,
+                                AnimationQuality.balanced => loc.balancedQuality,
+                                AnimationQuality.high => loc.highQuality,
+                              },
+                              onTap: () {
+                                if (prefs.quality != quality) _update(prefs.copyWith(quality: quality), id);
+                              },
+                            ),
                         ],
                       ),
                     ),

@@ -111,7 +111,7 @@ class _CosmeticArtState extends State<CosmeticArt>
 
   void _sync() {
     // Scroll cache rows must not fetch even a still until first painted.
-    if (widget.item.slot == DecorationSlot.nameplate &&
+    if ((widget.item.slot == DecorationSlot.nameplate || widget.item.original) &&
         Scrollable.maybeOf(context) != null) {
       _visibilityKey ??= UniqueKey();
       if (!_inView) return;
@@ -171,13 +171,13 @@ class _CosmeticArtState extends State<CosmeticArt>
       if (!mounted || info.key != _visibilityKey) return;
       if (_inView) {
         _sync();
-        if (widget.item.slot == DecorationSlot.nameplate ||
+        if (widget.item.slot == DecorationSlot.nameplate || widget.item.original ||
             _visibilityKey == null || widget.loadingIndicator != null) {
           setState(() {});
         }
       } else if (_request != null) {
         _finish();
-      } else if (widget.item.slot == DecorationSlot.nameplate) {
+      } else if (widget.item.slot == DecorationSlot.nameplate || widget.item.original) {
         setState(() {});
       }
     });
@@ -305,7 +305,7 @@ class _CosmeticArtState extends State<CosmeticArt>
 
   void _stop({bool disposing = false}) {
     final key = _visibilityKey;
-    if (key != null && (disposing || widget.item.slot != DecorationSlot.nameplate)) {
+    if (key != null && (disposing || (!widget.item.original && widget.item.slot != DecorationSlot.nameplate))) {
       VisibilityDetectorController.instance.forget(key);
       _visibilityKey = null;
       _inView = false;
@@ -345,7 +345,7 @@ class _CosmeticArtState extends State<CosmeticArt>
     return VisibilityDetector(
       key: key,
       onVisibilityChanged: _visibilityChanged,
-      child: slot == DecorationSlot.nameplate && !_inView
+      child: (slot == DecorationSlot.nameplate || widget.item.original) && !_inView
           ? const SizedBox.expand()
           : _art(slot),
     );
@@ -360,7 +360,7 @@ class _CosmeticArtState extends State<CosmeticArt>
     if (widget.showStill || widget.thumbnail) {
       still = Image(
         image: _Thumbnail(widget.item.thumbnail),
-        frameBuilder: switch (slot) {
+        frameBuilder: widget.item.original ? null : switch (slot) {
           DecorationSlot.avatar => CosmeticFrame.avatarFrame,
           DecorationSlot.effect => CosmeticFrame.effectFrame,
           DecorationSlot.nameplate =>

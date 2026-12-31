@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/app/featureFlags.dart';
 
@@ -16,6 +17,11 @@ class DecorationCache {
 
   Future<Map<String, DecorationModel>> _load() async {
     try {
+      if (kReleaseMode) {
+        return catalog = Map.unmodifiable({
+          if (FeatureFlags.wraithAvatarDecorationEnabled) 'wraith': DecorationModel.wraith,
+        });
+      }
       final data = jsonDecode(
         await rootBundle.loadString('assets/decorations/manifest.json'),
       ) as Map;

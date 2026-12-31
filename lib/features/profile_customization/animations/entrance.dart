@@ -45,16 +45,20 @@ abstract final class CosmeticBudget {
     void Function() start,
     void Function() cancel, {
     required int limit,
+    bool priority = false,
   }) {
     if (_clock.elapsedMilliseconds < _cooldownUntil ||
-        _waiting.length >= limit * 2) {
+        (!priority && _waiting.length >= limit * 2)) {
       return false;
     }
     if (_playing.isEmpty && _waiting.isEmpty) {
       _overruns = 0;
       SchedulerBinding.instance.addTimingsCallback(_timings);
     }
-    if (_playing.length < limit && _waiting.isEmpty) {
+    // A profile shares one decoder ticket for all layers. Unlike WebP
+    // entrances, looping avatars need not finish during the profile visit.
+    if ((_playing.length < limit && _waiting.isEmpty) ||
+        (priority && _playing.length <= limit)) {
       _playing[start] = cancel;
       start();
     } else {

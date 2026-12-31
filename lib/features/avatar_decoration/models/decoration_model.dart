@@ -94,6 +94,8 @@ class DecorationModel {
 
 enum DecorationMotion { always, interaction, profileOnly }
 
+enum AnimationQuality { automatic, balanced, high }
+
 @immutable
 class DecorationPreferences {
   const DecorationPreferences({
@@ -101,10 +103,13 @@ class DecorationPreferences {
     this.showInChat = true,
     this.reduceMotion = false,
     this.batterySaver = false,
+    this.dataSaver = false,
+    this.quality = AnimationQuality.automatic,
     this.motion = DecorationMotion.always,
   });
 
-  final bool enabled, showInChat, reduceMotion, batterySaver;
+  final bool enabled, showInChat, reduceMotion, batterySaver, dataSaver;
+  final AnimationQuality quality;
   final DecorationMotion motion;
 
   DecorationPreferences copyWith({
@@ -112,12 +117,16 @@ class DecorationPreferences {
     bool? showInChat,
     bool? reduceMotion,
     bool? batterySaver,
+    bool? dataSaver,
+    AnimationQuality? quality,
     DecorationMotion? motion,
   }) => DecorationPreferences(
     enabled: enabled ?? this.enabled,
     showInChat: showInChat ?? this.showInChat,
     reduceMotion: reduceMotion ?? this.reduceMotion,
     batterySaver: batterySaver ?? this.batterySaver,
+    dataSaver: dataSaver ?? this.dataSaver,
+    quality: quality ?? this.quality,
     motion: motion ?? this.motion,
   );
 
@@ -126,6 +135,8 @@ class DecorationPreferences {
     showInChat: values['showInChat'] != false,
     reduceMotion: values['reduceMotion'] == true,
     batterySaver: values['batterySaver'] == true,
+    dataSaver: values['dataSaver'] == true,
+    quality: AnimationQuality.values.where((q) => q.name == values['quality']).firstOrNull ?? AnimationQuality.automatic,
     motion:
         DecorationMotion.values
             .where((mode) => mode.name == values['motion'])
@@ -139,6 +150,8 @@ class DecorationPreferences {
     'showInChat': showInChat,
     'reduceMotion': reduceMotion,
     'batterySaver': batterySaver,
+    'dataSaver': dataSaver,
+    'quality': quality.name,
     'motion': motion.name,
   };
 }

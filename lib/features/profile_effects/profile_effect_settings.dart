@@ -43,12 +43,14 @@ class ProfileEffectSettingsTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final settings = profile.profileEffect;
+    final duration = settings.seconds == ProfileEffectSettings.maxSeconds
+        ? loc.originalTiming : loc.epEffectSeconds(settings.seconds);
     return FluentNavTile(
       icon: AppIcons.layers01,
       title: loc.epEffectSettings,
       description: settings.reducedMotion
           ? loc.apReduceMotion
-          : '${loc.epEffectSeconds(settings.seconds)} · ${(settings.intensity * 100).round()}%',
+          : '$duration · ${(settings.intensity * 100).round()}%',
       onTap: enabled ? () => _open(context) : null,
     );
   }
@@ -101,6 +103,7 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
     final flags = NChatSettings.instance;
     final reduced =
         !viewer.enabled ||
+        viewer.dataSaver ||
         flags.flag('dataSaver') ||
         flags.flag('disableAnimations') ||
         flags.number('motionPercent') <= 0 ||
@@ -165,7 +168,8 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
                           FluentSliderTile(
                             icon: AppIcons.clock01,
                             title: loc.maxEffectDuration,
-                            valueLabel: loc.epEffectSeconds(s.seconds),
+                            valueLabel: s.seconds == ProfileEffectSettings.maxSeconds
+                                ? loc.originalTiming : loc.epEffectSeconds(s.seconds),
                             value: s.seconds.toDouble(),
                             min: ProfileEffectSettings.minSeconds.toDouble(),
                             max: ProfileEffectSettings.maxSeconds.toDouble(),

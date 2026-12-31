@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_art.dart';
 import 'package:kumaanime/features/cosmetics/models/cosmetic_item.dart';
+import 'package:kumaanime/core/social/profile_effect.dart';
+import 'original_motion.dart';
 
 class ProfileEffectRenderer extends StatelessWidget {
   const ProfileEffectRenderer({
@@ -25,7 +27,13 @@ class ProfileEffectRenderer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Opacity(
     opacity: intensity,
-    child: CosmeticArt(
+    child: item.original ? OriginalMotion(
+      key: ValueKey((item.id, playId)),
+      item: item,
+      limit: duration < ProfileEffectSettings.maxDuration ? duration : null,
+      loadingIndicator: loadingIndicator,
+      parallax: parallax,
+    ) : CosmeticArt(
       item: item,
       animate: true,
       showStill: false,

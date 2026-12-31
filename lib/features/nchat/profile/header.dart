@@ -149,6 +149,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
         !settings.reducedMotion &&
         !prefs.reduceMotion &&
         !prefs.batterySaver &&
+        !prefs.dataSaver &&
         !flags.flag('dataSaver');
     final active = NChatPerformance.active(context);
     if (!preview && (!motion || !active)) {

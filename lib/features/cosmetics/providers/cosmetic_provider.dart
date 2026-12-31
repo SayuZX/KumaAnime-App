@@ -31,6 +31,7 @@ class _CosmeticProviderState extends State<CosmeticProvider> {
     final next = _cdn.catalog.value[widget.id];
     if (identical(next, _item)) return;
     if (next != null && _item != null &&
+        !next.original &&
         next.slot == _item!.slot &&
         next.thumbnail.sha256 == _item!.thumbnail.sha256 &&
         next.thumbnail.bytes == _item!.thumbnail.bytes &&

@@ -18,6 +18,15 @@ extension CustomizationStrings on AppLocalizations {
   String get previewClanMembers => _id ? 'Anggota klan' : 'Clan members';
   String get profileBannerLabel => _id ? 'Banner profil' : 'Profile banner';
   String get customBannerLabel => _id ? 'Gambar unggahan' : 'Uploaded image';
+  String get decorationStore => _id ? 'Toko Nova' : 'Nova Store';
+  String get decorationQuality => _id ? 'Kualitas animasi' : 'Animation quality';
+  String get originalTiming => _id ? 'Durasi asli' : 'Original timing';
+  String get decorationDataSaver => _id
+      ? 'Hanya muat gambar pratinjau. Animasi tidak diunduh.'
+      : 'Load previews only. Animation files won’t download.';
+  String get automaticQuality => _id ? 'Otomatis' : 'Automatic';
+  String get balancedQuality => _id ? 'Seimbang' : 'Balanced';
+  String get highQuality => _id ? 'Tinggi' : 'High';
   String get decorationPreferences =>
       _id ? 'Pengaturan dekorasi' : 'Decoration settings';
   String get removeProfileEffect => _id ? 'Lepas efek' : 'Remove effect';

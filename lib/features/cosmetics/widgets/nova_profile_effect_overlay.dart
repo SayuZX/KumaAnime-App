@@ -10,6 +10,8 @@ import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../profile_customization/renderers/profile_effect_renderer.dart';
 import '../animation/cosmetic_art.dart';
+import '../controllers/decoration_controller.dart';
+import '../services/cosmetic_cdn_service.dart';
 import '../providers/cosmetic_provider.dart';
 import 'nova_profile_effect_layer.dart';
 
@@ -52,14 +54,22 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
   void initState() {
     super.initState();
     ProfileDecorationFlags.effects.addListener(_settingsChanged);
+    DecorationController.instance.settings.addListener(_settingsChanged);
+    NovaCosmeticCdnService.instance.catalog.addListener(_catalogChanged);
   }
 
   void _settingsChanged() => setState(() {});
+
+  void _catalogChanged() {
+    if (widget.effectId != null && widget.effectId != 'none') _settingsChanged();
+  }
 
   @override
   void dispose() {
     _stillExpiry?.cancel();
     ProfileDecorationFlags.effects.removeListener(_settingsChanged);
+    DecorationController.instance.settings.removeListener(_settingsChanged);
+    NovaCosmeticCdnService.instance.catalog.removeListener(_catalogChanged);
     super.dispose();
   }
 
@@ -107,14 +117,19 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
     final id = activeDecorationId(widget.effectId ?? 'none');
     final flags = NChatSettings.instance;
     final selected = widget.active && id.startsWith('effect_');
-    final enabled =
-        !flags.flag('disableProfileEffects') &&
-        !flags.flag('disableDecorations');
-    if (selected && !_suppressed) {
+    final prefs = DecorationController.instance.preferences;
+    final enabled = prefs.enabled && !prefs.dataSaver && !prefs.reduceMotion && !prefs.batterySaver &&
+        !flags.flag('disableProfileEffects') && !flags.flag('disableDecorations');
+    final original = NovaCosmeticCdnService.instance.catalog.value[id]?.original == true;
+    if (original) {
+      _openingEffect = id;
+      _openingTier = NChatPerformance.effectsTier(context);
+    }
+    if (selected && (!_suppressed || original)) {
       final tier = NChatPerformance.effectsTier(context);
       _openingEffect ??= id;
       _openingTier ??= tier;
-      if (!enabled ||
+      final blocked = !enabled ||
           tier.index < _openingTier!.index ||
           flags.flag('dataSaver') ||
           flags.flag('simplifiedChat') ||
@@ -124,12 +139,11 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
           widget.duration <= Duration.zero ||
           !NChatPerformance.active(context) ||
           ModalRoute.isCurrentOf(context) == false ||
-          AppAnimations.disabled(context)) {
-        _suppressed = true;
-      }
+          AppAnimations.disabled(context);
+      _suppressed = blocked;
     }
     final visible = selected && !_suppressed;
-    final still = _openingTier == NChatTier.lite;
+    final still = !original && _openingTier == NChatTier.lite;
     final observe = visible &&
         widget.interactive && _openingTier == NChatTier.high;
     const limited = Duration(seconds: ProfileEffectSettings.minSeconds);
@@ -171,7 +185,7 @@ class _NovaProfileEffectOverlayState extends State<NovaProfileEffectOverlay> {
                       item: item,
                       intensity: widget.intensity,
                       playId: widget.playId,
-                      duration: duration,
+                      duration: item.original ? widget.duration : duration,
                       parallax: observe ? _parallax : null,
                       onFinished: _finish,
                       loadingIndicator: widget.loadingIndicator,

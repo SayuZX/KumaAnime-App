@@ -70,12 +70,13 @@ class DecorationService {
     final box = _box;
     if (box == null) return;
     final url = config?['cdnBaseUrl'];
-    final hash = config?['catalogSha256'];
+    final hash = config?['catalogSha256'] ?? config?['originalsSha256'];
     try {
       if (url is String && hash is String) {
         await box.put('cosmeticCatalogV31', {
           'cdnBaseUrl': url,
           'catalogSha256': hash,
+          if (config?['originalsSha256'] case final String pin) 'originalsSha256': pin,
         });
       } else if (config != null) {
         await box.delete('cosmeticCatalogV31');

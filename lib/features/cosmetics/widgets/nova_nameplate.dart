@@ -179,6 +179,7 @@ class _NovaNameplateState extends State<NovaNameplate> {
         NChatPerformance.active(context) &&
         ModalRoute.isCurrentOf(context) != false &&
         !prefs.batterySaver &&
+        !prefs.dataSaver &&
         !prefs.reduceMotion &&
         !AppAnimations.disabled(context);
     return NameplateContainer(

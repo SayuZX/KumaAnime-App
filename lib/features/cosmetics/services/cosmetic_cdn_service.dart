@@ -22,8 +22,13 @@ class NovaCosmeticCdnService {
   static final instance = NovaCosmeticCdnService().._bindPacks();
   static const _defaultBase = String.fromEnvironment('NOVA_CDN_BASE_URL');
   static const _defaultPin = String.fromEnvironment('NOVA_CATALOG_SHA256');
+  // Cold-start guest catalog. Signed-in clients follow the NovaStore pin.
+  static const _bootstrap = {
+    'cdnBaseUrl': 'https://ai.axiomcreative.xyz',
+    'originalsSha256': '1f6b9a60d25a6e387fa277068fe1fa6ae0905274d7216bed302f99e5123ec02b',
+  };
   static const _manifest = 'manifests/catalog-v3.1.json';
-  static const _maxCatalog = 2 << 20;
+  static const _maxCatalog = 4 << 20;
   static const _ttl = Duration(hours: 6);
   static const _assetTtl = Duration(days: 7);
   final NovaCosmeticCacheManager _cache;
@@ -75,10 +80,12 @@ class NovaCosmeticCdnService {
 
   void _publish(Map<String, CosmeticItem> items) {
     _remote = items;
-    catalog.value = _local.isEmpty ? items : Map.unmodifiable({...items, ..._local});
+    // V3 resource packs must not replace a signed original with flattened media.
+    catalog.value = _local.isEmpty || _originals ? items : Map.unmodifiable({..._local, ...items});
   }
   Uri? _base;
   String _pin = '';
+  bool _originals = false;
   int _generation = 0;
   DateTime? _expires;
   Future<void>? _loading;
@@ -86,8 +93,10 @@ class NovaCosmeticCdnService {
   bool get configured => _base != null;
 
   void configure([Map<String, dynamic>? config]) {
+    if (kReleaseMode && _defaultBase.isEmpty) config ??= _bootstrap;
     final url = config?['cdnBaseUrl'] ?? _defaultBase;
-    final hash = config?['catalogSha256'] ?? _defaultPin;
+    final originals = config?['originalsSha256'] != null;
+    final hash = config?['originalsSha256'] ?? config?['catalogSha256'] ?? _defaultPin;
     final uri = url is String ? Uri.tryParse(url) : null;
     final valid =
         uri != null &&
@@ -100,20 +109,22 @@ class NovaCosmeticCdnService {
                 uri.scheme == 'http' &&
                 (uri.host == 'localhost' || uri.host == '127.0.0.1'))) &&
         hash is String &&
-        (CosmeticAsset.digest.hasMatch(hash) || (kDebugMode && hash.isEmpty));
+        (CosmeticAsset.digest.hasMatch(hash) || (!originals && kDebugMode && hash.isEmpty));
     final base = valid
         ? uri.replace(
             path: '${uri.path.replaceFirst(RegExp(r'/+$'), '')}/cosmetics/',
           )
         : null;
-    if (base == _base && _pin == hash) return;
+    if (base == _base && _pin == hash && originals == _originals) return;
+    final keep = valid && originals && _originals && base == _base;
+    _originals = originals;
     _generation++;
     _base = base;
     _pin = valid ? hash : '';
     _loading = null;
     _expires = null;
     failed = false;
-    _publish(const {});
+    if (!keep) _publish(const {});
   }
 
   Future<void> refresh({bool force = false}) {
@@ -130,7 +141,7 @@ class NovaCosmeticCdnService {
     int generation,
     bool force,
   ) async {
-    final uri = base.resolve(_manifest);
+    final uri = base.resolve(_originals ? 'manifests/$pin.json' : _manifest);
     final key = sha256.convert(utf8.encode('$uri#$pin')).toString();
     try {
       final stored = await _cache.read(key, _maxCatalog);
@@ -226,7 +237,7 @@ class NovaCosmeticCdnService {
   }) async {
     for (var attempt = 0; ; attempt++) {
       final abort = Completer<void>();
-      final timer = Timer(const Duration(seconds: 8), abort.complete);
+      final timer = Timer(const Duration(seconds: 15), abort.complete);
       try {
         final request = http.AbortableRequest(
           'GET',
@@ -234,6 +245,7 @@ class NovaCosmeticCdnService {
           abortTrigger: abort.future,
         )..followRedirects = false;
         final response = await _client.send(request);
+        timer.cancel();
         if (response.statusCode != 200 ||
             (response.contentLength ?? 0) > limit) {
           await response.stream.listen(null).cancel();
@@ -246,7 +258,9 @@ class NovaCosmeticCdnService {
           );
         }
         final sink = BytesBuilder(copy: false);
-        await for (final chunk in response.stream) {
+        // Slow links can take minutes for the largest originals. Only stall
+        // time, not total transfer time, determines a network timeout.
+        await for (final chunk in response.stream.timeout(const Duration(seconds: 15))) {
           if (sink.length + chunk.length > limit)
             throw const FormatException('Asset too large');
           sink.add(chunk);

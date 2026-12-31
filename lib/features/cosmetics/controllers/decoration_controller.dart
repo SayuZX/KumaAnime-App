@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:kumaanime/core/social/socialService.dart';
+import 'package:kumaanime/features/nchat/settings/configuration/schema.dart';
+import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../avatar_decoration/models/decoration_product.dart';
@@ -15,6 +17,7 @@ class DecorationController extends ChangeNotifier {
     : selections = DecorationSelections(_service),
       settings = ValueNotifier(_service.readPreferences()) {
     SocialService.instance.profileNotifier.addListener(_syncSession);
+    _preferenceChanges.addListener(_readAccountPreferences);
     _syncSession();
   }
 
@@ -23,6 +26,23 @@ class DecorationController extends ChangeNotifier {
   static DecorationController? testController;
   static DecorationController get instance => testController ?? _shared;
   final DecorationService _service;
+  final _account = NChatSettings.instance;
+  static const _keys = PreferenceSchema.decorationFields;
+  late final _preferenceChanges = Listenable.merge([
+    for (final key in _keys.values) _account.changes(key),
+  ]);
+  bool get _linked => _session?.member == true && _account.owner == _session?.uid;
+
+  void _readAccountPreferences() {
+    final next = _linked
+        ? DecorationPreferences.fromMap({
+            for (final field in _keys.entries) field.key: _account.value(field.value),
+          })
+        : _service.readPreferences();
+    if (mapEquals(preferences.toMap(), next.toMap())) return;
+    settings.value = next;
+    notifyListeners();
+  }
   final DecorationSelections selections;
   final ValueNotifier<DecorationPreferences> settings;
   DecorationPreferences get preferences => settings.value;
@@ -151,6 +171,7 @@ class DecorationController extends ChangeNotifier {
         ? null
         : selections.retain(uid, slot: DecorationSlot.nameplate);
     _plate?.addListener(notifyListeners);
+    _readAccountPreferences();
     cdn.configure(_service.cachedCatalogConfig());
     saving = false;
     _favorites = uid == null ? _service.localFavorites() : const {};
@@ -346,6 +367,15 @@ class DecorationController extends ChangeNotifier {
 
   Future<void> updatePreferences(DecorationPreferences next) async {
     final previous = preferences;
+    if (_linked) {
+      final before = previous.toMap(), after = next.toMap();
+      final changes = {
+        for (final field in _keys.entries)
+          if (before[field.key] != after[field.key]) field.value: after[field.key],
+      };
+      if (!await _account.update(changes)) throw Exception('preference_sync_failed');
+      return;
+    }
     settings.value = next;
     notifyListeners();
     try {
@@ -368,6 +398,7 @@ class DecorationController extends ChangeNotifier {
   @override
   void dispose() {
     SocialService.instance.profileNotifier.removeListener(_syncSession);
+    _preferenceChanges.removeListener(_readAccountPreferences);
     _open = 0;
     _generation++;
     _stopPicker();

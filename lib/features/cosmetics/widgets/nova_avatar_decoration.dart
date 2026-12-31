@@ -57,6 +57,10 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
   final _visibility = UniqueKey();
   final _flags = NChatSettings.instance;
   void _flagsChanged() => setState(() {});
+  void _catalogChanged() {
+    final id = widget.decorationId;
+    if (id != null && id != 'none' && !id.startsWith('avatar_')) _flagsChanged();
+  }
   bool _visible = false, _hover = false;
   Timer? _touch;
   Timer? _stopMotion;
@@ -67,8 +71,10 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
   void initState() {
     super.initState();
     ProfileDecorationFlags.avatar.addListener(_flagsChanged);
+    DecorationController.instance.cdn.catalog.addListener(_catalogChanged);
     if (_cache.catalog.isEmpty && widget.decorationId != null)
       unawaited(_load());
+    _resolveLegacy();
   }
 
   @override
@@ -79,6 +85,14 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       _finished = false;
       if (_cache.catalog.isEmpty && widget.decorationId != null)
         unawaited(_load());
+      _resolveLegacy();
+    }
+  }
+
+  void _resolveLegacy() {
+    final id = widget.decorationId;
+    if (id != null && id != 'none' && id != 'wraith' && !id.startsWith('avatar_')) {
+      unawaited(DecorationController.instance.cdn.refresh());
     }
   }
 
@@ -128,6 +142,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
     _stop();
     VisibilityDetectorController.instance.forget(_visibility);
     ProfileDecorationFlags.avatar.removeListener(_flagsChanged);
+    DecorationController.instance.cdn.catalog.removeListener(_catalogChanged);
     super.dispose();
   }
 
@@ -141,8 +156,9 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
               (prefs.enabled && (!widget.inChat || prefs.showInChat)));
       final item = show ? _cache.catalog[widget.decorationId] : null;
       final wraith = item?.id == WraithAvatarDecoration.id;
-      final remote =
-          show && (widget.decorationId?.startsWith('avatar_') ?? false);
+      final id = widget.decorationId;
+      final source = show && id != null ? DecorationController.instance.cdn.catalog.value[id] : null;
+      final remote = show && id != null && (id.startsWith('avatar_') || source?.slot == DecorationSlot.avatar);
       final decorated = item != null || remote;
       final motion = widget.preview ? DecorationMotion.always : prefs.motion;
       final tier = decorated && widget.animated && !widget.thumbnail
@@ -151,8 +167,10 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       final selected = widget.onProfile ||
           widget.preview || motion == DecorationMotion.interaction;
       final canPlay =
-          tier != NChatTier.lite &&
+          widget.animated && !widget.thumbnail &&
+          (tier != NChatTier.lite || (source?.original == true && selected)) &&
           (tier == NChatTier.high || (!wraith && selected)) &&
+          !prefs.dataSaver &&
           !_flags.flag('dataSaver') &&
           !_flags.flag('simplifiedChat') &&
           !_flags.flag('disableAnimations') &&
@@ -161,7 +179,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
           (!widget.inChat ||
               (!wraith &&
                   tier == NChatTier.high &&
-                  NChatPerformance.inChat(context))) &&
+                  (widget.preview || NChatPerformance.inChat(context)))) &&
           !prefs.reduceMotion &&
           !prefs.batterySaver &&
           !AppAnimations.disabled(context) &&
@@ -174,7 +192,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       }
       final interactive = canPlay && motion == DecorationMotion.interaction;
       final trackVisibility = canPlay &&
-          (!_finished || interactive) && Scrollable.maybeOf(context) != null;
+          (!wraith || !_finished || interactive) && Scrollable.maybeOf(context) != null;
       if (!trackVisibility && _visible) {
         VisibilityDetectorController.instance.forget(_visibility);
         _visible = false;
@@ -182,7 +200,7 @@ class _NovaAvatarDecorationState extends State<NovaAvatarDecoration> {
       final animate =
           canPlay &&
           (!trackVisibility || _visible) &&
-          !_finished &&
+          (!_finished || !wraith) &&
           (!interactive || _touch != null || _hover);
       if (animate && wraith) {
         _stopMotion ??= Timer(WraithAvatarDecoration.cycle, () {

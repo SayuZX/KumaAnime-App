@@ -1,14 +1,15 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import '../../avatar_decoration/models/decoration_product.dart';
 import '../models/cosmetic_item.dart';
 import '../../avatar_decoration/services/decoration_cache.dart';
 
-/// The manifest owns WebP timing and identity. Merchandising never changes an
-/// entitlement ID, even when a preset moves to a different collection.
+/// A v4 catalog is a complete replacement, including the migrated avatar IDs.
 class DecorationRepository {
   List<DecorationProduct>? _catalog;
 
   Future<List<DecorationProduct>> catalog() async {
     if (_catalog != null) return _catalog!;
+    if (kReleaseMode) return const [];
     final avatars = await DecorationCache.instance.load();
     return _catalog = List.unmodifiable([
       for (final item in avatars.values)
@@ -33,9 +34,10 @@ class DecorationRepository {
     Map<String, CosmeticItem> remote,
   ) {
     if (remote.isEmpty) return builtIn;
-    final localIds = builtIn.map((item) => item.id).toSet();
+    final originals = remote.values.any((item) => item.original);
+    final localIds = originals ? const <String>{} : builtIn.map((item) => item.id).toSet();
     return List.unmodifiable([
-      ...builtIn,
+      if (!originals) ...builtIn,
       for (final item in remote.values)
         if (!localIds.contains(item.id))
           DecorationProduct(
