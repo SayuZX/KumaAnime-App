@@ -518,11 +518,11 @@ class NChatBubble extends StatelessWidget {
     } else if (isFile) {
       children.add(_fileContent(loc));
     } else {
-      if (conversationId.isNotEmpty &&
+      if (conversationId.isNotEmpty && onLinkTap != null &&
           !message.text.contains('||') &&
           NChatSettings.instance.flag('linkPreview', room: conversationId)) {
         final uri = messageLinks(message).firstOrNull;
-        if (uri != null && onLinkTap != null) {
+        if (uri != null) {
           children.add(
             SizedBox(
               width: NChatPhotoSizing.maxWidth(screenWidth),

@@ -130,6 +130,13 @@ class _RenderReplyContent extends RenderBox
     if (paragraph is! RenderParagraph || paragraph.childCount != 0) {
       return _fit(constraints, paragraph.getDryLayout(loose), metadata).size;
     }
+    // Short text needs no line boxes. Reuse the paragraph's own cached dry
+    // metrics instead of creating a second painter for every sender header.
+    final body = paragraph.getDryLayout(loose);
+    if (_inlineWidth(body.width, metadata.width) <= constraints.maxWidth ||
+        metadata.width + _spacing > constraints.maxWidth || metadata.height > body.height) {
+      return _fit(constraints, body, metadata).size;
+    }
     // Dry measurements cannot read the live paragraph's laid-out boxes.
     final painter = TextPainter(
       text: paragraph.text,
@@ -156,7 +163,7 @@ class _RenderReplyContent extends RenderBox
 
   @override
   double computeMinIntrinsicHeight(double width) =>
-      computeDryLayout(BoxConstraints(maxWidth: width)).height;
+      getDryLayout(BoxConstraints(maxWidth: width)).height;
 
   @override
   double computeMaxIntrinsicHeight(double width) =>

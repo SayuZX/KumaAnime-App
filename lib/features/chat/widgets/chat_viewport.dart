@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,7 +42,8 @@ class _ChatViewportState extends State<ChatViewport> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final open = widget.panel != null;
     final reduced =
-        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context);
+        NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
+        NChatPerformance.watch(context) == NChatTier.lite;
     return LayoutBuilder(
       builder: (context, bounds) {
         final height = bounds.maxHeight;
@@ -113,12 +115,10 @@ class _ChatViewportState extends State<ChatViewport> {
                             alignment: Alignment.topCenter,
                             minHeight: math.max(164.0, panelHeight),
                             maxHeight: math.max(164.0, panelHeight),
-                            child: reduced
-                                ? panel
-                                : Opacity(
-                                    opacity: progress.clamp(0.0, 1.0),
-                                    child: panel,
-                                  ),
+                            child: Opacity(
+                              opacity: reduced ? 1 : progress.clamp(0.0, 1.0),
+                              child: panel,
+                            ),
                           ),
                         ),
                 ),
