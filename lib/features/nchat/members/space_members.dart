@@ -243,6 +243,7 @@ class _NovaMemberTileState extends State<NovaMemberTile>
                   avatar: member['avatar'] ?? '',
                   name: name,
                   userId: id,
+                  inChat: true,
                   online: widget.online == true,
                   decorationId: member['decoration'] ?? '',
                   frameId: member['frame'] ?? '',

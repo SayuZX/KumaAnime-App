@@ -203,7 +203,13 @@ class _PostState extends State<_Post> {
               Expanded(
                 child: Row(
                   children: [
-                    FluentAvatar(avatar: data['avatar'] as String, name: name, userId: uid, size: 32),
+                    FluentAvatar(
+                      avatar: data['avatar'] as String,
+                      name: name,
+                      userId: uid,
+                      inChat: true,
+                      size: 32,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Column(

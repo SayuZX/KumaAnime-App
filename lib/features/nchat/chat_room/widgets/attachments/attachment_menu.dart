@@ -55,6 +55,7 @@ class NChatAttachmentMenu extends StatelessWidget {
             rooms
                 .where((room) => room.kind == 'direct')
                 .map((room) => room.otherParticipant(me))
+                .where((id) => !ChatService.instance.blocked.contains(id))
                 .toSet()
               ..add(me);
         final profiles = await ChatService.instance.memberInfos(users.toList());
@@ -105,6 +106,15 @@ class NChatAttachmentMenu extends StatelessWidget {
           itemBuilder: (context, index) {
             final item = choices[index];
             return ListTile(
+              leading: item.kind == NChatShareKind.profile
+                  ? FluentAvatar(
+                      userId: item.refId,
+                      avatar: item.poster,
+                      name: item.title,
+                      size: AppSpacing.buttonCompact,
+                      inChat: true,
+                    )
+                  : null,
               title: Text(item.title),
               subtitle: item.subtitle.isEmpty
                   ? null

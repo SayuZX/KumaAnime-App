@@ -154,13 +154,12 @@ class _FluentAvatarState extends State<FluentAvatar>
 
   AnimationController? _controller;
   ValueListenable<UserProfile?>? _profileListenable;
-  bool _foreground = true;
+  bool _observingMotion = false;
   bool _dependenciesReady = false;
   final _decorationsController = DecorationController.instance;
   ValueListenable<String?>? _selection;
 
-  UserProfile? get _profile =>
-      widget.draftPhoto ? null : _profileListenable?.value;
+  UserProfile? get _profile => _profileListenable?.value;
   String get _avatar => _profile?.avatar ?? widget.avatar;
   final _flags = NChatSettings.instance;
   bool get _static =>
@@ -176,15 +175,18 @@ class _FluentAvatarState extends State<FluentAvatar>
     if (widget.draftPhoto && widget.userId == null) {
       return _showDecorations ? widget.previewDecorationId : null;
     }
-    return _selection?.value;
+    // Remote avatar_* art is only granted by the public selection or an
+    // explicit preview. Never resolve a remote ID from message metadata.
+    final selected = _selection?.value;
+    if (selected == null) return null;
+    return activeDecorationId(selected);
   }
 
   String get _decorationId {
     if (!_showDecorations) return 'none';
     final live = _selected;
     if (live != null) return live;
-    final legacy =
-        _profileListenable?.value?.avatarDecorationId ?? widget.decorationId;
+    final legacy = _profile?.avatarDecorationId ?? widget.decorationId;
     if (legacy == 'wraith' && !_decorationsController.allowLegacyWraith.value)
       return 'none';
     return activeDecorationId(legacy);
@@ -198,6 +200,8 @@ class _FluentAvatarState extends State<FluentAvatar>
       _wraith ||
           _selection?.value != null ||
           !_showDecorations ||
+          _decorationId.startsWith('avatar_') ||
+          widget.decorationId.startsWith('avatar_') ||
           activeDecorationId(widget.decorationId) != widget.decorationId
       ? ''
       : (widget.decorationUrl ?? '');
@@ -212,9 +216,6 @@ class _FluentAvatarState extends State<FluentAvatar>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    final state = WidgetsBinding.instance.lifecycleState;
-    _foreground = state == null || state == AppLifecycleState.resumed;
     _decorationsController.settings.addListener(_settingsChanged);
     ProfileDecorationFlags.avatar.addListener(_settingsChanged);
     _decorationsController.allowLegacyWraith.addListener(_profileChanged);
@@ -236,17 +237,19 @@ class _FluentAvatarState extends State<FluentAvatar>
   void _bindProfile() {
     final uid = widget.userId;
     if (uid == null || !SocialService.validProfileUid(uid)) return;
-    _profileListenable = SocialService.instance.cachedProfileListenable(uid);
-    _profileListenable!.addListener(_profileChanged);
+    if (!widget.draftPhoto) {
+      _profileListenable = SocialService.instance.cachedProfileListenable(uid);
+      _profileListenable!.addListener(_profileChanged);
+    }
     _syncSelection();
   }
 
   void _syncSelection() {
-    if (_profileListenable == null ||
+    final uid = widget.userId;
+    if (uid == null || !SocialService.validProfileUid(uid) ||
         _showDecorations == (_selection != null)) {
       return;
     }
-    final uid = widget.userId!;
     if (_showDecorations) {
       _selection = _decorationsController.selections.retain(uid);
       _selection!.addListener(_profileChanged);
@@ -276,7 +279,7 @@ class _FluentAvatarState extends State<FluentAvatar>
   @override
   void didUpdateWidget(covariant FluentAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.userId != widget.userId) {
+    if (oldWidget.userId != widget.userId || oldWidget.draftPhoto != widget.draftPhoto) {
       _unbind(oldWidget.userId);
       _bindProfile();
     } else if (oldWidget.inChat != widget.inChat) {
@@ -287,9 +290,19 @@ class _FluentAvatarState extends State<FluentAvatar>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    final previous = _controller;
     _syncMotion();
-    if (mounted) setState(() {});
+    if (mounted && previous != _controller) setState(() {});
+  }
+
+  void _observeMotion(bool observe) {
+    if (observe == _observingMotion) return;
+    _observingMotion = observe;
+    if (observe) {
+      WidgetsBinding.instance.addObserver(this);
+    } else {
+      WidgetsBinding.instance.removeObserver(this);
+    }
   }
 
   void _syncMotion() {
@@ -305,11 +318,15 @@ class _FluentAvatarState extends State<FluentAvatar>
         prefs.reduceMotion ||
         prefs.batterySaver ||
         (_selected != null && _selected != 'none')) {
+      _observeMotion(false);
       _controller?.dispose();
       _controller = null;
       return;
     }
-    final run = _foreground && TickerMode.valuesOf(context).enabled;
+    _observeMotion(true);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final run = (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        TickerMode.valuesOf(context).enabled;
     if (run) {
       _controller ??= AnimationController(
         vsync: this,
@@ -329,7 +346,7 @@ class _FluentAvatarState extends State<FluentAvatar>
     _decorationsController.settings.removeListener(_settingsChanged);
     ProfileDecorationFlags.avatar.removeListener(_settingsChanged);
     _decorationsController.allowLegacyWraith.removeListener(_profileChanged);
-    WidgetsBinding.instance.removeObserver(this);
+    _observeMotion(false);
     _controller?.dispose();
     super.dispose();
   }
@@ -346,6 +363,8 @@ class _FluentAvatarState extends State<FluentAvatar>
         name: name,
         size: widget.size,
         decorationId: selected,
+        ring: widget.ring,
+        animated: !_static,
         showPresence: widget.online,
         isOnline: widget.online,
         inChat: widget.inChat,

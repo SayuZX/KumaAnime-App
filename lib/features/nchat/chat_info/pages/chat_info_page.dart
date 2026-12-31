@@ -260,7 +260,7 @@ class _ContactInfoState extends State<_ContactInfo>
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final document = peerDocument;
+    final document = !_person || _contactable ? peerDocument : null;
     if (!identical(document, _parsedDocument)) {
       _parsedDocument = document;
       _profileData = document == null ? null : UserProfile.fromMap(document);
@@ -272,6 +272,20 @@ class _ContactInfoState extends State<_ContactInfo>
     final canCall =
         callablePeer(_owner ?? '', profileUid) &&
         CallService.instance.available;
+    return ProfileEffectOverlay.peer(
+      uid: _person && _contactable && document != null ? profileUid : null,
+      document: document,
+      child: _info(loc, document, profile, name, canCall),
+    );
+  }
+
+  Widget _info(
+    AppLocalizations loc,
+    Map<String, dynamic>? document,
+    UserProfile? profile,
+    String name,
+    bool canCall,
+  ) {
     return ListenableBuilder(
       listenable: _settings.changes('nickname'),
       child: document == null || profile == null
@@ -282,21 +296,17 @@ class _ContactInfoState extends State<_ContactInfo>
               heroTag: _hero,
               onPhoto: () => _profile(ProfileTab.overview),
             )
-          : ProfileEffectOverlay.peer(
+          : NChatProfileHeader(
               uid: profileUid,
               document: document,
-              child: NChatProfileHeader(
-                uid: profileUid,
-                document: document,
-                profile: profile,
-                heroTag: _hero,
-                actions: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (profile.bio.isNotEmpty) ProfileBio(text: profile.bio),
-                    ProfileActivity(document: document),
-                  ],
-                ),
+              profile: profile,
+              heroTag: _hero,
+              actions: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (profile.bio.isNotEmpty) ProfileBio(text: profile.bio),
+                  ProfileActivity(document: document),
+                ],
               ),
             ),
       builder: (context, identity) {

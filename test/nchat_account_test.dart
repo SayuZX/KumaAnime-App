@@ -18,6 +18,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/features/avatar_decoration/avatar_decoration.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_profile_effect_overlay.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/catalog.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/member_account.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -39,7 +40,7 @@ class _Decorations extends DecorationService {
   @override
   Stream<DecorationSnapshot?> selection(String uid) => Stream.value((
     avatar: (id: 'prisma', until: null),
-    effect: null,
+    effect: (id: 'effect_rain', until: null),
     nameplate: null,
   ));
 }
@@ -181,6 +182,11 @@ void main() {
         ),
       );
       expect(find.byType(NovaNameplate), findsNothing);
+      final overlay = tester.widget<NovaProfileEffectOverlay>(
+        find.byType(NovaProfileEffectOverlay),
+      );
+      expect(overlay.effectId, 'effect_rain');
+      expect(overlay.playId, _uid);
       final avatar = find.byType(NovaAvatarDecoration);
       final images = find.descendant(of: avatar, matching: find.byType(Image));
       for (final element in images.evaluate()) {

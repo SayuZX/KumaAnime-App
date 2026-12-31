@@ -3,6 +3,7 @@ import 'package:kumaanime/core/design_system/design_system.dart';
 import 'package:kumaanime/core/messages/attachmentModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/profile/shared_avatar.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
@@ -41,8 +42,10 @@ class NChatRichPreviewCard extends StatelessWidget {
       NChatShareKind.community => (AppIcons.userGroup, loc.ncCommunityInfo),
     };
     final poster = safeMediaUri(share.poster);
+    final profile = share.kind == NChatShareKind.profile &&
+        shareUri(share)?.host == 'n.chat';
     final canFetch =
-        poster != null &&
+        (poster != null || profile) &&
         autoDownloadAllowed(
           NChatUsage.instance.network,
           wifi: settings.flag('autoWifi', room: room),
@@ -52,7 +55,28 @@ class NChatRichPreviewCard extends StatelessWidget {
           lowBandwidth: settings.flag('lowBandwidth'),
           thumbnail: true,
         );
-    final art = Center(child: AppIcon(icon, color: colors.accent));
+    Widget artwork() {
+      final fallback = Center(child: AppIcon(icon, color: colors.accent));
+      if (!canFetch) return fallback;
+      if (profile) {
+        return Center(
+          child: SharedProfileAvatar(
+            uid: share.refId,
+            name: share.title,
+            size: AppSpacing.touchTarget,
+            fallback: fallback,
+          ),
+        );
+      }
+      return CachedNetworkImage(
+        imageUrl: poster.toString(),
+        memCacheWidth: 180,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        fit: BoxFit.cover,
+        errorWidget: (_, _, _) => fallback,
+      );
+    }
     return NovaChatCard(
       onTap: onTap,
       padding: const EdgeInsets.all(AppSpacing.sm),
@@ -65,16 +89,7 @@ class NChatRichPreviewCard extends StatelessWidget {
               height: AppSpacing.touchTarget * 1.35,
               child: ColoredBox(
                 color: colors.layerAlt,
-                child: canFetch
-                    ? CachedNetworkImage(
-                        imageUrl: poster.toString(),
-                        memCacheWidth: 180,
-                        fadeInDuration: Duration.zero,
-                        fadeOutDuration: Duration.zero,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, _, _) => art,
-                      )
-                    : art,
+                child: artwork(),
               ),
             ),
           ),

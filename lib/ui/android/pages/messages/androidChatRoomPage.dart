@@ -4123,12 +4123,9 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         : !isDirect && _conversation.description.isNotEmpty
         ? _conversation.description
         : presenceLine(loc, _peerPresence, typing: typing.isNotEmpty);
-    final directAllowed =
-        isDirect &&
-        !_peerIsBot &&
-        _peerUid != _myUid &&
-        !_blockedByPeer &&
-        !_chat.blocked.contains(_peerUid);
+    final showPeer = isDirect && !_blockedByPeer && !_chat.blocked.contains(_peerUid);
+    final user = showPeer && !_peerIsBot;
+    final directAllowed = user && _peerUid != _myUid;
     final title = _roomTitle;
     final showBoard = _group && _room.value != null && _conversation.isSpace;
     // Budget against the chat pane, not the full display in split view.
@@ -4160,17 +4157,17 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       avatarHeroTag: 'nchat-room:${widget.conversationId}',
       animatedActivity: recording != null || typing.isNotEmpty,
       avatar: isDirect
-          ? (_peer['avatar'] ?? '')
+          ? (showPeer ? _peer['avatar'] ?? '' : '')
           : (_conversation.avatar.isNotEmpty
                 ? _conversation.avatar
                 : (widget.peerInfo['avatar'] ?? '')),
-      userId: isDirect ? _peerUid : null,
-      decorationId: isDirect ? (_peer['decoration'] ?? '') : '',
-      frameId: isDirect ? (_peer['frame'] ?? '') : '',
+      userId: user ? _peerUid : null,
+      decorationId: user ? (_peer['decoration'] ?? '') : '',
+      frameId: user ? (_peer['frame'] ?? '') : '',
       verified: isDirect ? _peerVerified : _conversation.verified,
       clanTag: isDirect ? _peerClanTag : '',
       onTapTitle: _openHeaderTitle,
-      online: isDirect && nchatOnline(_peerPresence),
+      online: showPeer && nchatOnline(_peerPresence),
       typing: recording == null && names.isEmpty && typing.isNotEmpty,
       showBack: !widget.embedded,
       onBack: _close,

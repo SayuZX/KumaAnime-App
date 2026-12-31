@@ -218,10 +218,14 @@ class _FriendRowState extends State<FriendRow> with PeerProfile<FriendRow> {
                 name: name,
                 avatar: _avatar,
                 size: 44,
-                userId: _uid,
-                inChat: true,
+                userId: _status == 'blocked' ? null : _uid,
                 draftPhoto: true,
-                frameId: UserRead.str(data, UserFields.avatarFrameId),
+                frameId: _status == 'blocked'
+                    ? ''
+                    : UserRead.str(data, UserFields.avatarFrameId),
+                decorationId: _status == 'blocked'
+                    ? ''
+                    : UserRead.str(data, UserFields.avatarDecorationId),
                 online: online,
               ),
               const SizedBox(width: AppSpacing.md),

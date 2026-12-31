@@ -204,6 +204,7 @@ class _RoomMentionsState extends State<RoomMentions> {
                                       avatar: member.avatar,
                                       name: member.name,
                                       userId: member.uid,
+                                      inChat: true,
                                       size: 28,
                                     ),
                                   ),

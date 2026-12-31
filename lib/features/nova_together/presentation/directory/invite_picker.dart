@@ -123,7 +123,13 @@ class _InvitePickerState extends State<_InvitePicker> {
                       key: ValueKey(uid),
                       title: Text(name),
                       subtitle: handle.isEmpty ? null : Text('@$handle'),
-                      secondary: FluentAvatar(avatar: item['avatar'] ?? '', name: name, size: 40),
+                      secondary: FluentAvatar(
+                        avatar: item['avatar'] ?? '',
+                        name: name,
+                        userId: uid,
+                        inChat: true,
+                        size: 40,
+                      ),
                       value: fixed || selected,
                       onChanged: fixed || (!selected && used >= capacity)
                           ? null

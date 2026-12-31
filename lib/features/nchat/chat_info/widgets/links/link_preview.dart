@@ -15,6 +15,7 @@ import 'package:kumaanime/features/nchat/invitations/space_link.dart';
 import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/profile.dart'
     show openNovaProfileLink;
+import 'package:kumaanime/features/nchat/profile/shared_avatar.dart';
 import 'package:kumaanime/features/nchat/quests/mission_routes.dart'
     show openMission;
 import 'package:kumaanime/features/nchat/quests/mission_center.dart'
@@ -161,11 +162,10 @@ class NChatLinkPreview extends StatelessWidget {
     final settings = NChatSettings.instance;
     final preview = settings.flag('linkPreview', room: roomId) &&
         NChatPerformance.active(context);
+    final profile = linked?.kind == NChatShareKind.profile && uri.host == 'n.chat';
+    final externalLink = linked == null && uri.host != 'n.chat' && uri.scheme == 'https';
     final fetch =
-        preview &&
-        linked == null &&
-        uri.host != 'n.chat' &&
-        uri.scheme == 'https' &&
+        preview && (profile || externalLink) &&
         autoDownloadAllowed(
           NChatUsage.instance.network,
           wifi: settings.flag('autoWifi', room: roomId),
@@ -192,6 +192,21 @@ class NChatLinkPreview extends StatelessWidget {
           : url;
       final favicon = meta?.icon;
       final fallback = Center(child: AppIcon(icon, color: colors.accent));
+      final photoSize = compact
+          ? AppSpacing.touchTarget
+          : AppSpacing.touchTarget + AppSpacing.lg;
+      Widget pictureWidget() {
+        if (linked != null && profile) {
+          if (!fetch) return fallback;
+          return SharedProfileAvatar(
+            uid: linked.refId,
+            name: linked.title,
+            size: photoSize,
+            fallback: fallback,
+          );
+        }
+        return picture == null ? fallback : _asset(picture, fallback);
+      }
       final row = Row(
         children: [
           if (preview) ...[
@@ -200,10 +215,8 @@ class NChatLinkPreview extends StatelessWidget {
               child: ColoredBox(
                 color: colors.accentSoft,
                 child: SizedBox.square(
-                  dimension: compact
-                      ? AppSpacing.touchTarget
-                      : AppSpacing.touchTarget + AppSpacing.lg,
-                  child: picture == null ? fallback : _asset(picture, fallback),
+                  dimension: photoSize,
+                  child: pictureWidget(),
                 ),
               ),
             ),
@@ -282,7 +295,7 @@ class NChatLinkPreview extends StatelessWidget {
           : NovaMediaCard(padding: EdgeInsets.zero, child: tile);
     }
 
-    if (!fetch) return content(null);
+    if (!fetch || !externalLink) return content(null);
     return FutureBuilder<NChatLinkMetadata>(
       key: ValueKey((roomId, url)),
       future: LinkMetadataCache.load(roomId, uri),

@@ -288,8 +288,11 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
                       child: FluentAvatar(
                         name: name,
                         avatar: profile.avatar,
-                        userId: doc.isEmpty ? null : widget.uid,
+                        userId: preview || doc.isEmpty ? null : widget.uid,
                         draftPhoto: true,
+                        frameId: profile.frame,
+                        decorationId: decoration,
+                        previewDecorationId: preview ? decoration : null,
                         size: 160,
                         onProfile: true,
                       ),

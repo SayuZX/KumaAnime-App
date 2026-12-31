@@ -242,6 +242,8 @@ class IdentityHeader extends StatelessWidget {
                 avatar: social.avatar,
                 name: social.nickname,
                 userId: uid,
+                frameId: profile.avatarFrameId,
+                decorationId: profile.avatarDecorationId,
                 onProfile: true,
                 size: AppSpacing.navBarHeight,
               ),

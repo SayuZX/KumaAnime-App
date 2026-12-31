@@ -77,6 +77,8 @@ class _MutualContactState extends State<_MutualContact> {
         userId: widget.uid,
         avatar: profile.avatar,
         name: profile.resolvedName,
+        frameId: profile.avatarFrameId,
+        decorationId: profile.avatarDecorationId,
         inChat: true,
       );
       final reduced = AppAnimations.disabled(context);

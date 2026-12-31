@@ -15,6 +15,7 @@ import 'package:kumaanime/ui/android/pages/messages/androidNChatSettingsPage.dar
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
+import 'package:kumaanime/ui/models/widgets/profile/profileEffects.dart';
 import 'package:kumaanime/ui/pages/settingPages/editProfile.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -92,38 +93,42 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return HubScaffold(
-      title: l.nchatAccountTitle,
-      busy: widget.busy,
-      children: [
-        const SizedBox(height: AppSpacing.sm),
-        _AccountIdentity(
-          uid: widget.uid,
-          displayName: widget.displayName,
-          profile: widget.profile,
-          onProfile: () => _open('profile'),
-          onEdit: () => _open('edit'),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        FluentSegmented<bool>(
-          margin: EdgeInsets.zero,
-          values: const [false, true],
-          selected: _standing,
-          labelOf: (standing) =>
-              standing ? l.ncStanding : l.nchatAccountSection,
-          iconOf: (standing) =>
-              standing ? AppIcons.award01 : AppIcons.userCircle,
-          onChanged: (standing) => setState(() => _standing = standing),
-        ),
-        if (_standing)
-          StandingPanel(
-            key: ValueKey(widget.uid),
+    return ProfileEffectOverlay(
+      uid: widget.uid,
+      settings: widget.profile.profileEffect,
+      child: HubScaffold(
+        title: l.nchatAccountTitle,
+        busy: widget.busy,
+        children: [
+          const SizedBox(height: AppSpacing.sm),
+          _AccountIdentity(
             uid: widget.uid,
-            repository: widget.standingRepository,
-          )
-        else
-          ..._sections(l),
-      ],
+            displayName: widget.displayName,
+            profile: widget.profile,
+            onProfile: () => _open('profile'),
+            onEdit: () => _open('edit'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          FluentSegmented<bool>(
+            margin: EdgeInsets.zero,
+            values: const [false, true],
+            selected: _standing,
+            labelOf: (standing) =>
+                standing ? l.ncStanding : l.nchatAccountSection,
+            iconOf: (standing) =>
+                standing ? AppIcons.award01 : AppIcons.userCircle,
+            onChanged: (standing) => setState(() => _standing = standing),
+          ),
+          if (_standing)
+            StandingPanel(
+              key: ValueKey(widget.uid),
+              uid: widget.uid,
+              repository: widget.standingRepository,
+            )
+          else
+            ..._sections(l),
+        ],
+      ),
     );
   }
 
@@ -340,6 +345,8 @@ class _AccountIdentity extends StatelessWidget {
           avatar: profile.avatarUrl,
           name: displayName,
           userId: uid,
+          frameId: profile.avatarFrameId,
+          decorationId: profile.avatarDecorationId,
           onProfile: true,
           size: avatarSize,
         ),

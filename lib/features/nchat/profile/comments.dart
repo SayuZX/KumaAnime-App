@@ -310,9 +310,11 @@ class _AuthorState extends State<_Author> {
       return ListTile(
         contentPadding: EdgeInsets.zero,
         leading: FluentAvatar(
-          userId: widget.uid,
+          userId: user == null ? null : widget.uid,
           avatar: user?.avatar ?? '',
           name: user?.resolvedName ?? widget.uid,
+          frameId: user?.avatarFrameId ?? '',
+          decorationId: user?.avatarDecorationId ?? '',
           inChat: true,
         ),
         title: NovaIdentityName(

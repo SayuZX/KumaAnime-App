@@ -414,6 +414,45 @@ void main() {
     },
   );
 
+  testWidgets('only live selection can equip a remote avatar on a public portrait', (
+    tester,
+  ) async {
+    await _prepare(tester);
+    Widget portrait(String? uid) => _host(
+      Center(
+        child: FluentAvatar(
+          userId: uid,
+          draftPhoto: true,
+          avatar: '',
+          name: 'Rin',
+          decorationId: 'avatar_rain',
+          decorationUrl: 'https://example.invalid/untrusted.webp',
+        ),
+      ),
+      reduced: true,
+    );
+    await tester.pumpWidget(portrait('visitor'));
+    expect(find.byType(NovaAvatarDecoration), findsNothing);
+    expect(tester.getSize(find.byType(ClipOval)), const Size.square(48));
+    service.choose('visitor', 'none', 'avatar_rain');
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<NovaAvatarDecoration>(find.byType(NovaAvatarDecoration)).decorationId,
+      'avatar_rain',
+    );
+    service.choose('visitor', 'none');
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(NovaAvatarDecoration), findsNothing);
+    expect(tester.getSize(find.byType(ClipOval)), const Size.square(48));
+    await tester.pumpWidget(portrait(null));
+    expect(service.streams['visitor']!.hasListener, isFalse);
+    expect(find.byType(NovaAvatarDecoration), findsNothing);
+    expect(find.text('R'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('removed effect leaves a usable draft without fake replay', (
     tester,
   ) async {

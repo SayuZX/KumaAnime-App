@@ -64,11 +64,12 @@ class _Portrait extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = NChatSettings.instance;
     final reduced = settings.flag('dataSaver') || settings.flag('lowBandwidth');
+    final decorate = user && entry.avatarVisible && !reduced;
     return FluentAvatar(
-      userId: user && entry.avatarVisible && !reduced ? entry.id : null,
+      userId: decorate ? entry.id : null,
       draftPhoto: true,
-      frameId: reduced ? '' : entry.frame,
-      decorationId: reduced ? '' : entry.decoration,
+      frameId: decorate ? entry.frame : '',
+      decorationId: decorate ? entry.decoration : '',
       avatar: reduced ? '' : entry.avatar,
       name: entry.name,
       size: size,
