@@ -40,6 +40,7 @@ abstract final class CosmeticBudget {
   static final _clock = Stopwatch()..start();
   static int _overruns = 0, _cooldownUntil = 0;
   static bool _scheduled = false;
+  static Timer? _resumeTimer;
 
   static bool request(
     void Function() start,
@@ -47,24 +48,38 @@ abstract final class CosmeticBudget {
     required int limit,
     bool priority = false,
   }) {
-    if (_clock.elapsedMilliseconds < _cooldownUntil ||
-        (!priority && _waiting.length >= limit * 2)) {
-      return false;
+    final remaining = _cooldownUntil - _clock.elapsedMilliseconds;
+    if (remaining > 0 || _resumeTimer != null) {
+      // Lists keep their stills. A newly opened profile has no still, so keep
+      // its cancellable ticket until the cooldown expires, not a running ticker.
+      if (!priority) return false;
+      _waiting[start] = (cancel: cancel, limit: limit);
+      _resumeTimer ??= Timer(Duration(milliseconds: remaining), () {
+        _resumeTimer = null;
+        _cooldownUntil = 0;
+        _startNext();
+      });
+      return true;
     }
-    if (_playing.isEmpty && _waiting.isEmpty) {
-      _overruns = 0;
-      SchedulerBinding.instance.addTimingsCallback(_timings);
-    }
+    if (!priority && _waiting.length >= limit * 2) return false;
     // A profile shares one decoder ticket for all layers. Unlike WebP
     // entrances, looping avatars need not finish during the profile visit.
     if ((_playing.length < limit && _waiting.isEmpty) ||
         (priority && _playing.length <= limit)) {
-      _playing[start] = cancel;
-      start();
+      _start(start, cancel);
     } else {
       _waiting[start] = (cancel: cancel, limit: limit);
     }
     return true;
+  }
+
+  static void _start(void Function() start, void Function() cancel) {
+    if (_playing.isEmpty) {
+      _overruns = 0;
+      SchedulerBinding.instance.addTimingsCallback(_timings);
+    }
+    _playing[start] = cancel;
+    start();
   }
 
   static void _timings(List<FrameTiming> frames) {
@@ -91,9 +106,13 @@ abstract final class CosmeticBudget {
   static void release(void Function() start) {
     final wasPlaying = _playing.remove(start) != null;
     if (!wasPlaying && _waiting.remove(start) == null) return;
-    if (_playing.isEmpty && _waiting.isEmpty) {
+    if (wasPlaying && _playing.isEmpty) {
       SchedulerBinding.instance.removeTimingsCallback(_timings);
-    } else if (!_scheduled && _waiting.isNotEmpty) {
+    }
+    if (_waiting.isEmpty) {
+      _resumeTimer?.cancel();
+      _resumeTimer = null;
+    } else if (_resumeTimer == null && !_scheduled) {
       _scheduled = true;
       scheduleMicrotask(_startNext);
     }
@@ -101,12 +120,11 @@ abstract final class CosmeticBudget {
 
   static void _startNext() {
     _scheduled = false;
-    while (_waiting.isNotEmpty) {
+    while (_resumeTimer == null && _waiting.isNotEmpty) {
       final next = _waiting.entries.first;
       if (_playing.length >= next.value.limit) break;
       _waiting.remove(next.key);
-      _playing[next.key] = next.value.cancel;
-      next.key();
+      _start(next.key, next.value.cancel);
     }
   }
 }

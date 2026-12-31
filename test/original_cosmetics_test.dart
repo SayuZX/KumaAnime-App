@@ -147,6 +147,50 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a profile opened during a stall starts once after cooldown unless closed', (tester) async {
+    final cdn = NovaCosmeticCdnService.instance;
+    final previous = cdn.catalog.value;
+    final priorSettings = currentUserSettings;
+    currentUserSettings = SettingsModal(darkMode: true);
+    addTearDown(() {
+      cdn.catalog.value = previous;
+      currentUserSettings = priorSettings;
+    });
+    final item = CosmeticItem.decode(manifest([effect])).values.single;
+    cdn.catalog.value = {item.id: item};
+    cdn.primeForTest(item.motion, png);
+    Widget page(int replay) => MaterialApp(home: NovaProfileEffectOverlay(
+      effectId: item.id,
+      playId: replay,
+      child: const SizedBox.expand(),
+    ));
+    final painted = find.descendant(
+      of: find.byType(OriginalMotion),
+      matching: find.byType(CustomPaint),
+    );
+    final slow = ui.FrameTiming(vsyncStart: 0, buildStart: 0, buildFinish: 24000,
+        rasterStart: 24000, rasterFinish: 25000, rasterFinishWallTime: 25000);
+    await tester.pumpWidget(page(0));
+    tester.binding.platformDispatcher.onReportTimings!(List.filled(3, slow));
+    await tester.pump();
+    await tester.pumpWidget(page(1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(painted, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pumpWidget(page(2));
+    await tester.pump(const Duration(seconds: 5));
+    for (var i = 0; i < 100 && painted.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(painted, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   testWidgets('short profile viewports keep the frame at the banner edges', (tester) async {
     final cdn = NovaCosmeticCdnService.instance;
     final previous = cdn.catalog.value;
