@@ -38,7 +38,8 @@ export function notificationPolicy(account: Json, room: Json, legacy: Json | und
     if (event === "standing") return true;
     if (standingBlocks(profile, "nchat")) return false;
     if (event === "voice" || event === "video") {
-      return !standingBlocks(profile, "calls") && values.callNotifications !== false && values[`${event}CallNotifications`] !== false;
+      return !standingBlocks(profile, kind === "group" ? "rooms" : "calls") &&
+        values.callNotifications !== false && values[`${event}CallNotifications`] !== false;
     }
     if (event === "friend") return values.friendNotifications !== false;
     if (event === "request" && values.requestNotifications === false) return false;

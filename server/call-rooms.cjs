@@ -229,10 +229,15 @@ async function access(ctx, convId, now) {
     !convId.startsWith('discussion_') && member(chat.participants, uid) && !member(chat.mutedMembers, uid) &&
     !(chat.restrictedUntil?.[uid] > now) && !(await ctx.get(`chats/${convId}/bans/${uid}`)).exists);
   const profile = await ctx.profile();
-  allow(canChat(profile) && !standingBlocks(profile, 'calls'));
-  if (chat.kind !== 'direct') await requirePremium(ctx, now);
+  allow(canChat(profile));
+  if (chat.kind === 'direct') allow(!standingBlocks(profile, 'calls'));
+  else {
+    allow(!standingBlocks(profile, 'rooms') && !standingBlocks(profile, 'community'));
+    await requirePremium(ctx, now);
+  }
   let manage = false;
   let moderator = false;
+  let directPeer;
   if (chat.clanId) {
     allow(segment(chat.clanId) && chat.kind === 'group' && profile.clanId === chat.clanId);
     const prefix = `clans/${chat.clanId}`;
@@ -245,6 +250,7 @@ async function access(ctx, convId, now) {
   } else if (chat.kind === 'direct') {
     const peer = chat.participants.find(other => other !== uid);
     allow(chat.participants.length === 2 && uidKey(peer) && peer !== 'orbs-verified-bot');
+    directPeer = peer;
     const other = await ctx.data(`users/${peer}`);
     allow(canChat(other) && !standingBlocks(other, 'calls') &&
       !(await ctx.get(`users/${peer}/blocks/${uid}`)).exists && !(await ctx.get(`users/${uid}/blocks/${peer}`)).exists);
@@ -254,7 +260,7 @@ async function access(ctx, convId, now) {
     moderator = permits(chat, uid, 'moderate');
     allow(rank(chat, uid) >= (chat.postingPolicy === 'admins' ? 3 : chat.postingPolicy === 'moderators' ? 2 : 1));
   }
-  return {chat, manage, moderator, profile};
+  return {chat, manage, moderator, profile, directPeer};
 }
 
 async function allowedDirect(ctx, chat, room) {
@@ -269,7 +275,7 @@ async function sendReminder(job, room) {
   const {targetsFor, deliverPush} = sdk('./lib/src/notifications/messageNotifications.js');
   const callback = !!job.callId;
   const policy = await recipientPolicy(job.uid, room.rootId, room.creator);
-  if (policy.blocked || !policy.allows(callback ? 'direct' : 'group', room.video ? 'video' : 'voice')) return;
+  if (policy.blocked || !policy.allows(callback || !room.together ? 'direct' : 'group', room.video ? 'video' : 'voice')) return;
   const targets = await targetsFor(job.uid, 'callNotifications');
   if (!targets.length) return;
   const delivery = await deliverPush(targets, (id, locked) => ({...policy.settings, kind: callback ? 'callReminder' : 'roomReminder',
@@ -302,7 +308,8 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     if (devices.get(peer.uid) !== peer || peer.hub.lastAlert > now() - 300000) return;
     peer.hub.lastAlert = now();
     const sender = (await db.doc(`users/${peer.uid}`).get()).data();
-    if (sender?.shareActivity !== true || sender.nchatPrefs?.presence === 'offline') return;
+    if (sender?.shareActivity !== true || sender.nchatPrefs?.presence === 'offline' ||
+        standingBlocks(sender, 'together') || standingBlocks(sender, 'rooms') || standingBlocks(sender, 'community')) return;
     const friends = await db.collection(`users/${peer.uid}/friends`).where('status', '==', 'accepted').select().get();
     const eventId = token();
     const {mayAccess} = require('./nchat-privacy.cjs');
@@ -313,7 +320,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
         const claims = {uid, firebase: {sign_in_provider: 'notification'}};
         const room = await watch(claims, async ctx => {
           const {room} = await authorize(ctx, peer.hub.id, true);
-          await ctx.requireFeature('watch');
+          await ctx.requireFeature('together');
           allow((await ctx.data(`users/${uid}/friends/${peer.uid}`))?.status === 'accepted' &&
             !(await ctx.get(`users/${peer.uid}/blocks/${uid}`)).exists && !(await ctx.get(`users/${uid}/blocks/${peer.uid}`)).exists &&
             await mayAccess(ctx.tx, db, peer.uid, uid, 'watchingPrivacy'));
@@ -632,6 +639,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
         if (devices.get(uid) !== peer) sessionLost();
         if (hub.together && !hub.host) hub.host = uid;
         peer.role = role(peer, rights);
+        peer.directPeer = rights.directPeer;
         if (peer.role === 'member' && (hub.stage || peer.manualMute)) await restrict(peer, true);
         if (devices.get(uid) !== peer) sessionLost();
         peer.authorized = true;
@@ -696,7 +704,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
       await record(peer);
       const roster = active(data.id).filter(other => other !== peer);
       await groupPulse(db, peer, roster, rights.chat.kind !== 'direct', now());
-      const canWatch = room.together && !standingBlocks(rights.profile, 'watch');
+      const canWatch = room.together && !standingBlocks(rights.profile, 'together');
       if (canWatch) await together.pulse(peer);
       else if (room.together) together.leave(peer);
       const subscription = await bridge.subscribe(peer, roster);
@@ -731,7 +739,7 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
     return {id, convId: room.rootId, title: room.title, video: room.video, channel: room.channel,
       host, creatorId: room.creator, together, limit, maxQuality, private: !!room.private, wallpaper: room.wallpaper ?? 'default',
       ...(host && room.private ? {invitees: room.invitees} : {}),
-      ...(room.watchSeed && !standingBlocks(rights.profile, 'watch') ? {watchSeed: room.watchSeed} : {}),
+      ...(room.watchSeed && !standingBlocks(rights.profile, 'together') ? {watchSeed: room.watchSeed} : {}),
       startsAt: room.startsAt, expiresAt: room.expiresAt, remind, count: active(id).length,
       close: (room.channel ? rights.manage : rights.moderator || room.creator === uid)};
   }
@@ -904,12 +912,14 @@ function createCallRooms({db, env = process.env, now = Date.now, notify = sendRe
         }
         if (!paths.some(path => path === '*' || path === `users/${uid}` || path === `nchat_call_rooms/${hub.id}` ||
           path === `chats/${convId}` || path === `chats/${convId}/bans/${uid}` || path === `nchat_security/${uid}` ||
-          path === `entitlements/${uid}` ||
+          path === `entitlements/${uid}` || (peer.directPeer && path === `users/${peer.directPeer}`) ||
           clanId && (path === `clans/${clanId}` || path === `clans/${clanId}/members/${uid}` ||
             path === `clans/${clanId}/bans/${uid}`))) continue;
         const check = paths.includes(`nchat_security/${uid}`) ?
           require('./nchat-security.cjs').checkNChatSession(peer.claims) : Promise.resolve();
-        check.then(() => watch(peer.claims, ctx => authorize(ctx, hub.id, true))).catch(() => leave(peer)).catch(log);
+        check.then(() => watch(peer.claims, ctx => authorize(ctx, hub.id, true))).then(rights => {
+          if (hub.together && standingBlocks(rights.profile, 'together')) together.leave(peer);
+        }).catch(() => leave(peer)).catch(log);
       }
     });
     return () => {

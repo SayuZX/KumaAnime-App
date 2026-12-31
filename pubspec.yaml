@@ -63,6 +63,8 @@ dependencies:
   flutter_svg: ^2.1.0
 
   # Media and player related
+  audio_service: ^0.18.19
+  audio_session: ^0.2.4
   open_file: ^4.0.0
   wakelock_plus: ^1.2.10
 

@@ -83,7 +83,7 @@ class _AndroidClanInvitePageState extends State<AndroidClanInvitePage> {
         backgroundColor: context.appColors.background,
         body: CustomScrollView(
           slivers: [
-            NovaCollapsingAppBar(
+            NovaCollapsibleAppBar(
               title: clan.name,
               expandedTitle: loc.clanInvitePreviewTitle,
             ),

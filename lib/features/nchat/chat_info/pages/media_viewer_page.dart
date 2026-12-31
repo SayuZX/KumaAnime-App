@@ -9,12 +9,17 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart'
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/forward/forward.dart';
+import 'package:kumaanime/features/nchat/home/services/saved_messages.dart';
+import 'package:kumaanime/features/nchat/media/viewers/once_viewer.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatGallery.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'shared_media_page.dart';
 
 Stream<void> galleryRevocations({
   required String uid,
@@ -62,6 +67,7 @@ abstract final class NChatMediaViewer {
     required ChatMessage initial,
     required Conversation room,
     ValueChanged<String>? onJump,
+    ValueChanged<ChatMessage>? onReply,
     ValueChanged<ChatMessage>? onForward,
     ValueChanged<String>? onSenderInfo,
     ValueChanged<ChatMessage>? onDelete,
@@ -75,6 +81,18 @@ abstract final class NChatMediaViewer {
     if (uid == null ||
         !support && (!room.participants.contains(uid) || room.isHiddenFor(uid)))
       return;
+    final revoked = galleryRevocations(
+      uid: uid,
+      owners: FirebaseAuth.instance.userChanges().map((_) => owner()),
+      rooms: support ? null : ChatService.instance.watchConversation(room.id),
+      clearedAt: room.clearedAt[uid],
+    );
+    if (initial.extras['viewOnce'] == true) {
+      if (!support && messages.any((m) => m.id == initial.id)) {
+        await openOnceViewer(context, room, initial, uid, revoked, profiles);
+      }
+      return;
+    }
     final byId = <String, ChatMessage>{
       for (final item in sharedAttachments(
         messages,
@@ -111,12 +129,38 @@ abstract final class NChatMediaViewer {
     await NChatGalleryViewer.open(
       context,
       items: items,
-      accessRevoked: galleryRevocations(
-        uid: uid,
-        owners: FirebaseAuth.instance.userChanges().map((_) => owner()),
-        rooms: support ? null : ChatService.instance.watchConversation(room.id),
-        clearedAt: room.clearedAt[uid],
-      ),
+      accessRevoked: revoked,
+      onReply: onReply == null || support
+          ? null
+          : (item) {
+              if (current()) onReply(byId[item.id]!);
+            },
+      onFavorite: support
+          ? null
+          : (item) async {
+              if (current() && byId[item.id]!.expiresAt == null) {
+                await SavedMessages.toggle(context, room.id, item.id);
+              }
+            },
+      isFavorite: (item) => SavedMessages.contains(room.id, item.id),
+      onViewAll: support
+          ? null
+          : (_) {
+              if (!current()) return;
+              NChatRoutes.push<void>(
+                context,
+                NChatSharedMediaPage(
+                  room: room,
+                  onJump: onJump == null
+                      ? null
+                      : (id) {
+                          if (!current()) return;
+                          Navigator.of(context).pop();
+                          onJump(id);
+                        },
+                ),
+              );
+            },
       initialIndex: items.indexWhere((item) => item.id == initial.id),
       onSave: !canSaveNChatMedia
           ? null

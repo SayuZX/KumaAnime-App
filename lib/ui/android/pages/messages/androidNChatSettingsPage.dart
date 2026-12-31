@@ -278,6 +278,7 @@ class _AndroidNChatSettingsPageState extends State<AndroidNChatSettingsPage> {
                                 'login',
                                 'account',
                                 'standing',
+                                'moderation',
                                 'premium',
                               ]),
                               group(l.novaSettingsPrivacy, [

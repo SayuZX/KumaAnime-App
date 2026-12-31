@@ -26,15 +26,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.kumaanime.spatial.SpatialChannel
-
-import io.flutter.embedding.android.FlutterFragmentActivity
+import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 
-class MainActivity: FlutterFragmentActivity() {
+class MainActivity : AudioServiceFragmentActivity() {
     // The system can destroy an Activity without terminating the app process.
     // A fresh Flutter engine in that process must not replay the opening.
     private companion object {
@@ -62,7 +61,6 @@ class MainActivity: FlutterFragmentActivity() {
     private var novaWorld: NovaWorldChannel? = null
     private var audioFxManager: AudioFxManager? = null
     private var spatial: SpatialChannel? = null
-    private var musicChannel: MusicChannel? = null
     private var voiceNoteAudio: VoiceNoteAudioChannel? = null
     private var readerBridge: NovaReaderBridge? = null
     private var launcherIconManager: LauncherIconManager? = null
@@ -421,6 +419,8 @@ class MainActivity: FlutterFragmentActivity() {
         }
         nchatLocation?.close()
         nchatLocation = NChatLocation(this, flutterEngine.dartExecutor.binaryMessenger)
+        nchatVideoExport?.close()
+        nchatVideoExport = NChatVideoExport(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         novaWorld?.dispose()
         novaWorld = NovaWorldChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
             if (pipAutoEnter) updatePipAutoEnter(false)
@@ -429,8 +429,9 @@ class MainActivity: FlutterFragmentActivity() {
         spatial = SpatialChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         audioFxManager?.dispose()
         audioFxManager = AudioFxManager(this, flutterEngine.dartExecutor.binaryMessenger)
-        musicChannel?.dispose()
-        musicChannel = MusicChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        if (!flutterEngine.plugins.has(MusicChannel::class.java)) {
+            flutterEngine.plugins.add(MusicChannel())
+        }
         voiceNoteAudio?.dispose()
         voiceNoteAudio = VoiceNoteAudioChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         readerBridge?.dispose()
@@ -685,12 +686,12 @@ class MainActivity: FlutterFragmentActivity() {
         spatial = null
         audioFxManager?.dispose()
         audioFxManager = null
-        musicChannel?.dispose()
-        musicChannel = null
         voiceNoteAudio?.dispose()
         voiceNoteAudio = null
         nchatLocation?.close()
         nchatLocation = null
+        nchatVideoExport?.close()
+        nchatVideoExport = null
         readerBridge?.dispose()
         readerBridge = null
         launcherIconManager?.dispose()
@@ -701,6 +702,7 @@ class MainActivity: FlutterFragmentActivity() {
     }
 
     private var nchatLocation: NChatLocation? = null
+    private var nchatVideoExport: NChatVideoExport? = null
     private var nchatDevice: NChatDevice? = null
 
     override fun onDestroy() {

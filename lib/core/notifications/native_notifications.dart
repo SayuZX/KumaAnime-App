@@ -19,6 +19,14 @@ AppLocalizations noticeStrings([String? code]) {
   return lookupAppLocalizations(locale);
 }
 
+const moderationNoticeTitle = 'Nova Moderation';
+
+extension ModerationNoticeCopy on AppLocalizations {
+  String get moderationPreview => localeName == 'id'
+      ? 'Buka Nova untuk melihat pembaruan moderasi.'
+      : 'Open Nova to view a moderation update.';
+}
+
 const appleNotifications = MethodChannel('app.kumaanime/nchat/notifications');
 
 Future<void> bindAppleNotifications(

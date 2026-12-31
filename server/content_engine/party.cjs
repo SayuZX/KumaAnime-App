@@ -23,7 +23,8 @@ async function roomAccess(ctx, roomId, host, now) {
   if (host !== ctx.uid) {
     const profile = await ctx.data(`users/${host}`);
     await requirePremium({...ctx, uid: host}, now);
-    allow(canChat(profile) && !standingBlocks(profile, 'watch') && !(await ctx.get(`chats/${roomId}/bans/${host}`)).exists &&
+    allow(canChat(profile) && !standingBlocks(profile, 'together') && !standingBlocks(profile, 'community') &&
+      !(await ctx.get(`chats/${roomId}/bans/${host}`)).exists &&
       !(await ctx.get(`users/${host}/blocks/${ctx.uid}`)).exists &&
       !(await ctx.get(`users/${ctx.uid}/blocks/${host}`)).exists);
   }
@@ -31,7 +32,8 @@ async function roomAccess(ctx, roomId, host, now) {
 
 async function handleParty(ctx, data) {
   allow(await ctx.chat());
-  await ctx.requireFeature('watch');
+  await ctx.requireFeature('together');
+  await ctx.requireFeature('community');
   const {uid, db, tx} = ctx;
   const now = Date.now();
   await requirePremium(ctx, now);

@@ -99,10 +99,7 @@ Future<File> _photo(
 ) async {
   final edge = hd ? 2560 : 1280;
   final quality = hd ? 91 : 80;
-  final destination = File(p.join(staging.path, 'photo.jpg'));
-  if (p.equals(destination.path, source.path))
-    throw const FormatException('invalid_staging');
-  await staging.create(recursive: true);
+  final destination = await _destination(source, staging, 'photo.jpg');
   try {
     if (Platform.isAndroid || Platform.isIOS) {
       final original = await _dimensions(source);

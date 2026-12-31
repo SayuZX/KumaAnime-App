@@ -4,27 +4,39 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   app_links
-  auth0_flutter
+  audioplayers_windows
   awesome_notifications
-  cloud_firestore
+  battery_plus
+  connectivity_plus
   desktop_webview_window
   dynamic_color
+  emoji_picker_flutter
   file_selector_windows
-  firebase_auth
   firebase_core
+  cloud_firestore
+  firebase_app_check
+  firebase_auth
+  firebase_remote_config
   firebase_storage
   flutter_secure_storage_windows
+  flutter_webrtc
   fvp
+  geolocator_windows
+  local_auth_windows
+  media_kit_libs_windows_video
   permission_handler_windows
+  record_windows
   screen_brightness_windows
   screen_retriever_windows
-  share_plus
   url_launcher_windows
+  share_plus
+  media_kit_video
   window_manager
   window_to_front
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
+  jni
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

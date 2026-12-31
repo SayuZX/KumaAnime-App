@@ -11,12 +11,20 @@
 		4E5653500000000000000001 /* SpatialAudioChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000002 /* SpatialAudioChannel.swift */; };
 		4E5653500000000000000003 /* NovaSpatialPreview.mm in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000004 /* NovaSpatialPreview.mm */; settings = {COMPILER_FLAGS = "-std=c++17"; }; };
 		4E5653500000000000000005 /* spatial.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4E5653500000000000000006 /* spatial.cpp */; settings = {COMPILER_FLAGS = "-std=c++17 -O3"; }; };
+		AC7010000000000000000001 /* NChatNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7010000000000000000002; };
 		4E43414C0000000000000001 /* NChatCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E43414C0000000000000002; };
 		4E43414C0000000000000003 /* NChatCallPicture.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E43414C0000000000000004; };
 		4E5447520000000000000001 /* TogetherMedia.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E5447520000000000000002; };
+		AC7010000000000000000003 /* NChatCommunication.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7010000000000000000004; };
+		AC7010000000000000000005 /* NChatCommunication.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7010000000000000000004; };
+		AC7010000000000000000006 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7010000000000000000007; };
+		AC7010000000000000000008 /* NChatAlerts.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AC7010000000000000000009; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		EA62D723E815453B986735F1 /* NChatDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA62D723E815453B986735F2 /* NChatDevice.swift */; };
+		E6B2A720E815453B986735F1 /* NChatVideoExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6B2A720E815453B986735F2 /* NChatVideoExport.swift */; };
+		EA62D723E815453B986735F3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EA62D723E815453B986735F4 /* PrivacyInfo.xcprivacy */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -24,6 +32,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		AC7010000000000000000010 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = AC7010000000000000000011; remoteInfo = NChatAlerts; };
 		331C8085294A63A400263BE5 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
@@ -34,6 +43,15 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		AC7010000000000000000012 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (AC7010000000000000000008, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -52,20 +70,27 @@
 		4E5653500000000000000004 /* NovaSpatialPreview.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = NovaSpatialPreview.mm; sourceTree = "<group>"; };
 		4E5653500000000000000006 /* spatial.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = spatial.cpp; path = ../native/spatial/spatial.cpp; sourceTree = SOURCE_ROOT; };
 		4E5653500000000000000007 /* NovaSpatialPreview.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NovaSpatialPreview.h; sourceTree = "<group>"; };
+		AC7010000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatNotifications.swift; sourceTree = "<group>"; };
 		4E43414C0000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatCalls.swift; sourceTree = "<group>"; };
 		4E43414C0000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NChatCallPicture.m; sourceTree = "<group>"; };
 		4E43414C0000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NChatCallPicture.h; sourceTree = "<group>"; };
 		4E5447520000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TogetherMedia.m; sourceTree = "<group>"; };
 		4E5447520000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TogetherMedia.h; sourceTree = "<group>"; };
+		AC7010000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatCommunication.swift; sourceTree = "<group>"; };
+		AC7010000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatAlerts/NotificationService.swift; sourceTree = "<group>"; };
+		AC7010000000000000000009 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NChatAlerts.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		EA62D723E815453B986735F2 /* NChatDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatDevice.swift; sourceTree = "<group>"; };
+		E6B2A720E815453B986735F2 /* NChatVideoExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NChatVideoExport.swift; sourceTree = "<group>"; };
+		EA62D723E815453B986735F4 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
-		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		97C146EE1CF9000F007C117D /* Nova.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nova.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		97C146FB1CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
@@ -119,6 +144,7 @@
 			isa = PBXGroup;
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
+				AC7010000000000000000007 /* NotificationService.swift */,
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
@@ -128,7 +154,8 @@
 		97C146EF1CF9000F007C117D /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				97C146EE1CF9000F007C117D /* Runner.app */,
+				97C146EE1CF9000F007C117D /* Nova.app */,
+				AC7010000000000000000009 /* NChatAlerts.appex */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
 			name = Products;
@@ -146,11 +173,16 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				4E4C4F430000000000000002 /* NChatLocation.swift */,
 				4E5653500000000000000008 /* SpatialAudio */,
+				AC7010000000000000000002 /* NChatNotifications.swift */,
 				4E43414C0000000000000002 /* NChatCalls.swift */,
 				4E43414C0000000000000004 /* NChatCallPicture.m */,
 				4E43414C0000000000000005 /* NChatCallPicture.h */,
 				4E5447520000000000000002 /* TogetherMedia.m */,
 				4E5447520000000000000003 /* TogetherMedia.h */,
+				AC7010000000000000000004 /* NChatCommunication.swift */,
+				EA62D723E815453B986735F2 /* NChatDevice.swift */,
+				E6B2A720E815453B986735F2 /* NChatVideoExport.swift */,
+				EA62D723E815453B986735F4 /* PrivacyInfo.xcprivacy */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -159,6 +191,17 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AC7010000000000000000011 /* NChatAlerts */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC7010000000000000000013;
+			buildPhases = (AC7010000000000000000014, );
+			buildRules = ();
+			dependencies = ();
+			name = NChatAlerts;
+			productName = NChatAlerts;
+			productReference = AC7010000000000000000009;
+			productType = "com.apple.product-type.app-extension";
+		};
 		331C8080294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */;
@@ -186,16 +229,19 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				AC7010000000000000000012 /* Embed App Extensions */,
+				AC7010000000000000000019 /* Bundle Firebase options */,
 				AC7010000000000000000020 /* Bundle Nova API origin */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AC7010000000000000000015 /* PBXTargetDependency */,
 			);
 			name = Runner;
-			productName = Runner;
-			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
+			productName = Nova;
+			productReference = 97C146EE1CF9000F007C117D /* Nova.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -232,6 +278,7 @@
 			projectRoot = "";
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
+				AC7010000000000000000011 /* NChatAlerts */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
 		};
@@ -250,6 +297,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */,
+				EA62D723E815453B986735F3 /* PrivacyInfo.xcprivacy in Resources */,
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
@@ -259,6 +307,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		AC7010000000000000000019 /* Bundle Firebase options */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Bundle Firebase options";
+			outputPaths = ("${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist", );
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nfile=\"$PROJECT_DIR/Runner/GoogleService-Info.plist\"\nif [ -f \"$file\" ]; then\n  /usr/bin/install -m 644 \"$file\" \"$SCRIPT_OUTPUT_FILE_0\"\nelse\n  /bin/rm -f \"$SCRIPT_OUTPUT_FILE_0\"\n  echo 'warning: Provide Runner/GoogleService-Info.plist to enable Firebase and push notifications.'\nfi\n";
+		};
 		AC7010000000000000000020 /* Bundle Nova API origin */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -304,6 +363,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		AC7010000000000000000014 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AC7010000000000000000005, AC7010000000000000000006, ); runOnlyForDeploymentPostprocessing = 0; };
 		331C807D294A63A400263BE5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -321,9 +381,13 @@
 				4E5653500000000000000001 /* SpatialAudioChannel.swift in Sources */,
 				4E5653500000000000000003 /* NovaSpatialPreview.mm in Sources */,
 				4E5653500000000000000005 /* spatial.cpp in Sources */,
+				AC7010000000000000000001 /* NChatNotifications.swift in Sources */,
 				4E43414C0000000000000001 /* NChatCalls.swift in Sources */,
 				4E43414C0000000000000003 /* NChatCallPicture.m in Sources */,
 				4E5447520000000000000001 /* TogetherMedia.m in Sources */,
+				AC7010000000000000000003 /* NChatCommunication.swift in Sources */,
+				EA62D723E815453B986735F1 /* NChatDevice.swift in Sources */,
+				E6B2A720E815453B986735F1 /* NChatVideoExport.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -331,6 +395,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		AC7010000000000000000015 = {isa = PBXTargetDependency; target = AC7010000000000000000011; targetProxy = AC7010000000000000000010; };
 		331C8086294A63A400263BE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
@@ -358,6 +423,9 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		AC7010000000000000000016 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NChatAlerts/NChatAlerts.entitlements; INFOPLIST_FILE = NChatAlerts/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime.NChatAlerts; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; }; name = Debug; };
+		AC7010000000000000000017 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NChatAlerts/NChatAlerts.entitlements; INFOPLIST_FILE = NChatAlerts/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime.NChatAlerts; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; }; name = Release; };
+		AC7010000000000000000018 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NChatAlerts/NChatAlerts.entitlements; INFOPLIST_FILE = NChatAlerts/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime.NChatAlerts; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; }; name = Profile; };
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -399,7 +467,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 11.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -417,6 +485,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -424,7 +493,8 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Runner;
+				PRODUCT_NAME = Nova;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -445,7 +515,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nova.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nova";
 			};
 			name = Debug;
 		};
@@ -461,7 +531,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nova.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nova";
 			};
 			name = Release;
 		};
@@ -477,7 +547,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nova.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nova";
 			};
 			name = Profile;
 		};
@@ -528,7 +598,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 11.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -577,7 +647,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 11.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -597,6 +667,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -604,7 +675,8 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Runner;
+				PRODUCT_NAME = Nova;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -621,6 +693,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -628,7 +701,8 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.kumaanime;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Runner;
+				PRODUCT_NAME = Nova;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -638,6 +712,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		AC7010000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (AC7010000000000000000016, AC7010000000000000000017, AC7010000000000000000018, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

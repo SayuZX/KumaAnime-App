@@ -21,21 +21,27 @@ const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 assert.equal(emulator, '127.0.0.1:9099');
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-nova-nchat');
 assert.notEqual(first,second);
+const playback = process.argv.includes('--playback');
+const pkg = playback ? 'app.kumaanime.mediaqa' : 'app.kumaanime';
 const platform = source === '--platform';
 const journey = source === '--profile-sessions' || platform;
 const coverage = journey && process.argv.includes('--coverage');
 const reversePorts = [38763,38766,9099,...(coverage ? [9199,38767] : [])];
 let billing;
-const files = journey ? [] : ['photo.jpg','trip.mp4','memo.m4a','motion.gif','notes.pdf','archive.zip','badge.png','sample.bin'];
+const files = journey ? [] : playback ? ['photo.jpg','trip.mp4','wide.mov'] : ['photo.jpg','trip.mp4','memo.m4a','motion.gif','notes.pdf','archive.zip','badge.png','sample.bin'];
 for(const name of files) assert.ok(statSync(join(source,name)).size>0);
 const dir = mkdtempSync(join(tmpdir(),'nova-media-devices-'));
-const evidence=resolve(journey ? 'build/qa19/frames' : 'output/nchat-media');
+const evidence=resolve(playback ? 'build/media-qa/frames' : journey ? 'build/qa19/frames' : 'output/nchat-media');
 mkdirSync(evidence,{recursive:true});
 process.env.NOVA_DATABASE=join(dir,'chat.sqlite');
 process.env.NOVA_MEDIA_DIR=join(dir,'private');
 process.env.NOVA_MEDIA_CLEAN_SECONDS='2';
 process.env.NOVA_MEDIA_USER_BANDWIDTH='16777216';
 process.env.NOVA_MEDIA_BANDWIDTH='33554432';
+if (playback) {
+  process.env.NOVA_MEDIA_PEER_BYTES='0';
+  process.env.NOVA_NCHAT_OUTBOX='0';
+}
 const {gateway}=require('./nchat.cjs');
 const {db,auth}=require('../functions/lib/src/core/firebase.js');
 const {server,stopLive}=gateway({mode:'active'});
@@ -70,8 +76,13 @@ async function adb(serial,...args){
 }
 async function guard(serial){
   const uid=(await adb(serial,'shell','am','get-current-user')).toString().trim();
-  assert.match(uid,/^[1-9]\d*$/);
-  assert.ok((await adb(serial,'shell','pm','list','users')).toString().includes(`UserInfo{${uid}:nova-local-qa:`));
+  if (playback) {
+    assert.equal((await adb(serial,'shell','getprop','ro.boot.qemu')).toString().trim(),'1');
+    assert.match((await adb(serial,'shell','getprop','ro.boot.qemu.avd_name')).toString().trim(),/^media[12]$/);
+  } else {
+    assert.match(uid,/^[1-9]\d*$/);
+    assert.ok((await adb(serial,'shell','pm','list','users')).toString().includes(`UserInfo{${uid}:nova-local-qa:`));
+  }
   if(owners.has(serial))assert.equal(owners.get(serial),uid);
   owners.set(serial,uid);
   return uid;
@@ -90,7 +101,7 @@ async function attach(serial,credentials,restart=false){
       await adb(serial,'reverse',`tcp:${device}`,`tcp:${port}`);
     }
     // An interrupted external picker can still own the task after force-stop.
-    await adb(serial,'shell','am','start','--user',user,'-S','-f','0x10008000','-n','app.kumaanime/.MainActivity');
+    await adb(serial,'shell','am','start','--user',user,'-S','-f','0x10008000','-n',`${pkg}/app.kumaanime.MainActivity`);
     [socket]=await connected;
   }finally{bridge.close();}
   sockets.add(socket);
@@ -114,12 +125,12 @@ async function attach(serial,credentials,restart=false){
     return read(action);
   }
   assert.ok((await read('ready')).ready);
-  const session=await call('login',{...credentials,restart});
+  const session=await call('login',{...credentials,restart,playback});
   assert.ok(session.member&&!session.drive);
   console.log('Android profile',serial,'network',session.network,'restart',restart);
   return {serial,session,call,async close(){
     await guard(serial);
-    await adb(serial,'shell','am','force-stop','--user',user,'app.kumaanime');
+    await adb(serial,'shell','am','force-stop','--user',user,pkg);
     socket.destroy();
   }};
 }
@@ -161,6 +172,10 @@ async function main(){
   }
   const rooms=['direct','group','community','clan'];
   for(const room of rooms)await db.doc(`chats/${room}`).set({participants:[a.uid,b.uid],kind:room==='clan'?'group':room,name:room,ownerId:a.uid,...(room==='clan'?{clanId:'reading'}:{})});
+  if (playback) {
+    const {exercisePlayback} = require('./device-playback-coverage.cjs');
+    return exercisePlayback({first, second, a, b, attach, transfer, requests, until, adb, evidence, db, source});
+  }
   let [sender,receiver]=await Promise.all([attach(first,a),attach(second,b)]);
   const send=async(room,type,name,extras={})=>{
     const result=await sender.call('send',{room,type,name,...extras});
@@ -270,7 +285,7 @@ async function main(){
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
   for(const socket of sockets)socket.destroy();
   for(const [serial,user] of owners){
-    if(await guard(serial).catch(()=>null)===user)await adb(serial,'shell','am','force-stop','--user',user,'app.kumaanime');
+    if(await guard(serial).catch(()=>null)===user)await adb(serial,'shell','am','force-stop','--user',user,pkg);
     for(const port of reversePorts)await adb(serial,'reverse','--remove',`tcp:${port}`).catch(()=>{});
   }
   stopLive();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));

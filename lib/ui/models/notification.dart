@@ -237,8 +237,9 @@ class NotificationService {
   }
 
   Future<void> pushActivity(Map<String, String> data) async {
-    final hidden = data['protected'] == 'true' || data['preview'] == 'false';
     final kind = data['kind'];
+    final hidden = kind == 'standing' ||
+        data['protected'] == 'true' || data['preview'] == 'false';
     final channel = await activityChannel(data, secret: hidden);
     if (data['recipientUid'] != FirebaseAuth.instance.currentUser?.uid) return;
     final loc = noticeStrings(data['locale']);
@@ -248,8 +249,13 @@ class NotificationService {
           '${data['recipientUid']}:$kind:${data['updateId']}',
         ),
         channelKey: channel,
-        title: !hidden ? data['title'] : kind == 'contentRelease' ? 'Nova' : 'NChat',
+        title: !hidden ? data['title'] : switch (kind) {
+          'standing' => moderationNoticeTitle,
+          'contentRelease' => 'Nova',
+          _ => 'NChat',
+        },
         body: !hidden ? data['body'] : switch (kind) {
+          'standing' => loc.moderationPreview,
           'contentRelease' => loc.nvReleaseAlerts,
           'quest' => loc.ncNoticeQuest,
           'request' => loc.ncNoticeRequest,

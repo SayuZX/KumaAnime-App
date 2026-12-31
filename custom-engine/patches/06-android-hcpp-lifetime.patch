@@ -1,0 +1,354 @@
+diff --git a/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.cc b/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.cc
+index 97ad1ab3d859..7aadaa393798 100644
+--- a/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.cc
++++ b/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.cc
+@@ -96,12 +96,11 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
+   if (!FrameHasPlatformLayers()) {
+     frame->Submit();
++    // This task must not use `this`: the embedder may be destroyed before the
++    // platform thread gets to run it.
+     task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
+-        [this, jni_facade = jni_facade_,
++        [jni_facade = jni_facade_, overlay_layer_state = overlay_layer_state_,
+          views_visible_last_frame = views_visible_last_frame_]() {
+-          // This pointer is guaranteed to not be dangling as long as
+-          // DestroySurfaces is called before the embedder is deleted. See
+-          // https://github.com/flutter/flutter/pull/176742#discussion_r2415229396.
+-          this->HideOverlayLayerIfNeeded();
++          HideOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
+           for (int64_t view_id : views_visible_last_frame) {
+             jni_facade->hidePlatformView2(view_id);
+           }
+@@ -178,26 +177,29 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
+       overlay_canvas->RestoreToCount(restore_count);
+     }
+   }
+-  bool overlay_layer_has_content_this_frame_;
++  bool overlay_layer_has_content_this_frame;
+   if (overlay_frame != nullptr) {
+     overlay_frame->set_submit_info({.frame_boundary = false});
+     overlay_frame->Submit();
+-    overlay_layer_has_content_this_frame_ = true;
++    overlay_layer_has_content_this_frame = true;
+   } else {
+-    overlay_layer_has_content_this_frame_ = false;
++    overlay_layer_has_content_this_frame = false;
+   }
+ 
+   frame->Submit();
++  // This task must not use `this`: the embedder may be destroyed before the
++  // platform thread gets to run it.
+   task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
+-      [&, composition_order = composition_order_, view_params = view_params_,
++      [composition_order = composition_order_, view_params = view_params_,
+        jni_facade = jni_facade_, device_pixel_ratio = device_pixel_ratio_,
+        slices = std::move(slices_),
+        views_visible_last_frame = views_visible_last_frame_,
+-       overlay_layer_has_content_this_frame_]() mutable -> void {
+-        if (overlay_layer_has_content_this_frame_) {
+-          ShowOverlayLayerIfNeeded();
++       overlay_layer_state = overlay_layer_state_,
++       overlay_layer_has_content_this_frame]() mutable -> void {
++        if (overlay_layer_has_content_this_frame) {
++          ShowOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
+         } else {
+-          HideOverlayLayerIfNeeded();
++          HideOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
+         }
+ 
+         for (int64_t view_id : composition_order) {
+@@ -229,7 +231,7 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
+         }
+ 
+         jni_facade->swapTransaction();
+-        jni_facade_->onEndFrame2();
++        jni_facade->onEndFrame2();
+       }));
+ 
+   views_visible_last_frame_.clear();
+@@ -312,26 +314,32 @@ void AndroidExternalViewEmbedder2::DestroySurfaces() {
+     return;
+   }
+   fml::AutoResetWaitableEvent latch;
+-  fml::TaskRunner::RunNowOrPostTask(task_runners_.GetPlatformTaskRunner(),
+-                                    [&]() {
+-                                      surface_pool_->DestroyLayers(jni_facade_);
+-                                      latch.Signal();
+-                                    });
++  fml::TaskRunner::RunNowOrPostTask(
++      task_runners_.GetPlatformTaskRunner(), [&]() {
++        surface_pool_->DestroyLayers(jni_facade_);
++        *overlay_layer_state_ = OverlayLayerState::kDestroyed;
++        latch.Signal();
++      });
+   latch.Wait();
+-  overlay_layer_is_shown_.store(false);
++  overlay_layer_state_ =
++      std::make_shared<OverlayLayerState>(OverlayLayerState::kHidden);
+ }
+ 
+-void AndroidExternalViewEmbedder2::ShowOverlayLayerIfNeeded() {
+-  if (!overlay_layer_is_shown_.load()) {
+-    jni_facade_->showOverlaySurface2();
+-    overlay_layer_is_shown_.store(true);
++void AndroidExternalViewEmbedder2::ShowOverlayLayerIfNeeded(
++    PlatformViewAndroidJNI* jni_facade,
++    OverlayLayerState* state) {
++  if (*state == OverlayLayerState::kHidden) {
++    jni_facade->showOverlaySurface2();
++    *state = OverlayLayerState::kShown;
+   }
+ }
+ 
+-void AndroidExternalViewEmbedder2::HideOverlayLayerIfNeeded() {
+-  if (overlay_layer_is_shown_.load()) {
+-    jni_facade_->hideOverlaySurface2();
+-    overlay_layer_is_shown_.store(false);
++void AndroidExternalViewEmbedder2::HideOverlayLayerIfNeeded(
++    PlatformViewAndroidJNI* jni_facade,
++    OverlayLayerState* state) {
++  if (*state == OverlayLayerState::kShown) {
++    jni_facade->hideOverlaySurface2();
++    *state = OverlayLayerState::kHidden;
+   }
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h b/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h
+index 116cbc3a3cac..62df88043e6e 100644
+--- a/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h
++++ b/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h
+@@ -5,7 +5,7 @@
+ #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_2_H_
+ #define FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_2_H_
+ 
+-#include <atomic>
++#include <memory>
+ #include <unordered_map>
+ 
+ #include "flutter/common/task_runners.h"
+@@ -114,8 +114,19 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
+   // The task runners.
+   const TaskRunners task_runners_;
+ 
+-  // If the overlay layer is currently shown.
+-  std::atomic_bool overlay_layer_is_shown_{false};
++  enum class OverlayLayerState {
++    kHidden,
++    kShown,
++    kDestroyed,
++  };
++
++  // Visibility state of the current overlay layer generation on the platform
++  // thread. Shared with tasks posted to the platform thread so they do not
++  // dereference `this` if the embedder is destroyed before they run, and
++  // marked `kDestroyed` in `DestroySurfaces` so stale tasks do not show or
++  // hide an already-destroyed overlay surface.
++  std::shared_ptr<OverlayLayerState> overlay_layer_state_ =
++      std::make_shared<OverlayLayerState>(OverlayLayerState::kHidden);
+ 
+   // The size of the root canvas.
+   DlISize frame_size_;
+@@ -151,12 +162,13 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
+   // Whether the layer tree in the current frame has platform layers.
+   bool FrameHasPlatformLayers();
+ 
+-  // Shows the overlay layer if it has content and the previous frame did not.
+-  void ShowOverlayLayerIfNeeded();
++  // Shows the overlay layer if it is currently hidden.
++  static void ShowOverlayLayerIfNeeded(PlatformViewAndroidJNI* jni_facade,
++                                       OverlayLayerState* state);
+ 
+-  // Hides the overlay layer if it does not have content and the previous
+-  // frame did have content.
+-  void HideOverlayLayerIfNeeded();
++  // Hides the overlay layer if it is currently shown.
++  static void HideOverlayLayerIfNeeded(PlatformViewAndroidJNI* jni_facade,
++                                       OverlayLayerState* state);
+ };
+ 
+ }  // namespace flutter
+diff --git a/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_unittests.cc b/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_unittests.cc
+index 06bbb447bd72..0179daea092a 100644
+--- a/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_unittests.cc
++++ b/engine/src/flutter/shell/platform/android/external_view_embedder/external_view_embedder_unittests.cc
+@@ -5,6 +5,9 @@
+ #define FML_USED_ON_EMBEDDER
+
++#include <cstddef>
++#include <cstring>
+ #include <memory>
++#include <new>
+ 
+ #include "flutter/shell/platform/android/external_view_embedder/external_view_embedder.h"
+ #include "flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h"
+@@ -1481,5 +1484,170 @@ TEST(AndroidExternalViewEmbedder2,
+   embedder.reset();
+ }
+ 
++namespace {
++
++// Draws a frame, and destroys the embedder before the platform thread runs the
++// task that |SubmitFlutterView| posted for that frame.
++//
++// This is what happens when an activity is finished: the platform thread goes
++// from surfaceDestroyed to destroying the shell without returning to its
++// message loop, so it only gets to the task afterwards.
++//
++// The memory of the destroyed embedder is overwritten rather than freed, so
++// that a task that still uses the embedder fails every time, and not only when
++// the allocator has already reused the memory.
++void DestroyEmbedderBeforePlatformTaskOfLastFrame(
++    bool last_frame_has_platform_view,
++    bool last_frame_has_overlay_content = false) {
++  auto jni_mock = std::make_shared<JNIMock>();
++  auto android_context =
++      std::make_shared<AndroidContext>(AndroidRenderingAPI::kSoftware);
++  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
++                         ThreadHost::Type::kPlatform | ThreadHost::Type::kIo |
++                             ThreadHost::Type::kUi | ThreadHost::Type::kRaster);
++  TaskRunners task_runners(
++      "test",
++      thread_host.platform_thread->GetTaskRunner(),  // platform
++      thread_host.raster_thread->GetTaskRunner(),    // raster
++      thread_host.ui_thread->GetTaskRunner(),        // ui
++      thread_host.io_thread->GetTaskRunner()         // io
++  );
++  const DlISize frame_size(100, 100);
++  auto make_frame = [frame_size]() {
++    return std::make_unique<SurfaceFrame>(
++        SkSurfaces::Null(frame_size.width, frame_size.height),
++        SurfaceFrame::FramebufferInfo{},
++        [](const SurfaceFrame&, DlCanvas*) { return true; },
++        [](const SurfaceFrame&) { return true; }, frame_size);
++  };
++  auto surface_factory =
++      std::make_shared<TestAndroidSurfaceFactory>([frame_size, make_frame]() {
++        auto surface = std::make_unique<SurfaceMock>();
++        EXPECT_CALL(*surface, AcquireFrame(frame_size))
++            .WillRepeatedly(make_frame);
++        auto android_surface = std::make_unique<AndroidSurfaceMock>();
++        EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
++        EXPECT_CALL(*android_surface, SetNativeWindow(_, _))
++            .WillRepeatedly(Return(true));
++        EXPECT_CALL(*android_surface, CreateGPUSurface(_))
++            .WillOnce(Return(ByMove(std::move(surface))));
++        return android_surface;
++      });
++
++  alignas(AndroidExternalViewEmbedder2)
++      std::byte embedder_memory[sizeof(AndroidExternalViewEmbedder2)];
++  auto* embedder = new (embedder_memory) AndroidExternalViewEmbedder2(
++      *android_context, jni_mock, surface_factory, task_runners);
++
++  const int64_t view_id = 42;
++  const MutatorsStack mutators;
++  // Draws a frame on the raster thread. If `has_overlay_content` is set, the
++  // frame has content above the platform view, which goes to the overlay layer.
++  auto draw_frame = [&](bool has_platform_view, bool has_overlay_content) {
++    PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
++      embedder->PrepareFlutterView(frame_size, 1.0);
++      if (has_platform_view) {
++        embedder->PrerollCompositeEmbeddedView(
++            view_id, std::make_unique<EmbeddedViewParams>(
++                         DlMatrix(), DlSize(50, 50), mutators));
++      }
++      if (has_overlay_content) {
++        embedder->CompositeEmbeddedView(view_id)->DrawRect(
++            DlRect::MakeXYWH(0, 0, 50, 50), DlPaint());
++      }
++      embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
++                                  make_frame());
++    });
++  };
++
++  // The first frame with a platform view waits for the platform thread to
++  // create the overlay layer, so draw it while the platform thread is free.
++  // It shows the overlay layer unless the last frame will try to transition
++  // from hidden to shown after teardown.
++  const bool first_frame_has_overlay_content = !last_frame_has_overlay_content;
++  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
++  EXPECT_CALL(*jni_mock, createOverlaySurface2())
++      .WillOnce(Return(
++          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
++              0, fml::MakeRefCounted<AndroidNativeWindow>(nullptr)))));
++  if (first_frame_has_overlay_content) {
++    EXPECT_CALL(*jni_mock, showOverlaySurface2());
++  }
++  EXPECT_CALL(*jni_mock,
++              onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
++  EXPECT_CALL(*jni_mock, swapTransaction());
++  EXPECT_CALL(*jni_mock, onEndFrame2());
++  draw_frame(/*has_platform_view=*/true, first_frame_has_overlay_content);
++  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
++  ::testing::Mock::VerifyAndClearExpectations(jni_mock.get());
++
++  // Occupy the platform thread, and have it destroy the embedder like the
++  // shell does once the last frame is drawn.
++  fml::AutoResetWaitableEvent platform_occupied;
++  fml::AutoResetWaitableEvent last_frame_drawn;
++  task_runners.GetPlatformTaskRunner()->PostTask([&]() {
++    platform_occupied.Signal();
++    last_frame_drawn.Wait();
++    // Shell::OnPlatformViewDestroyed tears down the embedder on the platform
++    // thread, once the rasterizer has stopped drawing.
++    embedder->Teardown();
++    // Shell::~Shell destroys the rasterizer, which owns the embedder, on the
++    // raster thread while the platform thread waits.
++    PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
++      embedder->~AndroidExternalViewEmbedder2();
++      std::memset(embedder_memory, 0xFF, sizeof(embedder_memory));
++    });
++  });
++  platform_occupied.Wait();
++
++  {
++    ::testing::InSequence sequence;
++
++    // The embedder is torn down and destroyed.
++    EXPECT_CALL(*jni_mock, destroyOverlaySurface2());
++    // The platform task of the last frame runs. It must neither show nor hide
++    // the overlay layer, since tearing down the embedder already destroyed it.
++    EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
++    EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
++    if (last_frame_has_platform_view) {
++      EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50,
++                                                    50, mutators));
++    } else {
++      EXPECT_CALL(*jni_mock, hidePlatformView2(view_id));
++    }
++    EXPECT_CALL(*jni_mock, swapTransaction());
++    EXPECT_CALL(*jni_mock, onEndFrame2());
++  }
++
++  // This would block if drawing the frame had to wait for the platform thread.
++  draw_frame(last_frame_has_platform_view, last_frame_has_overlay_content);
++  last_frame_drawn.Signal();
++  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
++}
++
++}  // namespace
++
++// Regression test for a crash when an activity with a platform view is
++// finished: the platform task of the last frame used the embedder after it had
++// been destroyed.
++TEST(AndroidExternalViewEmbedder2,
++     PlatformTaskOfFrameWithPlatformViewsOutlivesEmbedder) {
++  DestroyEmbedderBeforePlatformTaskOfLastFrame(
++      /*last_frame_has_platform_view=*/true);
++}
++
++TEST(AndroidExternalViewEmbedder2,
++     PlatformTaskOfFrameWithOverlayContentOutlivesEmbedder) {
++  DestroyEmbedderBeforePlatformTaskOfLastFrame(
++      /*last_frame_has_platform_view=*/true,
++      /*last_frame_has_overlay_content=*/true);
++}
++
++TEST(AndroidExternalViewEmbedder2,
++     PlatformTaskOfFrameWithoutPlatformViewsOutlivesEmbedder) {
++  DestroyEmbedderBeforePlatformTaskOfLastFrame(
++      /*last_frame_has_platform_view=*/false);
++}
++
+ }  // namespace testing
+ }  // namespace flutter

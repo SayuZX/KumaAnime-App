@@ -374,7 +374,9 @@ test('confirmed and moderated disband release reservations, clear only current m
   const other = await create(leader, sunrise);
   const next = await create(rival);
   await db.doc(`clans/${next.clanId}/members/${leader.uid}`).set({role: 'member', uid: leader.uid});
-  assert.deepEqual(await mod.call('disband', {clanId: next.clanId}), {status: 'disbanded', clanId: next.clanId, moderated: true});
+  await assert.rejects(mod.call('disband', {clanId: next.clanId}), {code: 'invalid-argument'});
+  assert.deepEqual(await mod.call('disband', {clanId: next.clanId, reason: 'Repeated spam'}),
+    {status: 'disbanded', clanId: next.clanId, moderated: true});
   assert.equal((await get(`clan_cooldowns/${rival.uid}`)).reason, 'moderated');
   assert.equal((await mirror(leader)).clanId, other.clanId);
   await member.user.update({clanId: next.clanId, clanTag: 'OWL', clanRole: 'member'});

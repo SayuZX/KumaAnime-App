@@ -7,8 +7,12 @@ const {digest, decode, hex, isSender, notReady, marker} = require('./access.cjs'
 const {wireSize, validId: mediaId} = require('./blobs.cjs');
 const {capacity} = require('./policy.cjs');
 const {leftSince, revoked} = require('./revocation.cjs');
+const {reshareAllowed} = require('../nova-access-reads.cjs');
+
+const visual = type => ['image','video','gif'].includes(type);
 
 function protectedMessage(message) {
+  if (message?.viewOnce === true || message?.mediaForward !== undefined) return true;
   if (typeof message?.mediaUrl !== 'string') return false;
   const raw = message.mediaUrl.trim();
   return raw.startsWith('https://media.nchat.invalid/') ||
@@ -29,6 +33,8 @@ function prepare(config, actor, data) {
     ['image','video','audio','gif','sticker','file'].includes(type) && integer(size, 1, config.public.maxBytes) &&
     chunkSize === config.public.chunkSize && hex(checksum) && typeof direct === 'boolean' &&
     Array.isArray(devices) && devices.length <= 4096);
+  valid(data.viewOnce === undefined || typeof data.viewOnce === 'boolean');
+  if (data.viewOnce) valid(visual(type) && !direct);
   const hashes = new Set();
   for (const target of devices) {
     valid(exact(target, ['uid','device','box','receiptHash']) && validId(target.uid) && hex(target.device) &&
@@ -38,7 +44,10 @@ function prepare(config, actor, data) {
   const item = {id, room, clientMessageId, sender: actor.uid, origin: actor.device, senderKey: actor.publicKey,
     messageId: `client_${digest(`${actor.uid}\0${clientMessageId}`)}`, type, size, chunkSize, digest: checksum, ...metadata(data)};
   const targets = devices.map(row => [row.device, row.uid, row.receiptHash, row.box]).sort((a,b) => a[0].localeCompare(b[0]));
+  // Preserve the fingerprint of ordinary plans queued before this migration.
+  if (data.viewOnce) item.viewOnce = 1;
   item.fingerprint = digest(JSON.stringify([item, targets]));
+  item.viewOnce ??= 0;
   return item;
 }
 
@@ -53,11 +62,11 @@ async function begin(ctx, actor, data) {
       if (prior.fingerprint !== item.fingerprint) fail('already-exists', 'media_conflict');
       await access.visible(prior, actor.uid);
       const {next, state, published, abandoned} = await lifecycle.reconcile(prior);
-      if (state !== 'expired' || published || !abandoned) return {next, state};
+      if (state !== 'expired' || published || !abandoned) return {next, state, ...(item.viewOnce && {viewOnce: true})};
     }
     const disk = await capacity(store.blobs);
     const current = await db.runTransaction(async tx => {
-      const snapshot = await access.snapshot(tx, actor, item.room, true);
+      const snapshot = await access.snapshot(tx, actor, item.room, item);
       if (prior) {
         const rows = store.statement('SELECT uid,session,sessionKey FROM recipients WHERE id=?').all(item.id);
         for (const row of rows) {
@@ -68,6 +77,7 @@ async function begin(ctx, actor, data) {
       }
       return snapshot;
     }, {readOnly: true});
+    if (item.viewOnce) current.devices = current.devices.filter(target => target.uid !== actor.uid);
     access.match(data.devices, current);
     item.snapshot = current.snapshot;
     const peer = !prior && data.direct && item.size <= config.public.peerBytes && current.kind === 'direct' &&
@@ -77,7 +87,7 @@ async function begin(ctx, actor, data) {
     item.state = peer ? 'direct' : 'uploading';
     item.reserved = peer ? 0 : wireSize(item);
     store.insert(item, data.devices, disk.freeBytes, !!prior);
-    return {state: item.state, next: 0};
+    return {state: item.state, next: 0, ...(item.viewOnce && {viewOnce: true})};
   });
 }
 
@@ -101,14 +111,20 @@ async function fallback({store, access, config}, actor, item) {
 async function publish({store, lifecycle, access, db}, request) {
   const {auth: {uid, token}, rawRequest, data} = request;
   const {message} = data;
+  valid(map(message) && typeof message.mediaUrl === 'string');
+  const {mediaForward, ...payload} = message;
+  if (mediaForward !== undefined) valid(map(mediaForward) && !message.viewOnce && visual(message.type));
   const id = message.mediaUrl.slice(marker('').length);
-  valid(map(message) && mediaId(id) && message.mediaUrl === marker(id) && data.forward === undefined &&
+  valid(mediaId(id) && message.mediaUrl === marker(id) && data.forward === undefined &&
     ['', 'voice', 'video'].includes(message.subtype ?? ''));
   if (message.albumId !== undefined) valid(['image', 'video'].includes(message.type) && validId(message.albumId));
   const actor = await access.identify(token, rawRequest, 'publish', data);
   return lifecycle.withItem(id, async item => {
     allow(isSender(item, actor) && data.id === item.room && data.clientMessageId === item.clientMessageId &&
       message.type === item.type && message.fileSize === item.size);
+    valid((message.viewOnce ?? false) === !!item.viewOnce);
+    if (item.viewOnce) valid(message.albumId === undefined && !message.subtype && !message.text && !message.fileName &&
+      !message.waveform && !message.forwardedFrom && !message.forwardedFromName && !message.forwardedMessageType);
     if (message.mediaQuality !== undefined) valid(message.mediaQuality === item.mediaQuality);
     if (message.mime !== undefined) valid(message.mime === item.mime);
     if (item.published) {
@@ -125,10 +141,13 @@ async function publish({store, lifecycle, access, db}, request) {
       await access.check(tx, item, uid, true);
       // Use the same transactional send as nchatMessage. The attachment and
       // noForward must be visible in one commit, including to live readers.
-      const sent = await send(tx, uid, ref, room, data);
+      const sent = mediaForward === undefined ? await send(tx, uid, ref, room, data) :
+        await send(tx, uid, ref, room, {...data, message: undefined, forward: mediaForward}, payload);
       allow(sent.id === item.messageId);
-      tx.update(access.messageRef(item), {noForward: true, mime: item.mime, mediaQuality: item.mediaQuality,
-        ...(message.albumId !== undefined && {albumId: message.albumId})});
+      if (!existing) tx.update(access.messageRef(item), {noForward: true, mime: item.mime, mediaQuality: item.mediaQuality,
+        ...(item.viewOnce && {viewOnce: true, viewedBy: []}),
+        ...(!item.viewOnce && visual(item.type) && reshareAllowed(room, item, uid) && {canReshare: true}),
+        ...(mediaForward === undefined && message.albumId !== undefined && {albumId: message.albumId})});
       return sent;
     });
     store.publish(id);

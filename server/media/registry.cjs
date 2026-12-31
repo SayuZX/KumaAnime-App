@@ -77,6 +77,9 @@ function registry(config) {
         sql.exec(`ALTER TABLE ${table} ADD COLUMN sessionKey TEXT`);
       }
     }
+    if (!sql.prepare('PRAGMA table_info(transfers)').all().some(column => column.name === 'viewOnce')) {
+      sql.exec('ALTER TABLE transfers ADD COLUMN viewOnce INTEGER NOT NULL DEFAULT 0');
+    }
   } catch (error) {
     sql?.close();
     owner.close();
@@ -127,9 +130,9 @@ function registry(config) {
       if (freeBytes < config.reserve + metadata) busy('media_disk_pressure');
       if (item.reserved) reserve(item.sender, item.reserved, freeBytes - metadata);
       statement(`INSERT INTO transfers(id,sender,origin,senderKey,room,clientMessageId,messageId,type,size,chunkSize,
-        digest,mediaQuality,mime,fingerprint,state,reserved,deadline,created,snapshot) VALUES
+        digest,mediaQuality,mime,fingerprint,state,reserved,deadline,created,snapshot,viewOnce) VALUES
         ($id,$sender,$origin,$senderKey,$room,$clientMessageId,$messageId,$type,$size,$chunkSize,
-        $digest,$mediaQuality,$mime,$fingerprint,$state,$reserved,$deadline,$created,$snapshot)`).run(item);
+        $digest,$mediaQuality,$mime,$fingerprint,$state,$reserved,$deadline,$created,$snapshot,$viewOnce)`).run(item);
       const add = statement(`INSERT INTO recipients(id,uid,device,box,receiptHash,session,sessionKey)
         SELECT ?,?,?,?,?,session,sessionKey FROM devices WHERE device=?`);
       for (const target of devices) add.run(item.id, target.uid, target.device, target.box, target.receiptHash, target.device);
@@ -148,9 +151,13 @@ function registry(config) {
       if (delivered === total) finish(id, 'delivered');
     });
   }
-  function acknowledge(item, device) {
+  function acknowledge(item, actor) {
     atomic(() => {
-      statement('UPDATE recipients SET acknowledged=1 WHERE id=? AND device=?').run(item.id, device);
+      if (item.viewOnce) {
+        statement('UPDATE recipients SET acknowledged=1,box=NULL WHERE id=? AND uid=?').run(item.id, actor.uid);
+      } else {
+        statement('UPDATE recipients SET acknowledged=1 WHERE id=? AND device=?').run(item.id, actor.device);
+      }
       if (item.state === 'direct') {
         statement("UPDATE transfers SET state='ready',deadline=? WHERE id=?").run(Date.now() + config.public.ttlSeconds * 1000, item.id);
         statement('DELETE FROM signals WHERE id=?').run(item.id);

@@ -8,6 +8,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/clans/clan_guild.dart';
 import 'package:kumaanime/features/nchat/communities/space_board.dart';
+import 'package:kumaanime/features/nchat/moderation/room_reason.dart';
 import 'package:kumaanime/features/nchat/moderation/space_activity.dart';
 import 'package:kumaanime/features/nchat/widgets/room_members.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
@@ -343,7 +344,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage>
     return _scroll.track(CustomScrollView(
       controller: _scroll,
       slivers: [
-        NovaCollapsingAppBar(
+        NovaCollapsibleAppBar(
           title: clan.name,
           expandedTitle: loc.ncClanInfo,
           actions: [
@@ -362,7 +363,7 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage>
           child: ValueListenableBuilder<Clan?>(
             valueListenable: _progress,
             builder: (context, current, _) =>
-                ClanHeaderCard(clan: current ?? clan, config: _config),
+                ClanHeaderCard(clan: current ?? clan, config: _config, online: _cards.online),
           ),
         ),
         SliverToBoxAdapter(
@@ -839,7 +840,10 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage>
           confirmLabel: loc.clanKick,
           danger: true,
         );
-        if (ok) await _runGlobal(() => _service.kick(clan.id, member.uid));
+        if (!ok || !mounted) return;
+        final reason = await roomModerationReason(context);
+        if (reason == null || !mounted || _ended) return;
+        await _runGlobal(() => _service.kick(clan.id, member.uid, reason));
     }
   }
 
@@ -1072,9 +1076,11 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage>
       confirmLabel: loc.clanDisband,
       danger: true,
     );
-    if (!ok) return;
+    if (!ok || !mounted) return;
+    final reason = await roomModerationReason(context, required: true);
+    if (reason == null || !mounted || _ended) return;
     final disbanded = await _runGlobal(
-      () => _service.disband(clan.id),
+      () => _service.disband(clan.id, reason: reason),
       success: loc.clanDisbanded,
     );
     if (disbanded && mounted && widget.popOnExit)

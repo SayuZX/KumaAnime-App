@@ -73,7 +73,7 @@ void main() {
         await tester.pumpWidget(
           _host(
             key,
-            NovaProfileAvatar(
+            NovaAvatarOverlay(
               label: 'Portrait',
               child: NovaAvatarDecoration(
                 size: 144,

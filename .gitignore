@@ -153,6 +153,10 @@ functions/.secret*
 !/functions/src/nchat/
 /functions/src/nchat/*
 !/functions/src/nchat/greetings.ts
+!/functions/src/nchat/callables.ts
+!/functions/src/nchat/moderation.ts
+!/functions/src/nchat/policy.ts
+!/functions/src/nchat/reporting.ts
 !/tools/nova-billing-server/
 /tools/nova-billing-server/*
 !/tools/nova-billing-server/store.mjs
@@ -181,7 +185,10 @@ functions/.secret*
 !/docs/nova-together.md
 !/android/app/src/main/kotlin/app/kumaanime/NChatCallNotification.kt
 !/android/app/src/main/kotlin/app/kumaanime/NChatLocation.kt
+!/android/app/src/main/kotlin/app/kumaanime/NChatVideoExport.kt
+!/ios/Runner/NChatVideoExport.swift
 !/android/app/src/main/kotlin/app/kumaanime/LocationForegroundService.kt
+!/android/app/src/main/kotlin/app/kumaanime/YoutubeMusicSession.kt
 !/ios/Runner/NChatCalls.swift
 !/ios/Runner/NChatLocation.swift
 !/ios/Runner/NChatCallPicture.h

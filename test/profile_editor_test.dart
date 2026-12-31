@@ -131,7 +131,7 @@ void main() {
       final cover = tester.getRect(find.byType(NovaProfileBanner));
       expect(cover.topLeft, Offset.zero);
       expect(cover.right, size.width);
-      expect(tester.getCenter(find.byType(NovaProfileAvatar)).dy, cover.bottom);
+      expect(tester.getCenter(find.byType(NovaAvatarOverlay)).dy, cover.bottom);
       expect(find.text('@alyarose'), findsOneWidget);
       expect(
         tester

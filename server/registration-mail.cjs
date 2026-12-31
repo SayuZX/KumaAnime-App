@@ -12,6 +12,7 @@ const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}
 const localPart = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$/i;
 const selector = 'nova1';
 const senderDomain = /^(?:[a-z0-9-]+\.)*axiomcreative\.xyz$/i;
+const novaSender = 'noreply@mail.nova.axiomcreative.xyz';
 
 function mailbox(value) {
   if (typeof value !== 'string' || value.length > 254 || /[\s\x00-\x1f\x7f]/.test(value)) return false;
@@ -161,7 +162,7 @@ function directMailer(config, {dns = new Resolver({timeout: 1200, tries: 1}), co
 }
 
 function relayMailer(env, provider) {
-  const from = env.NOVA_REGISTRATION_FROM;
+  const from = provider === 'resend' ? novaSender : env.NOVA_REGISTRATION_FROM;
   if (!mailbox(from) || !senderDomain.test(from.split('@')[1])) throw new Error('invalid_sender');
   if (provider === 'smtp') {
     const host = env.NOVA_SMTP_HOST;
@@ -178,8 +179,11 @@ function relayMailer(env, provider) {
       if (result.accepted.length !== 1 || result.rejected.length) throw new Error('delivery_unavailable');
     });
   }
-  const key = env.NOVA_REGISTRATION_MAIL_KEY;
-  if (provider !== 'resend' || !key || /\s/.test(key)) throw new Error('invalid_mail_configuration');
+  if (provider !== 'resend') throw new Error('invalid_mail_configuration');
+  const key = env.CREDENTIALS_DIRECTORY
+    ? JSON.parse(readFileSync(join(env.CREDENTIALS_DIRECTORY, 'resend-mail.json'), 'utf8')).key
+    : env.NOVA_REGISTRATION_MAIL_KEY;
+  if (typeof key !== 'string' || !key || /\s/.test(key)) throw new Error('invalid_mail_configuration');
   async function probe() {
     const signal = AbortSignal.timeout(4000);
     const sender = from.split('@')[1].toLowerCase();
@@ -190,7 +194,8 @@ function relayMailer(env, provider) {
       // Resend authenticates sending-only keys but forbids domain listing. It checks their sender permission on POST.
       if (!response.ok) return response.status === 401 && payload.name === 'restricted_api_key';
       const domain = payload.data.find(item => item.name === sender);
-      if (domain) return domain.status === 'verified' && domain.capabilities?.sending !== 'disabled' && !domain.click_tracking;
+      if (domain) return domain.status === 'verified' && domain.capabilities?.sending !== 'disabled' &&
+        !domain.click_tracking && !domain.open_tracking;
       if (!payload.has_more || !payload.data.length) return false;
       url.searchParams.set('after', payload.data.at(-1).id);
     }
@@ -201,8 +206,12 @@ function relayMailer(env, provider) {
       headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': id},
       body: JSON.stringify({from: `Nova <${from}>`, to: [email], subject, text, html}),
     });
-    await response.body?.cancel();
-    if (!response.ok) throw new Error('delivery_unavailable');
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error('delivery_unavailable');
+    }
+    const receipt = await response.json();
+    if (typeof receipt?.id !== 'string' || !receipt.id) throw new Error('delivery_unavailable');
   });
 }
 
@@ -215,6 +224,12 @@ function registrationConfig() {
   const secret = env.NOVA_REGISTRATION_SECRET;
   if (!provider) return {secret, mailer: null};
   try {
+    if (provider === 'resend' && env.CREDENTIALS_DIRECTORY) {
+      const config = JSON.parse(readFileSync(join(env.CREDENTIALS_DIRECTORY, 'registration.json'), 'utf8'));
+      if (typeof config.secret !== 'string' || Buffer.byteLength(config.secret) < 32) throw new Error('invalid_secret');
+      installed = {secret: config.secret, mailer: relayMailer(env, provider)};
+      return installed;
+    }
     if (provider === 'apps-script') {
       installed = require('./apps-script-mail.cjs').appsScriptConfig(env.CREDENTIALS_DIRECTORY, mailbox, mailer);
       return installed;

@@ -1,0 +1,52 @@
+diff --git a/engine/src/flutter/shell/platform/android/BUILD.gn b/engine/src/flutter/shell/platform/android/BUILD.gn
+--- a/engine/src/flutter/shell/platform/android/BUILD.gn
++++ b/engine/src/flutter/shell/platform/android/BUILD.gn
+@@ -16,6 +16,7 @@
+ 
+ declare_args() {
+   flutter_custom_asset_hardened = false
++  flutter_custom_asset_probe = false
+ }
+ 
+ shell_gpu_configuration("android_gpu_configuration") {
+@@ -193,6 +194,9 @@ source_set("flutter_shell_native_src") {
+ 
+   defines = []
++  if (flutter_custom_asset_hardened || flutter_custom_asset_probe) {
++    defines += [ "FLUTTER_CUSTOM_ASSET_PROBE=1" ]
++  }
+   if (flutter_custom_asset_hardened) {
+     defines += [ "FLUTTER_CUSTOM_ASSET_HARDENED=1" ]
+   }
+ 
+diff --git a/engine/src/flutter/shell/platform/android/android_shell_holder.cc b/engine/src/flutter/shell/platform/android/android_shell_holder.cc
+--- a/engine/src/flutter/shell/platform/android/android_shell_holder.cc
++++ b/engine/src/flutter/shell/platform/android/android_shell_holder.cc
+@@ -37,6 +37,7 @@
+ 
+ namespace flutter {
+ 
++#if defined(FLUTTER_CUSTOM_ASSET_PROBE)
+ namespace {
+ 
+ std::unique_ptr<PackedAssetResolver> CreateEmbeddedPackedResolver() {
+@@ -73,6 +74,7 @@ std::unique_ptr<PackedAssetResolver> CreateEmbeddedPackedResolver() {
+ }
+ 
+ }  // namespace
++#endif
+ 
+ /// Inheriting ThreadConfigurer and use Android platform thread API to configure
+ /// the thread priorities
+@@ -393,9 +395,11 @@ std::optional<RunConfiguration> AndroidShellHolder::BuildRunConfiguration(
+     return std::nullopt;
+   }
+ #else
++#if defined(FLUTTER_CUSTOM_ASSET_PROBE)
+   if (auto packed = CreateEmbeddedPackedResolver()) {
+     config.AddAssetResolver(std::move(packed));
+   }
++#endif
+   config.AddAssetResolver(apk_asset_provider_->Clone());
+ #endif
+ 

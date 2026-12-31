@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
@@ -14,28 +13,28 @@ import 'package:kumaanime/core/audio/audio_session_manager.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
-import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
-import 'package:kumaanime/ui/pages/music/musicErrors.dart';
 import 'package:kumaanime/core/music/musicController.dart';
+import 'package:kumaanime/core/music/playback.dart';
 import 'package:kumaanime/core/music/providers/youtube_data_api.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
+import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/music/player/music_art_design.dart';
-import 'package:kumaanime/ui/pages/music/youtubePlayer.dart';
 import 'package:kumaanime/features/music/services/daily_mixes.dart';
 import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/shell/androidNavBar.dart';
 import 'package:kumaanime/ui/models/widgets/tabStage.dart';
+import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
+import 'package:kumaanime/ui/pages/music/musicErrors.dart';
+import 'package:kumaanime/ui/pages/music/musicFullPlayer.dart';
 import 'package:kumaanime/ui/pages/music/musicPage.dart';
 import 'package:kumaanime/ui/pages/music/musicPlayer.dart';
-import 'package:kumaanime/ui/pages/music/musicFullPlayer.dart';
-import 'package:kumaanime/core/ui/ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'nova_capture.dart';
-
 import 'music/music_fixtures.dart';
+import 'nova_capture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -165,10 +164,10 @@ void main() {
   test('queue edits retain the active frame and history requires confirmed playback', () async {
     final tracks = soundtracks();
     await controller.start(tracks, 1);
-    final frame = TestFrame.attach(controller);
+    final frame = TestTransport.attach(controller);
     expect(controller.history, isEmpty);
     await controller.remove(0);
-    controller.videoUpdate(frame, 1, 50000, 192000);
+    controller.transportUpdate(frame, 1, 50000, 192000);
     expect(controller.current, same(tracks.last));
     expect(controller.index, 0);
     expect(controller.position.value, 50000);
@@ -177,10 +176,10 @@ void main() {
     expect(controller.queue, [tracks.last, tracks.first]);
     await controller.next();
     expect(controller.history, [tracks.last]);
-    final active = TestFrame.playing(controller);
+    final active = TestTransport.playing(controller);
     expect(controller.history, [tracks.first, tracks.last]);
     await controller.stop();
-    controller.videoUpdate(active, 1, 60000, 192000);
+    controller.transportUpdate(active, 1, 60000, 192000);
     expect(controller.current, isNull);
     expect(controller.playing, isFalse);
   });
@@ -190,17 +189,17 @@ void main() {
     () async {
       final sessions = AudioSessionManager.instance;
       await controller.playCollection(soundtracks());
-      final frame = TestFrame.playing(controller, position: 12000);
+      final frame = TestTransport.playing(controller, position: 12000);
       final call = (await sessions.acquire(AudioUse.call))!;
       addTearDown(call.release);
       expect(controller.playing, isFalse);
-      controller.videoUpdate(frame, 1, 12400, 192000);
+      controller.transportUpdate(frame, 1, 12400, 192000);
       expect(frame.calls.last, 'pause');
       await call.release();
       expect(controller.playing, isFalse);
       expect(controller.position.value, 12000);
       await controller.toggle();
-      controller.videoUpdate(frame, 1, 13000, 192000);
+      controller.transportUpdate(frame, 1, 13000, 192000);
       expect(controller.playing, isTrue);
       final note = (await sessions.acquire(
         AudioUse.voiceNote,
@@ -223,18 +222,18 @@ void main() {
       focus.registerVideoPauser(watch);
       addTearDown(() => focus.unregisterVideoPauser(watch));
       await controller.playCollection(soundtracks());
-      final frame = TestFrame.playing(controller, position: 23000);
+      final frame = TestTransport.playing(controller, position: 23000);
       expect(await focus.claimForPlayback(watch), isTrue);
       expect(controller.playing, isFalse);
       expect(frame.calls.last, 'pause');
-      controller.videoUpdate(frame, 1, 23100, 192000);
+      controller.transportUpdate(frame, 1, 23100, 192000);
       expect(focus.activeOwner, MediaAudioOwner.video);
       await focus.finishPlayback(watch);
       expect(controller.position.value, 23000);
       expect(controller.playing, isFalse);
       await controller.toggle();
       expect(frame.calls.last, 'play');
-      controller.videoUpdate(frame, 1, 24000, 192000);
+      controller.transportUpdate(frame, 1, 24000, 192000);
       await focus.claimForPlayback(watch);
       await controller.pause();
       await focus.finishPlayback(watch);
@@ -249,16 +248,16 @@ void main() {
     Future<void> watch() async {}
     focus.registerVideoPauser(watch);
     addTearDown(() => focus.unregisterVideoPauser(watch));
-    final frame = TestFrame();
+    final frame = TestTransport();
     await controller.start([testVideo('video000082')], 0);
-    controller.attachVideo(controller.videoRequest, frame);
-    controller.videoReady(frame);
-    controller.videoUpdate(frame, 1, 12300, 210000);
+    controller.attachTransport(controller.playbackRequest, frame);
+    controller.transportReady(frame);
+    controller.transportUpdate(frame, 1, 12300, 210000);
     await focus.claimForPlayback(watch);
-    controller.hideVideo(controller.videoRequest);
+    controller.closeTransport(controller.playbackRequest);
     await focus.finishPlayback(watch);
     expect(frame.calls, ['play', 'pause', 'close']);
-    expect(controller.needsVideoPresentation, isFalse);
+    expect(controller.needsPlayerPresentation, isFalse);
     expect(controller.playing, isFalse);
     expect(
       playback.commands.map((c) => c.$1),
@@ -278,7 +277,7 @@ void main() {
       await pending;
       expect(focus.activeOwner, MediaAudioOwner.video);
       expect(controller.playing, isFalse);
-      expect(controller.needsVideoPresentation, isFalse);
+      expect(controller.needsPlayerPresentation, isFalse);
       await focus.finishPlayback(watch);
       expect(controller.playing, isFalse);
     },
@@ -286,11 +285,11 @@ void main() {
 
   test('offline recovery retains progress, retries once and respects explicit pause', () async {
     await controller.start(soundtracks(), 0);
-    final old = controller.videoRequest;
-    final frame = TestFrame.playing(controller, position: 23456);
+    final old = controller.playbackRequest;
+    final frame = TestTransport.playing(controller, position: 23456);
     void disconnect() {
       playback.updates.add({'online': false});
-      controller.videoUnavailable(controller.videoRequest);
+      controller.transportUnavailable(controller.playbackRequest);
     }
 
     disconnect();
@@ -298,14 +297,14 @@ void main() {
     expect(frame.calls.last, 'close');
     playback.updates.add({'online': true});
     await Future<void>.delayed(Duration.zero);
-    final retry = controller.videoRequest;
+    final retry = controller.playbackRequest;
     expect(retry, isNot(old));
     expect(controller.position.value, 23456);
     expect(controller.playing, isFalse);
     playback.updates.add({'online': true});
     await Future<void>.delayed(Duration.zero);
-    expect(controller.videoRequest, retry);
-    TestFrame.playing(controller, position: 24000);
+    expect(controller.playbackRequest, retry);
+    TestTransport.playing(controller, position: 24000);
     expect(controller.playCounts['soundtrackA'], 1);
     disconnect();
     await controller.pause();
@@ -315,7 +314,7 @@ void main() {
     expect(controller.failed, isTrue);
     await controller.toggle();
     expect(controller.position.value, 24000);
-    expect(controller.needsVideoPresentation, isTrue);
+    expect(controller.needsPlayerPresentation, isTrue);
   });
 
   test(
@@ -338,10 +337,10 @@ void main() {
   test('disabling session restoration drops the checkpoint without erasing the library', () async {
     final track = testVideo('video000085');
     await controller.start([track], 0);
-    final frame = TestFrame();
-    controller.attachVideo(controller.videoRequest, frame);
-    controller.videoReady(frame);
-    controller.videoUpdate(frame, 1, 61000, 180000);
+    final frame = TestTransport();
+    controller.attachTransport(controller.playbackRequest, frame);
+    controller.transportReady(frame);
+    controller.transportUpdate(frame, 1, 61000, 180000);
     controller.preferences.resumeSession = false;
     await box.flush();
     final restored = MusicController(
@@ -380,41 +379,41 @@ void main() {
     },
   );
 
-  test('a pending iframe close gates every competing selection', () async {
+  test('a pending transport close gates every competing selection', () async {
     final tracks = soundtracks();
-    final frame = TestFrame()..closing = Completer<void>();
+    final frame = TestTransport()..closing = Completer<void>();
     await controller.start([testVideo('video000099')], 0);
-    controller.attachVideo(controller.videoRequest, frame);
-    controller.videoReady(frame);
-    controller.videoUpdate(frame, 1, 5000, 210000);
+    controller.attachTransport(controller.playbackRequest, frame);
+    controller.transportReady(frame);
+    controller.transportUpdate(frame, 1, 5000, 210000);
     final first = controller.start(tracks, 0);
     final second = controller.start(tracks, 1);
     await Future<void>.delayed(Duration.zero);
-    expect(controller.videoCanAttach, isFalse);
+    expect(controller.canAttachTransport, isFalse);
     frame.closing!.complete();
     await Future.wait([first, second]);
     expect(controller.current, same(tracks.last));
     expect(controller.index, 1);
     expect(frame.calls, ['play', 'close']);
-    final active = TestFrame.playing(controller);
-    controller.videoUpdate(frame, 0, 210000, 210000);
+    final active = TestTransport.playing(controller);
+    controller.transportUpdate(frame, 0, 210000, 210000);
     expect(controller.current, same(tracks.last));
     expect(active.calls, ['play']);
   });
 
   test('manual pause rejects late YouTube play and end after a call', () async {
     final first = testVideo('video000090');
-    final frame = TestFrame();
+    final frame = TestTransport();
     await controller.start([first, testVideo('video000091')], 0);
-    controller.attachVideo(controller.videoRequest, frame);
-    controller.videoReady(frame);
-    controller.videoUpdate(frame, 1, 9500, 210000);
+    controller.attachTransport(controller.playbackRequest, frame);
+    controller.transportReady(frame);
+    controller.transportUpdate(frame, 1, 9500, 210000);
     final call = (await AudioSessionManager.instance.acquire(AudioUse.call))!;
     addTearDown(call.release);
     await controller.pause();
     await call.release();
-    controller.videoUpdate(frame, 1, 9800, 210000);
-    controller.videoUpdate(frame, 0, 210000, 210000);
+    controller.transportUpdate(frame, 1, 9800, 210000);
+    controller.transportUpdate(frame, 0, 210000, 210000);
     expect(frame.calls, ['play', 'pause', 'pause']);
     expect(controller.playing, isFalse);
     expect(controller.current, same(first));
@@ -429,13 +428,13 @@ void main() {
       final a = testVideo('video000030');
       final b = testVideo('video000031');
       final c = testVideo('video000032');
-      final frame = TestFrame();
+      final frame = TestTransport();
       await controller.start([a], 0);
       await controller.toggleShuffle();
-      controller.attachVideo(controller.videoRequest, frame);
-      controller.videoReady(frame);
+      controller.attachTransport(controller.playbackRequest, frame);
+      controller.transportReady(frame);
       controller.relatedNotifier.value = [b, c];
-      controller.videoUpdate(frame, 1, 2000, 210000);
+      controller.transportUpdate(frame, 1, 2000, 210000);
       expect(controller.current, same(a));
       expect(controller.queue.skip(1), unorderedEquals([b, c]));
       controller.setAutoplay(false);
@@ -444,23 +443,23 @@ void main() {
       await controller.playNext(c);
       await controller.cycleRepeat();
       expect(controller.queue, [a, c]);
-      controller.videoUpdate(frame, 0, 210000, 210000);
+      controller.transportUpdate(frame, 0, 210000, 210000);
       await Future<void>.delayed(Duration.zero);
       expect(controller.current, same(a));
       expect(controller.position.value, 0);
       await controller.cycleRepeat();
-      final replay = TestFrame();
-      controller.attachVideo(controller.videoRequest, replay);
-      controller.videoReady(replay);
-      controller.videoUpdate(replay, 1, 1000, 210000);
-      controller.videoUpdate(replay, 0, 210000, 210000);
+      final replay = TestTransport();
+      controller.attachTransport(controller.playbackRequest, replay);
+      controller.transportReady(replay);
+      controller.transportUpdate(replay, 1, 1000, 210000);
+      controller.transportUpdate(replay, 0, 210000, 210000);
       await Future<void>.delayed(Duration.zero);
       expect(controller.current, same(c));
-      final last = TestFrame();
-      controller.attachVideo(controller.videoRequest, last);
-      controller.videoReady(last);
-      controller.videoUpdate(last, 1, 1000, 210000);
-      controller.videoUpdate(last, 0, 210000, 210000);
+      final last = TestTransport();
+      controller.attachTransport(controller.playbackRequest, last);
+      controller.transportReady(last);
+      controller.transportUpdate(last, 1, 1000, 210000);
+      controller.transportUpdate(last, 0, 210000, 210000);
       await Future<void>.delayed(Duration.zero);
       expect(controller.current, same(a));
       expect(
@@ -471,23 +470,23 @@ void main() {
   );
 
   test(
-    'playlist completion advances in order and waits for each fresh iframe',
+    'playlist advances without opening a new player or claiming autoplay early',
     () async {
       final tracks = soundtracks();
       final video = testVideo('video000001');
       await controller.start(tracks, 0);
       await controller.playNext(video);
-      final first = TestFrame.playing(controller);
-      controller.videoUpdate(first, 0, 192000, 192000);
+      final first = TestTransport.playing(controller);
+      controller.transportUpdate(first, 0, 192000, 192000);
       await Future<void>.delayed(Duration.zero);
       expect(controller.current, same(video));
-      expect(controller.needsVideoPresentation, isTrue);
+      expect(controller.needsPlayerPresentation, isFalse);
       expect(controller.playing, isFalse);
       expect(controller.history.single, same(tracks.first));
-      final player = TestFrame.attach(controller);
+      final player = TestTransport.attach(controller);
       expect(player.calls, ['play']);
       expect(controller.playing, isFalse);
-      controller.videoUpdate(player, 1, 5000, 200000);
+      controller.transportUpdate(player, 1, 5000, 200000);
       expect(controller.position.value, 5000);
       expect(controller.duration, 200000);
       expect(controller.playing, isTrue);
@@ -496,13 +495,13 @@ void main() {
       expect(player.calls.last, 'seek:0');
       await controller.seek(999999);
       expect(player.calls.last, 'seek:200000');
-      controller.videoUpdate(player, 0, 200000, 200000);
+      controller.transportUpdate(player, 0, 200000, 200000);
       await Future<void>.delayed(Duration.zero);
       expect(player.calls.last, 'close');
       expect(controller.current, same(tracks.last));
       expect(controller.playing, isFalse);
-      TestFrame.playing(controller);
-      controller.videoUpdate(player, 2, 1200, 200000);
+      TestTransport.playing(controller);
+      controller.transportUpdate(player, 2, 1200, 200000);
       expect(controller.playing, isTrue);
       expect(controller.position.value, 0);
     },
@@ -513,13 +512,13 @@ void main() {
     () async {
       final tracks = soundtracks();
       await controller.start(tracks, 0);
-      final request = controller.videoRequest;
-      final old = TestFrame.playing(controller);
+      final request = controller.playbackRequest;
+      final old = TestTransport.playing(controller);
       await controller.start(tracks, 0);
-      TestFrame.playing(controller);
-      controller.videoUnavailable(request);
-      controller.videoUpdate(old, 2, 34000, 192000);
-      controller.videoUpdate(old, 0, 192000, 192000);
+      TestTransport.playing(controller);
+      controller.transportUnavailable(request);
+      controller.transportUpdate(old, 2, 34000, 192000);
+      controller.transportUpdate(old, 0, 192000, 192000);
       expect(controller.current, same(tracks.first));
       expect(controller.position.value, 0);
       expect(controller.playing, isTrue);
@@ -528,69 +527,66 @@ void main() {
     },
   );
 
-  test(
-    'closing an iframe pauses the session and stale callbacks cannot revive it',
-    () async {
-      final track = testVideo('video000002');
-      final player = TestFrame();
-      await controller.start([track], 0);
-      final first = controller.videoRequest;
-      controller.attachVideo(first, player);
-      controller.videoReady(player);
-      controller.videoUpdate(player, 1, 4100, 199000);
-      controller.hideVideo(first);
-      controller.videoUpdate(player, 1, 6300, 199000);
-      expect(player.calls.last, 'close');
-      expect(controller.playing, isFalse);
-      expect(controller.loading, isFalse);
-      expect(controller.position.value, 4100);
-      expect(controller.needsVideoPresentation, isFalse);
-      await controller.toggle();
-      expect(controller.needsVideoPresentation, isTrue);
-      expect(controller.attachVideo(first, player), isFalse);
-      final second = TestFrame();
-      controller.attachVideo(controller.videoRequest, second);
-      controller.videoReady(second);
-      controller.videoUpdate(second, 1, 4500, 199000);
-      controller.videoUnavailable(first);
-      expect(controller.failed, isFalse);
-      await controller.stop();
-      controller.videoUpdate(second, 1, 7000, 199000);
-      expect(controller.current, isNull);
-      expect(controller.playing, isFalse);
-    },
-  );
+  test('closing the transport pauses the session and stale callbacks cannot revive it', () async {
+    final track = testVideo('video000002');
+    final player = TestTransport();
+    await controller.start([track], 0);
+    final first = controller.playbackRequest;
+    controller.attachTransport(first, player);
+    controller.transportReady(player);
+    controller.transportUpdate(player, 1, 4100, 199000);
+    controller.closeTransport(first);
+    controller.transportUpdate(player, 1, 6300, 199000);
+    expect(player.calls.last, 'close');
+    expect(controller.playing, isFalse);
+    expect(controller.loading, isFalse);
+    expect(controller.position.value, 4100);
+    expect(controller.needsPlayerPresentation, isFalse);
+    await controller.toggle();
+    expect(controller.needsPlayerPresentation, isTrue);
+    expect(controller.attachTransport(first, player), isFalse);
+    final second = TestTransport();
+    controller.attachTransport(controller.playbackRequest, second);
+    controller.transportReady(second);
+    controller.transportUpdate(second, 1, 4500, 199000);
+    controller.transportUnavailable(first);
+    expect(controller.failed, isFalse);
+    await controller.stop();
+    controller.transportUpdate(second, 1, 7000, 199000);
+    expect(controller.current, isNull);
+    expect(controller.playing, isFalse);
+  });
 
   test(
-    'iframe rates follow reported capabilities, not the previous player',
+    'speeds follow reported capabilities, not the previous player',
     () async {
-      final frame = TestFrame();
+      final frame = TestTransport();
       await controller.start([
         testVideo('video000007'),
         testVideo('video000008'),
       ], 0);
-      controller.attachVideo(controller.videoRequest, frame);
-      controller.videoRates(frame, [1, .5, 1.5, 1.5]);
-      controller.videoReady(frame);
+      controller.attachTransport(controller.playbackRequest, frame);
+      controller.transportRates(frame, [1, .5, 1.5, 1.5]);
+      controller.transportReady(frame);
       controller.setSpeed(1.25);
       expect(frame.calls, ['play']);
       controller.setSpeed(1.5);
       expect(frame.calls.last, 'speed:1.5');
-      controller.videoRateChanged(frame, 1.5);
+      controller.transportRateChanged(frame, 1.5);
       expect(controller.speed, 1.5);
       await controller.next();
-      controller.videoRates(frame, [1, 2]);
+      controller.transportRates(frame, [1, 2]);
       expect(controller.speeds, isEmpty);
-      final next = TestFrame();
-      controller.attachVideo(controller.videoRequest, next);
-      controller.videoRates(next, [1, 1.5]);
-      controller.videoReady(next);
+      final next = TestTransport();
+      controller.attachTransport(controller.playbackRequest, next);
+      controller.transportRates(next, [1, 1.5]);
+      controller.transportReady(next);
       expect(next.calls, ['speed:1.5', 'play']);
     },
   );
 
   test(
-    'resume uses iframe duration when catalog duration was unknown',
+    'resume uses decoder duration when catalog duration was unknown',
     () async {
       final song = MusicTrack.youtube(
         videoId: 'video000042',
@@ -599,11 +595,11 @@ void main() {
       )!;
       controller.preferences.resumeSession = true;
       await controller.start([song], 0);
-      final frame = TestFrame();
-      controller.attachVideo(controller.videoRequest, frame);
-      controller.videoReady(frame);
-      controller.videoUpdate(frame, 1, 42100, 180000);
-      controller.hideVideo(controller.videoRequest);
+      final frame = TestTransport();
+      controller.attachTransport(controller.playbackRequest, frame);
+      controller.transportReady(frame);
+      controller.transportUpdate(frame, 1, 42100, 180000);
+      controller.closeTransport(controller.playbackRequest);
       await box.flush();
       final restored = MusicController(
         storage: box,
@@ -634,18 +630,18 @@ void main() {
       ..cacheLimit = 32
       ..swipeTracks = false;
     controller.setPlayerStyle(MusicPlayerStyle.cassette);
-    final frame = TestFrame();
+    final frame = TestTransport();
     await controller.start([
       testVideo('video000011'),
       testVideo('video000012'),
     ], 1);
-    controller.attachVideo(controller.videoRequest, frame);
-    controller.videoReady(frame);
-    controller.videoUpdate(frame, 1, 18000, 210000);
+    controller.attachTransport(controller.playbackRequest, frame);
+    controller.transportReady(frame);
+    controller.transportUpdate(frame, 1, 18000, 210000);
     controller.setLyricsOffset(750);
     await controller.toggleShuffle();
     await controller.cycleRepeat();
-    controller.hideVideo(controller.videoRequest);
+    controller.closeTransport(controller.playbackRequest);
     await box.flush();
     final engine = FocusBridge();
     final restored = MusicController(
@@ -674,39 +670,39 @@ void main() {
     expect(restored.shuffle, isTrue);
     expect(restored.repeat, 1);
     expect(restored.playing, isFalse);
-    expect(restored.needsVideoPresentation, isFalse);
+    expect(restored.needsPlayerPresentation, isFalse);
     expect(restored.history, isEmpty);
     expect(restored.playCounts, isEmpty);
     expect(engine.commands, isEmpty);
     await restored.toggle();
-    expect(restored.needsVideoPresentation, isTrue);
+    expect(restored.needsPlayerPresentation, isTrue);
   });
 
   test(
-    'only the current iframe receives the latest seek during startup',
+    'only the current transport receives the latest seek during startup',
     () async {
-      final first = TestFrame();
-      final second = TestFrame();
+      final first = TestTransport();
+      final second = TestTransport();
       await controller.start([
         testVideo('video000007'),
         testVideo('video000008'),
       ], 0);
-      controller.attachVideo(controller.videoRequest, first);
+      controller.attachTransport(controller.playbackRequest, first);
       await controller.seek(10000);
       await controller.next();
-      controller.attachVideo(controller.videoRequest, second);
-      controller.videoReady(first);
+      controller.attachTransport(controller.playbackRequest, second);
+      controller.transportReady(first);
       expect(first.calls, ['close']);
       expect(controller.position.value, 0);
       await controller.seek(20000);
       await controller.seek(35000);
       expect(controller.position.value, 35000);
       expect(second.calls, isEmpty);
-      controller.videoReady(second);
+      controller.transportReady(second);
       expect(second.calls, ['seek:35000', 'play']);
       expect(controller.history, isEmpty);
-      controller.videoUnavailable(controller.videoRequest, external: true);
-      expect(controller.videoExternal, isTrue);
+      controller.transportUnavailable(controller.playbackRequest);
+      expect(controller.failed, isTrue);
       expect(controller.loading, isFalse);
       expect(second.calls.last, 'close');
     },
@@ -721,12 +717,12 @@ void main() {
       await controller.playNext(tracks.first);
       expect(controller.queue, [track, ...tracks]);
       expect(controller.current, same(track));
-      final player = TestFrame();
-      controller.attachVideo(controller.videoRequest, player);
-      controller.videoReady(player);
-      controller.videoUpdate(player, 1, 4500, 200000);
+      final player = TestTransport();
+      controller.attachTransport(controller.playbackRequest, player);
+      controller.transportReady(player);
+      controller.transportUpdate(player, 1, 4500, 200000);
       controller.setSleepTimerEndOfTrack();
-      controller.videoUpdate(player, 0, 200000, 200000);
+      controller.transportUpdate(player, 0, 200000, 200000);
       expect(controller.sleepTimer.value.active, isFalse);
       expect(controller.playing, isFalse);
       expect(controller.current, same(track));
@@ -735,7 +731,7 @@ void main() {
         everyElement(isIn(['acquireFocus', 'releaseFocus'])),
       );
       await controller.toggle();
-      expect(controller.needsVideoPresentation, isTrue);
+      expect(controller.needsPlayerPresentation, isFalse);
       expect(controller.position.value, 0);
       expect(controller.current, same(track));
     },
@@ -796,20 +792,20 @@ void main() {
     () async {
       final seed = testVideo('video000021');
       final next = testVideo('video000022');
-      final frame = TestFrame();
+      final frame = TestTransport();
       await controller.start([seed], 0);
-      controller.attachVideo(controller.videoRequest, frame);
-      controller.videoReady(frame);
+      controller.attachTransport(controller.playbackRequest, frame);
+      controller.transportReady(frame);
       controller.relatedNotifier.value = [seed, next, testVideo(next.id)];
       await controller.cycleRepeat();
-      controller.videoUpdate(frame, 1, 2000, 210000);
+      controller.transportUpdate(frame, 1, 2000, 210000);
       expect(controller.queue, [seed]);
       await controller.cycleRepeat();
       await controller.cycleRepeat();
       expect(controller.queue, [seed, next]);
       await controller.clearUpNext();
-      controller.videoUpdate(frame, 2, 3000, 210000);
-      controller.videoUpdate(frame, 1, 4000, 210000);
+      controller.transportUpdate(frame, 2, 3000, 210000);
+      controller.transportUpdate(frame, 1, 4000, 210000);
       await Future<void>.delayed(Duration.zero);
       expect(controller.playing, isTrue);
       expect(controller.queue, [seed]);
@@ -824,17 +820,17 @@ void main() {
   );
 
   test('sleep fade can be disabled mid-song, extended and cancelled without pausing', () async {
-    final frame = TestFrame();
+    final frame = TestTransport();
     await controller.start([testVideo('video000031')], 0);
-    controller.attachVideo(controller.videoRequest, frame);
-    controller.videoReady(frame);
+    controller.attachTransport(controller.playbackRequest, frame);
+    controller.transportReady(frame);
     controller.setSleepTimerEndOfTrack();
-    controller.videoUpdate(frame, 1, 204000, 210000);
+    controller.transportUpdate(frame, 1, 204000, 210000);
     expect(controller.sleepTimer.value.windDownFactor, closeTo(.5, .001));
     expect(double.parse(frame.calls.last.split(':').last), closeTo(.5, .001));
     controller.preferences.windDown = false;
     expect(frame.calls.last, 'volume:1.0');
-    controller.videoUpdate(frame, 1, 208000, 210000);
+    controller.transportUpdate(frame, 1, 208000, 210000);
     expect(controller.sleepTimer.value.windDownFactor, 0);
     controller.setSleepTimer(const Duration(minutes: 10));
     controller.extendSleepTimer();
@@ -914,7 +910,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(music.queue.map((t) => t.id), ['soundtrackB', 'soundtrackA']);
       expect(music.current?.id, 'soundtrackB');
-      expect(music.needsVideoPresentation, isTrue);
+      expect(music.needsPlayerPresentation, isTrue);
       await tester.ensureVisible(find.text('Shuffle'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Shuffle'));
@@ -926,14 +922,17 @@ void main() {
     },
   );
 
-  Future<MusicController> widgetMusic({MusicRepository? repository}) async {
+  Future<MusicController> widgetMusic({
+    MusicRepository? repository,
+    MusicPlayback? bridge,
+  }) async {
     final storage = await Hive.openBox(
       'video_widget_library',
       bytes: Uint8List(0),
     );
     final music = MusicController(
       storage: storage,
-      playback: FocusBridge(),
+      playback: bridge ?? FocusBridge(),
       repository: repository ?? FixtureRepository(),
     );
     addTearDown(() async {
@@ -959,8 +958,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await music.start(soundtracks(), 0);
-      TestFrame.playing(music);
-      music.hideVideo(music.videoRequest);
+      TestTransport.playing(music);
+      music.closeTransport(music.playbackRequest);
       await music.refreshLyrics();
       music.preferences
         ..dynamicColors = false
@@ -1162,7 +1161,7 @@ void main() {
     await tester.tap(find.text('Soundtrack A'));
     await tester.pumpAndSettle();
     expect(music.current?.id, 'soundtrackA');
-    expect(music.needsVideoPresentation, isTrue);
+    expect(music.needsPlayerPresentation, isTrue);
     expect(requests, hasLength(1));
     await music.stop();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -1332,8 +1331,8 @@ void main() {
           }
         });
         await music.start([track], 0);
-        TestFrame.playing(music, position: 42000);
-        music.hideVideo(music.videoRequest);
+        TestTransport.playing(music, position: 42000);
+        music.closeTransport(music.playbackRequest);
       }
       music.favorite(songs.first);
       music.createPlaylist('Night rides', songs);
@@ -1459,6 +1458,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Night Train'));
       await tester.tap(find.text('Night Train'));
+      await tester.pump();
+      music.transportUnavailable(music.playbackRequest);
       await tester.pumpAndSettle();
       expect(music.current?.id, songs[2].id);
       expect(find.byType(MusicFullPlayer), findsOneWidget);
@@ -1561,9 +1562,9 @@ void main() {
     final music = await widgetMusic();
     final tracks = soundtracks();
     await music.start(tracks, 0);
-    TestFrame.playing(music, position: 42000);
+    TestTransport.playing(music, position: 42000);
     await music.pause();
-    music.hideVideo(music.videoRequest);
+    music.closeTransport(music.playbackRequest);
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: music,
@@ -1623,7 +1624,7 @@ void main() {
       expect(music.current?.id, 'soundtrackA');
       expect(music.playing, isFalse);
       expect(music.history, isEmpty);
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       expect(music.playing, isTrue);
       expect(music.history.single.id, 'soundtrackA');
       await music.stop();
@@ -1684,8 +1685,8 @@ void main() {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await music.start(soundtracks(), 0);
-      TestFrame.playing(music, position: 12000);
-      music.hideVideo(music.videoRequest);
+      TestTransport.playing(music, position: 12000);
+      music.closeTransport(music.playbackRequest);
       await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
@@ -1732,8 +1733,8 @@ void main() {
       ),
     );
     await music.start(soundtracks(), 0);
-    TestFrame.playing(music);
-    music.hideVideo(music.videoRequest);
+    TestTransport.playing(music);
+    music.closeTransport(music.playbackRequest);
     await music.refreshLyrics();
     music.preferences
       ..dynamicColors = false
@@ -1769,7 +1770,7 @@ void main() {
   });
 
   testWidgets(
-    'leaving the foreground detaches the iframe, releases focus and never auto-plays on return',
+    'leaving the foreground closes a remote session and never auto-plays on return',
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final storage = await Hive.openBox(
@@ -1787,9 +1788,9 @@ void main() {
         await storage.close();
       });
       await music.start(soundtracks(), 0);
-      final frame = TestFrame.playing(music, position: 45000);
+      final frame = TestTransport.playing(music, position: 45000);
       expect(music.playing, isTrue);
-      final request = music.videoRequest;
+      final request = music.playbackRequest;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await tester.pump();
@@ -1797,7 +1798,7 @@ void main() {
       expect(frame.calls.last, 'close');
       expect(engine.commands.last.$1, 'releaseFocus');
       expect((engine.commands.last.$2 as Map)['request'], request);
-      music.videoUpdate(frame, 1, 46000, 192000);
+      music.transportUpdate(frame, 1, 46000, 192000);
       expect(music.position.value, 45000);
       expect(music.playing, isFalse);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -1805,40 +1806,40 @@ void main() {
       await tester.pump();
       expect(music.playing, isFalse);
       expect(music.position.value, 45000);
-      expect(music.needsVideoPresentation, isFalse);
+      expect(music.needsPlayerPresentation, isFalse);
       await music.toggle();
-      expect(music.needsVideoPresentation, isTrue);
-      expect(music.attachVideo(request, frame), isFalse);
+      expect(music.needsPlayerPresentation, isTrue);
+      expect(music.attachTransport(request, frame), isFalse);
       await music.stop();
     },
   );
 
   testWidgets(
-    'a slow cold WebView still has time to buffer and retries from its last confirmed position',
+    'a slow decoder has time to buffer and retries from its last confirmed position',
     (tester) async {
       final music = await widgetMusic();
       await music.start([testVideo('video000006')], 0);
-      final player = TestFrame();
-      music.attachVideo(music.videoRequest, player);
+      final player = TestTransport();
+      music.attachTransport(music.playbackRequest, player);
       await tester.pump(const Duration(seconds: 16));
-      music.videoReady(player);
-      music.videoUpdate(player, 3, 0, 220000);
+      music.transportReady(player);
+      music.transportUpdate(player, 3, 0, 220000);
       await tester.pump(const Duration(seconds: 7));
-      music.videoUpdate(player, 1, 9000, 220000);
+      music.transportUpdate(player, 1, 9000, 220000);
       expect(music.playing, isTrue);
       expect(music.history.single.id, 'video000006');
-      music.videoUpdate(player, 3, 9100, 220000);
+      music.transportUpdate(player, 3, 9100, 220000);
       await tester.pump(const Duration(seconds: 12));
-      music.videoUpdate(player, 3, 14000, 220000);
+      music.transportUpdate(player, 3, 14000, 220000);
       await tester.pump(const Duration(seconds: 10));
       expect(music.failed, isFalse);
-      music.videoUpdate(player, 3, 14000, 220000);
+      music.transportUpdate(player, 3, 14000, 220000);
       await tester.pump(const Duration(seconds: 11));
       expect(music.failed, isTrue);
       await music.toggle();
       expect(music.position.value, 14000);
       expect(music.duration, 220000);
-      expect(music.needsVideoPresentation, isTrue);
+      expect(music.needsPlayerPresentation, isTrue);
       await music.stop();
     },
   );
@@ -1847,10 +1848,10 @@ void main() {
     (tester) async {
       final controller = await widgetMusic();
       await controller.start([testVideo('video000004')], 0);
-      final player = TestFrame();
-      controller.attachVideo(controller.videoRequest, player);
-      controller.videoReady(player);
-      controller.videoUpdate(player, 3, 0, 0);
+      final player = TestTransport();
+      controller.attachTransport(controller.playbackRequest, player);
+      controller.transportReady(player);
+      controller.transportUpdate(player, 3, 0, 0);
       await tester.pump(const Duration(seconds: 21));
       expect(controller.failed, isTrue);
       expect(controller.loading, isFalse);
@@ -1859,15 +1860,16 @@ void main() {
       expect(player.calls.last, 'close');
       await controller.toggle();
       expect(controller.failed, isFalse);
-      expect(controller.needsVideoPresentation, isTrue);
+      expect(controller.needsPlayerPresentation, isTrue);
       await controller.stop();
     },
   );
 
   testWidgets(
-    'unsupported YouTube offers the official link without claiming playback',
+    'one play opens the selected YouTube song without a picker, video or false history',
     (tester) async {
-      final controller = await widgetMusic();
+      final bridge = FocusBridge()..unavailable = true;
+      final controller = await widgetMusic(bridge: bridge);
       final track = testVideo('video000005');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(
@@ -1903,19 +1905,24 @@ void main() {
       await controller.start([track], 0);
       await tester.pumpAndSettle();
       expect(find.byType(MusicFullPlayer), findsOneWidget);
-      expect(find.text('Watch on YouTube'), findsOneWidget);
+      expect(find.text('Watch on YouTube'), findsNothing);
       expect(find.byType(MusicArtDesign), findsOneWidget);
       expect(
-        tester.getBottomLeft(find.byType(MusicArtDesign)).dy,
-        lessThan(tester.getTopLeft(find.byType(MusicVideoFallback)).dy),
+        tester.getTopLeft(find.byType(MusicArtDesign)).dy,
+        lessThan(tester.getTopLeft(find.text(track.title)).dy),
       );
+      final handoffs = bridge.commands.where((cmd) => cmd.$1 == 'openMusic');
+      expect(handoffs, isEmpty);
+      expect(find.text('Play with…'), findsNothing);
+      expect(find.text('Choose audio file'), findsNothing);
       expect(controller.playing, isFalse);
       expect(controller.loading, isFalse);
       expect(controller.history, isEmpty);
-      expect(controller.videoExternal, isTrue);
+      expect(controller.failed, isTrue);
       tester.view.physicalSize = const Size(812, 375);
       await tester.pumpAndSettle();
-      expect(find.text('Watch on YouTube'), findsOneWidget);
+      expect(find.byType(MusicArtDesign), findsOneWidget);
+      expect(find.byTooltip('Open YouTube Music'), findsNothing);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.byType(MusicFullPlayer), findsNothing);
@@ -1980,7 +1987,7 @@ void main() {
     expect(restored.history.first.isYouTube, isFalse);
     expect(restored.favorites.first.isYouTube, isFalse);
     await restored.start(restored.playlists['Night']!, 0);
-    expect(restored.needsVideoPresentation, isFalse);
+    expect(restored.needsPlayerPresentation, isFalse);
     expect(restored.history, hasLength(2));
     await restored.appendAll([unresolved, song]);
     expect(restored.queue.every((track) => track.isYouTube), isTrue);
@@ -2068,7 +2075,7 @@ void main() {
     'music stays in sync across capsule tabs, search, player and landscape',
     (tester) async {
       final memBox = await Hive.openBox('widget_library', bytes: Uint8List(0));
-      final widgetPlayback = FocusBridge();
+      final widgetPlayback = FocusBridge()..unavailable = true;
       final widgetController = MusicController(
         storage: memBox,
         playback: widgetPlayback,
@@ -2161,9 +2168,10 @@ void main() {
       expect(widgetController.playing, isFalse);
       expect(widgetController.history, isEmpty);
       expect(
-        widgetPlayback.commands.map((c) => c.$1),
-        everyElement(isIn(['acquireFocus', 'releaseFocus'])),
+        widgetPlayback.commands.where((c) => c.$1 == 'openMusic'),
+        isEmpty,
       );
+      expect(find.text('Choose audio file'), findsNothing);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Library'));

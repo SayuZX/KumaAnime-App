@@ -147,6 +147,7 @@ class MusicRepository {
   Future<List<MusicShelf>> loadHomeShelves({
     List<MusicTrack> history = const [],
     List<MusicTrack> favorites = const [],
+    Map<String, int> playCounts = const {},
     List<MusicTrack>? chart,
     bool refresh = false,
   }) => _cache.request(() async {
@@ -161,6 +162,7 @@ class MusicRepository {
     final artists = MusicRecommendationEngine.topAffinityArtists(
       history: listens,
       favorites: likes,
+      playCounts: playCounts,
       limit: _cache.dataSaver ? 1 : 2,
     );
     if (artists.isEmpty) return const <MusicShelf>[];

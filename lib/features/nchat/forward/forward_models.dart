@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
 
 enum ForwardSection { recent, favorites, friends, groups, communities, clan }
 
@@ -86,7 +87,11 @@ bool canForwardMessage(ChatMessage message, String uid) =>
     !message.deleted &&
     !message.isHiddenFor(uid) &&
     message.expiresAt == null &&
-    message.extras['noForward'] != true &&
+    message.extras['viewOnce'] != true &&
+    (mediaIdOf(message.mediaUrl) == null
+        ? message.extras['noForward'] != true
+        : message.extras['canReshare'] == true &&
+            const {MessageType.image, MessageType.video, MessageType.gif}.contains(message.type)) &&
     !(message.extras['location'] is Map &&
         (message.extras['location']['session'] != null ||
             message.extras['location']['ended'] == true)) &&

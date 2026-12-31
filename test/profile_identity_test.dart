@@ -615,8 +615,8 @@ void main() {
         await _settleArt(tester);
         final cover = find.byType(NovaProfileBanner);
         final art = find.descendant(of: cover, matching: find.byType(Image));
-        final avatar = find.byType(NovaProfileAvatar);
-        final bar = find.byType(NovaCollapsingAppBar);
+        final avatar = find.byType(NovaAvatarOverlay);
+        final bar = find.byType(NovaCollapsibleAppBar);
         final name = find.descendant(of: bar, matching: find.text('Michael Jackson'));
         final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
         final expanded = tester.getRect(cover);

@@ -19,7 +19,7 @@ import 'music_fixtures.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'disconnect pauses the foreground iframe and hidden playback cannot restart',
+    'disconnect pauses the remote session and retired playback cannot restart',
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final box = await Hive.openBox('opentune_ios', bytes: Uint8List(0));
@@ -34,25 +34,25 @@ void main() {
         await box.close();
       });
       await music.start(soundtracks(), 0);
-      final frame = TestFrame.playing(music, position: 30000);
+      final frame = TestTransport.playing(music, position: 30000);
       playback.updates.add({
-        'request': music.videoRequest,
+        'request': music.playbackRequest,
         'youtubeCommand': 'disconnected',
       });
       await tester.pump();
       expect(music.playing, isFalse);
       expect(frame.calls.last, 'pause');
       expect(playback.commands.last.$1, 'releaseFocus');
-      music.videoUpdate(frame, 2, 30000, 192000);
-      music.videoUpdate(frame, 1, 30500, 192000);
+      music.transportUpdate(frame, 2, 30000, 192000);
+      music.transportUpdate(frame, 1, 30500, 192000);
       expect(music.playing, isFalse);
       expect(music.loading, isFalse);
-      music.hideVideo(music.videoRequest);
-      music.videoUpdate(frame, 1, 31000, 192000);
+      music.closeTransport(music.playbackRequest);
+      music.transportUpdate(frame, 1, 31000, 192000);
       await tester.pump();
       expect(music.position.value, 30000);
       expect(music.playing, isFalse);
-      expect(music.needsVideoPresentation, isFalse);
+      expect(music.needsPlayerPresentation, isFalse);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     timeout: const Timeout(Duration(seconds: 10)),
@@ -208,15 +208,15 @@ void main() {
       final song = testVideo('video000001');
       music.preferences.pauseOnDisconnect = false;
       await music.start([song], 0);
-      final frame = TestFrame.playing(music);
+      final frame = TestTransport.playing(music);
       final claim =
           playback.commands.lastWhere((c) => c.$1 == 'acquireFocus').$2 as Map;
       expect(claim['pauseOnDisconnect'], isFalse);
-      expect(claim['request'], music.videoRequest);
+      expect(claim['request'], music.playbackRequest);
       expect(music.history.single, same(song));
       expect(music.playCounts[song.id], 1);
       expect(await music.clearHistory(), isTrue);
-      music.videoUpdate(frame, 1, 6000, 210000);
+      music.transportUpdate(frame, 1, 6000, 210000);
       expect(music.history, isEmpty);
       expect(music.playCounts, isEmpty);
       expect(music.current, song);
@@ -229,11 +229,11 @@ void main() {
       await music.start([other, song, song], 2);
       music.favorite(song);
       music.createPlaylist('Night', music.queue);
-      TestFrame.playing(music, position: 42123);
+      TestTransport.playing(music, position: 42123);
       await music.toggleShuffle();
       await music.cycleRepeat();
       await music.cycleRepeat();
-      music.hideVideo(music.videoRequest);
+      music.closeTransport(music.playbackRequest);
       await box.flush();
       final engine = FocusBridge();
       final restored = MusicController(
@@ -252,18 +252,18 @@ void main() {
       expect(restored.favorites.single.id, song.id);
       expect(restored.playlists['Night']?.map((t) => t.id), ids);
       expect(restored.history.single.id, song.id);
-      expect(restored.videoCanAttach, isFalse);
+      expect(restored.canAttachTransport, isFalse);
       expect(restored.shuffle, isTrue);
       expect(restored.repeat, 2);
       await restored.seek(16543);
       expect(engine.commands, isEmpty);
       await restored.toggle();
       expect(restored.position.value, 16543);
-      expect(restored.needsVideoPresentation, isTrue);
+      expect(restored.needsPlayerPresentation, isTrue);
       expect(restored.playing, isFalse);
       expect(restored.playCounts[song.id], 1);
-      final frame = TestFrame.attach(restored);
-      restored.videoUpdate(frame, 1, 16543, 210000);
+      final frame = TestTransport.attach(restored);
+      restored.transportUpdate(frame, 1, 16543, 210000);
       expect(restored.playing, isTrue);
       expect(restored.index, 2);
       expect(restored.playCounts[song.id], 1);
@@ -278,12 +278,12 @@ void main() {
       await music.start([first, second], 1);
       await music.toggleShuffle();
       music.relatedNotifier.value = [first, recommendation];
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       expect(music.queue, [first, second]);
       await music.next();
       expect(music.current, same(first));
       music.relatedNotifier.value = [second, recommendation];
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       expect(music.queue, [first, second, recommendation]);
       await music.next();
       expect(music.current, same(recommendation));
@@ -297,7 +297,7 @@ void main() {
         final extra = testVideo('video000004');
         await music.start([first], 0);
         music.relatedNotifier.value = [promoted, extra];
-        TestFrame.playing(music);
+        TestTransport.playing(music);
         expect(music.queue, containsAll([promoted, extra]));
         await music.playNext(promoted);
         await music.append(queued);
@@ -309,10 +309,10 @@ void main() {
 
     test('stale native interruptions cannot pause a different video', () async {
       await music.start(soundtracks(), 0);
-      final old = music.videoRequest;
-      TestFrame.playing(music);
+      final old = music.playbackRequest;
+      TestTransport.playing(music);
       await music.next();
-      final active = TestFrame.playing(music, position: 8000);
+      final active = TestTransport.playing(music, position: 8000);
       void interrupt(int request) => playback.updates.add({
         'request': request,
         'youtubeCommand': 'interruptionBegan',
@@ -321,36 +321,39 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(music.playing, isTrue);
       expect(active.calls, ['play']);
-      interrupt(music.videoRequest);
+      interrupt(music.playbackRequest);
       await Future<void>.delayed(Duration.zero);
       expect(music.playing, isFalse);
       expect(active.calls.last, 'pause');
       expect(music.position.value, 8000);
     });
 
-    test('disposing an iframe gates the next controller until close', () async {
-      await music.start(soundtracks(), 0);
-      final closing = Completer<void>();
-      final old = TestFrame.playing(music)..closing = closing;
-      music.dispose();
-      playback = FocusBridge();
-      music = MusicController(
-        storage: box,
-        playback: playback,
-        repository: FixtureRepository(),
-      );
-      final next = music.start(soundtracks(), 1);
-      await pumpEventQueue();
-      expect(music.videoCanAttach, isFalse);
-      expect(playback.commands, isEmpty);
-      expect(old.calls, ['play', 'close']);
-      closing.complete();
-      await next;
-      TestFrame.playing(music, position: 23000);
-      music.videoUpdate(old, 1, 45000, 192000);
-      expect(music.position.value, 23000);
-      expect(music.playing, isTrue);
-    });
+    test(
+      'disposing a transport gates the next controller until close',
+      () async {
+        await music.start(soundtracks(), 0);
+        final closing = Completer<void>();
+        final old = TestTransport.playing(music)..closing = closing;
+        music.dispose();
+        playback = FocusBridge();
+        music = MusicController(
+          storage: box,
+          playback: playback,
+          repository: FixtureRepository(),
+        );
+        final next = music.start(soundtracks(), 1);
+        await pumpEventQueue();
+        expect(music.canAttachTransport, isFalse);
+        expect(playback.commands, isEmpty);
+        expect(old.calls, ['play', 'close']);
+        closing.complete();
+        await next;
+        TestTransport.playing(music, position: 23000);
+        music.transportUpdate(old, 1, 45000, 192000);
+        expect(music.position.value, 23000);
+        expect(music.playing, isTrue);
+      },
+    );
 
     testWidgets(
       'MusicFullPlayer switches panes (Player -> Lyrics -> Up Next) cleanly',
@@ -377,8 +380,8 @@ void main() {
         await widgetMusic.start([
           testVideo('video000001', title: 'Practice track'),
         ], 0);
-        TestFrame.playing(widgetMusic);
-        widgetMusic.hideVideo(widgetMusic.videoRequest);
+        TestTransport.playing(widgetMusic);
+        widgetMusic.closeTransport(widgetMusic.playbackRequest);
         await widgetMusic.refreshLyrics();
         await tester.pumpWidget(
           ChangeNotifierProvider.value(

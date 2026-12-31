@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/musicController.dart';
+import 'package:kumaanime/core/music/playback.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/storage/resource_assets.dart';
@@ -22,7 +23,6 @@ import 'package:kumaanime/ui/pages/music/musicAmbient.dart';
 import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
 import 'package:kumaanime/ui/pages/music/musicSheets.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
-import 'package:kumaanime/ui/pages/music/youtubePlayer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -80,11 +80,6 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final foreground = state == AppLifecycleState.resumed;
     if (_foreground == foreground) return;
-    if (!foreground &&
-        _music.videoCanAttach &&
-        ModalRoute.isCurrentOf(context) == true) {
-      _music.hideVideo(_music.videoRequest);
-    }
     setState(() => _foreground = foreground);
   }
 
@@ -208,7 +203,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                                 listenable: music.preferences,
                                 builder: (_, _) => LayoutBuilder(
                                   builder: (context, bounds) =>
-                                      _content(context, bounds, track, visible),
+                                      _content(context, bounds, track),
                                 ),
                               ),
                             ),
@@ -231,32 +226,8 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
     BuildContext context,
     BoxConstraints bounds,
     MusicTrack track,
-    bool visible,
   ) {
-    final wide =
-        bounds.maxWidth >= 850 ||
-        (bounds.maxWidth >= 560 && bounds.maxWidth > bounds.maxHeight * 1.2);
-    final side = wide ? bounds.maxWidth * .49 : bounds.maxWidth;
-    final (failed, external, canAttach, request) = context.select(
-      (MusicController m) =>
-          (m.failed, m.videoExternal, m.videoCanAttach, m.videoRequest),
-    );
-    // Reserve room below the iframe for the queue or the playback controls.
-    // The iframe itself must never be a child of a scrolling view.
-    final availableHeight = bounds.maxHeight - (wide ? 0 : 144);
-    final fits = side >= 200 && availableHeight >= 200;
-    final fallback = failed || !fits;
-    final openExternally = external || !fits;
-    final videoWidth = math.min(side, 580.0);
-    final videoHeight = math.min(
-      availableHeight,
-      math.max(200.0, videoWidth * 9 / 16),
-    );
-    if (visible && canAttach && !fits) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _music.hideVideo(request);
-      });
-    }
+    final wide = bounds.maxWidth >= 600 && bounds.maxWidth > bounds.maxHeight;
     final edge =
         !wide &&
         _music.playerStyle.supportsFullBleed &&
@@ -265,8 +236,6 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
       _Pane.player => _PlaybackPane(
         _music,
         track,
-        artwork: fallback,
-        external: openExternally,
         edge: edge,
         lyrics: () => _select(_Pane.lyrics),
         openQueue: _openQueue,
@@ -274,119 +243,42 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
       _Pane.lyrics => _ListeningPane(
         music: _music,
         track: track,
-        showCover: fallback,
-        external: openExternally,
         onCover: () => _select(_Pane.player),
       ),
-      _Pane.queue => _QueuePane(_music, external: openExternally),
+      _Pane.queue => _QueuePane(_music),
     };
     final reduce = AppAnimations.disabled(context);
-    return Flex(
-      direction: wide ? Axis.horizontal : Axis.vertical,
-      children: [
-        if (!fallback)
-          SizedBox(
-            width: side,
-            height: wide ? bounds.maxHeight : null,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: wide
-                    ? bounds.maxHeight
-                    : math.max(0, availableHeight),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: videoWidth,
-                    height: videoHeight,
-                    child: visible && canAttach
-                        ? MusicYouTubeView(
-                            key: ValueKey(request),
-                            music: _music,
-                            track: track,
-                            request: request,
-                          )
-                        : edge
-                        ? ClipRect(
-                            child: OverflowBox(
-                              maxHeight: videoWidth,
-                              child: _Artwork(
-                                _music,
-                                track,
-                                videoWidth,
-                                edge: true,
-                              ),
-                            ),
-                          )
-                        : Center(
-                            child: _Artwork(_music, track, videoHeight - 16),
-                          ),
-                  ),
-                  if (availableHeight - videoHeight >= 48)
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          AppLocalizations.of(context).musicYouTubeVisible,
-                          textAlign: TextAlign.center,
-                          style: context.appColors.typography.caption,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: wide && _pane == _Pane.player
+              ? 980
+              : edge
+              ? bounds.maxWidth
+              : 580,
+        ),
+        child: ClipRect(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(_pane),
+            tween: Tween(
+              begin: reduce || _routeAnimation?.isCompleted != true ? 1.0 : 0.0,
+              end: 1,
             ),
-          ),
-        Expanded(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: fallback && edge ? bounds.maxWidth : 580,
+            duration: reduce
+                ? Duration.zero
+                : const Duration(milliseconds: 420),
+            curve: const Cubic(.2, 0, 0, 1),
+            child: pane,
+            builder: (context, value, child) => Transform.translate(
+              offset: Offset(
+                0,
+                (_pane == _Pane.player ? -12 : 24) * (1 - value),
               ),
-              child: ClipRect(
-                child: TweenAnimationBuilder<double>(
-                  key: ValueKey(_pane),
-                  tween: Tween(
-                    begin: reduce || _routeAnimation?.isCompleted != true
-                        ? 1.0
-                        : 0.0,
-                    end: 1,
-                  ),
-                  duration: reduce
-                      ? Duration.zero
-                      : const Duration(milliseconds: 420),
-                  curve: const Cubic(.2, 0, 0, 1),
-                  child: pane,
-                  builder: (context, value, child) => Transform.translate(
-                    offset: Offset(
-                      0,
-                      (_pane == _Pane.player ? -12 : 24) * (1 - value),
-                    ),
-                    child: Opacity(opacity: value, child: child),
-                  ),
-                ),
-              ),
+              child: Opacity(opacity: value, child: child),
             ),
           ),
         ),
-        if (fallback)
-          SizedBox(
-            width: wide ? math.min(230, side * .65) : side,
-            height: wide
-                ? bounds.maxHeight
-                : math.min(168, bounds.maxHeight * .5),
-            child: MusicVideoFallback(
-              track: track,
-              external: openExternally,
-              tooSmall: !fits && !failed,
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

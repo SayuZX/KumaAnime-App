@@ -154,9 +154,20 @@ class MediaGateway {
       await _device(),
       headers: {'X-Nova-Ticket': ticket},
     );
-    if (response.statusCode != 200) novaMemberResponse(response);
-    if (response.headers['x-nova-digest'] !=
-        sha256.convert(response.bodyBytes).toString())
+    if (response.statusCode != 200) {
+      try {
+        novaMemberResponse(response);
+      } on NovaMemberException catch (error) {
+        if (response.statusCode == 403 &&
+            error.message != 'media_ticket_expired') {
+          _registered = null;
+        }
+        rethrow;
+      }
+    }
+    final digest = response.headers['x-nova-digest'];
+    if (digest == null ||
+        digest != sha256.convert(response.bodyBytes).toString())
       throw const NovaMemberException('data-loss', 'media_integrity');
     return response.bodyBytes;
   }
@@ -216,8 +227,12 @@ class MediaGateway {
         response.statusCode,
         headers: response.headers,
       );
-      if (result.statusCode == 401 || result.statusCode == 403)
+      // A chunk ticket expires independently of device registration. A
+      // rejected grant still invalidates the registration on its own 403.
+      if (result.statusCode == 401 ||
+          result.statusCode == 403 && verb != 'GET') {
         _registered = null;
+      }
       if (result.statusCode >= 500) throw _offline;
       return result;
     } on FirebaseAuthException catch (error) {

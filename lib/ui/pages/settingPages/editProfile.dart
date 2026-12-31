@@ -706,7 +706,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       slivers: [
         ValueListenableBuilder<int>(
           valueListenable: _preview,
-          builder: (context, _, _) => NovaCollapsingAppBar(
+          builder: (context, _, _) => NovaCollapsibleAppBar(
             title: _draft.resolvedName.isEmpty
                 ? loc.epTitle
                 : _draft.resolvedName,

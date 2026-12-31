@@ -51,6 +51,8 @@ async function announcement(ctx, {keys, op, before, data}) {
   valid(text(data.text, 20000) && data.text.trim());
   data.createdAt = serverTime(data.createdAt);
   await ctx.requireFeature('spaces');
+  await ctx.requireFeature('community');
+  await ctx.requireFeature('board');
   ctx.charge('officialPosts', 10);
 }
 async function comment(ctx, {op, before, data}) {

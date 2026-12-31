@@ -44,7 +44,7 @@ class _MusicMiniPlayerState extends State<MusicMiniPlayer> {
     final music = context.read<MusicController>();
     if (music.current == null) return;
     final existing = _routes[music];
-    if (music.needsVideoPresentation) music.videoPresented();
+    if (music.needsPlayerPresentation) music.playerPresented();
     if (existing?.isCurrent == true) return;
     final route = MusicPlayerRoute(
       music: music,
@@ -53,14 +53,7 @@ class _MusicMiniPlayerState extends State<MusicMiniPlayer> {
       reducedMotion: AppAnimations.disabled(context),
       pageBuilder: (_, _, _) => ChangeNotifierProvider.value(
         value: music,
-        child: PopScope<void>(
-          onPopInvokedWithResult: (didPop, _) {
-            // Also cancel a presentation closed before its first frame, when
-            // there is no mounted WebView yet to detach the transport.
-            if (didPop) music.hideVideo(music.videoRequest);
-          },
-          child: const MusicFullPlayer(),
-        ),
+        child: const MusicFullPlayer(),
       ),
     );
     _routes[music] = route;
@@ -85,19 +78,19 @@ class _MusicMiniPlayerState extends State<MusicMiniPlayer> {
     final music = context.read<MusicController>();
     final (track, request, present) = context.select(
       (MusicController m) =>
-          (m.current, m.videoRequest, m.needsVideoPresentation),
+          (m.current, m.playbackRequest, m.needsPlayerPresentation),
     );
     if (track == null) return const SizedBox.shrink();
     if (present) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
-            request != music.videoRequest ||
-            !music.needsVideoPresentation) {
+            request != music.playbackRequest ||
+            !music.needsPlayerPresentation) {
           return;
         }
         if (WidgetsBinding.instance.lifecycleState !=
             AppLifecycleState.resumed) {
-          music.hideVideo(request);
+          music.closeTransport(request);
           return;
         }
         _openPlayer(0);

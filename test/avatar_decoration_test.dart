@@ -1586,7 +1586,7 @@ void main() {
       expect(first.effectId, sweetheartEffect);
       expect(find.byType(NovaNameplate), findsNothing);
       final banner = tester.getRect(find.byType(NovaProfileBanner));
-      final avatar = tester.getCenter(find.byType(NovaProfileAvatar));
+      final avatar = tester.getCenter(find.byType(NovaAvatarOverlay));
       expect(avatar.dx, lessThan(banner.center.dx));
       expect(avatar.dy, closeTo(banner.bottom, .01));
       expect(first.duration, ProfileEffectSettings.maxDuration);

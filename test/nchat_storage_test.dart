@@ -10,6 +10,10 @@ import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/media/coordinator.dart';
+import 'package:kumaanime/features/nchat/media/local_media.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/media/services/media_download_service.dart';
 import 'package:kumaanime/features/nchat/settings/storage/cache.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/inventory.dart';
@@ -19,8 +23,17 @@ import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import 'nova_capture.dart';
+
+class _PrivateStorage extends PathProviderPlatform {
+  _PrivateStorage(this.root);
+  final Directory root;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => root.path;
+}
 
 Future<void> _showStorage(
   WidgetTester tester,
@@ -88,7 +101,7 @@ void main() {
     });
 
     tearDown(() async {
-      await box.close();
+      await Hive.close();
       await root.delete(recursive: true);
     });
 
@@ -110,6 +123,176 @@ void main() {
       await cache.file(record, partial: partial).writeAsBytes(bytes);
       return record;
     }
+
+    test('verified originals survive restart without a grant or a sender', () async {
+      final provider = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _PrivateStorage(root);
+      addTearDown(() => PathProviderPlatform.instance = provider);
+      final coordinator = MediaCoordinator.instance;
+      const content = 'private media';
+      final source = await File('${root.path}/source').writeAsString(content);
+      for (final sent in [true, false]) {
+        final sender = sent ? 'alice' : 'bob';
+        final id = attachmentId(sender, 'room', 'operation');
+        ChatMessage row({int? bytes, bool once = false}) => ChatMessage(
+          id: 'published',
+          type: MessageType.video,
+          senderId: sender,
+          mediaUrl: mediaReference(id),
+          extras: {'fileSize': bytes ?? content.length, 'viewOnce': once},
+        );
+        final vault = await LocalMedia.open('alice');
+        final item = await vault.persist(
+          room: 'room',
+          id: id,
+          messageId: 'published',
+          source: source,
+          metadata: row().toMap(),
+          checksum: cacheDigest(content),
+          sent: sent,
+        );
+        await Hive.close();
+        final replay = await coordinator.local('alice', 'room', row());
+        expect(replay?.path, item.file.path);
+        expect(await replay!.readAsString(), content);
+        expect(await coordinator.local('alice', 'room', row(bytes: 1)), isNull);
+        expect(await coordinator.local('alice', 'other', row()), isNull);
+        expect(await coordinator.local('alice', 'room', row(once: true)), isNull);
+      }
+    });
+
+    test('cancelling inbound chunks cannot discard a pending upload plan', () async {
+      final provider = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _PrivateStorage(root);
+      addTearDown(() => PathProviderPlatform.instance = provider);
+      final vault = await LocalMedia.open('alice');
+      final id = attachmentId('alice', 'room', 'operation');
+      final staging = await vault.staging(id);
+      final upload = await File('${staging.path}/upload.bin').writeAsBytes([1, 2]);
+      final plan = await File('${staging.path}/upload.json').writeAsString('{}');
+      final incoming = await File('${staging.path}/download.part').writeAsBytes([3]);
+      vault.releaseStaging(id);
+      await MediaCoordinator.instance.cancelDownload('alice', id);
+      expect(await incoming.exists(), isFalse);
+      expect(await upload.readAsBytes(), [1, 2]);
+      expect(await plan.readAsString(), '{}');
+    });
+
+    test('only a committed, unchanged legacy copy reopens offline', () async {
+      final record = CacheRecord(
+        room: 'chat',
+        id: cacheDigest('audio'),
+        extension: 'm4a',
+        name: 'sound.m4a',
+        category: CacheCategory.audio,
+        revision: 'audio-v1',
+      );
+      await alice.beginTransfer(record, '"v1"', 4);
+      final partial = alice.file(record, partial: true);
+      await partial.writeAsBytes([1, 2]);
+      expect(await alice.verified(record, expected: 4), isNull);
+      await expectLater(
+        alice.commitTransfer(record, allowed: () => true),
+        throwsA(isA<HttpException>()),
+      );
+      expect(await partial.readAsBytes(), [1, 2]);
+      await partial.writeAsBytes([3, 4], mode: FileMode.append);
+      expect(await alice.commitTransfer(record, allowed: () => false), isNull);
+      expect(await alice.file(record).exists(), isFalse);
+      final local = (await alice.commitTransfer(record, allowed: () => true))!;
+      final reopened = ChatCache('alice', root, box);
+      expect(await (await reopened.verified(record, expected: 4))!.readAsBytes(),
+          [1, 2, 3, 4]);
+      expect(await reopened.verified(record, expected: 5), isNull);
+      final revised = CacheRecord(
+        room: record.room,
+        id: record.id,
+        extension: record.extension,
+        name: record.name,
+        category: record.category,
+        revision: 'audio-v2',
+      );
+      expect(await reopened.verified(revised, expected: 4), isNull);
+      await local.writeAsBytes([4, 3, 2, 1]);
+      await local.setLastModified(DateTime.utc(2020));
+      expect(await reopened.verified(record, expected: 4), isNull);
+      await local.writeAsBytes([1]);
+      expect(await reopened.verified(record, expected: 0), isNull);
+    });
+
+    test('legacy movie without a remote length rejects truncated boxes and error pages', () async {
+      final record = CacheRecord(
+        room: 'chat',
+        id: cacheDigest('movie'),
+        extension: 'mp4',
+        name: 'movie.mp4',
+        category: CacheCategory.videos,
+      );
+      await alice.register(record, null);
+      final movie = alice.file(record);
+      for (final bytes in <List<int>>[
+        [],
+        utf8.encode('<html>Expired link</html>'),
+        [0, 0, 0, 12, ...ascii.encode('ftypisom'),
+          0, 0, 0, 20, ...ascii.encode('mdatshort')],
+      ]) {
+        await movie.writeAsBytes(bytes);
+        expect(await alice.verified(record, expected: 0), isNull);
+      }
+    });
+
+    test('a movie with trailing metadata replays until its last box is cut', () async {
+      final record = CacheRecord(
+        room: 'chat',
+        id: cacheDigest('tail'),
+        extension: 'mp4',
+        name: 'tail.mp4',
+        category: CacheCategory.videos,
+      );
+      final bytes = [
+        0, 0, 0, 12, ...ascii.encode('ftypisom'),
+        0, 0, 0, 12, ...ascii.encode('mdatdata'),
+        0, 0, 0, 16, ...ascii.encode('moov'),
+        0, 0, 0, 8, ...ascii.encode('free'),
+      ];
+      await alice.beginTransfer(record, '"movie"', bytes.length);
+      await alice.file(record, partial: true).writeAsBytes(bytes);
+      final movie = (await alice.commitTransfer(record, allowed: () => true))!;
+      final reopened = ChatCache('alice', root, box);
+      expect((await reopened.verified(record, expected: 0))?.path, movie.path);
+      await movie.writeAsBytes(bytes.sublist(0, bytes.length - 1));
+      expect(await reopened.verified(record, expected: 0), isNull);
+      expect((await reopened.scan()).single.category, CacheCategory.temporary);
+    });
+
+    test('the cache cap protects a resumable interruption until retention elapses', () async {
+      final paused = CacheRecord(
+        room: 'one',
+        id: cacheDigest('pending'),
+        extension: 'mp4',
+        name: 'clip.mp4',
+        category: CacheCategory.videos,
+      );
+      await alice.beginTransfer(paused, '"movie"', 10);
+      await alice.file(paused, partial: true).writeAsBytes([1, 2, 3, 4]);
+      final files = await alice.scan();
+      List<CacheFile> plan(Duration elapsed) => cleanupPlan(
+        files,
+        now: files.single.modified.add(elapsed),
+        limit: 2,
+        days: (_) => 0,
+        active: (_) => false,
+      );
+      expect(plan(const Duration(hours: 4)), isEmpty);
+      expect(plan(const Duration(days: 1)).single.record.id, paused.id);
+    });
+
+    test('cache migration pins length and checksum without a new download', () async {
+      final record = await download(alice, 'one', 'legacy', [1, 2, 3]);
+      expect(await alice.verified(record, expected: 0), isNotNull);
+      await alice.file(record).writeAsBytes([1, 2, 4]);
+      expect(await ChatCache('alice', root, box).verified(record, expected: 0), isNull);
+    });
 
     Future<StorageReport> measuredChat() async {
       for (final (category, extension, bytes) in [
@@ -648,6 +831,123 @@ void main() {
       expect(plan(0), ['expired']);
       expect(plan(6), ['expired', 'keep']);
     });
+  });
+
+  group('HTTPS media resume', () {
+    MediaDownloadResponse suffix({
+      String range = 'bytes 4-9/10',
+      int length = 6,
+      String? etag,
+      int expected = 10,
+      String? encoding,
+    }) => MediaDownloadResponse.validate(
+      status: HttpStatus.partialContent,
+      offset: 4,
+      contentLength: length,
+      expected: expected,
+      range: range,
+      etag: etag,
+      validator: '"clip"',
+      previousTotal: 10,
+      encoding: encoding,
+    );
+
+    test('a range-ignoring origin restarts rather than appending', () {
+      final replacement = MediaDownloadResponse.validate(
+        status: HttpStatus.ok,
+        offset: 4,
+        contentLength: 12,
+        expected: 0,
+        previousTotal: 10,
+        validator: '"v1"',
+        etag: '"v2"',
+      );
+      expect(replacement.offset, 0);
+      expect(replacement.total, 12);
+      expect(replacement.validator, '"v2"');
+      expect(() => replacement.checkLength(16, complete: true),
+          throwsA(isA<HttpException>()));
+    });
+
+    test('an initial 206 must cover the entire movie even with chunked transport', () {
+      MediaDownloadResponse open(String range) => MediaDownloadResponse.validate(
+        status: HttpStatus.partialContent,
+        offset: 0,
+        contentLength: -1,
+        expected: 0,
+        range: range,
+      );
+      final response = open('bytes 0-9/10');
+      expect(response.total, 10);
+      expect(() => open('bytes 0-8/10'), throwsA(isA<HttpException>()));
+      expect(() => open('bytes 1-9/10'), throwsA(isA<HttpException>()));
+      expect(() => response.checkLength(9, complete: true),
+          throwsA(isA<HttpException>()));
+    });
+
+    test('only an exact suffix of the same representation can finish', () {
+      final valid = suffix();
+      expect(valid.offset, 4);
+      expect(valid.total, 10);
+      expect(valid.validator, '"clip"');
+      for (final invalid in [
+        () => suffix(length: 5),
+        () => suffix(length: 7),
+        () => suffix(expected: 9),
+        () => suffix(range: 'bytes 5-9/10'),
+        () => suffix(range: 'bytes 4-8/10'),
+        () => suffix(range: 'bytes 4-3/4', length: 0, expected: 0),
+        () => suffix(range: 'bytes 4-10/11', length: 7, expected: 0),
+        () => suffix(range: 'bytes 4-9/*'),
+        () => suffix(etag: '"new"'),
+        () => suffix(encoding: 'gzip'),
+        () => valid.checkLength(9, complete: true),
+        () => valid.checkLength(11, complete: false),
+      ]) {
+        expect(invalid, throwsA(isA<HttpException>()));
+      }
+    });
+
+    test('an unknown response length cannot override message size', () {
+      final plan = MediaDownloadResponse.validate(
+        status: HttpStatus.ok,
+        offset: 0,
+        contentLength: -1,
+        expected: 12,
+        etag: 'W/"weak"',
+      );
+      expect(plan.validator, isNull);
+      expect(plan.total, 12);
+      expect(() => plan.checkLength(11, complete: true),
+          throwsA(isA<HttpException>()));
+      expect(() => MediaDownloadResponse.validate(
+        status: HttpStatus.ok,
+        offset: 0,
+        contentLength: 11,
+        expected: 12,
+      ), throwsA(isA<HttpException>()));
+    });
+  });
+
+  test('a replacement or private message cannot reuse an older download task', () {
+    ChatMessage video(String url, int size, {bool once = false}) => ChatMessage(
+      id: 'attachment',
+      senderId: 'owner',
+      type: MessageType.video,
+      mediaUrl: url,
+      extras: {'fileSize': size, 'viewOnce': once},
+    );
+    const url = 'https://res.cloudinary.com/demo/video/upload/clip.mp4';
+    final manager = NChatDownloads.instance;
+    final first = manager.task('chat', video(url, 10));
+    expect(manager.task('chat', video(url, 10)), same(first));
+    expect(manager.task('chat', video(url, 11)), isNot(same(first)));
+    expect(manager.task('chat', video('$url?v=2', 10)).record.id,
+        isNot(first.record.id));
+    final private = video(url, 10, once: true);
+    expect(manager.task('chat', private).record.id, isNot(first.record.id));
+    expect(thumbnailUri(private, 320), isNull);
+    expect(mediaUri(mediaReference('a' * 32)), isNull);
   });
 
   test('anonymous media is limited to the exact support conversation for that guest', () {

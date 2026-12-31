@@ -100,6 +100,7 @@ import 'package:kumaanime/features/settings/controllers/settings_cache_policy.da
 import 'package:kumaanime/features/startup/startup.dart';
 import 'package:kumaanime/features/startup/controllers/startup_tasks.dart';
 import 'package:kumaanime/core/music/musicController.dart';
+import 'package:kumaanime/core/music/services/music_audio_service.dart';
 import 'package:fvp/fvp.dart' as fvp;
 
 class _HttpOverrides extends HttpOverrides {
@@ -166,6 +167,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
   bool _retrying = false;
   int _attempt = 0;
   AuthProvider? _authProvider;
+  MusicController? _music;
   (String?, bool)? _identity;
   int _revision = 0;
 
@@ -355,6 +357,10 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
       await windowManager.setResizable(true);
     }
 
+    final music = await MusicAudioService.initialize();
+    if (!mounted || attempt != _attempt) return;
+    _music = music;
+
     Logs.app.log(
       '[STARTUP] Critical path ready in '
       '${widget.startupWatch.elapsedMilliseconds}ms',
@@ -404,9 +410,7 @@ class _StartupBootstrapState extends State<_StartupBootstrap> {
                     },
                   ),
                   ChangeNotifierProvider(create: (context) => AudioProvider()),
-                  ChangeNotifierProvider(
-                    create: (context) => MusicController(),
-                  ),
+                  ChangeNotifierProvider.value(value: _music!),
                   ChangeNotifierProvider.value(value: AudioFxService.instance),
                   if (_authProvider != null)
                     ChangeNotifierProvider.value(value: _authProvider!),

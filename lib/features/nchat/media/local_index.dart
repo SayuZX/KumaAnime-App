@@ -79,6 +79,7 @@ String _extension(_Data metadata) {
 // An allowlist, not a blacklist: never persist a grant, box, key, bearer URL,
 // local source path or an arbitrary nested object supplied with an attachment.
 _Data _message(String id, _Data input, int size) {
+  if (input['viewOnce'] == true) throw const FormatException('view_once');
   const fields = {
     'senderId',
     'type',
@@ -112,6 +113,8 @@ _Data _message(String id, _Data input, int size) {
       'deleted',
       'hideSender',
       'suppressNotification',
+      'noForward',
+      'canReshare',
     ])
       if (input[key] is bool) key: input[key],
     if (input['waveform'] case List values)
@@ -241,6 +244,7 @@ extension _Index on LocalMedia {
           created > 8640000000000000000 ||
           accessed <= 0 ||
           accessed > 8640000000000000000 ||
+          metadata['viewOnce'] == true ||
           metadata['fileSize'] != size ||
           metadata['mediaUrl'] != mediaReference(id)) {
         return null;

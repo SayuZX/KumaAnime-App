@@ -299,6 +299,7 @@ class _LyricsPane extends StatelessWidget {
         final id = Localizations.localeOf(context).languageCode == 'id';
         final align = prefs.centeredLyrics ? TextAlign.center : TextAlign.start;
         final style = context.appColors.typography.title.copyWith(
+          fontFamily: Theme.of(context).textTheme.titleLarge?.fontFamily,
           fontSize: (lyrics.isSynced ? 28 : 22) * prefs.lyricsScale,
           fontWeight: prefs.boldLyrics
               ? FontWeight.w800

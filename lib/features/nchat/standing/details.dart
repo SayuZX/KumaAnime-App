@@ -1,5 +1,6 @@
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -9,11 +10,16 @@ import 'controller.dart';
 import 'models.dart';
 import 'presentation.dart';
 import 'repository.dart';
+import 'standing_copy.dart';
 
 class StandingDetails extends StatefulWidget {
-  const StandingDetails({super.key, required this.repository, required this.id})
-    : targetUid = null,
-      moderate = null;
+  const StandingDetails({
+    super.key,
+    required this.repository,
+    required this.id,
+    this.appealFirst = false,
+  }) : targetUid = null,
+       moderate = null;
 
   const StandingDetails.admin({
     super.key,
@@ -26,8 +32,9 @@ class StandingDetails extends StatefulWidget {
       TextEditingController,
     )
     this.moderate,
-  });
+  }) : appealFirst = false;
 
+  final bool appealFirst;
   final StandingRepository repository;
   final String id;
   final String? targetUid;
@@ -144,12 +151,18 @@ class _StandingDetailsState extends State<StandingDetails> {
               NovaFeedback(message: l.ncStandingMissing, error: true)
             else ...[
               if (controller.loading) const LinearProgressIndicator(),
+              if (widget.appealFirst && item.canAppeal) _appeal(controller, l),
               _ViolationDetails(item: item, admin: widget.targetUid != null),
               if (widget.moderate case final moderate?)
                 moderate(controller, item, _text)
-              else if (item.canAppeal)
+              else if (!widget.appealFirst && item.canAppeal)
                 _appeal(controller, l),
-              if (item.active) StandingRestrictions(item.level.restrictions),
+              if (item.features.isNotEmpty)
+                StandingRestrictions(
+                  item.features,
+                  past: !item.active,
+                  custom: item.custom,
+                ),
             ],
           ],
         );
@@ -199,10 +212,17 @@ class _ViolationDetails extends StatelessWidget {
                 child: Text(violationLabel(l, item), style: type.title),
               ),
               if (admin) info(l.ahUid, item.uid),
+              info(l.modLabel('caseId'), item.id),
+              if (item.category case final category?)
+                info(l.modLabel('category'), l.modLabel(category)),
+              if (item.severity case final severity?)
+                info(l.modLabel('severity'), l.modLabel(severity)),
               if (item.reason.isEmpty)
                 Text(l.ncStandingLegacy, style: type.bodySub)
               else
                 info(l.ncStandingReason, item.reason),
+              if (item.features.isEmpty)
+                Text(l.standingNoFeatures, style: type.bodySub),
               info(l.ncStandingIssued, date(start)),
               info(l.ncStandingDuration, duration),
               if (item.active && expires != null)

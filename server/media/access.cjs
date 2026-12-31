@@ -5,10 +5,10 @@ const {canChat, member, permits, roomKinds, validId} = require('../../functions/
 const {checkPosting} = require('../../functions/lib/src/nchat/posting.js');
 const {mayAccess} = require('../../functions/lib/src/nchat/privacy.js');
 const {allow, valid, fail, pick} = require('../nova-access-common.cjs');
-const {unavailable} = require('../nova-access-reads.cjs');
+const {unavailable, reshareAllowed} = require('../nova-access-reads.cjs');
 const {busy} = require('./policy.cjs');
 const {leftSince, revoked} = require('./revocation.cjs');
-const {standingBlocks} = require('../../functions/lib/src/nchat/standing.js');
+const {attachmentBlocked, standingBlocks} = require('../../functions/lib/src/nchat/standing.js');
 
 const digest = input => createHash('sha256').update(input).digest('hex');
 const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -29,7 +29,8 @@ function decode(value, max) {
 function details(item, message) {
   const info = pick(item, ['id','room','sender','messageId','clientMessageId','type','size','mediaQuality','mime','state']);
   info.fileSize = item.size;
-  if (message) Object.assign(info, pick(message, ['fileName','width','height','duration','subtype','albumId','waveform']));
+  if (message) Object.assign(info, pick(message, ['fileName','width','height','duration','subtype','albumId','waveform',
+    'noForward','canReshare','viewOnce']));
   return info;
 }
 
@@ -45,7 +46,8 @@ function access(db, store) {
     const profile = (await db.doc(`users/${validId(uid)}`).get()).data();
     if (!canChat(profile)) fail('permission-denied', 'member_required');
     if (['recipients', 'begin', 'publish', 'fallback', 'complete'].includes(action) || (action === 'binary' && req.method === 'PUT')) {
-      allow(!standingBlocks(profile, 'media'));
+      allow(!standingBlocks(profile, 'media') && !standingBlocks(profile, 'messages'));
+      if (action === 'begin' || action === 'recipients') allow(!attachmentBlocked(profile, data));
     }
     if (['backupHint','policy','monitor'].includes(action)) return {uid};
     const device = req.get('X-Nova-Device');
@@ -75,7 +77,7 @@ function access(db, store) {
     return {uid, device, session, publicKey: previous.publicKey};
   }
 
-  async function roomAccess(tx, id, sender, uid, posting) {
+  async function roomAccess(tx, id, sender, uid, posting, item) {
     const doc = await tx.get(db.doc(`chats/${validId(id)}`));
     const room = doc.data();
     const kind = room?.kind ?? 'direct';
@@ -84,19 +86,22 @@ function access(db, store) {
       const peer = room.participants.find(who => who !== sender);
       allow(room.participants.length === 2 && peer && await mayAccess(tx, db, peer, sender, 'messagePrivacy'));
     }
-    if (posting) {
+    if (posting || !item?.published) {
       const profile = await account(tx, sender);
-      allow(canChat(profile) && !standingBlocks(profile, 'media'));
+      allow(canChat(profile) && !standingBlocks(profile, 'media') && !standingBlocks(profile, 'messages') &&
+        (kind === 'direct' || !standingBlocks(profile, 'community')) && (!item || !attachmentBlocked(profile, item)));
+    }
+    if (posting) {
       await checkPosting(tx, id, room, sender);
       if (kind === 'channel') allow(permits(room, sender, 'announce'));
     }
     return {room, time: doc.updateTime};
   }
 
-  async function snapshot(tx, actor, roomId, internal = false) {
-    const {room, time} = await roomAccess(tx, roomId, actor.uid, actor.uid, true);
+  async function snapshot(tx, actor, roomId, item) {
+    const {room, time} = await roomAccess(tx, roomId, actor.uid, actor.uid, true, item);
     const result = {devices: [], kind: room.kind ?? 'direct', missing: 0};
-    if (internal) result.snapshot = time.seconds * 1e6 + Math.floor(time.nanoseconds / 1000);
+    if (item) result.snapshot = time.seconds * 1e6 + Math.floor(time.nanoseconds / 1000);
     const since = Date.now() - 30000;
     for (const uid of new Set(room.participants)) {
       const [profile, security] = await tx.getAll(db.doc(`users/${validId(uid)}`), db.doc(`nchat_security/${uid}`));
@@ -131,30 +136,27 @@ function access(db, store) {
 
   function isMessage(item, row) {
     return row?.senderId === item.sender && row.clientMessageId === item.clientMessageId &&
-      row.mediaUrl === marker(item.id) && row.fileSize === item.size && row.type === item.type && row.noForward === true;
+      row.mediaUrl === marker(item.id) && row.fileSize === item.size && row.type === item.type && row.noForward === true &&
+      (item.viewOnce ? row.viewOnce === true && Array.isArray(row.viewedBy) : !row.viewOnce);
   }
   const messageRef = item => db.doc(`chats/${item.room}/messages/${item.messageId}`);
-  async function check(tx, item, uid, posting = false, device) {
-    const {room} = await roomAccess(tx, item.room, item.sender, uid, posting);
+  async function check(tx, item, uid, posting = false, device, includeRights = false) {
+    const {room} = await roomAccess(tx, item.room, item.sender, uid, posting, item);
     const receiver = device && store.receiver(item.id, device);
     if (receiver) {
       const security = (await tx.get(db.doc(`nchat_security/${uid}`))).data();
       allow(receiver.uid === uid && !receiver.revoked && !revoked(security, receiver));
     }
     if ((room.kind ?? 'direct') !== 'direct' && uid !== item.sender) allow(!await leftSince(db, tx, item, uid));
-    if (!item.published) {
-      if (!posting) {
-        const profile = await account(tx, item.sender);
-        allow(canChat(profile) && !standingBlocks(profile, 'media'));
-      }
-      return;
-    }
+    if (!item.published) return;
     const row = (await tx.get(messageRef(item))).data();
     allow(isMessage(item, row) && !unavailable(room, uid, row));
+    if (includeRights && row.canReshare && (!reshareAllowed(room, row, uid) ||
+      !await mayAccess(tx, db, item.sender, uid, 'forwardPrivacy'))) delete row.canReshare;
     return row;
   }
-  function visible(item, uid, posting, device) {
-    return db.runTransaction(tx => check(tx, item, uid, posting, device), {readOnly: true});
+  function visible(item, uid, posting, device, includeRights) {
+    return db.runTransaction(tx => check(tx, item, uid, posting, device, includeRights), {readOnly: true});
   }
   return {identify, snapshot, match, check, visible, isMessage, messageRef};
 }

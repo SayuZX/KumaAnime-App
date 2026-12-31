@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/app/runtimeKeys.dart';
+import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/core/social/imageCompressor.dart';
 
@@ -281,7 +282,7 @@ class MediaUploadService {
             )
           : (_contentTypeFor(kind, file.path), _extensionFor(kind, file.path));
       final fileName = '${DateTime.now().microsecondsSinceEpoch}.$extension';
-      var result = await _uploadUploadcare(
+      return await _uploadPrepared(
         source,
         fileName: fileName,
         convId: convId,
@@ -289,21 +290,6 @@ class MediaUploadService {
         transfer: transfer,
         contentType: mime,
       );
-      if (!transfer.cancelled && !result.ok) {
-        result = await _uploadCloudinary(
-          source,
-          fileName: fileName,
-          contentType: mime,
-          kind: kind,
-          convId: convId,
-          transfer: transfer,
-        );
-      }
-      if (transfer.cancelled) return _cancelled;
-      if (!result.ok)
-        return MediaUploadResult.failure('media-upload-failed', result.code);
-      transfer.finish();
-      return result;
     } on SupportChatException {
       return const MediaUploadResult.failure('unsupported_image');
     } on FileSystemException {
@@ -347,10 +333,44 @@ class MediaUploadService {
     r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$',
   );
 
+  static Future<MediaUploadResult> _uploadPrepared(
+    _UploadSource source, {
+    required _UploadTransfer transfer,
+    required String contentType,
+    required String fileName,
+    required ChatMediaKind kind,
+    required String convId,
+  }) async {
+    var result = await _uploadUploadcare(
+      source,
+      fileName: fileName,
+      convId: convId,
+      kind: kind,
+      transfer: transfer,
+      contentType: contentType,
+    );
+    if (!transfer.cancelled && !result.ok) {
+      result = await _uploadCloudinary(
+        source,
+        fileName: fileName,
+        contentType: contentType,
+        kind: kind,
+        convId: convId,
+        transfer: transfer,
+      );
+    }
+    if (transfer.cancelled) return _cancelled;
+    if (!result.ok) {
+      return MediaUploadResult.failure('media-upload-failed', result.code);
+    }
+    transfer.finish();
+    return result;
+  }
+
   static Future<MediaUploadResult> _uploadUploadcare(
     _UploadSource source, {
-    _UploadTransfer? transfer,
-    String contentType = 'image/jpeg',
+    required _UploadTransfer transfer,
+    required String contentType,
     required String fileName,
     required ChatMediaKind kind,
     required String convId,
@@ -360,7 +380,7 @@ class MediaUploadService {
       return const MediaUploadResult.failure('uploadcare-not-configured');
     }
     try {
-      if (transfer != null && source.length > 10 * 1024 * 1024) {
+      if (source.length > 10 * 1024 * 1024) {
         final id = await transfer.multipart(
           source,
           publicKey,
@@ -413,31 +433,31 @@ class MediaUploadService {
 
   static Future<http.Response> _send(
     http.BaseRequest request,
-    _UploadTransfer? transfer,
+    _UploadTransfer transfer,
   ) async {
     try {
-      final response =
-          await (transfer == null ? request.send() : transfer.send(request))
-              .timeout(const Duration(minutes: 2));
+      final response = await transfer
+          .send(request)
+          .timeout(const Duration(minutes: 2));
       return await http.Response.fromStream(response)
           .timeout(const Duration(seconds: 30));
     } on TimeoutException {
-      transfer?.abortRequest();
+      transfer.abortRequest();
       rethrow;
     }
   }
 
   static Future<bool> _cdnFileAvailable(
     String url,
-    _UploadTransfer? transfer,
+    _UploadTransfer transfer,
   ) async {
     for (var attempt = 0; attempt < 2; attempt++) {
-      if (transfer?.cancelled == true) return false;
+      if (transfer.cancelled) return false;
       try {
         final uri = Uri.parse(url);
-        final response = await (transfer?.head(uri) ?? http.head(uri)).timeout(
-          const Duration(seconds: 4),
-        );
+        final response = await transfer
+            .head(uri)
+            .timeout(const Duration(seconds: 4));
         if (response.statusCode >= 200 && response.statusCode < 300) {
           return true;
         }
@@ -453,7 +473,7 @@ class MediaUploadService {
 
   static Future<MediaUploadResult> _uploadCloudinary(
     _UploadSource source, {
-    _UploadTransfer? transfer,
+    required _UploadTransfer transfer,
     required String fileName,
     required String contentType,
     required ChatMediaKind kind,
@@ -507,54 +527,39 @@ class MediaUploadService {
         uri.port == 443;
   }
 
-  static Future<MediaUploadResult> uploadAvatar(String localPath) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      return const MediaUploadResult.failure('no-auth', 'belum masuk');
+  /// The cropper has already encoded the visible pixels. Preserve those bytes
+  /// and bind every provider attempt to the session that opened the editor.
+  static Future<MediaUploadResult> uploadAvatarBytes(
+    Uint8List bytes, {
+    required String uid,
+    required bool Function() canEdit,
+  }) async {
+    if (bytes.isEmpty) return const MediaUploadResult.failure('empty-file');
+    if (bytes.length > ImageCompressor.maxBytes) {
+      return const MediaUploadResult.failure('too-large');
     }
-
-    Uint8List bytes;
+    bool active() =>
+        uid.isNotEmpty && ChatService.instance.uid == uid && canEdit();
+    if (!active()) return const MediaUploadResult.failure('no-auth');
+    final transfer = _UploadTransfer(uid, null, active: active);
     try {
-      final prepared = await _imageBytes(localPath);
-      if (prepared == null) {
-        return const MediaUploadResult.failure(
-          'file-missing',
-          'berkas tidak ditemukan',
-        );
+      final (mime, extension) = _supportImageFormat(bytes);
+      if (mime != 'image/jpeg' && mime != 'image/png') {
+        return const MediaUploadResult.failure('unsupported_image');
       }
-      bytes = prepared;
-    } catch (err) {
-      Logs.app.log("avatar read failed: $err");
-      return MediaUploadResult.failure('read-failed', err.toString());
+      return await _uploadPrepared(
+        _UploadSource.bytes(bytes),
+        fileName: '${uid}_${DateTime.now().microsecondsSinceEpoch}.$extension',
+        contentType: mime,
+        kind: ChatMediaKind.image,
+        convId: 'avatars',
+        transfer: transfer,
+      );
+    } on SupportChatException {
+      return const MediaUploadResult.failure('unsupported_image');
+    } finally {
+      transfer.close();
     }
-
-    if (bytes.length >= 2 * 1024 * 1024) {
-      return const MediaUploadResult.failure('too-large', 'batas 2MB');
-    }
-
-    final fileName = '${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-    final source = _UploadSource.bytes(bytes);
-    final uploadcareResult = await _uploadUploadcare(
-      source,
-      fileName: fileName,
-      kind: ChatMediaKind.image,
-      convId: 'avatars',
-    );
-    if (uploadcareResult.ok) return uploadcareResult;
-
-    final cloudinaryResult = await _uploadCloudinary(
-      source,
-      fileName: fileName,
-      contentType: 'image/jpeg',
-      kind: ChatMediaKind.image,
-      convId: 'avatars',
-    );
-    if (cloudinaryResult.ok) return cloudinaryResult;
-
-    return MediaUploadResult.failure(
-      'avatar-upload-failed',
-      cloudinaryResult.code,
-    );
   }
 }
 
@@ -621,8 +626,9 @@ final class _MultipartSession {
 /// CDN availability checks and fallbacks. Completion is reported only after
 /// the remote service has acknowledged the object.
 final class _UploadTransfer extends http.BaseClient {
-  _UploadTransfer(this.uid, this.onProgress);
+  _UploadTransfer(this.uid, this.onProgress, {this.active});
   final String uid;
+  final bool Function()? active;
   void Function(double)? onProgress;
   final _client = http.Client();
   bool _closed = false;
@@ -640,7 +646,9 @@ final class _UploadTransfer extends http.BaseClient {
   static final _sessions = <String, _MultipartSession>{};
 
   bool get cancelled =>
-      _closed || FirebaseAuth.instance.currentUser?.uid != uid;
+      _closed ||
+      FirebaseAuth.instance.currentUser?.uid != uid ||
+      active?.call() == false;
 
   void cancel() {
     if (_closed) return;

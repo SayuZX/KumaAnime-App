@@ -77,7 +77,10 @@ void main() {
     tester.view.physicalSize = const Size(375, 720);
     addTearDown(tester.view.reset);
     final loc = lookupAppLocalizations(const Locale('en'));
-    const room = Conversation(id: 'contact', participants: ['reader', 'friend']);
+    const room = Conversation(
+      id: 'contact',
+      participants: ['reader', 'friend'],
+    );
     Widget page(String banner) => _app(
       NChatInfoScaffold(
         room: room,
@@ -106,10 +109,14 @@ void main() {
     expect(original.fit, BoxFit.cover);
     expect(tester.getTopLeft(cover), Offset.zero);
     expect(tester.getSize(cover).width, 375);
-    await tester.runAsync(() => precacheImage(original.image, tester.element(artwork)));
+    await tester.runAsync(
+      () => precacheImage(original.image, tester.element(artwork)),
+    );
     await tester.pumpAndSettle();
     await captureNova(tester, '19-contact-375');
-    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
     scroll.jumpTo(32);
     await tester.pumpAndSettle();
     final before = tester.getRect(cover);
@@ -124,6 +131,74 @@ void main() {
     expect(tester.getRect(cover), before);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'public group art can change and clear without moving the header',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
+      final online = ValueNotifier<int?>(1);
+      addTearDown(online.dispose);
+      final loc = lookupAppLocalizations(const Locale('en'));
+      Future<void> show(String banner, String avatar) async {
+        final room = Conversation(
+          id: 'public-club',
+          kind: 'group',
+          visibility: 'public',
+          name: 'Langit Senja',
+          banner: banner,
+          avatar: avatar,
+          participants: [for (final name in _names) name.$2],
+        );
+        await tester.pumpWidget(
+          _app(
+            NChatInfoScaffold(
+              room: room,
+              title: loc.ncGroupInfo,
+              compactTitle: room.name,
+              primaryTab: loc.ncMembers,
+              header: NovaGroupHeader(room: room, online: online),
+              actions: [
+                AppIconButton(
+                  icon: AppIcons.moreHorizontal,
+                  tooltip: loc.navMore,
+                  onPressed: () {},
+                ),
+              ],
+              slivers: const [],
+              media: SpaceMedia(room: room),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final element in find.byType(Image).evaluate().toList()) {
+          final provider = (element.widget as Image).image;
+          await tester.runAsync(() => precacheImage(provider, element));
+        }
+        await tester.pumpAndSettle();
+      }
+
+      final cover = find.byType(NovaProfileBanner);
+      final portrait = find.byType(NovaAvatarOverlay);
+      await show(_art('profile_banner.jpg'), _art('owner.webp'));
+      final first = tester.widget<NovaProfileBanner>(cover).image;
+      final bounds = tester.getRect(cover);
+      final face = tester.getRect(portrait);
+      expect(bounds.topLeft, Offset.zero);
+      expect(bounds.right, 393);
+      expect(face.center, Offset(bounds.center.dx, bounds.bottom));
+      expect(find.text(loc.ncOnlineCount('1')), findsOneWidget);
+      await captureNova(tester, 'group-393');
+      await show(_art('mitsuha.jpg'), _art('chisato.jpeg'));
+      expect(tester.widget<NovaProfileBanner>(cover).image, isNot(first));
+      await show('', '');
+      expect(tester.widget<NovaProfileBanner>(cover).image, isNull);
+      expect(find.text('LS'), findsOneWidget);
+      expect(tester.getRect(cover), bounds);
+      expect(tester.getRect(portrait), face);
+    },
+  );
 
   testWidgets(
     'clan tabs keep member and media queries, category, sort, disclosure and scroll independently',
@@ -241,16 +316,19 @@ void main() {
         );
         expect(tester.getRect(find.text('Leader')).right, lessThan(width));
         final cover = tester.getRect(find.byType(NovaProfileBanner));
-        final avatar = tester.getRect(find.byType(NovaProfileAvatar));
+        final avatar = tester.getRect(find.byType(NovaAvatarOverlay));
         expect(cover.topLeft, Offset.zero);
         expect(cover.right, width);
         expect(avatar.center, Offset(width / 2, cover.bottom));
-        expect(tester.getTopLeft(find.byTooltip(loc.navMore)).dy, greaterThanOrEqualTo(24));
+        expect(
+          tester.getTopLeft(find.byTooltip(loc.navMore)).dy,
+          greaterThanOrEqualTo(24),
+        );
         await captureNova(tester, '03-clan-members-${width.toInt()}');
       }
       tester.view.physicalSize = const Size(393, 600);
       await tester.pumpAndSettle();
-      await tester.tap(find.text(loc.ncCall));
+      await tester.tap(find.text(loc.ntEntryTitle));
       await tester.tap(find.text(loc.ncMessage));
       await tester.tap(find.byTooltip(loc.navMore));
       expect(events, ['call', 'message', 'more']);
@@ -271,7 +349,7 @@ void main() {
       expect(find.text(loc.ncClanInfo), findsNothing);
       expect(
         find.descendant(
-          of: find.byType(NovaCollapsingAppBar),
+          of: find.byType(NovaCollapsibleAppBar),
           matching: find.text(room.name),
         ),
         findsOneWidget,
@@ -440,9 +518,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final nameRect = tester.getRect(find.text(name));
-        final verified = tester.getRect(find.byWidgetPredicate(
-          (widget) => widget is NovaBadge && widget.verified,
-        ));
+        final verified = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) => widget is NovaBadge && widget.verified,
+          ),
+        );
         expect(verified.size, const Size.square(18));
         final clan = tester.getRect(find.byType(NChatClanTag));
         expect(verified.left, greaterThanOrEqualTo(nameRect.right));

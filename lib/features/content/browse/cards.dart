@@ -206,6 +206,24 @@ class NovaContentBanner extends StatelessWidget {
   const NovaContentBanner({super.key, required this.item, this.heroTag});
   final ContentItem item;
   final Object? heroTag;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppSwap(
+      child: _BannerContent(
+        key: ValueKey(item.id),
+        item: item,
+        heroTag: heroTag,
+      ),
+    );
+  }
+}
+
+class _BannerContent extends StatelessWidget {
+  const _BannerContent({required super.key, required this.item, this.heroTag});
+  final ContentItem item;
+  final Object? heroTag;
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);

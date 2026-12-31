@@ -2,6 +2,7 @@
 
 const {db} = require('../functions/lib/src/core/firebase.js');
 const {requireSignedIn} = require('../functions/lib/src/core/guards.js');
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 const {calculateLevel} = require('../functions/lib/src/watch/watchLogic.js');
 const {accessPolicy} = require('../functions/lib/src/nchat/privacy.js');
 const {loginStreak} = require('../functions/lib/src/quests/missions.js');
@@ -141,6 +142,7 @@ async function run(tx, uid, input, verified) {
   const [profile, state, viewer] = await tx.getAll(members.doc(target), root, ...(self ? [] : [members.doc(uid)]));
   const user = profile.data();
   allow(member(user, target) && (self || member(viewer.data(), uid)));
+  if (action === 'showcase' || action === 'equipBadges') allow(!standingBlocks(user, 'profile'));
   if (user.xp !== undefined && (!Number.isSafeInteger(user.xp) || user.xp < 0 || user.xp > Number.MAX_SAFE_INTEGER - dailyXp - loginXp)) {
     fail('failed-precondition', 'invalid_xp');
   }

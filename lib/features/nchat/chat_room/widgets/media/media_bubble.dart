@@ -8,11 +8,12 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart'
-    show NChatMediaThumbnail;
-import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
+    show NChatMediaThumbnail, NChatViewOnceCard;
 import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/upload_indicator.dart';
+import 'package:kumaanime/features/nchat/media/widgets/media_album.dart';
+import 'package:kumaanime/features/nchat/media/widgets/media_progress.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart';
@@ -34,6 +35,7 @@ class NChatMediaBubble extends StatefulWidget {
     this.onDoubleTap,
     this.hero = true,
     this.albumPosition,
+    this.myUid = '',
   });
 
   final String room;
@@ -46,6 +48,7 @@ class NChatMediaBubble extends StatefulWidget {
   final VoidCallback? onDoubleTap;
   final bool hero;
   final String? albumPosition;
+  final String myUid;
 
   @override
   State<NChatMediaBubble> createState() => _MediaState();
@@ -56,6 +59,7 @@ class _MediaState extends State<NChatMediaBubble> {
   String? _path;
   Future<Uint8List?>? _cover;
   bool _active = false;
+  bool get _once => widget.message.extras['viewOnce'] == true;
   bool get _video => widget.message.type == MessageType.video;
   bool get _gif =>
       widget.message.type == MessageType.gif ||
@@ -72,6 +76,8 @@ class _MediaState extends State<NChatMediaBubble> {
   void didUpdateWidget(NChatMediaBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.room != widget.room ||
+        oldWidget.message.extras['viewOnce'] !=
+            widget.message.extras['viewOnce'] ||
         widget.pending?.localPath != _path ||
         oldWidget.message.mediaUrl != widget.message.mediaUrl ||
         oldWidget.message.id != widget.message.id ||
@@ -94,8 +100,13 @@ class _MediaState extends State<NChatMediaBubble> {
   }
 
   void _bind() {
-    _path = widget.pending?.localPath;
     _cover = null;
+    if (_once) {
+      _path = null;
+      _download = null;
+      return;
+    }
+    _path = widget.pending?.localPath;
     _download = _path == null && widget.room.isNotEmpty
         ? NChatDownloads.instance.task(widget.room, widget.message)
         : null;
@@ -103,6 +114,7 @@ class _MediaState extends State<NChatMediaBubble> {
   }
 
   void _load() {
+    if (_once) return;
     final task = _download;
     if (task != null &&
         !task.expired &&
@@ -138,6 +150,7 @@ class _MediaState extends State<NChatMediaBubble> {
         room: widget.room,
         message: message,
         fit: _fit,
+        bubble: true,
       );
     }
     final palette = context.appColors;
@@ -194,8 +207,26 @@ class _MediaState extends State<NChatMediaBubble> {
 
   @override
   Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
     final message = widget.message;
+    if (_once) {
+      return SizedBox.fromSize(
+        size: widget.size,
+        child: NChatViewOnceCard(
+          room: widget.room,
+          uid: widget.myUid,
+          message: message,
+          compact:
+              widget.albumPosition != null ||
+              widget.size.width < AppSpacing.touchTarget * 3 ||
+              widget.size.height <
+                  MediaQuery.textScalerOf(context)
+                          .scale(AppSpacing.touchTarget) +
+                      AppSpacing.xxxl,
+          onTap: widget.pending == null ? widget.onTap : null,
+        ),
+      );
+    }
+    final loc = AppLocalizations.of(context);
     final reduced =
         MediaQuery.disableAnimationsOf(context) || NChatTokens.reduceMotion;
     final animate =
@@ -250,65 +281,14 @@ class _MediaState extends State<NChatMediaBubble> {
                   canRetry: widget.canRetry,
                   overlay: true,
                 )
-              else if (task != null)
-                ListenableBuilder(
-                  listenable: task,
-                  builder: (context, _) {
-                    final expired = task.expired && task.file == null;
-                    final label = expired ? loc.ncmExpired : details;
-                    final cancel =
-                        task.file == null && (task.running || task.paused);
-                    return Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        if (label.isNotEmpty &&
-                            widget.size.height >= AppSpacing.touchTarget * 2)
-                          _Details(label, widget.size.height),
-                        if (task.file == null || play)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              NChatTransferControl(
-                                task: task,
-                                readyIcon: AppIcons.play,
-                                readyLabel: loc.ncmPlay,
-                                onReady: play ? widget.onTap : null,
-                                overlay: true,
-                              ),
-                              if (cancel &&
-                                  widget.size.width >=
-                                      AppSpacing.touchTarget * 2 +
-                                          AppSpacing.sm) ...[
-                                const SizedBox(width: AppSpacing.sm),
-                                AppIconButton(
-                                  icon: AppIcons.cancel01,
-                                  tooltip: loc.ncCancel,
-                                  color: AppTokens.overlayIcon,
-                                  backgroundColor: NChatTokens.mediaScrim,
-                                  onPressed: task.cancel,
-                                ),
-                              ],
-                            ],
-                          ),
-                      ],
-                    );
-                  },
-                )
-              else if (pending == null && _video) ...[
-                if (details.isNotEmpty &&
-                    widget.size.height >= AppSpacing.touchTarget * 2)
-                  _Details(details, widget.size.height),
-                if (interactive)
-                  Center(
-                    child: AppIconButton(
-                      icon: AppIcons.play,
-                      tooltip: loc.ncmPlay,
-                      color: AppTokens.overlayIcon,
-                      backgroundColor: NChatTokens.mediaScrim,
-                      onPressed: widget.onTap,
-                    ),
-                  ),
-              ],
+              else if (pending == null &&
+                  (task != null || play || details.isNotEmpty))
+                NChatMediaProgress(
+                  task: task,
+                  size: widget.size,
+                  details: details,
+                  play: play && interactive ? widget.onTap : null,
+                ),
             ],
           ),
         ),
@@ -317,52 +297,13 @@ class _MediaState extends State<NChatMediaBubble> {
   }
 }
 
-class _Details extends StatelessWidget {
-  const _Details(this.label, this.height);
-  final String label;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) => PositionedDirectional(
-    start: AppSpacing.xs,
-    top: AppSpacing.xs,
-    end: AppSpacing.xs,
-    height: (height - AppSpacing.touchTarget) / 2 - AppSpacing.xs,
-    child: IgnorePointer(
-      child: Align(
-        alignment: AlignmentDirectional.topStart,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: NChatTokens.mediaScrim,
-              borderRadius: BorderRadius.circular(NChatTokens.metaChipRadius),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              child: Text(
-                label,
-                style: context.appColors.typography.caption.copyWith(
-                  color: AppTokens.overlayIcon,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class NChatAlbum extends StatelessWidget {
   const NChatAlbum({
     super.key,
     required this.items,
     required this.width,
     required this.room,
+    this.myUid = '',
     this.pending = const [],
     this.canRetry = false,
     this.open,
@@ -371,6 +312,7 @@ class NChatAlbum extends StatelessWidget {
   });
   final List<ChatMessage> items;
   final String room;
+  final String myUid;
   final double width;
   final List<PendingText> pending;
   final bool canRetry;
@@ -379,44 +321,10 @@ class NChatAlbum extends StatelessWidget {
   final ValueChanged<ChatMessage>? onDoubleTap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => NChatMediaAlbumLayout(
+    items: items,
     width: width,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = AppSpacing.xs / 2;
-        final actualWidth = math.min(width, constraints.maxWidth);
-        final maxColumns =
-            ((actualWidth + gap) / (AppSpacing.touchTarget + gap))
-                .floor()
-                .clamp(1, items.length <= 4 ? 2 : 3);
-        final count = (items.length / maxColumns).ceil();
-        final rows = <Widget>[];
-        var offset = 0;
-        for (var row = 0; row < count; row++) {
-          final columns = (items.length - offset) ~/ (count - row);
-          final extent = (actualWidth - gap * (columns - 1)) / columns;
-          final height = math.max(
-            AppSpacing.touchTarget * 2,
-            columns == 1 ? actualWidth * .58 : extent,
-          );
-          if (row > 0) rows.add(const SizedBox(height: gap));
-          rows.add(
-            Row(
-              children: [
-                for (var i = 0; i < columns; i++) ...[
-                  if (i > 0) const SizedBox(width: gap),
-                  Expanded(
-                    child: _cell(context, offset + i, Size(extent, height)),
-                  ),
-                ],
-              ],
-            ),
-          );
-          offset += columns;
-        }
-        return Column(mainAxisSize: MainAxisSize.min, children: rows);
-      },
-    ),
+    cell: (index, size) => _cell(context, index, size),
   );
 
   Widget _cell(BuildContext context, int index, Size size) {
@@ -427,6 +335,7 @@ class NChatAlbum extends StatelessWidget {
     return NChatMediaBubble(
       key: ValueKey(item.id),
       room: room,
+      myUid: myUid,
       albumPosition: AppLocalizations.of(context)
           .roomAlbumIndex(index + 1, items.length),
       message: item,

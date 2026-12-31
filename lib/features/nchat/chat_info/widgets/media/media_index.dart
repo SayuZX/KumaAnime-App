@@ -229,6 +229,7 @@ Iterable<SpaceAttachment> sharedAttachments(
 ) sync* {
   for (final message in messages) {
     if (message.deleted ||
+        message.extras['viewOnce'] == true ||
         message.isHiddenFor(uid) ||
         clearedAt != null && message.createdAt?.isAfter(clearedAt) != true)
       continue;

@@ -82,6 +82,7 @@ async function reserve(ctx, write) {
   }
   allow(op === 'set' && !before && newHandle(handle) && exact(data, ['uid', 'username', 'createdAt']) &&
     data.uid === uid && data.username === handle);
+  await ctx.requireFeature('profile');
   ctx.charge('usernameClaims', 5, 3600000);
   if ((await tx.usersByHandle(handle)).some(d => d.id !== uid)) fail('already-exists', 'username_taken');
   // Registration reserves a name before linking Firebase credentials. Restrict each
@@ -162,6 +163,8 @@ const guestFields = ['uid', 'anonymous', 'role', 'edition', 'badge', 'badges', '
 const upgradeFields = ['anonymous', 'role', 'edition', 'badges', 'email', 'provider'];
 const dateFields = ['updatedAt', 'lastActive', 'lastSeen', 'chatPolicyAcceptedAt', 'usernameChangedAt'];
 const profileFields = [...Object.keys(editable), 'username', ...dateFields, 'nchatSetup', 'nchatSetupHandle', 'nchatSetupName'];
+const profileEdits = new Set([...Object.keys(editable).filter(key => !['online', 'shareActivity', 'nchatPrefs', 'chatPolicyVersion'].includes(key)),
+  'username', 'removeProfileConnections', 'profileSelections']);
 const setupStages = ['linking', 'profile', 'privacy', 'restore', 'permissions', 'welcome', 'complete'];
 
 // These fields are private to the account owner. A pre-link reservation must
@@ -225,6 +228,7 @@ async function profileWrite(ctx, write) {
     }
   } else {
     allow(op === 'update' || merge);
+    if (Object.keys(data).some(key => profileEdits.has(key))) await ctx.requireFeature('profile');
     if (upgrading) {
       allow(ctx.registered && before.anonymous !== false && ['', 'guest', 'member'].includes(roleOf(before)) &&
         ['', 'Guest', 'Member'].includes(before.edition ?? '') && (before.status ?? 'Unverified') === 'Unverified' &&
@@ -318,7 +322,7 @@ async function profileWrite(ctx, write) {
 async function writeStickerPack(ctx, {op, data, keys, before, merge}) {
   allow(ctx.registered && op !== 'update' && !merge);
   if (op === 'delete') return;
-  await ctx.requireFeature('media');
+  await ctx.requireFeature('stickers');
   valid(exact(data, ['name', 'title', 'stickers', 'source', 'updatedAt']) &&
     data.source === 'telegram' && data.name === keys[3] && validPack(data));
   data.updatedAt = serverTime(data.updatedAt);
@@ -339,12 +343,13 @@ async function writeStickerPack(ctx, {op, data, keys, before, merge}) {
   if (existing.docs.length + delta > 3) fail('failed-precondition', 'sticker_pack_limit');
 }
 
-function userChild(ctx, write) {
+async function userChild(ctx, write) {
   const {keys: [, owner, collection, id], op, before, data} = write;
   allow(owner === ctx.uid);
   switch (collection) {
     case 'private':
       allow(id === 'profile' && op !== 'delete' && only(data, ['socialLinks', 'customStatus', 'note']));
+      if ('customStatus' in data || 'socialLinks' in data) await ctx.requireFeature('profile');
       valid((!('socialLinks' in data) || links(data.socialLinks)) && (!('customStatus' in data) || text(data.customStatus, 120)) &&
         (!('note' in data) || text(data.note, 300)));
       if (op === 'set') write.merge = true;

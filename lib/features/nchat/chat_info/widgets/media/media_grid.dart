@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
@@ -9,6 +10,7 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dar
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_viewport.dart';
 import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
+import 'package:kumaanime/features/nchat/settings/appearance/appearance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
 import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
@@ -115,6 +117,15 @@ class NovaMediaGrid extends StatelessWidget {
       itemBuilder: (context, i) {
         final item = group[i];
         final message = item.message;
+        if (message.extras['viewOnce'] == true) {
+          return NChatViewOnceCard(
+            key: ValueKey(message.id),
+            room: roomId,
+            message: message,
+            compact: true,
+            onTap: selected.isEmpty ? () => onOpen(item) : null,
+          );
+        }
         final checked = selected.contains(message.id);
         final video = message.type == MessageType.video;
         final gif =
@@ -161,7 +172,7 @@ class NovaMediaGrid extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: .72),
+                            color: NChatTokens.mediaScrim,
                             borderRadius: BorderRadius.circular(AppRadius.sm),
                           ),
                           child: Padding(
@@ -256,61 +267,158 @@ class _AdaptiveGrid extends SliverGridDelegate {
       preferred != oldDelegate.preferred;
 }
 
-class NChatMediaThumbnail extends StatefulWidget {
+/// The same privacy boundary applies to the room, pinned strips and the grid.
+/// Never create a cache task, a Hero or media-specific semantics for this tile.
+class NChatViewOnceCard extends StatelessWidget {
+  const NChatViewOnceCard({
+    super.key,
+    required this.room,
+    required this.message,
+    this.uid = '',
+    this.mine = false,
+    this.compact = false,
+    this.onTap,
+    this.metadata,
+  });
+
+  final String room, uid;
+  final ChatMessage message;
+  final bool mine, compact;
+  final VoidCallback? onTap;
+  final Widget? metadata;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final owner = uid.isNotEmpty ? uid : downloadOwner(room) ?? '';
+    final viewedBy = message.extras['viewedBy'];
+    final viewed = viewedBy is List && viewedBy.contains(owner);
+    final canOpen = !mine && !viewed && owner.isNotEmpty &&
+        owner != message.senderId && !message.deleted &&
+        !message.isHiddenFor(owner) && message.mediaUrl.isNotEmpty;
+    final label = viewed ? l.ncmViewed : l.ncmViewOnce;
+    final look = NChatLook.of(context);
+    final colors = look.bubble(mine);
+    final ink = compact ? look.onSurface : viewed ? colors.timestamp : colors.text;
+    final icon = AppIcon(
+      viewed ? AppIcons.viewOff : AppIcons.timer01,
+      color: ink,
+      size: AppIconSize.lg,
+    );
+    final open = canOpen ? onTap : null;
+    return Semantics(
+      label: compact ? label : null,
+      button: open != null,
+      child: Material(
+        color: compact ? look.surface : Colors.transparent,
+        child: InkWell(
+          onTap: open,
+          child: compact
+              ? Tooltip(
+                  message: label,
+                  excludeFromSemantics: true,
+                  child: Center(child: icon),
+                )
+              : Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    spacing: AppSpacing.md,
+                    children: [
+                      icon,
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: AppSpacing.xs,
+                          children: [
+                            Text(label, style: context.appColors.typography.bodyStrong.copyWith(color: ink)),
+                            if (metadata case final status?)
+                              Align(alignment: AlignmentDirectional.centerEnd, child: status),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class NChatMediaThumbnail extends StatelessWidget {
   const NChatMediaThumbnail({
     super.key,
     required this.room,
     required this.message,
     this.fit = BoxFit.cover,
+    this.thumbnailOnly = false,
+    this.bubble = false,
   });
   final String room;
   final ChatMessage message;
   final BoxFit fit;
+  final bool thumbnailOnly, bubble;
 
   @override
-  State<NChatMediaThumbnail> createState() => _NChatMediaThumbnailState();
+  Widget build(BuildContext context) {
+    if (message.extras['viewOnce'] == true) {
+      return NChatViewOnceCard(room: room, message: message, compact: true);
+    }
+    return _ThumbnailImage(
+      key: ValueKey((room, message.id, message.mediaUrl, message.type,
+          message.extras['thumbnailUrl'], message.deleted, message.expiresAt,
+          message.hiddenFor, thumbnailOnly)),
+      source: this,
+    );
+  }
 }
 
-class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
-  late NChatDownload _thumb, _full;
+class _ThumbnailImage extends StatefulWidget {
+  const _ThumbnailImage({super.key, required this.source});
+  final NChatMediaThumbnail source;
+
+  @override
+  State<_ThumbnailImage> createState() => _ThumbnailImageState();
+}
+
+class _ThumbnailImageState extends State<_ThumbnailImage> {
+  NChatMediaThumbnail get source => widget.source;
+  late final NChatDownload _thumb, _full;
   bool _generating = false;
+  Timer? _deferred;
   bool _brokenThumbnail = false;
   bool _active = false;
-  bool get _video => widget.message.type == MessageType.video;
-  bool get _gif =>
-      widget.message.type == MessageType.gif ||
-      mediaExtension(widget.message) == 'gif';
+  bool get _video => source.message.type == MessageType.video;
+  late final bool _gif = source.message.type == MessageType.gif ||
+      mediaExtension(source.message) == 'gif';
 
   @override
   void initState() {
     super.initState();
-    _bind();
-  }
-
-  @override
-  void didUpdateWidget(NChatMediaThumbnail oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.room != widget.room ||
-        oldWidget.message.id != widget.message.id ||
-        oldWidget.message.mediaUrl != widget.message.mediaUrl ||
-        oldWidget.message.type != widget.message.type ||
-        oldWidget.message.extras['thumbnailUrl'] !=
-            widget.message.extras['thumbnailUrl'] ||
-        oldWidget.message.deleted != widget.message.deleted ||
-        oldWidget.message.expiresAt != widget.message.expiresAt ||
-        oldWidget.message.hiddenFor != widget.message.hiddenFor) {
-      _full.removeListener(_fullChanged);
-      _bind();
-    }
-  }
-
-  void _bind() {
     final manager = NChatDownloads.instance;
-    _thumb = manager.task(widget.room, widget.message, thumbnail: true);
-    _full = manager.task(widget.room, widget.message);
-    _brokenThumbnail = false;
-    if (_video || !_gif && widget.message.type == MessageType.image) _full.addListener(_fullChanged);
-    if (_active) _load(_thumb, _full);
+    _thumb = manager.task(source.room, source.message, thumbnail: true);
+    _full = manager.task(source.room, source.message);
+    _thumb.addListener(_changed);
+    _full.addListener(_changed);
+    _state = _snapshot;
+  }
+
+  // Byte notifications should only repaint the transfer ring, not the image.
+  late (String?, String?, bool, bool, bool) _state;
+  (String?, String?, bool, bool, bool) get _snapshot => (
+    _thumb.file?.path, _full.file?.path, _full.running, _thumb.running,
+    _thumb.failed || _full.failed,
+  );
+
+  void _changed() {
+    final current = _snapshot;
+    if (current == _state) return;
+    final acquired = current.$2 != null && current.$2 != _state.$2;
+    _state = current;
+    if (!_active) return;
+    setState(() {});
+    if (acquired) unawaited(_fullChanged());
   }
 
   @override
@@ -319,38 +427,52 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
     final active = NChatPerformance.active(context);
     if (_active == active) return;
     _active = active;
-    if (active) _load(_thumb, _full);
+    _deferred?.cancel();
+    if (!active || _thumb.file != null && !_brokenThumbnail) return;
+    final delay = source.bubble || _full.file != null
+        ? Duration.zero
+        : switch (NChatPerformance.tier.value) {
+      NChatTier.lite => const Duration(milliseconds: 90),
+      NChatTier.balanced => const Duration(milliseconds: 40),
+      NChatTier.high => Duration.zero,
+    };
+    if (delay == Duration.zero) {
+      unawaited(_load());
+    } else {
+      _deferred = Timer(delay, _load);
+    }
   }
 
-  Future<void> _load(NChatDownload thumb, NChatDownload full) async {
+  Future<void> _load() async {
     if (!_brokenThumbnail &&
-        (thumb.file != null || await thumb.start(automatic: true) != null))
-      return;
-    if (!mounted || !_active || _thumb != thumb) return;
-    if (_video) {
-      _fullChanged();
+        (_thumb.file != null || await _thumb.start(automatic: true) != null)) {
       return;
     }
-    if (_gif && (NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
-        !NChatSettings.instance.flag('autoGif', room: widget.room))) return;
-    if (full.file == null) await full.start(automatic: true);
-    if (mounted && _active && thumb == _thumb && !_gif && !_brokenThumbnail) {
-      unawaited(_fullChanged());
+    if (!mounted || !_active) return;
+    if (_video || source.thumbnailOnly || _gif &&
+        (NChatTokens.reduceMotion || MediaQuery.disableAnimationsOf(context) ||
+         !NChatSettings.instance.flag('autoGif', room: source.room))) {
+      await _fullChanged();
+      return;
     }
+    if (_full.file == null) await _full.start(automatic: true);
+    if (mounted && _active) await _fullChanged();
   }
 
   void _decodeFailed(NChatDownload task) {
     if (task != _thumb || _brokenThumbnail) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _thumb != task || _brokenThumbnail) return;
+      if (!mounted || _brokenThumbnail) return;
       setState(() => _brokenThumbnail = true);
-      if (_active) _load(task, _full);
+      if (_active) unawaited(_load());
     });
   }
 
   @override
   void dispose() {
-    _full.removeListener(_fullChanged);
+    _deferred?.cancel();
+    _thumb.removeListener(_changed);
+    _full.removeListener(_changed);
     super.dispose();
   }
 
@@ -360,22 +482,21 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
         _generating ||
         original == null ||
         _thumb.file != null ||
-        _thumb.running || _brokenThumbnail || _gif ||
-        widget.message.type == MessageType.sticker)
+        _thumb.running || _brokenThumbnail ||
+        source.message.type == MessageType.sticker)
       return;
     _generating = true;
-    final thumb = _thumb;
     try {
       if (_full.original) {
         // `original` guarantees a local-only thumbnail. Offline gallery
         // access must not depend on Wi-Fi or automatic transfer policy.
-        await thumb.start();
+        await _thumb.start();
         return;
       }
-      final data = await MediaPreparation.thumbnail(original, widget.message,
-          NChatDownloads.instance.thumbnailWidth(widget.room));
-      if (data != null && mounted && _thumb == thumb && _full.file?.path == original.path) {
-        await thumb.saveThumbnail(data);
+      final data = await MediaPreparation.thumbnail(original, source.message,
+          NChatDownloads.instance.thumbnailWidth(source.room));
+      if (data != null && mounted && _full.file?.path == original.path) {
+        await _thumb.saveThumbnail(data);
       }
     } on Exception {
       // Unsupported codecs still have an actionable play affordance.
@@ -389,24 +510,14 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final gif = !_video && _gif;
+    final tier = NChatPerformance.watch(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final local = AppLocalizations.of(context);
-    final animate =
-        !gif ||
-        !NChatTokens.reduceMotion &&
+    final animate = !gif ||
+        !source.thumbnailOnly && !NChatTokens.reduceMotion &&
             !MediaQuery.disableAnimationsOf(context) &&
-            NChatSettings.instance.flag('autoGif', room: widget.room);
-    final fallback = Center(
-      child: AppIcon(
-        _video
-            ? AppIcons.video01
-            : gif
-            ? AppIcons.gif01
-            : AppIcons.image01,
-        size: AppIconSize.xl,
-        color: colors.muted,
-      ),
-    );
-    final unavailable = Center(
+            NChatSettings.instance.flag('autoGif', room: source.room);
+    Widget unavailable() => Center(
       child: AppIcon(
         _video ? AppIcons.videoOff : AppIcons.imageNotFound01,
         semanticLabel: local.roomNoPreview,
@@ -414,40 +525,91 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
         color: colors.textSub,
       ),
     );
+    if (!_active) return ColoredBox(color: colors.layer);
+    if (source.message.deleted || source.message.isHiddenFor(_thumb.uid)) {
+      return Semantics(label: local.ncmMissing, child: unavailable());
+    }
+    final sticker = source.message.type == MessageType.sticker;
+    final preview = !_brokenThumbnail && _thumb.file != null &&
+        !(gif && animate && _full.file != null) && !sticker;
+    final task = preview ? _thumb : _full;
+    final file = !preview && (_video || gif && !animate) ? null : task.file;
+    if (file == null) {
+      final failed = !_thumb.running && !_full.running &&
+          (_brokenThumbnail || _thumb.failed || _full.failed);
+      if (source.bubble && !sticker) {
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: AlignmentDirectional.topStart,
+              radius: 1.4,
+              colors: [colors.accentSoft, colors.layerAlt, colors.layer],
+            ),
+          ),
+          child: failed ? unavailable() : null,
+        );
+      }
+      return ColoredBox(
+        color: colors.layer,
+        child: failed
+            ? unavailable()
+            : Center(
+                child: AppIcon(
+                  _video ? AppIcons.video01 : gif ? AppIcons.gif01 : AppIcons.image01,
+                  size: AppIconSize.xl,
+                  color: colors.muted,
+                ),
+              ),
+      );
+    }
+    final blur = tier != NChatTier.lite && source.bubble && !sticker && !gif &&
+        !NChatLook.of(context).noBlur && AppTokens.glassBlurEnabled;
+    final pending = blur && preview && _full.running && _full.file == null;
+    final soften = blur && !NChatTokens.reduceMotion && !AppAnimations.disabled(context);
+    final cap = NChatDownloads.instance.thumbnailWidth(source.room);
+    final height = source.message.extras['height'];
+    final width = source.message.extras['width'];
+    final constrainHeight = !sticker && height is num && width is num && height > width && width > 0;
     return ColoredBox(
       color: colors.layer,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([_thumb, _full]),
-        builder: (_, _) {
-          if (!_active) return fallback;
-          if (widget.message.deleted ||
-              widget.message.isHiddenFor(_thumb.uid)) {
-            return Semantics(label: local.ncmMissing, child: unavailable);
-          }
-          final preview = !_brokenThumbnail && _thumb.file != null &&
-              !(gif && animate && _full.file != null) && widget.message.type != MessageType.sticker;
-          final task = preview ? _thumb : _full;
-          final file = _video && !preview ? null : task.file;
-          if (file == null) {
-            if (_thumb.running || _full.running) return fallback;
-            return _brokenThumbnail || _thumb.failed || _full.failed
-                ? unavailable
-                : fallback;
-          }
-          return TickerMode(
-            enabled: animate,
-            child: Image.file(
-              file,
-              fit: widget.message.type == MessageType.sticker ? BoxFit.contain : widget.fit,
-              cacheWidth: NChatDownloads.instance.thumbnailWidth(widget.room),
-              errorBuilder: (_, _, _) {
-                _decodeFailed(task);
-                return unavailable;
-              },
-            ),
+      child: LayoutBuilder(builder: (_, bounds) {
+        final edge = thumbnailDecodeWidth(
+          constrainHeight ? bounds.maxHeight : bounds.maxWidth, dpr, cap, tier,
+        );
+        return Image.file(
+        file,
+        fit: sticker ? BoxFit.contain : source.fit,
+        cacheWidth: constrainHeight ? null : edge,
+        cacheHeight: constrainHeight ? edge : null,
+        excludeFromSemantics: true,
+        frameBuilder: !soften && !pending ? null : (_, child, frame, synchronous) {
+          if (frame == null || synchronous && !pending) return child;
+          if (pending) return _soften(child, AppSpacing.xs);
+          return TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: AppSpacing.xs, end: 0),
+            duration: NChatTokens.fast,
+            curve: AppAnimations.curve,
+            child: child,
+            builder: (_, sigma, image) => sigma == 0 ? image! : _soften(image!, sigma),
           );
         },
-      ),
+        errorBuilder: (_, _, _) {
+          _decodeFailed(task);
+          return unavailable();
+        },
+        );
+      }),
     );
   }
+
+  Widget _soften(Widget image, double sigma) => ClipRect(
+    child: ImageFiltered(
+      imageFilter: ui.ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: ui.TileMode.clamp,
+      ),
+      child: image,
+    ),
+  );
 }

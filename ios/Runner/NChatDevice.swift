@@ -37,6 +37,7 @@ private func saveNChatMedia(_ arguments: Any?, result: @escaping FlutterResult) 
 }
 
 func configureNChatDevice(on controller: FlutterViewController, monitor: NWPathMonitor) -> FlutterMethodChannel {
+  NChatVideoExport.register(controller.binaryMessenger)
   let backup = FlutterMethodChannel(name: "nova/nchat/backup", binaryMessenger: controller.binaryMessenger)
   backup.setMethodCallHandler { call, result in
     guard call.method == "configured" else { result(FlutterMethodNotImplemented); return }
@@ -55,6 +56,25 @@ func configureNChatDevice(on controller: FlutterViewController, monitor: NWPathM
     switch call.method {
     case "saveMedia":
       saveNChatMedia(call.arguments, result: result)
+    case "privateOutbox":
+      do {
+        let manager = FileManager.default
+        let support = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                      appropriateFor: nil, create: true)
+        var folder = support.appendingPathComponent("nchat_outbox_once", isDirectory: true)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let flags = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard flags.isDirectory == true, flags.isSymbolicLink != true else {
+          result(FlutterError(code: "storage", message: nil, details: nil))
+          return
+        }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+        result(nil)
+      } catch {
+        result(FlutterError(code: "storage", message: error.localizedDescription, details: nil))
+      }
     case "available":
       let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityKey])
       result(values?.volumeAvailableCapacity)

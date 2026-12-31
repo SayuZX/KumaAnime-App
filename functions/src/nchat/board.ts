@@ -8,6 +8,8 @@ import {recordProgress} from "../quests/progress";
 import {prepareReaction} from "../quests/badgeActivity";
 import {asString, Json} from "../core/values";
 import {isRestricted} from "./posting";
+import {standingBlocks} from "./standing";
+import {prepareRoomAction} from "./moderation";
 import {invalid, validUrl} from "../requests/policy";
 import {addActivity, guardRate, member, permits, requireParticipation, requireSpaceCaller, roomKinds, validId} from "./policy";
 import {bodyText, changeDirectory, Directory, eventKinds, moderated, normalized, postKinds, publication, reactions} from "./board_content";
@@ -84,7 +86,12 @@ export const nchatBoard = onCall({region: REGION, enforceAppCheck: true, maxInst
   const board = roomRef.collection("board");
   const directoryRef = board.doc("directory");
   const result = await db.runTransaction<Result>(async (tx) => {
-    await requireParticipation(tx, uid, action === "sync" || (action === "publish" && data.media) ? "media" : "spaces");
+    const user = await requireParticipation(tx, uid, "spaces");
+    if (standingBlocks(user, "community")) denied();
+    if (action === "publish" && standingBlocks(user, "board")) denied();
+    if (action === "comment" && standingBlocks(user, "messages")) denied();
+    if ((action === "sync" || (action === "publish" && data.media)) && standingBlocks(user, "media")) denied();
+    if (action === "publish" && data.kind === "watch" && standingBlocks(user, "together")) denied();
     const room = (await tx.get(roomRef)).data();
     if (!room || !roomKinds.includes(room.kind) || !member(room, uid)) denied();
     const muted = isRestricted(room, uid);
@@ -139,6 +146,7 @@ export const nchatBoard = onCall({region: REGION, enforceAppCheck: true, maxInst
     const post = (await tx.get(postRef)).data();
     if (!post || !postKinds.includes(post.kind)) throw new HttpsError("not-found", "post_missing");
     if (action === "sync") {
+      if (post.kind === "watch" && standingBlocks(user, "together")) denied();
       if (!["watch", "listen"].includes(post.kind) || now.toMillis() >= post.endsAt.toMillis()) {
         throw new HttpsError("failed-precondition", "event_ended");
       }
@@ -184,7 +192,9 @@ export const nchatBoard = onCall({region: REGION, enforceAppCheck: true, maxInst
     const log = (verb: string) => addActivity(tx, id, uid, `board.${verb}`, target.id, commentId ? postRef.id : item.kind);
     if (action === "remove") {
       if (!owns && !can("moderate")) denied();
+      const record = await prepareRoomAction(tx, uid, user, item.uid, commentId ? "removeComment" : "removePost", target.path, data.reason);
       await guardRate(tx, uid, "boardManage", 20, 60000);
+      record?.();
       tx.delete(target);
       if (commentId) tx.update(postRef, {commentCount: post.commentCount - 1});
       log("remove");

@@ -1,6 +1,24 @@
 import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
 
-enum StandingRestriction { watch, media, calls, spaces, messages, nchat }
+enum StandingRestriction {
+  watch,
+  media,
+  calls,
+  spaces,
+  messages,
+  nchat,
+  images,
+  stickers,
+  voice,
+  friends,
+  createSpaces,
+  profile,
+  board,
+  community,
+  rooms,
+  together,
+}
 
 enum ViolationStatus { active, expired, revoked }
 
@@ -43,6 +61,20 @@ DateTime? _optionalDate(Object? value) => value == null ? null : _date(value);
 
 T _status<T extends Enum>(List<T> values, Object? raw) =>
     values.firstWhere((item) => item.name == raw, orElse: _invalid);
+
+Set<StandingRestriction> _features(Object? raw) {
+  if (raw is! List || raw.length > StandingRestriction.values.length) _invalid();
+  final result = <StandingRestriction>{};
+  for (final value in raw) {
+    if (!result.add(_status(StandingRestriction.values, value))) _invalid();
+  }
+  return Set.unmodifiable(result);
+}
+
+String? _code(Object? raw, List<String> codes) {
+  if (raw == null) return null;
+  return raw is String && codes.contains(raw) ? raw : _invalid();
+}
 
 class StandingAppeal {
   StandingAppeal._(
@@ -91,6 +123,11 @@ class StandingViolation {
     required this.endedAt,
     required this.appeal,
     required this.legacy,
+    required this.custom,
+    required this.features,
+    required this.operation,
+    required this.category,
+    required this.severity,
   });
 
   final String id, uid, reason;
@@ -98,7 +135,9 @@ class StandingViolation {
   final ViolationStatus status;
   final DateTime? createdAt, expiresAt, endedAt;
   final StandingAppeal? appeal;
-  final bool legacy;
+  final bool legacy, custom;
+  final Set<StandingRestriction> features;
+  final String? operation, category, severity;
 
   bool get active => status == ViolationStatus.active;
   bool get canAppeal => active && appeal == null;
@@ -108,6 +147,8 @@ class StandingViolation {
     final level = nchatStandingFrom(_text(data['level']));
     final status = _status(ViolationStatus.values, data['status']);
     final legacy = data['legacy'] == true;
+    final custom = data.containsKey('features');
+    if (custom && level == NChatStanding.suspended) _invalid();
     final created = legacy
         ? _optionalDate(data['createdAt'])
         : _date(data['createdAt']);
@@ -137,6 +178,13 @@ class StandingViolation {
       endedAt: ended,
       appeal: appeal,
       legacy: legacy,
+      custom: custom,
+      features: custom
+          ? _features(data['features'])
+          : Set.unmodifiable(level.restrictions),
+      operation: data['operation'] == null ? null : _text(data['operation']),
+      category: _code(data['category'], moderationCategories),
+      severity: _code(data['severity'], moderationSeverities),
     );
   }
 
@@ -160,6 +208,7 @@ class StandingSnapshot {
     this.violations,
     this.serverTime,
     this.nextExpiry,
+    this.hasCustomRestrictions,
   );
 
   final NChatStanding level;
@@ -167,23 +216,23 @@ class StandingSnapshot {
   final List<StandingViolation> violations;
   final DateTime serverTime;
   final DateTime? nextExpiry;
+  final bool hasCustomRestrictions;
 
   factory StandingSnapshot.parse(Map<String, dynamic> data, String uid) {
     final level = nchatStandingFrom(_text(data['standing']));
     final serverTime = _date(data['serverTimeMs']);
-    final raw = data['restricted'];
-    final restricted = level.restrictions;
-    if (raw is! List ||
-        raw.length != restricted.length ||
-        restricted.any((feature) => !raw.contains(feature.name)))
-      _invalid();
+    final restricted = _features(data['restricted']);
+    final active = <StandingRestriction>{};
     final violations = StandingViolation.parseList(data['violations']);
     var highest = NChatStanding.allGood;
+    var hasCustomRestrictions = false;
     DateTime? nextExpiry;
     for (final item in violations) {
       if (item.uid != uid || (item.endedAt?.isAfter(serverTime) ?? false))
         _invalid();
       if (!item.active) continue;
+      active.addAll(item.features);
+      if (item.custom && item.features.isNotEmpty) hasCustomRestrictions = true;
       if (item.level.index > highest.index) highest = item.level;
       final expires = item.expiresAt;
       if (expires == null) continue;
@@ -191,13 +240,18 @@ class StandingSnapshot {
       if (nextExpiry == null || expires.isBefore(nextExpiry))
         nextExpiry = expires;
     }
-    if (highest != level) _invalid();
+    if (highest != level ||
+        restricted.length != active.length ||
+        !restricted.containsAll(active)) {
+      _invalid();
+    }
     return StandingSnapshot._(
       level,
-      Set.unmodifiable(restricted),
+      restricted,
       violations,
       serverTime,
       nextExpiry,
+      hasCustomRestrictions,
     );
   }
 }

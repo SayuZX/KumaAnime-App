@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/features/nchat/media/local_media.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/media/services/once_workspace.dart';
 
 void main() {
   const owner = 'alice@example.test';
@@ -77,6 +78,54 @@ void main() {
       },
     },
   );
+
+  test('a private outbox sweep preserves queued sources for every account', () async {
+    final root = Directory('${support.path}/${OnceWorkspace.outbox}');
+    Future<File> put(String id, String name) async {
+      final dir = await Directory('${root.path}/$id').create(recursive: true);
+      return File('${dir.path}/$name').writeAsString('pending');
+    }
+    final rows = [
+      for (final sender in [owner, 'other'])
+        {'body': {'senderId': sender}, 'id': 'operation', 'room': room},
+    ];
+    final queued = [
+      for (final sender in [owner, 'other'])
+        await put(attachmentId(sender, room, 'operation'), 'source.mp4'),
+    ];
+    final partial = await put(first, 'source.jpg.partial');
+    final orphan = await put(second, 'source.mov');
+    final unrelated = await put(second, 'unrelated');
+    final legacy = await put('other-directory', 'source.jpg');
+    await OnceWorkspace.recoverOutbox(support, rows);
+    expect(await partial.exists(), isFalse);
+    expect(await orphan.exists(), isFalse);
+    for (final file in [...queued, unrelated, legacy]) {
+      expect(await file.readAsString(), 'pending');
+    }
+  });
+
+  test('one-time cleartext cannot enter the vault or alias a normal copy', () async {
+    await save();
+    for (final sent in [false, true]) {
+      await expectLater(
+        vault.persist(
+          room: room,
+          id: second,
+          messageId: 'private',
+          source: source,
+          checksum: checksum,
+          sent: sent,
+          metadata: const {'type': 'image', 'viewOnce': true},
+        ),
+        throwsFormatException,
+      );
+    }
+    await Hive.close();
+    final reopened = await open();
+    expect(await reopened.find(room, second), isNull);
+    expect((await reopened.entries()).single.id, first);
+  });
 
   test('verified offline media and metadata survive a Hive restart', () async {
     final row = await save(name: '../../secret/note.m4a');

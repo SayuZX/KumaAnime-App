@@ -33,6 +33,7 @@ abstract final class DailyMixes {
     MusicTaste? taste,
     Iterable<MusicTrack> suggestions = const [],
   }) {
+    if (taste != null && !taste.useLibrary) return const [];
     final allowed = taste?.includes ?? MusicTrendingService.allowed;
     final songs = _unique(
       history.followedBy(favorites).followedBy(suggestions).where(allowed),

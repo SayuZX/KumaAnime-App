@@ -20,16 +20,12 @@ class _MiniControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final music = context.read<MusicController>();
-    final (failed, external, playing, loading) = context.select(
-      (MusicController m) => (m.failed, m.videoExternal, m.playing, m.loading),
+    final (failed, playing, loading) = context.select(
+      (MusicController m) => (m.failed, m.playing, m.loading),
     );
     final colors = context.appColors;
     final loc = AppLocalizations.of(context);
-    final subtitle = external
-        ? loc.musicWatchYouTube
-        : failed
-        ? loc.musicUnavailable
-        : 'YouTube · ${track.artist}';
+    final subtitle = failed ? loc.musicUnavailable : track.artist;
     final reduced = AppAnimations.disabled(context);
     final minHeight = compact ? 52.0 : 64.0;
     final baseSize = compact ? 40.0 : 48.0;
@@ -141,7 +137,6 @@ class _MiniControls extends StatelessWidget {
                                   Row(
                                     children: [
                                       if (track.explicit &&
-                                          !external &&
                                           !failed &&
                                           width >= 168) ...[
                                         AppIcon(
@@ -158,7 +153,7 @@ class _MiniControls extends StatelessWidget {
                                           overflow: TextOverflow.ellipsis,
                                           style: colors.typography.caption
                                               .copyWith(
-                                                color: failed && !external
+                                                color: failed
                                                     ? colors.danger
                                                     : colors.textSub,
                                               ),
@@ -188,7 +183,7 @@ class _MiniControls extends StatelessWidget {
               Stack(
                 alignment: Alignment.center,
                 children: [
-                  if (!failed && !external)
+                  if (!failed)
                     Container(
                       width: compact ? 36 : 40,
                       height: compact ? 36 : 40,
@@ -202,9 +197,7 @@ class _MiniControls extends StatelessWidget {
                       ),
                     ),
                   IconButton(
-                    tooltip: external
-                        ? loc.musicWatchYouTube
-                        : failed
+                    tooltip: failed
                         ? loc.retry
                         : playing || loading
                         ? loc.dlPause
@@ -216,19 +209,10 @@ class _MiniControls extends StatelessWidget {
                     ),
                     onPressed: () {
                       music.preferences.feedback();
-                      if (external) {
-                        unawaited(openTrackSource(context, track));
-                      } else {
-                        unawaited(music.toggle());
-                      }
+                      unawaited(music.toggle());
                     },
-                    icon: external || failed
-                        ? AppIcon(
-                            external
-                                ? Icons.open_in_new_rounded
-                                : Icons.refresh_rounded,
-                            color: colors.text,
-                          )
+                    icon: failed
+                        ? AppIcon(Icons.refresh_rounded, color: colors.text)
                         : loading && reduced
                         ? AppIcon(
                             Icons.hourglass_top_rounded,

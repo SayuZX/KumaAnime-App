@@ -1,6 +1,7 @@
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'repository.dart';
+import 'standing_copy.dart';
 
 String standingLabel(AppLocalizations l, NChatStanding level) =>
     switch (level) {
@@ -20,12 +22,15 @@ String standingLabel(AppLocalizations l, NChatStanding level) =>
       NChatStanding.suspended => l.ncStandingSuspended,
     };
 
-String violationLabel(AppLocalizations l, StandingViolation item) =>
-    '${switch (item.status) {
-      ViolationStatus.active => l.ncStandingActive,
-      ViolationStatus.revoked => l.ncStandingRevoked,
-      ViolationStatus.expired => l.ncStandingExpired,
-    }} · ${standingLabel(l, item.level)}';
+String violationLabel(AppLocalizations l, StandingViolation item) => [
+  if (item.operation case final operation?) l.standingAction(operation),
+  switch (item.status) {
+    ViolationStatus.active => l.ncStandingActive,
+    ViolationStatus.revoked => l.ncStandingRevoked,
+    ViolationStatus.expired => l.ncStandingExpired,
+  },
+  standingLabel(l, item.level),
+].join(' · ');
 
 String appealLabel(AppLocalizations l, AppealStatus status) => switch (status) {
   AppealStatus.pending => l.ncStandingPending,
@@ -184,8 +189,14 @@ class StandingEmblem extends StatelessWidget {
 }
 
 class StandingRestrictions extends StatelessWidget {
-  const StandingRestrictions(this.features, {super.key});
+  const StandingRestrictions(
+    this.features, {
+    super.key,
+    this.past = false,
+    this.custom = false,
+  });
   final Set<StandingRestriction> features;
+  final bool past, custom;
 
   @override
   Widget build(BuildContext context) {
@@ -194,16 +205,27 @@ class StandingRestrictions extends StatelessWidget {
     if (features.isEmpty)
       return Text(l.ncStandingClear, style: colors.typography.body);
     Widget feature(StandingRestriction code) {
-      final (icon, title) = switch (code) {
-        StandingRestriction.watch => (AppIcons.videoOff, l.ncStandingWatch),
-        StandingRestriction.media => (AppIcons.image01, l.ncStandingMedia),
-        StandingRestriction.calls => (AppIcons.callEnd01, l.ncStandingCalls),
-        StandingRestriction.spaces => (AppIcons.userGroup, l.ncStandingSpaces),
-        StandingRestriction.messages => (
-          AppIcons.message01,
-          l.ncStandingMessages,
-        ),
-        StandingRestriction.nchat => (AppIcons.lock, l.ncStandingNChat),
+      final icon = switch (code) {
+        StandingRestriction.watch => AppIcons.videoOff,
+        StandingRestriction.media => AppIcons.image01,
+        StandingRestriction.calls => AppIcons.callEnd01,
+        StandingRestriction.spaces || StandingRestriction.community => AppIcons.userGroup,
+        StandingRestriction.messages => AppIcons.message01,
+        StandingRestriction.nchat => AppIcons.lock,
+        StandingRestriction.images => AppIcons.image02,
+        StandingRestriction.stickers => AppIcons.smile,
+        StandingRestriction.voice => AppIcons.micOff01,
+        StandingRestriction.friends => AppIcons.userAdd01,
+        StandingRestriction.createSpaces => AppIcons.userMultiple,
+        StandingRestriction.profile => AppIcons.userEdit01,
+        StandingRestriction.board => AppIcons.megaphone01,
+        StandingRestriction.rooms => AppIcons.mic01,
+        StandingRestriction.together => AppIcons.film01,
+      };
+      final title = switch (code) {
+        StandingRestriction.calls when !custom => l.ncStandingCalls,
+        StandingRestriction.messages when !custom => l.ncStandingMessages,
+        _ => l.modLabel(code.name),
       };
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +238,7 @@ class StandingRestrictions extends StatelessWidget {
     }
 
     return NovaSection(
-      title: l.ncStandingRestrictions,
+      title: past ? l.standingPastFeatures : l.ncStandingRestrictions,
       child: Column(
         spacing: AppSpacing.md,
         children: [for (final code in features) feature(code)],
@@ -265,16 +287,26 @@ class _StandingHistoryState extends State<StandingHistory> {
                     icon: NChatStandingTrack.iconOf(item.level),
                     detail: [
                       if (widget.queue) item.uid,
+                      if (item.category != null || item.severity != null)
+                        [
+                          if (item.category case final category?) l.modLabel(category),
+                          if (item.severity case final severity?) l.modLabel(severity),
+                        ].join(' · '),
                       if (item.reason.isNotEmpty)
                         item.reason.characters.length <= 100
                             ? item.reason
                             : '${item.reason.characters.take(100)}…'
                       else
                         l.ncStandingUnknown,
+                      if (item.custom && item.features.isNotEmpty)
+                        item.features.map((f) => l.modLabel(f.name)).join(', '),
                       if (item.createdAt case final date?)
                         standingDate(context, date),
                       if (item.active && item.expiresAt != null)
                         '${l.ncStandingEnds}: ${standingDate(context, item.expiresAt!)}',
+                      if (item.endedAt case final ended?)
+                        '${l.ncStandingEnded}: ${standingDate(context, ended)}',
+                      '${l.modLabel('caseId')}: ${item.id.length <= 12 ? item.id : '${item.id.substring(0, 12)}…'}',
                       if (item.appeal case final appeal?)
                         appealLabel(l, appeal.status),
                     ].join('\n'),

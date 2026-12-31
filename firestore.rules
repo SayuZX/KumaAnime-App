@@ -2,41 +2,1055 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function isAvatarWriter() {
+      return isAuth() && request.auth.token.get('novaAvatarWriter', false) == true;
+    }
+
+    function isOwner(userId) {
+      return isAuth() && request.auth.uid == userId;
+    }
+
+    function getUserRoleData(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && 'role' in get(/databases/$(database)/documents/users/$(userId)).data
+        && get(/databases/$(database)/documents/users/$(userId)).data.role is string
+        ? get(/databases/$(database)/documents/users/$(userId)).data.role.lower()
+        : 'guest';
+    }
+
+    function isFounder(userId) {
+      let role = getUserRoleData(userId);
+      return role == 'founder';
+    }
+
+    function isAdmin(userId) {
+      let role = getUserRoleData(userId);
+      return role in ['admin', 'administrator', 'developer', 'owner', 'founder'];
+    }
+
+    function isModerator(userId) {
+      let role = getUserRoleData(userId);
+      return role in ['moderator', 'administrator', 'developer', 'owner', 'founder'];
+    }
+
+    function hasRole(userId, requiredRole) {
+      return requiredRole == 'founder' ? isFounder(userId) :
+             requiredRole == 'administrator' ? isAdmin(userId) :
+             requiredRole == 'moderator' ? isModerator(userId) : false;
+    }
+
+    function protectedUserFields() {
+      return ['uid', 'role', 'roles', 'edition', 'badges', 'badge', 'permissions', 'status', 'verified', 'email', 'provider', 'createdAt', 'anonymous', 'clanId', 'clanTag', 'clanRole', 'xp', 'level', 'episodesWatched', 'orbs', 'orbsStarterGranted', 'ownedCosmetics', 'subscriberRole', 'subscriptionBadgeIds', 'subscriptionFeatureIds', 'subscriptionActiveUntil', 'subscriptionLifetime', 'subscriptionWatchQuotaLimit', 'supporterTier', 'subscriptionActive', 'subscriptionExpiresAt', 'referralCount', 'referralRewards'];
+    }
+
+    function serverClanFields() {
+      return ['clanId', 'clanTag', 'clanRole'];
+    }
+
+    function noAdminFieldsModified() {
+      return !request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasAny(protectedUserFields());
+    }
+
+    function profileEffectValid(effect) {
+      return effect is map
+        && effect.size() == 5
+        && effect.keys().hasOnly(['seconds', 'intensity', 'parallax', 'reducedMotion', 'keepFrame'])
+        && effect.seconds is int && effect.seconds >= 1 && effect.seconds <= 3
+        && effect.intensity is number && effect.intensity >= 0 && effect.intensity <= 1
+        && effect.parallax is bool && effect.reducedMotion is bool && effect.keepFrame is bool;
+    }
+
+    function validProfileLink(url) {
+      return url is string && url.size() <= 256
+        && url.matches('^https://[^/\\s?#@]+([/?#][^\\s]*)?$');
+    }
+
+    function validProfileLinks(links) {
+      return links is list && links.size() <= 3
+        && (links.size() < 1 || validProfileLink(links[0]))
+        && (links.size() < 2 || validProfileLink(links[1]))
+        && (links.size() < 3 || validProfileLink(links[2]));
+    }
+
+    function userSchemaValid(allowLegacyValues) {
+      let d = request.resource.data;
+      return (!('anonymous' in d) || d.anonymous is bool)
+        && (!('avatar' in d) || (d.avatar is string && d.avatar.size() <= 2048))
+        && (!('avatarUrl' in d) || (d.avatarUrl is string && d.avatarUrl.size() <= 2048))
+        && (!('photoURL' in d) || (d.photoURL is string && d.photoURL.size() <= 2048))
+        && (d.get('avatarDecorationId', '') in ['', 'none']
+          || (allowLegacyValues && d.avatarDecorationId == resource.data.get('avatarDecorationId', '')))
+        && (d.get('decorations', []) == []
+          || (allowLegacyValues && d.decorations == resource.data.get('decorations', [])))
+        && (!('avatarFrameId' in d) || (d.avatarFrameId is string && d.avatarFrameId.size() <= 64))
+        && (!('bannerUrl' in d) || (d.bannerUrl is string && (
+          d.bannerUrl.size() <= 2048
+          || (allowLegacyValues && d.bannerUrl == resource.data.get('bannerUrl', ''))
+        )))
+        && (!('bio' in d) || (d.bio is string && d.bio.size() <= 500))
+        && (!('countryCode' in d) || (d.countryCode is string && (
+          d.countryCode.size() <= 8
+          || (allowLegacyValues && d.countryCode == resource.data.get('countryCode', ''))
+        )))
+        && (!('customStatus' in d) || (d.customStatus is string && d.customStatus.size() <= 120))
+        && d.get('showStatus', true) is bool
+        && (d.get('showStatus', true) || d.get('customStatus', '') == '')
+        && d.get('showSocialLinks', true) is bool
+        && (d.get('showSocialLinks', true) || d.get('socialLinks', []) == [])
+        && validProfileLinks(d.get('socialLinks', []))
+        && (!('displayName' in d) || (d.displayName is string && d.displayName.size() <= 24))
+        && (!('nickname' in d) || (d.nickname is string && d.nickname.size() <= 24))
+        && (!('profileEffect' in d) || profileEffectValid(d.profileEffect)
+          || (allowLegacyValues && d.profileEffect == resource.data.get('profileEffect', null)))
+        && (!('pronouns' in d) || (d.pronouns is string && d.pronouns.size() <= 20))
+        && (!('username' in d) || (d.username is string && d.username.size() <= 20))
+        && (!('usernameEffectId' in d) || (d.usernameEffectId is string && d.usernameEffectId.size() <= 64))
+        && (!('usernameEffect' in d) || (d.usernameEffect is map && d.usernameEffect.size() <= 12))
+        && (!('themeId' in d) || d.themeId is int)
+        && (!('badges' in d) || (d.badges is list && d.badges.size() <= 20))
+        && (!('nchatPrefs' in d) || (d.nchatPrefs is map && d.nchatPrefs.size() <= 30))
+        && (!('permissions' in d) || (d.permissions is list && d.permissions.size() <= 20))
+        && (!('roles' in d) || (d.roles is list && d.roles.size() <= 10))
+        && (!('nameplate' in d) || (d.nameplate is string && d.nameplate.size() <= 64
+          && (!d.nameplate.lower().matches('^\\s*nameplate_.*$')
+            || (allowLegacyValues && d.nameplate == resource.data.get('nameplate', '')))))
+        && (d.get('nameplateId', '') in ['', 'none']
+          || (allowLegacyValues && d.nameplateId == resource.data.get('nameplateId', '')))
+        && (d.get('nameplateValidUntil', null) == null
+          || (allowLegacyValues && d.nameplateValidUntil == resource.data.get('nameplateValidUntil', null)))
+        && (!('serverTag' in d) || (d.serverTag is string && d.serverTag.size() <= 32))
+        && (!('legacyUsername' in d) || d.legacyUsername is bool)
+        && (!('avatarDecorationUrl' in d) || (d.avatarDecorationUrl is string && d.avatarDecorationUrl.size() <= 2048))
+        && (!('xp' in d) || d.xp is int)
+        && (!('level' in d) || d.level is int)
+        && (!('episodesWatched' in d) || d.episodesWatched is int)
+        && (!('orbs' in d) || d.orbs is int)
+        && (!('clanId' in d) || d.clanId is string)
+        && (!('clanTag' in d) || d.clanTag is string)
+        && (!('clanRole' in d) || d.clanRole is string)
+        && (!('usernameChangedAt' in d) || d.usernameChangedAt is timestamp);
+    }
+
+    function usernameCooldownOk() {
+      let keys = request.resource.data.diff(resource.data).affectedKeys();
+      let previous = resource.data.get('username', '');
+      return !keys.hasAny(['username'])
+        || previous == ''
+        || previous.lower() == request.resource.data.username
+        || (
+          'usernameChangedAt' in request.resource.data
+          && request.resource.data.usernameChangedAt == request.time
+          && (
+            !('usernameChangedAt' in resource.data)
+            || resource.data.usernameChangedAt == null
+            || request.time > resource.data.usernameChangedAt + duration.value(14, 'd')
+          )
+        );
+    }
+
+    match /profiles/{profileId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAuth();
+      allow create: if isAuth() && hasRole(request.auth.uid, 'administrator');
+      allow update, delete: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    match /logs/{logId} {
+      allow read: if isAuth() && hasRole(request.auth.uid, 'moderator');
+      allow create: if isAuth() && hasRole(request.auth.uid, 'administrator');
+      allow update, delete: if false;
+    }
+
+    match /stickerCatalog/{packName} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    match /config/{configId} {
+      allow read: if isAuth() && hasRole(request.auth.uid, 'administrator');
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
 
     match /users/{userId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.auth.uid == userId
-        && !request.resource.data.keys().hasAny(['role', 'badges']);
-      allow update: if request.auth != null && request.auth.uid == userId
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'badges']);
+      allow read: if isAuth();
 
-      match /bookmarks/{docId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow create: if isAuth()
+                    && isOwner(userId)
+                    && userSchemaValid(false)
+                    && request.resource.data.get('xp', 0) == 0
+                    && request.resource.data.get('level', 0) == 0
+                    && request.resource.data.get('episodesWatched', 0) == 0
+                    && !request.resource.data.keys().hasAny(serverClanFields())
+                    && request.resource.data.get('standing', 'all_good') == 'all_good'
+                    && !request.resource.data.keys().hasAny(['standingRestrictions', 'standingRevision', 'standingUntilMs'])
+                    && !('ownedCosmetics' in request.resource.data)
+                    && request.resource.data.get('badges', []).size() == 0
+                    && request.resource.data.get('badge', '') == ''
+                    && request.resource.data.get('roles', []).size() == 0
+                    && request.resource.data.get('role', 'guest') in ['guest', 'member']
+                    && request.resource.data.get('edition', 'Member') in ['Guest', 'Member']
+                    && request.resource.data.get('status', 'Unverified') == 'Unverified'
+                    && request.resource.data.get('permissions', []).size() == 0
+                    && request.resource.data.get('verified', false) == false
+                    && request.resource.data.get('anonymous', true) == true;
+
+      allow update: if isAuth()
+                    && isOwner(userId)
+                    && userSchemaValid(true)
+                    && usernameCooldownOk()
+                    && request.resource.data.get('standing', '') == resource.data.get('standing', '')
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['standingRestrictions', 'standingRevision', 'standingUntilMs'])
+                    && (
+                      noAdminFieldsModified()
+                      || (
+                        resource.data.get('anonymous', true) == true
+                        && request.resource.data.anonymous == false
+                        && request.resource.data.get('role', 'guest') in ['guest', 'member']
+                        && request.resource.data.get('edition', 'Member') in ['Guest', 'Member']
+                        && request.resource.data.get('status', 'Unverified') == 'Unverified'
+                        && request.resource.data.get('permissions', []).size() == 0
+                        && request.resource.data.get('verified', false) == false
+                        && resource.data.get('badges', []).size() == 0
+                        && request.resource.data.get('badges', []) == ['MEMBER']
+                        && request.resource.data.get('email', '') == request.auth.token.get('email', '')
+                        && request.resource.data.get('provider', '') == request.auth.token.firebase.get('sign_in_provider', '')
+                        && !request.resource.data.diff(resource.data)
+                          .affectedKeys()
+                          .hasAny(['uid', 'roles', 'badge', 'orbs', 'orbsStarterGranted', 'ownedCosmetics', 'xp', 'level', 'episodesWatched', 'subscriberRole', 'subscriptionBadgeIds', 'subscriptionFeatureIds', 'subscriptionActiveUntil', 'subscriptionLifetime', 'subscriptionWatchQuotaLimit', 'supporterTier', 'subscriptionActive', 'subscriptionExpiresAt', 'referralCount', 'referralRewards', 'createdAt', 'clanId', 'clanTag', 'clanRole'])
+                      )
+                    );
+      allow delete: if false;
+
+      match /private/profile {
+        allow get: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['socialLinks', 'customStatus'])
+          && validProfileLinks(request.resource.data.get('socialLinks', []))
+          && request.resource.data.get('customStatus', '') is string
+          && request.resource.data.get('customStatus', '').size() <= 120;
       }
-      match /history/{docId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /spaceInvites/{spaceId} {
+        allow read: if isOwner(userId);
       }
+
+      match /mutedChats/{chatId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['muted']) && request.resource.data.muted == true;
+      }
+
+      match /request_updates/{updateId} {
+        allow read: if isOwner(userId);
+        allow update: if isOwner(userId)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+                      && request.resource.data.read == true;
+      }
+
+      match /bookmarks/{animeId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /history/{animeId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /blocks/{targetUid} {
+        allow get: if isOwner(userId) || isAuth() && request.auth.uid == targetUid;
+        allow list: if isOwner(userId);
+        // The callable removes both friendship edges in the same transaction.
+        allow write: if false;
+      }
+
+      match /devices/{deviceId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /stickerPacks/{packName} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /friends/{friendId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+    }
+
+    match /usernames/{handle} {
+      allow read: if isAuth();
+
+      allow create: if isAuth()
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.username == handle
+                    && handle.size() >= 3
+                    && handle.size() <= 20
+                    && handle.matches('^[a-z0-9._]+$');
+
+      allow update: if isAuth()
+                    && resource.data.uid == request.auth.uid
+                    && request.resource.data.uid == resource.data.uid
+                    && request.resource.data.username == handle;
+
+      allow delete: if isAuth() && resource.data.uid == request.auth.uid;
     }
 
     match /social_users/{userId} {
-      allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isAuth();
+      allow write: if isAuth() && isOwner(userId);
     }
 
     match /anime_social/{animeId} {
-      allow read: if true;
-      allow write: if request.auth != null;
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
 
       match /votes/{userId} {
-        allow read: if true;
-        allow write: if request.auth != null && request.auth.uid == userId;
+        allow read: if isAuth();
+        allow write: if isOwner(userId) && isAuth();
       }
 
       match /comments/{commentId} {
-        allow read: if true;
-        allow create: if request.auth != null;
-        allow update, delete: if request.auth != null && request.auth.uid == resource.data.uid;
+        allow read: if isAuth();
+        allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
+        allow update, delete: if isAuth() && (request.auth.uid == resource.data.uid || hasRole(request.auth.uid, 'moderator'));
+
+        match /replies/{replyId} {
+          allow read: if isAuth();
+          allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
+          allow update, delete: if isAuth() && (request.auth.uid == resource.data.uid || hasRole(request.auth.uid, 'moderator'));
+        }
       }
+    }
+
+    match /anime/{topicId} {
+      allow read: if isAuth();
+
+      match /comments/{commentId} {
+        allow read: if isAuth();
+        allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
+        allow update, delete: if isAuth() && (request.auth.uid == resource.data.uid || hasRole(request.auth.uid, 'moderator'));
+
+        match /likes/{userId} {
+          allow read: if isAuth();
+          allow write: if isOwner(userId);
+        }
+      }
+    }
+
+    match /requests/{requestId} {
+      allow read: if isAuth();
+      match /votes/{userId} {
+        allow get: if isOwner(userId);
+      }
+      match /comments/{commentId} {
+        allow read: if isAuth();
+      }
+    }
+
+    function isChatParticipant(chatId) {
+      return isAuth()
+        && exists(/databases/$(database)/documents/chats/$(chatId))
+        && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+    }
+
+    function canUseChat(userId) {
+      let user = get(/databases/$(database)/documents/users/$(userId)).data;
+      return user.get('anonymous', false) != true && user.get('standing', '') != 'suspended'
+        && user.get('role', '').lower() in ['member', 'beta tester', 'beta_tester', 'betatester', 'contributor', 'moderator', 'administrator', 'admin', 'developer', 'owner', 'founder'];
+    }
+
+    function chatOtherParticipant(chatId) {
+      let parts = get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+      return parts[0] == request.auth.uid ? parts[1] : parts[0];
+    }
+
+    function senderNotBlocked(chatId) {
+      return !isDirectChat(chatId)
+        || !exists(/databases/$(database)/documents/users/$(chatOtherParticipant(chatId))/blocks/$(request.auth.uid));
+    }
+
+    function chatKindOf(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data.get('kind', 'direct');
+    }
+
+    function isDirectChat(chatId) {
+      return chatKindOf(chatId) == 'direct';
+    }
+
+    function chatDoc(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+
+    function isChatOwner(chatId) {
+      return isAuth() && chatDoc(chatId).get('ownerId', '') == request.auth.uid;
+    }
+
+    function isChatAdmin(chatId) {
+      return isChatOwner(chatId)
+        || request.auth.uid in chatDoc(chatId).get('admins', []);
+    }
+
+    function isChatModerator(chatId) {
+      let room = chatDoc(chatId);
+      let role = room.get('memberRoles', {}).get(request.auth.uid, '');
+      return isChatParticipant(chatId) && (isChatAdmin(chatId)
+        || request.auth.uid in room.get('moderators', [])
+        || 'moderate' in room.get('customRoles', {}).get(role, {}).get('permissions', []));
+    }
+
+    function isSupportChat(chatId) {
+      return chatKindOf(chatId) == 'support';
+    }
+    function isSupportStaff() {
+      let role = getUserRoleData(request.auth.uid);
+      return isAuth() && role in ['founder', 'moderator'];
+    }
+
+    function canAccessSupportChat(chatId) {
+      return isAuth()
+        && isSupportChat(chatId)
+        && (
+          chatDoc(chatId).get('requesterId', '') == request.auth.uid
+          || isSupportStaff()
+        );
+    }
+
+    function validSupportChatCreate(chatId) {
+      return isAuth()
+        && chatId == 'support_' + request.auth.uid
+        && request.resource.data.get('kind', '') == 'support'
+        && request.resource.data.get('requesterId', '') == request.auth.uid
+        && request.resource.data.get('participants', []) == [request.auth.uid]
+        && request.resource.data.get('ownerId', '') == ''
+        && request.resource.data.get('visibility', '') == 'private'
+        && request.resource.data.get('admins', []).size() == 0
+        && request.resource.data.get('moderators', []).size() == 0;
+    }
+
+    function supportChatChangeAllowed() {
+      return chatAuthorityFieldsUnchanged()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessage', 'lastMessageType', 'lastSenderId', 'lastMessageAt',
+          'updatedAt', 'waitingForStaff', 'unread', 'lastRead'
+        ]);
+    }
+
+
+
+    function hiddenForSelfChangeOnly() {
+      let before = resource.data.get('hiddenFor', []);
+      let after = request.resource.data.get('hiddenFor', []);
+      return after == before.concat([request.auth.uid])
+        || after == before.removeAll([request.auth.uid]);
+    }
+
+    function validMessageType(value) {
+      return value is string
+        && value in ['text', 'image', 'video', 'audio', 'gif', 'sticker', 'file'];
+    }
+
+    function validChatMessageShape(data) {
+      return data.get('senderId', '') is string
+        && data.get('senderId', '').size() > 0
+        && data.get('senderId', '').size() <= 128
+        && validMessageType(data.get('type', ''))
+        && data.get('text', '') is string
+        && data.get('text', '').size() <= 20000
+        && data.get('mediaUrl', '') is string
+        && data.get('mediaUrl', '').size() <= 4096
+        && data.get('replyToId', '') is string
+        && data.get('replyToId', '').size() <= 256
+        && data.get('replyPreview', '') is string
+        && data.get('replyPreview', '').size() <= 2000
+        && data.get('replySenderId', '') is string
+        && data.get('replySenderId', '').size() <= 128
+        && data.get('replySenderName', '') is string
+        && data.get('replySenderName', '').size() <= 80
+        && data.get('hideSender', false) is bool
+        && data.get('forwardedFrom', '') is string
+        && data.get('forwardedFrom', '').size() <= 128
+        && data.get('forwardedFromName', '') is string
+        && data.get('forwardedFromName', '').size() <= 80
+        && data.get('forwardedMessageType', '') is string
+        && (data.get('forwardedMessageType', '') == ''
+          || validMessageType(data.get('forwardedMessageType', '')))
+        && data.get('clientMessageId', '') is string
+        && data.get('clientMessageId', '').size() <= 128
+        && data.get('createdAt', request.time) is timestamp;
+    }
+
+    function validForwardMetadata(data) {
+      let hidden = data.get('hideSender', false);
+      let senderId = data.get('forwardedFrom', '');
+      let senderName = data.get('forwardedFromName', '');
+      let forwardedType = data.get('forwardedMessageType', '');
+      let isForwarded = hidden || senderId != '' || senderName != '' || forwardedType != '';
+      return (!hidden || (senderId == '' && senderName == ''))
+        && (!isForwarded || data.get('replyToId', '') == '');
+    }
+
+    function validChatMessageCreate() {
+      return validChatMessageShape(request.resource.data)
+        && request.resource.data.get('reactions', {}) == {}
+        && validForwardMetadata(request.resource.data);
+    }
+
+    function ownReactionChange() {
+      let key = request.resource.data.get('reactionKey', '');
+      let before = resource.data.get('reactions', {});
+      let after = request.resource.data.get('reactions', {});
+      let users = before.get(key, []);
+      let changed = after.get(key, []);
+      return key is string && key.size() > 0 && key.size() <= 64
+        && after.diff(before).affectedKeys().hasOnly([key])
+        && ((!(request.auth.uid in users) && changed == users.concat([request.auth.uid]))
+          || (request.auth.uid in users && changed == users.removeAll([request.auth.uid])));
+    }
+
+    function immutableMessageEnvelopeUnchanged() {
+      return request.resource.data.get('senderId', '') == resource.data.get('senderId', '')
+        && request.resource.data.get('type', '') == resource.data.get('type', '')
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && request.resource.data.get('replyToId', '') == resource.data.get('replyToId', '')
+        && request.resource.data.get('replyPreview', '') == resource.data.get('replyPreview', '')
+        && request.resource.data.get('replySenderId', '') == resource.data.get('replySenderId', '')
+        && request.resource.data.get('replySenderName', '') == resource.data.get('replySenderName', '')
+        && request.resource.data.get('hideSender', false) == resource.data.get('hideSender', false)
+        && request.resource.data.get('forwardedFrom', '') == resource.data.get('forwardedFrom', '')
+        && request.resource.data.get('forwardedFromName', '') == resource.data.get('forwardedFromName', '')
+        && request.resource.data.get('forwardedMessageType', '') == resource.data.get('forwardedMessageType', '')
+        && request.resource.data.get('clientMessageId', '') == resource.data.get('clientMessageId', '');
+    }
+
+    function validChatMessageUpdate() {
+      return validChatMessageShape(request.resource.data)
+        && immutableMessageEnvelopeUnchanged();
+    }
+
+    function ownChatTime(field) {
+      let before = resource.data.get(field, {});
+      let after = request.resource.data.get(field, {});
+      let uid = request.auth.uid;
+      let value = after.get(uid, null);
+      return before == after || (after.diff(before).affectedKeys().hasOnly([uid])
+        && (field == 'typing' ? (! (uid in after) || value == request.time)
+          : (value is timestamp && value <= request.time
+            && value >= before.get(uid, timestamp.date(1970, 1, 1)))));
+    }
+
+    function validChatTimes() {
+      return ownChatTime('typing') && ownChatTime('lastDelivered')
+        && ownChatTime('lastRead') && ownChatTime('clearedAt');
+    }
+
+    function validDirectChatCreate(chatId) {
+      let participants = request.resource.data.participants;
+      return request.resource.data.get('kind', 'direct') == 'direct'
+        && participants.size() == 2
+        && participants[0] is string
+        && participants[1] is string
+        && participants[0] != participants[1]
+        && chatId == participants[0] + '_' + participants[1]
+        && !exists(/databases/$(database)/documents/users/$(participants[0])/blocks/$(participants[1]))
+        && !exists(/databases/$(database)/documents/users/$(participants[1])/blocks/$(participants[0]));
+    }
+
+    function memberStateOnly() {
+      let keys = request.resource.data.diff(resource.data).affectedKeys();
+      let unread = request.resource.data.get('unread', {});
+      return keys.hasOnly(['typing', 'lastRead', 'lastDelivered', 'clearedAt', 'hiddenFor', 'unread'])
+        && (!keys.hasAny(['hiddenFor']) || hiddenForSelfChangeOnly())
+        && (!keys.hasAny(['unread']) || (
+          unread.diff(resource.data.get('unread', {})).affectedKeys().hasOnly([request.auth.uid])
+          && unread.get(request.auth.uid, -1) == 0))
+        && (!keys.hasAny(['typing']) || !(request.auth.uid in resource.data.get('mutedMembers', [])));
+    }
+
+    function chatAuthorityFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'participants', 'admins', 'moderators', 'ownerId', 'requesterId',
+        'clanId', 'roleNames', 'subscriberCount', 'visibility', 'publicSlug',
+        'privateToken', 'kind', 'name', 'avatar', 'description'
+      ]);
+    }
+
+    match /nchat_directory/{chatId} {
+      allow read: if isAuth() && canUseChat(request.auth.uid) && resource.data.visibility == 'public';
+    }
+
+    match /chats/{chatId} {
+      allow get: if isAuth()
+                 && (resource == null
+                     || (resource.data.get('kind', 'direct') == 'support'
+                       && (resource.data.get('requesterId', '') == request.auth.uid
+                         || isSupportStaff()))
+                     || (request.auth.uid in resource.data.participants && canUseChat(request.auth.uid)));
+      allow list: if isAuth()
+                  && ((resource.data.get('kind', 'direct') == 'support'
+                    && (resource.data.get('requesterId', '') == request.auth.uid
+                      || isSupportStaff()))
+                    || (request.auth.uid in resource.data.participants && canUseChat(request.auth.uid)));
+
+      allow create: if validSupportChatCreate(chatId)
+                    || (isAuth()
+                      && canUseChat(request.auth.uid)
+                      && request.auth.uid in request.resource.data.participants
+                      && request.resource.data.get('clanId', '') == ''
+                      && !chatId.matches('^discussion_[a-f0-9]{64}$')
+                      && request.resource.data.keys().hasOnly(['kind', 'participants', 'visibility', 'lastMessage',
+                        'lastMessageType', 'lastSenderId', 'lastMessageAt', 'unread', 'pinnedMessageIds', 'hiddenFor'])
+                      && validDirectChatCreate(chatId)
+                      && request.resource.data.get('visibility', 'private') == 'private');
+
+      allow update: if (isAuth() && canUseChat(request.auth.uid) && !isSupportChat(chatId)
+                      && (request.auth.uid in resource.data.participants
+                        && validChatTimes() && (memberStateOnly() || (isDirectChat(chatId)
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                            'lastMessageId', 'lastMessage', 'lastMessageAt', 'lastMessageType', 'lastSenderId', 'unread', 'typing', 'hiddenFor'
+                          ]) && request.resource.data.get('lastSenderId', '') == request.auth.uid))))
+                    || (canAccessSupportChat(chatId) && supportChatChangeAllowed());
+      allow delete: if false;
+
+      match /access/link {
+        allow get: if isChatParticipant(chatId) && canUseChat(request.auth.uid)
+          && (isChatAdmin(chatId) || 'invite' in chatDoc(chatId).get('customRoles', {})
+            .get(chatDoc(chatId).get('memberRoles', {}).get(request.auth.uid, ''), {}).get('permissions', []));
+      }
+      match /activity/{entry} {
+        allow read: if isChatParticipant(chatId) && canUseChat(request.auth.uid);
+      }
+      match /requests/{uid} {
+        allow get: if isOwner(uid) || isChatModerator(chatId);
+        allow list: if isChatModerator(chatId);
+      }
+      match /bans/{uid} {
+        allow read: if isChatModerator(chatId);
+      }
+      match /board/{postId} {
+        allow read: if isChatParticipant(chatId) && canUseChat(request.auth.uid);
+        match /comments/{commentId} {
+          allow read: if isChatParticipant(chatId) && canUseChat(request.auth.uid)
+            && exists(/databases/$(database)/documents/chats/$(chatId)/board/$(postId));
+          match /responses/{userId} {
+            allow get: if isOwner(userId) && isChatParticipant(chatId) && canUseChat(userId);
+          }
+        }
+        match /responses/{userId} {
+          allow get: if isOwner(userId) && isChatParticipant(chatId) && canUseChat(userId);
+        }
+      }
+
+      match /messages/{messageId} {
+        allow read: if canAccessSupportChat(chatId) || (isChatParticipant(chatId) && canUseChat(request.auth.uid));
+        allow create: if request.resource.data.senderId == request.auth.uid && validChatMessageCreate()
+                      && (canAccessSupportChat(chatId) || (isDirectChat(chatId) && isChatParticipant(chatId)
+                        && canUseChat(request.auth.uid) && senderNotBlocked(chatId)));
+        allow update: if isChatParticipant(chatId) && canUseChat(request.auth.uid) && !isSupportChat(chatId)
+                      && validChatMessageUpdate() && (
+                        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hiddenFor']) && hiddenForSelfChangeOnly())
+                        || (isDirectChat(chatId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions','reactionKey'])
+                          && !(request.auth.uid in chatDoc(chatId).get('mutedMembers', [])) && ownReactionChange())
+                        || (isDirectChat(chatId) && request.auth.uid == resource.data.senderId
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','edited'])));
+        allow delete: if isChatParticipant(chatId) && isDirectChat(chatId)
+                      && canUseChat(request.auth.uid) && request.auth.uid == resource.data.senderId;
+        match /votes/{userId} {
+          allow get: if isOwner(userId) && isChatParticipant(chatId) && canUseChat(userId);
+        }
+      }
+
+      match /uploads/{uploadId} {
+        allow read: if canAccessSupportChat(chatId);
+        allow create: if canAccessSupportChat(chatId)
+                      && request.resource.data.get('ownerUid', '') == request.auth.uid
+                      && request.resource.data.get('conversationId', '') == chatId
+                      && request.resource.data.get('used', true) == false;
+        allow update: if canAccessSupportChat(chatId)
+                      && resource.data.get('ownerUid', '') == request.auth.uid
+                      && request.resource.data.diff(resource.data)
+                          .affectedKeys()
+                          .hasOnly(['used', 'usedByMessageId', 'usedAt']);
+        allow delete: if false;
+      }
+    }
+
+    function isCallParticipant(callId) {
+      return isAuth()
+        && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participants;
+    }
+
+    match /calls/{callId} {
+      allow get: if isAuth()
+                 && request.auth.uid in resource.data.participants;
+      allow list: if isAuth()
+                  && (request.auth.uid in resource.data.participants
+                      || resource.data.callerId == request.auth.uid
+                      || resource.data.calleeId == request.auth.uid);
+
+      allow create: if isAuth()
+                    && canUseChat(request.auth.uid)
+                    && request.resource.data.callerId == request.auth.uid
+                    && request.resource.data.participants.size() == 2
+                    && request.auth.uid in request.resource.data.participants
+                    && request.resource.data.calleeId in request.resource.data.participants
+                    && request.resource.data.calleeId != request.auth.uid
+                    && !exists(/databases/$(database)/documents/users/$(request.resource.data.calleeId)/blocks/$(request.auth.uid));
+
+      allow update: if isAuth()
+                    && request.auth.uid in resource.data.participants
+                    && request.resource.data.participants == resource.data.participants
+                    && request.resource.data.callerId == resource.data.callerId
+                    && request.resource.data.calleeId == resource.data.calleeId;
+
+      allow delete: if false;
+
+      match /callerCandidates/{candidateId} {
+        allow read, create, delete: if isCallParticipant(callId);
+        allow update: if false;
+      }
+
+      match /calleeCandidates/{candidateId} {
+        allow read, create, delete: if isCallParticipant(callId);
+        allow update: if false;
+      }
+    }
+
+    function clanMemberPath(clanId, uid) {
+      return /databases/$(database)/documents/clans/$(clanId)/members/$(uid);
+    }
+
+    function isClanOfficer(clanId) {
+      return isAuth()
+        && exists(clanMemberPath(clanId, request.auth.uid))
+        && get(clanMemberPath(clanId, request.auth.uid)).data.get('role', '') in ['leader', 'viceLeader', 'officer'];
+    }
+
+    match /world_seasons/active {
+      allow get: if isAuth();
+    }
+    match /world_seasons/{seasonId}/clans/{clanId} {
+      allow read: if isAuth();
+    }
+    match /clans/{clanId} {
+      allow read: if isAuth();
+      allow write: if false;
+
+      match /members/{memberUid} {
+        allow read: if isAuth();
+        allow write: if false;
+      }
+      match /world/state {
+        allow get: if isAuth() && exists(clanMemberPath(clanId, request.auth.uid));
+      }
+      match /guild/hall {
+        allow get: if isAuth() && exists(clanMemberPath(clanId, request.auth.uid));
+      }
+
+      match /requests/{requesterUid} {
+        allow read: if isOwner(requesterUid) || isClanOfficer(clanId);
+        allow write: if false;
+      }
+
+      match /bans/{bannedUid} {
+        allow read: if isOwner(bannedUid) || isClanOfficer(clanId);
+        allow write: if false;
+      }
+    }
+
+    match /clan_names/{nameKey} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    match /clan_tags/{tagKey} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    match /clan_invites/{token} {
+      allow get: if isAuth();
+      allow list, write: if false;
+    }
+
+    match /clan_cooldowns/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    match /nchat_slugs/{slug} {
+      allow get: if isAuth();
+      allow list, write: if false;
+    }
+
+    match /nchat_folder_invites/{token} {
+      allow get: if isAuth();
+      allow list: if false;
+      allow create: if isAuth()
+                    && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isAuth() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /sticker_packs/{packId} {
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    match /nchat_meta/{docId} {
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    match /nchat_channels/{channelId} {
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+
+      match /posts/{postId} {
+        allow read: if isAuth();
+        allow write: if isAuth() && hasRole(request.auth.uid, 'moderator');
+      }
+    }
+
+    match /nchat_quests/{questId} {
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    match /roles/{roleId} {
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    match /effects/{effectId} {
+      allow read: if isAuth();
+      allow write: if isAuth() && hasRole(request.auth.uid, 'administrator');
+    }
+
+    // Legacy data remains readable during cutover. All mutations go through
+    // the request callables, including moderation and interaction counters.
+    match /anime_requests/{requestId} {
+      allow read: if isAuth();
+      match /votes/{userId} {
+        allow get: if isOwner(userId);
+      }
+      match /comments/{commentId} {
+        allow read: if isAuth();
+      }
+    }
+
+    match /content_requests/{requestId} {
+      allow read: if isAuth();
+      match /votes/{userId} {
+        allow get: if isOwner(userId);
+      }
+      match /comments/{commentId} {
+        allow read: if isAuth();
+      }
+    }
+
+    match /{path=**}/likes/{userId} {
+      allow read: if isOwner(userId);
+    }
+
+    match /app_config/{configId} {
+      allow read: if isAuth() && configId in ['clans', 'referral_event', 'subscription_catalog', 'avatar_decorations'];
+      allow write: if false;
+    }
+
+    match /referral_codes/{code} {
+      allow read, write: if false;
+    }
+
+    match /referral_profiles/{userId} {
+      allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /referrals/{referralId} {
+      allow read: if isAuth()
+                  && (resource.data.referrerUid == request.auth.uid
+                      || resource.data.referredUid == request.auth.uid
+                      || hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /device_registry/{deviceKey} {
+      allow read: if isAuth() && hasRole(request.auth.uid, 'administrator');
+      allow write: if false;
+    }
+
+    match /orb_wallets/{userId} {
+      allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+
+      match /ledger/{entryId} {
+        allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+        allow write: if false;
+      }
+    }
+
+    match /redemptions/{redemptionId} {
+      allow read: if isAuth()
+                  && (resource.data.uid == request.auth.uid
+                      || hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+
+      match /private/{docId} {
+        allow read: if isAuth() && resource.data.uid == request.auth.uid;
+        allow write: if false;
+      }
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAuth() && hasRole(request.auth.uid, 'administrator');
+      allow write: if false;
+    }
+
+    match /billing_limits/{id} {
+      allow read, write: if false;
+    }
+
+    match /billing_accounts/{uid} {
+      allow read, write: if false;
+    }
+
+    match /payment_claims/{claim} {
+      allow read, write: if false;
+    }
+
+    match /payment_transactions/{transactionId} {
+      allow read: if isAuth() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    function validDecorationSlots(d) {
+      return d.id is string && d.id.matches('^[a-z0-9][a-z0-9_-]{0,63}$')
+        && d.id != 'avatar_' && !d.id.matches('^(effect|nameplate)_.*$')
+        && !(d.id in ['nova_fern', 'nova_lagoon', 'nova_fireflies', 'nova_frost', 'nova_maple', 'nova_bloom'])
+        && (!('effectId' in d) || (d.effectId is string && d.effectId.matches('^effect_[a-z0-9_-]{1,57}$')
+          && !(d.effectId in ['effect_kyoto', 'effect_sakura', 'effect_tide', 'effect_stardust', 'effect_neon'])))
+        && (!('nameplateId' in d) || (d.nameplateId is string && d.nameplateId.matches('^nameplate_[a-z0-9_-]{1,54}$')));
+    }
+
+    function validDecorationExpiry(d, field, expiry) {
+      return (field in d) == (expiry in d) && (d.get(expiry, null) == null || d[expiry] is timestamp);
+    }
+
+    match /avatar_decorations/{userId} {
+      allow read: if isAuth();
+      allow create, update: if isAvatarWriter()
+        && request.resource.data.keys().hasOnly(['id', 'validUntil', 'effectId', 'effectValidUntil', 'nameplateId', 'nameplateValidUntil'])
+        && validDecorationSlots(request.resource.data)
+        && validDecorationExpiry(request.resource.data, 'id', 'validUntil')
+        && validDecorationExpiry(request.resource.data, 'effectId', 'effectValidUntil')
+        && validDecorationExpiry(request.resource.data, 'nameplateId', 'nameplateValidUntil');
+      allow delete: if isAvatarWriter();
+    }
+
+    match /avatar_favorites/{userId} {
+      allow get: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+                            && request.resource.data.keys().hasOnly(['ids'])
+                            && request.resource.data.ids is list
+                            && request.resource.data.ids.size() <= 256;
+      allow list, delete: if false;
+    }
+
+    match /avatar_decoration_choices/{userId} {
+      allow read, delete: if isAvatarWriter();
+      allow create, update: if isAvatarWriter()
+        && request.resource.data.keys().hasOnly(['id', 'effectId', 'nameplateId', 'refreshAt'])
+        && validDecorationSlots(request.resource.data)
+        && (!('refreshAt' in request.resource.data) || request.resource.data.refreshAt is timestamp);
+    }
+
+    match /billing_avatar_memberships/{userId} {
+      allow get: if isOwner(userId) || isAvatarWriter();
+      allow list: if isAvatarWriter();
+      allow create, update: if isAvatarWriter()
+        && request.resource.data.keys().hasOnly(['updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAvatarWriter();
+    }
+
+    match /entitlements/{userId} {
+      allow get: if isAvatarWriter();
+      allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /quest_states/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    match /verified_claims/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    match /payment_tokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    match /play_rtdn_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /content_access/{contentId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    match /monetization/catalog {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    match /monetization/entitlements/users/{userId} {
+      allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /monetization/transactions/users/{userId}/items/{itemId} {
+      allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /reports/{reportId} {
+      allow create: if isAuth() && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.type == 'anime_metadata_correction';
+      allow read, update, delete: if isAuth() && hasRole(request.auth.uid, 'moderator')
+        && resource.data.type == 'anime_metadata_correction'
+        && (request.method != 'update' || request.resource.data.type == resource.data.type);
+    }
+
+    match /watch_daily_usage/{usageId} {
+      allow read: if isAuth() && (resource.data.uid == request.auth.uid || hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /watch_sessions/{sessionId} {
+      allow read: if isAuth() && (resource.data.uid == request.auth.uid || hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /watch_rewards/{rewardId} {
+      allow read: if isAuth() && (resource.data.uid == request.auth.uid || hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
+    }
+
+    match /app_attest/{userId} {
+      allow read: if isOwner(userId) || (isAuth() && hasRole(request.auth.uid, 'administrator'));
+      allow write: if false;
     }
   }
 }

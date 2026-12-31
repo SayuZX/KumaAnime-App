@@ -40,9 +40,14 @@ function revocation(ctx) {
       if (!peer || room.participants.length !== 2 || !await mayAccess(tx, db, peer, item.sender, 'messagePrivacy')) return targets;
     }
     const denied = [];
+    const consumed = item.viewOnce ? new Set(message.viewedBy) : null;
     const members = new Map();
     for (const target of targets) {
       const {uid} = target;
+      if (consumed?.has(uid)) {
+        denied.push({...target, consumed: true});
+        continue;
+      }
       if (!members.has(uid)) {
         let state = null;
         if (room.participants.includes(uid) && !unavailable(room, uid, message) &&
@@ -63,7 +68,11 @@ function revocation(ctx) {
     if (!denied.length) return;
     store.atomic(() => {
       const invalidate = statement('UPDATE recipients SET revoked=1,box=NULL WHERE id=? AND device=?');
-      for (const target of denied) invalidate.run(item.id, target.device);
+      for (const target of denied) {
+        if (target.consumed) {
+          statement('UPDATE recipients SET acknowledged=1,box=NULL WHERE id=? AND device=?').run(item.id, target.device);
+        } else invalidate.run(item.id, target.device);
+      }
       const {total, delivered} = store.counts(item.id);
       if (total === delivered) store.finish(item.id, total ? 'delivered' : 'expired');
     });

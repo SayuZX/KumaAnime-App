@@ -1,4 +1,5 @@
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
 import 'package:kumaanime/features/policies/policies.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 
@@ -103,6 +104,7 @@ Map<String, String> accessibilityLabels(AppLocalizations l) => {
 HubCatalog buildHubCatalog(
   AppLocalizations l, {
   required bool member,
+  bool moderator = false,
   required bool subscription,
   required bool mobile,
   required bool emailVerified,
@@ -177,6 +179,12 @@ HubCatalog buildHubCatalog(
     add('standing', AppIcons.award01, l.ncStanding, l.ncCommunityGuidelines, [
       l.ncTermsOfService,
     ]);
+    if (moderator) {
+      add('moderation', AppIcons.shield01, l.modLabel('center'), l.modLabel('tools'), [
+        l.modLabel('reports'),
+        l.modLabel('violations'),
+      ]);
+    }
     add('privacy', AppIcons.shieldUser, l.nchatAccountPrivacy, l.ahPrivacy, [
       l.nchatAccountLastSeen,
       l.nchatAccountReadReceipts,

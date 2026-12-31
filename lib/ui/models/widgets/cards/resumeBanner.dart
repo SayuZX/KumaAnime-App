@@ -72,90 +72,94 @@ class ResumeCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool resume;
 
-  static double height(BuildContext context) {
+  static double height(BuildContext context, {bool banner = true}) {
     final scaler = MediaQuery.textScalerOf(context);
     final lines =
         2 * (scaler.scale(14) * 1.25).ceil() + (scaler.scale(12) * 1.25).ceil();
-    return AppSpacing.cardInsetsCompact.vertical +
+    final content =
+        AppSpacing.cardInsetsCompact.vertical +
         lines +
         AppSpacing.xs +
         AppSpacing.itemTight +
         3;
+    if (!banner) return content;
+    final poster = 54 * catalogScale + AppSpacing.sm;
+    return content < poster ? poster : content;
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.appColors;
+    final content = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: AppSpacing.sm),
+          child: Align(
+            child: ExcludeSemantics(
+              child: FluentPoster(
+                url: cover,
+                width: 96 * catalogScale,
+                height: 54 * catalogScale,
+                radius: AppRadius.sm,
+                alignment: const Alignment(0, -.48),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: AppSpacing.cardInsetsCompact,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: palette.typography.bodyStrong.copyWith(
+                    fontSize: 14,
+                    height: 1.25,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: palette.typography.caption.copyWith(
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
+                ),
+                if (progress != null) ...[
+                  const SizedBox(height: AppSpacing.itemTight),
+                  FluentProgressBar(
+                    value: progress!.clamp(0.0, 1.0),
+                    height: 3,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
+          child: Center(
+            child: AppIcon(
+              resume ? AppIcons.playCircle : AppIcons.arrowRight01,
+              size: resume ? AppIconSize.lg : AppIconSize.sm,
+              color: resume ? palette.accent : palette.textSub,
+            ),
+          ),
+        ),
+      ],
+    );
     return NovaCard(
       variant: NovaCardVariant.media,
       onTap: onTap,
-      border: false,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: AppSpacing.sm),
-            child: Align(
-              child: ExcludeSemantics(
-                child: FluentPoster(
-                  url: cover,
-                  width: 96 * catalogScale,
-                  height: 54 * catalogScale,
-                  radius: AppRadius.sm,
-                  alignment: const Alignment(0, -.48),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: AppSpacing.cardInsetsCompact,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: palette.typography.bodyStrong.copyWith(
-                      fontSize: 14,
-                      height: 1.25,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: palette.typography.caption.copyWith(
-                      fontSize: 12,
-                      height: 1.25,
-                    ),
-                  ),
-                  if (progress != null) ...[
-                    const SizedBox(height: AppSpacing.itemTight),
-                    FluentProgressBar(
-                      value: progress!.clamp(0.0, 1.0),
-                      height: 3,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: AppSpacing.md),
-            child: Center(
-              child: AppIcon(
-                resume ? AppIcons.playCircle : AppIcons.arrowRight01,
-                size: resume ? AppIconSize.lg : AppIconSize.sm,
-                color: resume ? palette.accent : palette.textSub,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: content,
     );
   }
 }

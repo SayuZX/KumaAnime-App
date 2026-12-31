@@ -1,8 +1,9 @@
 'use strict';
 
 const {createHmac} = require('node:crypto');
-const {integer, list, valid, uidKey, member, allow, exact} = require('./nova-access-common.cjs');
+const {integer, list, valid, uidKey, member, allow, exact, canChat} = require('./nova-access-common.cjs');
 const {validMedia} = require('./content_engine/party.cjs');
+const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 const bitrates = [450000, 1000000, 2200000, 4200000, 7000000];
 const number = value => /^\d+$/.test(value) ? Number(value) : NaN;
@@ -49,6 +50,8 @@ async function inviteList(ctx, chat, room, ids) {
   for (const uid of ids) {
     allow(member(chat.participants, uid) && !(await ctx.get(`users/${uid}/blocks/${ctx.uid}`)).exists &&
       !(await ctx.get(`users/${ctx.uid}/blocks/${uid}`)).exists);
+    const profile = await ctx.data(`users/${uid}`);
+    allow(canChat(profile) && !standingBlocks(profile, 'rooms') && !standingBlocks(profile, 'community'));
   }
   return next;
 }
@@ -65,7 +68,7 @@ async function options(ctx, data, rights, policy) {
   const details = {together: true, limit, wallpaper, private: closed, invitees: []};
   if (closed) details.invitees = await inviteList(ctx, rights.chat, {...details, creator: ctx.uid}, invitees);
   if (data.watchSeed !== undefined) {
-    await ctx.requireFeature('watch');
+    await ctx.requireFeature('together');
     valid(exact(data.watchSeed, ['contentId', 'unitId']));
     const {contentId, unitId} = data.watchSeed;
     valid(validMedia(data.watchSeed));

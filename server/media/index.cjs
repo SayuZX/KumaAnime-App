@@ -9,7 +9,7 @@ const {lifecycle} = require('./lifecycle.cjs');
 const {revocation} = require('./revocation.cjs');
 const {blobs, chunks, validId} = require('./blobs.cjs');
 const {protectedMessage, begin, publish, fallback} = require('./publication.cjs');
-const {inbox, status, grant, ack, resend, resendDone} = require('./delivery.cjs');
+const {inbox, status, grant, consumeOnce, ack, resend, resendDone} = require('./delivery.cjs');
 const {signaling} = require('./signals.cjs');
 
 function service(db) {
@@ -62,7 +62,8 @@ async function command(ctx, actor, action, data, auth) {
         if (!expired(item) || item.abandoned) store.atomic(() => store.finish(item.id, 'cancelled'));
         return {state: store.transfer(item.id).state};
       }
-      case 'grant': return grant(ctx, actor, item);
+      case 'grant': return grant(ctx, actor, item, data.viewOnce);
+      case 'consume': return consumeOnce(ctx, actor, item, data);
       case 'ack': return ack(ctx, actor, item, data.receipt);
       case 'resend': return resend(ctx, actor, item);
       case 'resendDone': return resendDone(ctx, actor, item, data.requester);

@@ -11,6 +11,7 @@ class NChatDownload extends ChangeNotifier {
   ) : record = CacheRecord(
         room: room,
         id: id,
+        revision: _revision(message),
         name: nchatFileNameOf(message),
         extension: _width == 0 ? mediaExtension(message) : 'jpg',
         category: _width == 0
@@ -24,6 +25,23 @@ class NChatDownload extends ChangeNotifier {
   final ChatMessage message;
   final CacheRecord record;
   final int _width;
+  static String _revision(ChatMessage row) => cacheDigest(jsonEncode([
+    row.senderId,
+    row.type.name,
+    nchatFileNameOf(row),
+    nchatFileSizeOf(row),
+    row.extras['mime']?.toString(),
+    row.extras['subtype']?.toString(),
+    row.extras['mediaQuality']?.toString(),
+  ]));
+
+  bool _matches(ChatMessage row) =>
+      identical(message, row) ||
+      row.expiresAt == message.expiresAt &&
+          row.extras['clientMessageId'] == message.extras['clientMessageId'] &&
+          _revision(row) == record.revision;
+
+  int get _expected => thumbnail ? 0 : nchatFileSizeOf(message);
   bool get thumbnail => _width > 0;
   File? _file;
   File? get file => _valid ? _file : null;
@@ -31,6 +49,8 @@ class NChatDownload extends ChangeNotifier {
   double? get progress => _progress;
   bool get running => _pending != null && !_stopped;
   bool _paused = false;
+  bool _policyPaused = false;
+  Future<void>? _holding;
   bool get paused => _paused;
   bool _failed = false;
   bool get failed => _failed;
@@ -78,6 +98,7 @@ class NChatDownload extends ChangeNotifier {
   bool _stopped = false;
   bool _retired = false;
   Future<File?>? _lookup;
+  Future<File?>? _previous;
   Future<File?>? _pending;
   HttpClient? _client;
   bool get _visible => hasListeners;
@@ -89,7 +110,12 @@ class NChatDownload extends ChangeNotifier {
   }
 
   bool get _evictable =>
-      !hasListeners && _pending == null && (original || !_paused && !_failed);
+      !hasListeners &&
+      _pending == null &&
+      _previous == null &&
+      _lookup == null &&
+      !_policyPaused &&
+      (original || !_paused);
   bool get _valid =>
       !_retired &&
       uid.isNotEmpty &&
@@ -97,11 +123,14 @@ class NChatDownload extends ChangeNotifier {
       _manager._guest == (_downloadUser?.isAnonymous ?? false) &&
       room.isNotEmpty &&
       message.id.isNotEmpty &&
+      message.extras['viewOnce'] != true &&
       !message.deleted &&
       !message.isHiddenFor(uid);
 
-  bool get _permitted {
-    if (!_valid || _stopped || _manager._removing.contains(record.id))
+  bool get _permitted => !_stopped && _allowedByPolicy;
+
+  bool get _allowedByPolicy {
+    if (!_valid || _manager._removing.contains(record.id))
       return false;
     final settings = NChatSettings.instance;
     if (_automatic &&
@@ -139,7 +168,14 @@ class NChatDownload extends ChangeNotifier {
       _lookup ??= _find().whenComplete(() => _lookup = null);
 
   Future<File?> _find() async {
-    if (!_valid) return null;
+    if (_previous != null) {
+      try {
+        await _previous;
+      } finally {
+        _previous = null;
+      }
+    }
+    if (!_valid || _manager._removing.contains(record.id)) return null;
     try {
       if (original) {
         if (uid != storageOwner) return null;
@@ -152,45 +188,44 @@ class NChatDownload extends ChangeNotifier {
         if (_file?.path != local.path) {
           _file = local;
           _progress = 1;
-          _expired = _failed = false;
+          _expired = _failed = _paused = _policyPaused = false;
           notifyListeners();
         }
         return local;
       }
       final cache = await _manager.cacheFor(uid);
-      final existing = cache.get(record.id);
-      if (existing == null ||
-          existing.room != room ||
-          existing.extension != record.extension) {
-        if (_file != null) _removed();
-        return null;
-      }
-      final local = cache.file(record);
-      if (await FileSystemEntity.isLink(local.path) ||
-          !await local.exists() ||
-          !_valid ||
-          _manager._removing.contains(record.id)) {
+      final local = await cache.verified(record, expected: _expected);
+      if (local == null || !_valid || _manager._removing.contains(record.id)) {
         if (_file != null) _removed();
         return null;
       }
       if (_file == null) {
         _file = local;
         _progress = 1;
+        _expired = _failed = _paused = false;
         notifyListeners();
       }
       return local;
     } on FileSystemException {
-      return null;
+      return _unavailable();
     } on PlatformException {
-      return null;
+      return _unavailable();
     } on HiveError {
-      return null;
+      return _unavailable();
     } on NovaMemberException {
-      return null;
+      return _unavailable();
+    } on FormatException {
+      return _unavailable();
     }
   }
 
+  File? _unavailable() {
+    if (_file != null) _removed();
+    return null;
+  }
+
   Future<File?> start({bool automatic = false, bool playback = false}) {
+    if (message.extras['viewOnce'] == true) return Future.value();
     if (_pending == null || playback) _playback = playback;
     return _begin(automatic, null);
   }
@@ -202,6 +237,10 @@ class NChatDownload extends ChangeNotifier {
   }
 
   Future<File?> _begin(bool automatic, Uint8List? preview) {
+    if (!_valid || _manager._removing.contains(record.id) ||
+        automatic && _holding != null) {
+      return Future.value();
+    }
     final pending = _pending;
     if (pending != null) {
       if (_stopped || (!automatic && _automatic)) {
@@ -212,21 +251,19 @@ class NChatDownload extends ChangeNotifier {
       }
       return pending;
     }
-    if (!_valid || _manager._removing.contains(record.id)) {
-      return Future.value();
-    }
     if (automatic && (_paused || _failed)) return Future.value(file);
     // A view can retain an idle task beyond cache eviction. Do not displace a
     // newer transfer and lose the manager's lock on the same partial file.
     final current = _manager._tasks[record.id];
     if (current != null && !identical(current, this)) {
+      if (!current._matches(message)) return Future.value();
       return preview == null
           ? current.start(automatic: automatic, playback: _playback)
           : current.saveThumbnail(preview);
     }
     _manager._tasks[record.id] = this;
     _automatic = automatic;
-    _stopped = _failed = _paused = _expired = false;
+    _stopped = _failed = _paused = _policyPaused = _expired = false;
     final work = _run(preview).whenComplete(() {
       _client?.close(force: true);
       _client = null;
@@ -234,6 +271,7 @@ class NChatDownload extends ChangeNotifier {
       _direct = false;
       notifyListeners();
       _manager._changed();
+      if (_policyPaused) scheduleMicrotask(_resumeIfAllowed);
     });
     _pending = work;
     scheduleMicrotask(() {
@@ -296,10 +334,16 @@ class NChatDownload extends ChangeNotifier {
 
   Future<File?> _run(Uint8List? preview) async {
     try {
+      if (_holding != null) {
+        await _holding;
+        if (!_valid || _stopped) return null;
+        _paused = false;
+      }
       if (original && !_automatic && _manager._onHold(uid, _mediaId!)) {
         await (await appBox()).delete(NChatDownloads._held(uid, _mediaId!));
       }
       final cachedFile = await cached;
+      if (!_valid || _stopped) return null;
       if (cachedFile != null) return cachedFile;
       if (_automatic && NChatUsage.instance.network == NChatNetwork.unknown) {
         await NChatUsage.instance.refreshNetwork();
@@ -308,27 +352,14 @@ class NChatDownload extends ChangeNotifier {
       if (original) return await _receiveOriginal();
       final cache = await _manager.cacheFor(uid);
       final partial = cache.file(record, partial: true);
-      if (thumbnail && _mediaId != null && preview == null) {
-        final local = await _manager.task(room, message).cached;
-        if (local == null) return null;
-        preview = await MediaPreparation.thumbnail(local, message, _width);
-        if (preview == null) return null;
-      }
       final uri = thumbnail
           ? thumbnailUri(message, _width)
           : mediaUri(message.mediaUrl);
-      if (preview == null &&
-          thumbnail &&
-          message.type == MessageType.image &&
-          uri == null) {
+      if (thumbnail && preview == null &&
+          (_mediaId != null || message.type == MessageType.video || uri == null)) {
         final full = await _manager.task(room, message).cached;
-        if (full != null) {
-          preview = await FlutterImageCompress.compressWithFile(
-            full.path,
-            minWidth: _width,
-            minHeight: _width,
-            quality: 78,
-          );
+        if (full != null && _permitted) {
+          preview = await MediaPreparation.thumbnail(full, message, _width);
         }
       }
       if (!_permitted) return null;
@@ -343,15 +374,15 @@ class NChatDownload extends ChangeNotifier {
         return null;
       if (preview != null) {
         if (preview.isEmpty || preview.length > _limit) return null;
-        await cache.register(record, null);
+        await cache.beginTransfer(record, null, preview.length);
         if (!_permitted) return null;
         await partial.writeAsBytes(preview, flush: true);
       } else {
         if (!await _download(cache, partial, uri!)) return null;
       }
       if (!_permitted) return null;
-      final local = await partial.rename(cache.file(record).path);
-      if (!_valid) return null;
+      final local = await cache.commitTransfer(record, allowed: () => _permitted);
+      if (local == null || !_valid || _stopped) return null;
       _file = local;
       _progress = 1;
       _manager._scheduleCleanup();
@@ -381,11 +412,20 @@ class NChatDownload extends ChangeNotifier {
 
   Future<bool> _download(ChatCache cache, File partial, Uri uri) async {
     final old = cache.get(record.id);
-    final validator = old?.validator;
-    var offset = validator != null && await partial.exists()
+    final validator = old != null && old.matches(record) && old.checksum == null
+        ? old.validator
+        : null;
+    var offset = MediaDownloadResponse.resumable(validator) && await partial.exists()
         ? await partial.length()
         : 0;
-    if (!_permitted || offset > _limit) return false;
+    if (!_permitted) return false;
+    if (offset > _limit && _automatic) return false;
+    final previousTotal = old?.total;
+    if (offset > _limit ||
+        _expected > 0 && offset >= _expected ||
+        previousTotal != null && offset >= previousTotal) {
+      offset = 0;
+    }
     if (_manager._inFlight >= NChatDownloads._parallel) {
       final slot = _slot = Completer<bool>();
       _manager._queue.add(slot);
@@ -403,14 +443,15 @@ class NChatDownload extends ChangeNotifier {
         ..findProxy = ((_) => 'DIRECT')
         ..connectionFactory = connectPublicMedia;
       _client = client;
+      var useRange = offset > 0 || record.category == CacheCategory.videos;
       for (var hops = 0; hops <= 4; hops++) {
         final request = await client.getUrl(uri).timeout(_timeout);
         request.followRedirects = false;
         request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-        if (offset > 0) {
+        if (useRange) {
           request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
-          request.headers.set('If-Range', validator!);
         }
+        if (offset > 0) request.headers.set('If-Range', validator!);
         if (!_permitted) return false;
         final response = await request.close().timeout(_timeout);
         if (response.isRedirect) {
@@ -419,52 +460,72 @@ class NChatDownload extends ChangeNotifier {
               ? null
               : mediaUri(uri.resolve(location).toString());
           if (redirected == null) throw const HttpException('Invalid redirect');
+          await response.listen(null).cancel();
           uri = redirected;
           continue;
         }
-        final etag = response.headers.value(HttpHeaders.etagHeader);
-        var total = response.contentLength;
-        if (response.statusCode == HttpStatus.partialContent) {
-          final range =
-              response.headers.value(HttpHeaders.contentRangeHeader) ?? '';
-          final match = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(range);
-          if (offset == 0 ||
-              match == null ||
-              int.tryParse(match[1]!) != offset ||
-              (etag != null && etag != validator))
-            throw const HttpException('Invalid range');
-          total = int.parse(match[3]!);
-          if (int.parse(match[2]!) != total - 1)
-            throw const HttpException('Incomplete range');
-        } else if (response.statusCode == HttpStatus.ok) {
+        if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable &&
+            useRange) {
+          await response.listen(null).cancel();
+          useRange = false;
           offset = 0;
-        } else {
-          if (response.statusCode == 416 &&
-              offset > 0 &&
-              _permitted &&
-              await partial.exists()) {
-            await partial.delete();
-            offset = 0;
-            continue;
-          }
-          throw HttpException('HTTP ${response.statusCode}');
+          continue;
         }
+        final headers = response.headers;
+        final MediaDownloadResponse plan;
+        try {
+          plan = MediaDownloadResponse.validate(
+            status: response.statusCode,
+            offset: offset,
+            contentLength: response.contentLength,
+            expected: _expected,
+            range: headers.value(HttpHeaders.contentRangeHeader),
+            encoding: headers.value(HttpHeaders.contentEncodingHeader),
+            etag: headers.value(HttpHeaders.etagHeader),
+            validator: validator,
+            previousTotal: previousTotal,
+          );
+        } on HttpException {
+          if (!useRange || response.statusCode != HttpStatus.partialContent) {
+            rethrow;
+          }
+          // A stale or inconsistent range must never be appended. Retry this
+          // representation once without a Range header, retaining the prefix
+          // until the replacement response has itself passed validation.
+          await response.listen(null).cancel();
+          useRange = false;
+          offset = 0;
+          continue;
+        }
+        offset = plan.offset;
+        final total = plan.total;
         if (total > _limit) {
           if (!_automatic) throw const HttpException('File too large');
           return false;
         }
-        if (!_permitted) return false;
+        if (total > mib) {
+          final free = await NChatUsage.instance.availableSpace();
+          if (free != null && free < total - offset + 8 * mib) {
+            throw const NovaMemberException('resource-exhausted', 'storage');
+          }
+        }
+        if (!_permitted || await FileSystemEntity.isLink(partial.path)) {
+          return false;
+        }
         if (offset == 0 && await partial.exists()) await partial.delete();
-        await cache.register(
-          record,
-          etag != null && etag.startsWith('"') ? etag : null,
-        );
+        await cache.beginTransfer(record, plan.validator, total);
+        if (!_permitted) return false;
+        _progress = total > 0 ? offset / total : null;
         final handle = await partial.open(
           mode: offset > 0 ? FileMode.append : FileMode.write,
         );
         var received = offset;
         final throttle = Stopwatch()..start();
         try {
+          if (await handle.length() != offset ||
+              await FileSystemEntity.isLink(partial.path)) {
+            throw const HttpException('Partial media changed');
+          }
           await for (final chunk in response.timeout(_timeout)) {
             if (!_manager._guest && _valid) {
               NChatUsage.instance.transfer(
@@ -476,6 +537,7 @@ class NChatDownload extends ChangeNotifier {
             if (!_permitted) return false;
             received += chunk.length;
             if (received > _limit) throw const HttpException('File too large');
+            plan.checkLength(received, complete: false);
             await handle.writeFrom(chunk);
             if (total > 0 && throttle.elapsedMilliseconds >= 120) {
               _progress = (received / total).clamp(0.0, 1.0);
@@ -483,11 +545,11 @@ class NChatDownload extends ChangeNotifier {
               throttle.reset();
             }
           }
+          plan.checkLength(received, complete: true);
+          await handle.flush();
         } finally {
           await handle.close();
         }
-        if (received == 0 || (total >= 0 && total != received))
-          throw const HttpException('Incomplete file');
         return true;
       }
       throw const HttpException('Too many redirects');
@@ -511,7 +573,7 @@ class NChatDownload extends ChangeNotifier {
 
   void pause() {
     if (!running) return;
-    if (original) unawaited(_hold());
+    if (original) _holding ??= _hold();
     _suspend();
   }
 
@@ -522,10 +584,19 @@ class NChatDownload extends ChangeNotifier {
       _failed = true;
     } on FileSystemException {
       _failed = true;
+    } finally {
+      _holding = null;
     }
   }
 
-  void _suspend() {
+  void _resumeIfAllowed() {
+    if (!_policyPaused || !_allowedByPolicy) return;
+    _paused = _policyPaused = false;
+    unawaited(start(automatic: _automatic, playback: _playback));
+  }
+
+  void _suspend({bool policy = false}) {
+    _policyPaused = policy && !_direct;
     _paused = true;
     _interrupt();
     notifyListeners();
@@ -533,8 +604,11 @@ class NChatDownload extends ChangeNotifier {
   }
 
   void cancel() {
-    if (original && file == null) unawaited(_hold());
-    _paused = _failed = false;
+    if (!_valid) return;
+    if (original && file == null) {
+      _holding ??= _hold();
+    }
+    _paused = _policyPaused = _failed = false;
     _progress = file == null ? null : 1;
     _interrupt();
     if (_pending == null) {
@@ -592,7 +666,7 @@ class NChatDownload extends ChangeNotifier {
   void _removed() {
     _file = null;
     _progress = null;
-    _failed = _paused = _expired = false;
+    _failed = _paused = _policyPaused = _expired = false;
     notifyListeners();
   }
 

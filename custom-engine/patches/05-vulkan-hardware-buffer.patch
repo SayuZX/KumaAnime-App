@@ -1,0 +1,59 @@
+diff --git a/engine/src/flutter/shell/platform/android/image_external_texture_vk_impeller.cc b/engine/src/flutter/shell/platform/android/image_external_texture_vk_impeller.cc
+--- a/engine/src/flutter/shell/platform/android/image_external_texture_vk_impeller.cc
++++ b/engine/src/flutter/shell/platform/android/image_external_texture_vk_impeller.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <cstdint>
+ 
++#include "flutter/fml/closure.h"
+ #include "flutter/impeller/core/formats.h"
+ #include "flutter/impeller/core/texture_descriptor.h"
+ #include "flutter/impeller/display_list/dl_image_impeller.h"
+@@ -47,24 +48,30 @@ void ImageExternalTextureVKImpeller::ProcessFrame(PaintContext& context,
+   if (hardware_buffer.is_null()) {
+     return;
+   }
++  fml::ScopedCleanupClosure close_buffer(
++      [this, &hardware_buffer] { CloseHardwareBuffer(hardware_buffer); });
+   AHardwareBuffer* latest_hardware_buffer = AHardwareBufferFor(hardware_buffer);
++  if (!latest_hardware_buffer) {
++    dl_image_ = nullptr;
++    return;
++  }
+ 
+-  auto hb_desc =
+-      impeller::android::HardwareBuffer::Describe(latest_hardware_buffer);
+   std::optional<HardwareBufferKey> key =
+       impeller::android::HardwareBuffer::GetSystemUniqueID(
+           latest_hardware_buffer);
+-  auto existing_image = image_lru_.FindImage(key);
+-  if (existing_image != nullptr || !hb_desc.has_value()) {
+-    dl_image_ = existing_image;
+-
+-    CloseHardwareBuffer(hardware_buffer);
++  if (auto cached = image_lru_.FindImage(key)) {
++    dl_image_ = std::move(cached);
++    return;
++  }
++  auto hb_desc =
++      impeller::android::HardwareBuffer::Describe(latest_hardware_buffer);
++  if (!hb_desc.has_value()) {
++    dl_image_ = nullptr;
+     return;
+   }
+ 
+   auto texture_source = std::make_shared<impeller::AHBTextureSourceVK>(
+       impeller_context_, latest_hardware_buffer, hb_desc.value());
+   if (!texture_source->IsValid()) {
+-    CloseHardwareBuffer(hardware_buffer);
+     return;
+   }
+ 
+@@ -100,7 +107,6 @@ void ImageExternalTextureVKImpeller::ProcessFrame(PaintContext& context,
+   if (key.has_value()) {
+     image_lru_.AddImage(dl_image_, key.value());
+   }
+-  CloseHardwareBuffer(hardware_buffer);
+ }
+ 
+ }  // namespace flutter

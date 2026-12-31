@@ -20,10 +20,12 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/group_details.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/info_scaffold.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_viewport.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/repositories/settings_repository.dart';
 import 'package:kumaanime/features/nchat/settings/storage/data_page.dart';
@@ -126,6 +128,7 @@ void main() {
   final initialized = FirebaseBootstrap.initialized;
   late Directory root;
   late List<ImageProvider> previews;
+  late ImageProvider full;
   setUpAll(() async {
     await loadNovaFonts();
     TestFirebaseCoreHostApi.setUp(_CacheOwner());
@@ -144,6 +147,9 @@ void main() {
       await _cache(_photos[1], 'profile_banner.jpg'),
       await _cache(_photos.last, 'chisato.jpeg'),
     ];
+    // A lookup started inside a widget's fake clock cannot be awaited from
+    // another test's runAsync zone. Seed the original with the previews.
+    full = await _cache(_photos.first, 'owner.webp', thumbnail: false);
   });
   tearDownAll(() async {
     FirebaseBootstrap.initialized = initialized;
@@ -260,6 +266,46 @@ void main() {
     });
     prefs.detach();
     await tester.pump();
+  });
+
+  testWidgets('view-once grid and pinned tiles never request thumbnails or expose media details', (tester) async {
+    final calls = <String>[];
+    final protected = ChatMessage(
+      id: 'once-only',
+      senderId: 'peer',
+      type: MessageType.video,
+      mediaUrl: mediaReference('e' * 32),
+      text: 'Hidden caption',
+      extras: const {'viewOnce': true, 'duration': 45},
+    );
+    await tester.pumpWidget(_app(Scaffold(body: CustomScrollView(
+      slivers: [
+        NovaMediaGrid(
+          roomId: _room,
+          items: [(message: protected, uri: Uri.parse(protected.mediaUrl))],
+          onOpen: (item) => calls.add(item.message.id),
+          onSelect: (_) => fail('Protected items cannot enter bulk selection'),
+          selected: const {},
+          tag: (_) => fail('Protected media has no preview transition'),
+        ),
+        SliverToBoxAdapter(child: SizedBox.square(
+          dimension: 48,
+          child: NChatMediaThumbnail(room: _room, message: protected),
+        )),
+      ],
+    )), reduced: false));
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('0:45'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('Hidden caption')), findsNothing);
+    expect(NChatDownloads.instance.tasksFor(_room).where((task) => task.message.id == protected.id), isEmpty);
+    final tile = find.byKey(ValueKey(protected.id));
+    await tester.longPress(tile);
+    expect(calls, isEmpty);
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    expect(calls, [protected.id]);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('cached visual messages share a single clipped surface with the clock or caption', (tester) async {
@@ -481,18 +527,20 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 760);
       addTearDown(tester.view.reset);
-      final full = await tester.runAsync(
-        () => _cache(_photos.first, 'owner.webp', thumbnail: false),
-      );
-      expect(full, isNotNull);
       await tester.pumpWidget(_app(const Scaffold(body: SizedBox())));
       final context = tester.element(find.byType(Scaffold));
+      final columns = NovaMediaGrid.columnsFor(320, 8);
+      final width = (320 - (columns - 1) * AppSpacing.xs) / columns;
+      ImageProvider gridImage(ImageProvider provider) => ResizeImage.resizeIfNeeded(
+        thumbnailDecodeWidth(width, 1, NChatDownloads.instance.thumbnailWidth(_room), NChatTier.balanced),
+        null, (provider as ResizeImage).imageProvider,
+      );
       await tester.runAsync(() async {
-        await precacheImage(full!, context);
-        await precacheImage(previews.last, context);
+        await precacheImage(gridImage(full), context);
+        await precacheImage(gridImage(previews.last), context);
       });
       final failures = <Completer<ImageInfo>>[];
-      for (final provider in previews.take(2)) {
+      for (final provider in previews.take(2).map(gridImage)) {
         final key = await provider.obtainKey(ImageConfiguration.empty);
         imageCache.evict(key);
         final frame = Completer<ImageInfo>();
@@ -547,7 +595,7 @@ void main() {
       final recovered = tester.widget<Image>(
         find.descendant(of: first, matching: find.byType(Image)),
       );
-      expect(recovered.image, full);
+      expect((recovered.image as ResizeImage).imageProvider, (full as ResizeImage).imageProvider);
       expect(
         find.descendant(
           of: second,

@@ -124,6 +124,7 @@ Uri? mediaUri(String value) {
       uri.authority.contains('@') ||
       uri.port != 443 ||
       uri.host.isEmpty ||
+      uri.host == 'media.nchat.invalid' ||
       !uri.host.contains('.') ||
       uri.host.endsWith('.local') ||
       uri.host.endsWith('.localhost') ||
@@ -169,7 +170,9 @@ Future<ConnectionTask<Socket>> connectPublicMedia(
 }
 
 Uri? thumbnailUri(ChatMessage message, int width) {
-  if (mediaIdOf(message.mediaUrl) != null) return null;
+  if (message.extras['viewOnce'] == true || mediaIdOf(message.mediaUrl) != null) {
+    return null;
+  }
   final explicit = message.extras['thumbnailUrl'];
   if (explicit is String && explicit.isNotEmpty) return mediaUri(explicit);
   final uri = mediaUri(message.mediaUrl);

@@ -26,7 +26,13 @@ Untuk mengaktifkan NChat, baca Kebijakan Pesan melalui tautan di layar sambutan 
 
 Firebase Authentication tetap mengelola identitas. Gateway Nova membuat dan memverifikasi tantangan; pilih satu pengirim sesuai infrastruktur. Pasang modul produksi `server/registration*.cjs`, `server/transactional-email.cjs`, modul pengirim, akses profil dan aturan privasi bersama gateway. Pasang dependensi kandidat rilis dengan `npm --prefix server ci --omit=dev --ignore-scripts`.
 
-### Lighthouse: pengiriman umum lewat Google Apps Script
+### Lighthouse: pengirim domain Nova
+
+Untuk OTP, tautan reset, bantuan masuk Google, dan pemberitahuan keamanan, gunakan `NOVA_MAIL_PROVIDER=resend` dengan `LoadCredential=resend-mail.json:/etc/nova-nchat/resend-mail.json` dan `LoadCredential=registration.json:/etc/nova-nchat/registration.json`. Simpan kunci khusus pengiriman pada kolom `key` dalam berkas JSON milik root dengan izin `0600`. Pertahankan rahasia registrasi yang sudah ada. Verifikasi `mail.nova.axiomcreative.xyz` di Resend, matikan pelacakan klik dan pembukaan, lalu periksa satu pengiriman ke penerima yang diizinkan sebelum aktivasi. Kunci khusus pengiriman tidak memiliki izin membaca daftar domain.
+
+Pengirim selalu `Nova <noreply@mail.nova.axiomcreative.xyz>`. Jangan menambahkan alamat pribadi sebagai `Reply-To`. Kegagalan atau kuota habis tidak memindahkan pengiriman ke akun Google. Pada paket gratis, kuota Resend berlaku per tim: 100 email per hari dan 3.000 per bulan.
+
+### Google Apps Script pada instalasi dengan akun organisasi khusus
 
 Gunakan `NOVA_MAIL_PROVIDER=apps-script` dan HTTPS keluar. Alamat pengirim adalah akun Google pemilik deployment, dengan nama tampilan Nova. Penerima tidak harus terdaftar di Cloudflare. [Kuota MailApp](https://developers.google.com/apps-script/guides/services/quotas) berlaku untuk seluruh pengiriman akun, termasuk kirim ulang OTP, pemulihan dan pemberitahuan keamanan. Bila kuota habis, jalur registrasi tidak siap sampai Google memulihkannya. Jangan alihkan otomatis ke penyedia lain.
 
@@ -70,8 +76,10 @@ Pasang gateway, modul autentikasi, konfigurasi Nginx dan situs dari rilis yang s
 
 - [videos.list](https://developers.google.com/youtube/v3/docs/videos/list) memasok metadata regional Indonesia. Urutan “Pilihan Nova” menyaring kategori, wilayah, kelayakan sematan, duplikat, judul, kanal, label deskripsi, durasi dan preferensi lokal. Ini bukan tangga lagu resmi atau ukuran pertumbuhan jumlah pemutaran. Pencarian manual tidak memakai filter editorial.
 - Koleksi lama tidak dibuang dan tidak dicocokkan secara spekulatif. Lagu tanpa identitas YouTube yang jelas ditampilkan sebagai tidak tersedia sampai pengguna mengonfirmasi pengganti. Kegagalan discovery tidak menutup akses ke pustaka lokal.
-- [Playlist akun](https://developers.google.com/youtube/v3/docs/playlists/list) membutuhkan persetujuan `youtube.readonly` tersendiri. Sesi baca tidak menyimpan token atau playlist pribadi di cache publik dan tidak mengubah akun Drive. Cache metadata publik dibatasi masa berlaku; file audio dan video tidak disimpan.
-- Hanya [IFrame Player resmi](https://developers.google.com/youtube/iframe_api_reference) yang terlihat di latar depan dapat memutar konten. Tidak ada ekstraksi audio, player tersembunyi, PiP paksa, atau layanan audio kedua. Pemilik antrean dan pemutaran tunggal menolak callback dari permintaan lama.
+- [Playlist akun](https://developers.google.com/youtube/v3/docs/playlists/list) membutuhkan persetujuan `youtube.readonly` tersendiri. Sesi baca tidak menyimpan token atau playlist pribadi di cache publik dan tidak mengubah akun Drive. Cache metadata publik dibatasi masa berlaku; Nova tidak menyimpan file audio atau video dari YouTube.
+- Nova Music hanya memakai YouTube. Ketuk lagu atau **Putar** untuk meminta pemutaran dari aplikasi resmi YouTube Music. Nova menampilkan sampul tanpa pemutar video dan tidak mengekstrak audio. Di Android, kontrol di Nova, notifikasi, dan layar kunci hanya meneruskan perintah yang diizinkan oleh [sesi resmi YouTube Music](https://developer.android.com/media/legacy/audio/mediabrowser). Pemutaran di Nova dan di latar belakang bergantung pada dukungan aplikasi, akun, dan lagu. Tidak semua lagu YouTube bisa diputar dengan cara ini.
+- Jika pemutaran tidak tersedia, ketuk **Buka YouTube Music** untuk membuka lagu itu di aplikasi YouTube Music atau di music.youtube.com. Nova tidak membuka tautan secara otomatis dan tidak beralih ke sumber lain. **Tonton di YouTube** tetap tersedia terpisah di menu lagu. Membuka tautan tidak dihitung sebagai mendengarkan. Nova mencatat pemutaran hanya setelah YouTube Music mengonfirmasi lagu dan statusnya.
+- Rekomendasi memperhitungkan frekuensi dengar artis secara logaritmik, favorit, lagu yang diselesaikan, dan lagu yang dilewati sebelum 30 detik. Akses cepat menimbang pemutaran mulai 10 detik dengan waktu paruh 21 hari. Pilihan ini disimpan di perangkat. Menghapus riwayat juga menghapus bobot yang dipelajari.
 
 ## Gerbang rilis
 

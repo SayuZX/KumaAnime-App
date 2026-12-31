@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/firebaseBootstrap.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
@@ -20,6 +19,7 @@ import 'package:kumaanime/features/nchat/media/coordinator.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/media/preferences.dart';
+import 'package:kumaanime/features/nchat/media/services/media_download_service.dart';
 
 import '../controllers/settings.dart';
 import 'cache.dart';
@@ -125,8 +125,13 @@ class NChatDownloads extends ChangeNotifier {
     final usage = NChatUsage.instance;
     if (_background && !usage.background) _scheduleCleanup();
     _background = usage.background;
-    for (final task in _tasks.values.where((t) => t.running).toList()) {
-      if (!task._permitted) task._suspend();
+    final affected = _tasks.values.where((t) => t.running || t._policyPaused);
+    for (final task in affected.toList(growable: false)) {
+      if (task.running && !task._permitted) {
+        task._suspend(policy: true);
+      } else if (task._pending == null) {
+        task._resumeIfAllowed();
+      }
     }
   }
 
@@ -210,6 +215,7 @@ class NChatDownloads extends ChangeNotifier {
       width,
       if (width > 0) message.extras['thumbnailUrl'],
       if (message.extras['state'] == 'direct') 'direct',
+      if (message.extras['viewOnce'] == true) 'once',
     ]),
   );
 
@@ -222,8 +228,15 @@ class NChatDownloads extends ChangeNotifier {
     final uid = downloadOwner(room) ?? '';
     final width = thumbnail ? thumbnailWidth(room) : 0;
     final id = cacheId(uid, room, message, width: width);
+    // Cache IDs are also Drive manifest keys. Preserve them across upgrades,
+    // but never reuse the task or append bytes across metadata revisions.
     final existing = _tasks[id];
-    if (existing != null) return existing;
+    if (existing != null && existing._matches(message)) return existing;
+    if (existing != null) {
+      existing._retired = true;
+      existing._interrupt();
+      scheduleMicrotask(existing._removed);
+    }
     if (_tasks.length >= 256) {
       final stale = _tasks.entries
           .where((e) => e.value._evictable)
@@ -235,10 +248,12 @@ class NChatDownloads extends ChangeNotifier {
       }
     }
     final created = NChatDownload._(this, uid, room, message, id, width);
-    if (created.original && _onHold(uid, created._mediaId!))
+    created._previous = existing?._pending ?? existing?._previous;
+    if (created._valid && created.original && _onHold(uid, created._mediaId!)) {
       created._paused = true;
+    }
     _tasks[id] = created;
-    unawaited(created.cached);
+    if (created._valid || created._previous != null) unawaited(created.cached);
     return created;
   }
 
@@ -250,7 +265,8 @@ class NChatDownloads extends ChangeNotifier {
 
   bool _transferring(String id) {
     final task = _tasks[id];
-    return task != null && (task._pending != null || task.paused);
+    return task != null &&
+        (task._pending != null || task._previous != null || task.paused);
   }
 
   bool active(String id) => _transferring(id) || _removing.contains(id);

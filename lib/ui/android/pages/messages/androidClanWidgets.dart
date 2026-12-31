@@ -1,4 +1,5 @@
 import 'package:hugeicons/hugeicons.dart' show HugeIcons;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -7,7 +8,6 @@ import 'package:kumaanime/core/auth/services/roleGate.dart';
 import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatViewers.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 
@@ -160,14 +160,10 @@ String clanFormatDate(BuildContext context, DateTime date) {
 }
 
 Future<bool> clanIsModerator() async {
-  final role = nchatNormalizeRole(await RoleGate.instance.fetchRole());
-  return const {
-    'founder',
-    'owner',
-    'admin',
-    'developer',
-    'moderator',
-  }.contains(role);
+  final gate = RoleGate.instance;
+  final role = nchatNormalizeRole(await gate.fetchRole());
+  const staff = {'founder', 'owner', 'admin', 'administrator', 'developer', 'moderator'};
+  return staff.contains(role) || gate.permissions.any(staff.contains);
 }
 
 class ClanRetry extends StatelessWidget {
@@ -300,7 +296,14 @@ class ClanPrivacySelector extends StatelessWidget {
 
 /// Banner, icon, name, tag, level and XP progress for a clan.
 class ClanHeaderCard extends StatelessWidget {
-  const ClanHeaderCard({super.key, required this.clan, required this.config});
+  const ClanHeaderCard({
+    super.key,
+    required this.clan,
+    required this.config,
+    this.online,
+  });
+
+  final ValueListenable<int>? online;
 
   final Clan clan;
   final ClanConfig config;
@@ -310,113 +313,88 @@ class ClanHeaderCard extends StatelessWidget {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     final level = config.levelFor(clan.totalXp);
-    return LayoutBuilder(
-      builder: (context, box) => NovaProfileHeader(
-        banner: NovaProfileBanner(
-          image: fluentImageProvider(clan.bannerUrl),
-          label: loc.clanBanner,
-          accent: palette.accent,
-          tint: palette.accentSoft,
-          onTap: clan.bannerUrl.isEmpty
-              ? null
-              : () => NChatImageViewer.open(context, clan.bannerUrl),
-        ),
-        avatar: NovaProfileAvatar(
-          label: clan.name,
-          onTap: clan.iconUrl.isEmpty
-              ? null
-              : () => NChatImageViewer.open(context, clan.iconUrl),
-          child: FluentAvatar(
-            avatar: clan.iconUrl,
+    return NovaSpaceIdentity(
+      name: clan.name,
+      avatar: clan.iconUrl,
+      banner: clan.bannerUrl,
+      accent: palette.accent,
+      child: Column(
+        children: [
+          NovaSpaceHeading(
             name: clan.name,
-            size: NovaProfileMetrics.diameter(box.maxWidth),
-            ring: palette.accent,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-                Row(
-                  children: [
-                    if (_emblems[clan.emblem] case final icon?) ...[
-                      Tooltip(
-                        message: _emblemLabel(
-                          loc.localeName.startsWith('id'),
-                          clan.emblem,
-                        ),
-                        child: AppIcon(
-                          icon,
-                          size: AppIconSize.md,
-                          color: palette.accent,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                    ],
-                    Flexible(
-                      child: Text(
-                        clan.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: palette.typography.title,
-                      ),
+            summary: loc.clanMembersCapacity(
+              clan.memberCount,
+              config.capacityFor(clan.totalXp),
+            ),
+            memberCount: clan.memberCount,
+            online: online,
+            prefix: _emblems[clan.emblem] == null
+                ? null
+                : Tooltip(
+                    message: _emblemLabel(
+                      loc.localeName.startsWith('id'),
+                      clan.emblem,
                     ),
-                    if (clan.tag.isNotEmpty) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      NChatClanTag(tag: clan.tag, size: 13),
-                    ],
-                  ],
-                ),
-                if (clan.motto.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(clan.motto, style: palette.typography.bodySub),
-                ],
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    FluentPill(
-                      label: loc.clanLevelLabel(level),
-                      icon: AppIcons.star,
+                    child: AppIcon(
+                      _emblems[clan.emblem]!,
+                      size: AppIconSize.md,
                       color: palette.accent,
                     ),
-                    FluentPill(
-                      label: loc.clanMembersCapacity(
-                        clan.memberCount,
-                        config.capacityFor(clan.totalXp),
-                      ),
-                      icon: AppIcons.userGroup,
-                    ),
-                    FluentPill(
-                      label:
-                          '${loc.localeName.startsWith('id') ? 'Reputasi' : 'Reputation'} ${clan.reputation}',
-                      icon: AppIcons.award01,
-                    ),
-                    FluentPill(
-                      label: clanPrivacyLabel(loc, clan.privacy),
-                      icon: clanPrivacyIcon(clan.privacy),
-                    ),
-                  ],
-                ),
-                if (clan.description.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Text(clan.description, style: palette.typography.body),
-                ],
-                const SizedBox(height: AppSpacing.md),
-                FluentProgressBar(
-                  value: config.levelProgress(clan.totalXp),
-                  height: 6,
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  loc.clanNextLevelXp(
-                    clan.totalXp,
-                    config.xpForLevel(level + 1),
                   ),
-                  style: palette.typography.caption,
-                ),
+            suffix: clan.tag.isEmpty
+                ? null
+                : NChatClanTag(tag: clan.tag, size: AppIconSize.xs),
+          ),
+          if (clan.motto.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              clan.motto,
+              style: palette.typography.bodySub,
+              textAlign: TextAlign.center,
+            ),
           ],
-        ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              FluentPill(
+                label: loc.clanLevelLabel(level),
+                icon: AppIcons.star,
+                color: palette.accent,
+              ),
+              FluentPill(
+                label:
+                    '${loc.localeName.startsWith('id') ? 'Reputasi' : 'Reputation'} ${clan.reputation}',
+                icon: AppIcons.award01,
+              ),
+              FluentPill(
+                label: clanPrivacyLabel(loc, clan.privacy),
+                icon: clanPrivacyIcon(clan.privacy),
+              ),
+            ],
+          ),
+          if (clan.description.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              clan.description,
+              textAlign: TextAlign.center,
+              style: palette.typography.body,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          FluentProgressBar(
+            value: config.levelProgress(clan.totalXp),
+            height: AppSpacing.itemTight,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            loc.clanNextLevelXp(clan.totalXp, config.xpForLevel(level + 1)),
+            textAlign: TextAlign.center,
+            style: palette.typography.caption,
+          ),
+        ],
       ),
     );
   }

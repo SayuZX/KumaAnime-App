@@ -3,6 +3,7 @@ import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/media/widgets/media_progress.dart';
 import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
@@ -126,7 +127,9 @@ class MediaUploadIndicator extends StatelessWidget {
           void options() => AppBottomSheet.show<void>(
             context,
             title: status,
-            description: nchatFileNameOf(item.message),
+            description: item.message.extras['viewOnce'] == true
+                ? l.ncmViewOnce
+                : nchatFileNameOf(item.message),
             child: Builder(
               builder: (sheet) => Column(
                 mainAxisSize: MainAxisSize.min,
@@ -176,26 +179,7 @@ class MediaUploadIndicator extends StatelessWidget {
                     end: AppSpacing.sm,
                     child: Align(
                       alignment: AlignmentDirectional.topStart,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: NChatTokens.mediaScrim,
-                          borderRadius: BorderRadius.circular(
-                            NChatTokens.metaChipRadius,
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: AppSpacing.xs,
-                          ),
-                          child: Text(
-                            status,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: caption.copyWith(color: color),
-                          ),
-                        ),
-                      ),
+                      child: NChatMediaLabel(status),
                     ),
                   ),
                 Row(
@@ -266,7 +250,9 @@ class MediaUploadIndicator extends StatelessWidget {
                 alignment: Alignment.center,
                 children: [
                   AppIcon(
-                    item.message.type == MessageType.audio
+                    item.message.extras['viewOnce'] == true
+                        ? AppIcons.timer01
+                        : item.message.type == MessageType.audio
                         ? AppIcons.mic01
                         : AppIcons.file01,
                     color: palette.muted,

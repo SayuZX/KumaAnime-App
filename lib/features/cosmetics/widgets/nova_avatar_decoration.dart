@@ -332,21 +332,21 @@ class _AvatarPhotoState extends State<AvatarPhoto> {
       if (widget.account && !emoji) {
         return NovaDefaultAvatar(size: size, clip: false);
       }
+      final name = widget.name.trim();
+      final split = name.indexOf(RegExp(r'\s+'));
+      final initials = name.isEmpty ? '?' : (name.characters.first +
+          (split < 0 ? '' : name.substring(split).trimLeft().characters.first)).toUpperCase();
       return ColoredBox(
         color: palette.isDark
             ? palette.accentSoft
             : palette.scheme.surfaceContainerHighest,
         child: Center(
           child: Text(
-            emoji
-                ? value
-                : (widget.name.isEmpty
-                      ? '?'
-                      : widget.name.characters.first.toUpperCase()),
+            emoji ? value : initials,
             maxLines: 1,
             textScaler: TextScaler.noScaling,
             style: TextStyle(
-              fontSize: size * (emoji ? .5 : .4),
+              fontSize: size * (emoji ? .5 : split < 0 ? .4 : .34),
               fontWeight: FontWeight.w700,
               color: palette.accent,
             ),

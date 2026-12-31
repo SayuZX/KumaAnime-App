@@ -7,7 +7,8 @@ import 'package:kumaanime/core/social/clanModels.dart';
 import 'package:kumaanime/core/social/clanService.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidClanSettingsPage.dart';
+import 'package:kumaanime/core/messages/chatService.dart';
+import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanWidgets.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 
@@ -22,19 +23,17 @@ class AndroidCreateClanPage extends StatefulWidget {
   State<AndroidCreateClanPage> createState() => _AndroidCreateClanPageState();
 }
 
-class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
+class _AndroidCreateClanPageState extends State<AndroidCreateClanPage>
+    with SpaceMediaDraft<AndroidCreateClanPage> {
+  final _owner = ChatService.instance.uid;
   final _service = ClanService.instance;
   final _name = TextEditingController();
   final _tag = TextEditingController();
   final _description = TextEditingController();
   final _motto = TextEditingController();
   String _emblem = 'sun';
-  String _iconUrl = '';
-  String _bannerUrl = '';
   ClanPrivacy _privacy = ClanPrivacy.public;
   bool _autoAccept = true;
-  bool _uploadingIcon = false;
-  bool _uploadingBanner = false;
   bool _saving = false;
   ClanConfig _config = ClanService.instance.cachedConfig;
   DateTime? _cooldown;
@@ -50,11 +49,22 @@ class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
 
   void _watchBalance() {
     _wallet?.cancel();
-    _wallet = SocialService.instance.watchOrbBalance().listen((balance) {
-      if (mounted) setState(() { _balance = balance; _walletFailed = false; });
-    }, onError: (Object error) {
-      if (mounted) setState(() { _balance = null; _walletFailed = true; });
-    });
+    _wallet = SocialService.instance.watchOrbBalance().listen(
+      (balance) {
+        if (mounted)
+          setState(() {
+            _balance = balance;
+            _walletFailed = false;
+          });
+      },
+      onError: (Object error) {
+        if (mounted)
+          setState(() {
+            _balance = null;
+            _walletFailed = true;
+          });
+      },
+    );
   }
 
   @override
@@ -123,31 +133,16 @@ class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
     });
   }
 
-  Future<void> _pick({required bool banner}) async {
-    if (_uploadingBanner || _uploadingIcon || _saving) return;
-    final loc = AppLocalizations.of(context);
-    setState(() => banner ? _uploadingBanner = true : _uploadingIcon = true);
-    final url = await ClanImageField.pickAndUpload();
-    if (!mounted) return;
-    setState(() {
-      _uploadingBanner = false;
-      _uploadingIcon = false;
-      if (url != null && url.isNotEmpty) {
-        banner ? _bannerUrl = url : _iconUrl = url;
-      }
-    });
-    if (url != null && url.isEmpty) {
-      AppNotification.error(loc.clanErrImage);
-    }
-  }
+  bool get _sameSession => _owner != null && ChatService.instance.uid == _owner;
+
+  @override
+  bool get canEditMedia => _sameSession && !_saving && _cooldown == null;
 
   bool get _balanceOk => (_balance ?? 0) >= _config.createCost;
 
   bool get _canSubmit =>
-      !_saving &&
-      !_uploadingIcon &&
-      !_uploadingBanner &&
-      _cooldown == null &&
+      canEditMedia &&
+      editingBanner == null &&
       _balanceOk &&
       _name.text.trim().isNotEmpty &&
       _tag.text.trim().isNotEmpty &&
@@ -155,6 +150,7 @@ class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
       _tagError == null;
 
   Future<void> _create() async {
+    if (!_canSubmit) return;
     final loc = AppLocalizations.of(context);
     final nameIssue = ClanService.checkName(_name.text);
     final tagIssue = ClanService.checkTag(_tag.text);
@@ -179,14 +175,15 @@ class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
         description: _description.text,
         motto: _motto.text,
         emblem: _emblem,
-        iconUrl: _iconUrl,
-        bannerUrl: _bannerUrl,
+        iconUrl: avatar,
+        bannerUrl: banner,
       );
+      if (!mounted || !_sameSession) return;
       AppNotification.success(loc.clanCreated);
-      if (mounted) Navigator.of(context).pop(clanId);
+      Navigator.of(context).pop(clanId);
     } catch (err) {
+      if (!mounted || !_sameSession) return;
       final reason = ClanService.reasonOf(err);
-      if (!mounted) return;
       if (reason.startsWith('name_')) {
         setState(() => _nameError = clanErrorText(loc, err));
       } else if (reason.startsWith('tag_')) {
@@ -217,164 +214,141 @@ class _AndroidCreateClanPageState extends State<AndroidCreateClanPage> {
     final palette = context.appColors;
     final loc = AppLocalizations.of(context);
     final balance = _balance;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: FluentAppBar(title: loc.ncCreateClan),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          if (_cooldown != null) ...[
-            AppSurface(
-              radius: AppRadius.md,
-              color: palette.warningSoft,
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                children: [
-                  AppIcon(
-                    AppIcons.clock01,
-                    size: AppIconSize.inline,
-                    color: palette.warning,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      loc.clanCooldownCreate(
-                        clanFormatDate(context, _cooldown!),
-                      ),
-                      style: palette.typography.body,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-          FluentOverline(
-            loc.clanBanner,
-            padding: const EdgeInsets.only(bottom: 8),
-          ),
-          ClanImageField(
-            url: _bannerUrl,
-            label: loc.clanChangeBanner,
-            banner: true,
-            busy: _uploadingBanner,
-            onPick: () => _pick(banner: true),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Center(
-            child: ClanImageField(
-              url: _iconUrl,
-              name: _name.text,
-              label: loc.clanIcon,
-              busy: _uploadingIcon,
-              onPick: () => _pick(banner: false),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          AppTextField(
-            controller: _name,
-            label: loc.ncClanName,
-            hint: loc.clanNameHint,
-            errorText: _nameError,
-            maxLength: 24,
-            onChanged: _onNameChanged,
-          ),
-          if (_nameFree) _availableRow(loc),
-          const SizedBox(height: AppSpacing.md),
-          AppTextField(
-            controller: _tag,
-            label: loc.clanTag,
-            hint: loc.clanTagHint,
-            errorText: _tagError,
-            maxLength: 5,
-            onChanged: _onTagChanged,
-          ),
-          if (_tagFree) _availableRow(loc),
-          const SizedBox(height: AppSpacing.md),
-          ClanIdentityFields(
-            motto: _motto,
-            emblem: _emblem,
-            onChanged: (value) => setState(() => _emblem = value),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppTextField(
-            controller: _description,
-            label: loc.ncClanDescription,
-            hint: loc.clanDescriptionHint,
-            maxLines: 3,
-            maxLength: 300,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          FluentOverline(
-            loc.clanPrivacy,
-            padding: const EdgeInsets.only(bottom: 8),
-          ),
-          ClanPrivacySelector(
-            value: _privacy,
-            onChanged: (p) => setState(() => _privacy = p),
-          ),
-          if (_privacy == ClanPrivacy.public) ...[
-            const SizedBox(height: AppSpacing.md),
-            AppSurface(
-              radius: AppRadius.lg,
-              padding: EdgeInsets.zero,
-              child: FluentSwitchTile(
-                icon: AppIcons.userCheck01,
-                title: loc.clanAutoAccept,
-                description: loc.clanAutoAcceptDesc,
-                value: _autoAccept,
-                onChanged: (v) => setState(() => _autoAccept = v),
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.xl),
+    return SpaceEditorLayout(
+      title: loc.ncCreateClan,
+      name: _name.text.trim().isEmpty ? loc.ncClanName : _name.text.trim(),
+      avatar: avatar,
+      banner: banner,
+      saving: _saving,
+      onEdit: canEditMedia && editingBanner == null ? editMedia : null,
+      children: [
+        if (_cooldown != null) ...[
           AppSurface(
-            radius: AppRadius.lg,
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            radius: AppRadius.md,
+            color: palette.warningSoft,
+            padding: const EdgeInsets.all(AppSpacing.md),
             child: Row(
               children: [
                 AppIcon(
-                  AppIcons.star,
-                  size: AppIconSize.md,
-                  color: palette.accent,
+                  AppIcons.clock01,
+                  size: AppIconSize.inline,
+                  color: palette.warning,
                 ),
-                const SizedBox(width: AppSpacing.md),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        loc.clanCreateCost(_config.createCost),
-                        style: palette.typography.bodyStrong,
-                      ),
-                      const SizedBox(height: 2),
-                      if (_walletFailed)
-                        ClanRetry(onRetry: _watchBalance)
-                      else if (balance == null)
-                        const AppLoading(size: 18)
-                      else
-                        Text(
-                          loc.clanOrbsBalance(balance),
-                          style: palette.typography.caption.copyWith(
-                            color: _balanceOk ? null : palette.danger,
-                          ),
-                        ),
-                    ],
+                  child: Text(
+                    loc.clanCooldownCreate(clanFormatDate(context, _cooldown!)),
+                    style: palette.typography.body,
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          AppButton.primary(
-            label: loc.clanCreateAction(_config.createCost),
-            icon: AppIcons.add01,
-            expand: true,
-            loading: _saving,
-            onPressed: _canSubmit ? _create : null,
+        ],
+        AppTextField(
+          controller: _name,
+          label: loc.ncClanName,
+          hint: loc.clanNameHint,
+          errorText: _nameError,
+          maxLength: 24,
+          onChanged: _onNameChanged,
+        ),
+        if (_nameFree) _availableRow(loc),
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
+          controller: _tag,
+          label: loc.clanTag,
+          hint: loc.clanTagHint,
+          errorText: _tagError,
+          maxLength: 5,
+          onChanged: _onTagChanged,
+        ),
+        if (_tagFree) _availableRow(loc),
+        const SizedBox(height: AppSpacing.md),
+        ClanIdentityFields(
+          motto: _motto,
+          emblem: _emblem,
+          onChanged: (value) => setState(() => _emblem = value),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
+          controller: _description,
+          label: loc.ncClanDescription,
+          hint: loc.clanDescriptionHint,
+          maxLines: 3,
+          maxLength: 300,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        FluentOverline(
+          loc.clanPrivacy,
+          padding: const EdgeInsets.only(bottom: 8),
+        ),
+        ClanPrivacySelector(
+          value: _privacy,
+          onChanged: (p) => setState(() => _privacy = p),
+        ),
+        if (_privacy == ClanPrivacy.public) ...[
+          const SizedBox(height: AppSpacing.md),
+          AppSurface(
+            radius: AppRadius.lg,
+            padding: EdgeInsets.zero,
+            child: FluentSwitchTile(
+              icon: AppIcons.userCheck01,
+              title: loc.clanAutoAccept,
+              description: loc.clanAutoAcceptDesc,
+              value: _autoAccept,
+              onChanged: (v) => setState(() => _autoAccept = v),
+            ),
           ),
         ],
-      ),
+        const SizedBox(height: AppSpacing.xl),
+        AppSurface(
+          radius: AppRadius.lg,
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Row(
+            children: [
+              AppIcon(
+                AppIcons.star,
+                size: AppIconSize.md,
+                color: palette.accent,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      loc.clanCreateCost(_config.createCost),
+                      style: palette.typography.bodyStrong,
+                    ),
+                    const SizedBox(height: 2),
+                    if (_walletFailed)
+                      ClanRetry(onRetry: _watchBalance)
+                    else if (balance == null)
+                      const AppLoading(size: 18)
+                    else
+                      Text(
+                        loc.clanOrbsBalance(balance),
+                        style: palette.typography.caption.copyWith(
+                          color: _balanceOk ? null : palette.danger,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppButton.primary(
+          label: loc.clanCreateAction(_config.createCost),
+          icon: AppIcons.add01,
+          expand: true,
+          loading: _saving,
+          onPressed: _canSubmit ? _create : null,
+        ),
+      ],
     );
   }
 

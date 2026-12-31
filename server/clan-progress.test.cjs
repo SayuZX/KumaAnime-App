@@ -13,6 +13,7 @@ process.env.NOVA_DATABASE = join(directory, 'progress.sqlite');
 const {db} = sdk('./lib/src/core/firebase.js');
 const {windowAt} = sdk('./lib/src/quests/progress.js');
 const {nchatGuild} = sdk('./lib/src/nchat/guild.js');
+const {nchatSpace} = sdk('./lib/src/nchat/callables.js');
 const {questGetState, questClaim} = sdk('./lib/src/quests/callables.js');
 const {nchatClan} = require('./clan-api.cjs');
 const {readData} = require('./nova-access.cjs');
@@ -38,6 +39,39 @@ test.after(async () => {
   test.mock.timers.reset();
   await db.terminate();
   rmSync(directory, {recursive: true});
+});
+
+test('clan artwork stays in sync with its live chat and only a leader can replace or clear it', async t => {
+  await Promise.all([user('artist'), user('deputy')]);
+  const iconUrl = 'https://ucarecdn.com/8d299d47-a060-4156-be14-f33503175916/';
+  const bannerUrl = 'https://res.cloudinary.com/nova/image/upload/v1/shore.jpg';
+  const {clanId, chatId} = await clan('artist', 'create', {name: 'Shore Birds', tag: 'SHB', autoAccept: true, iconUrl, bannerUrl});
+  await clan('deputy', 'join', {clanId});
+  await clan('artist', 'setRole', {clanId, uid: 'deputy', role: 'viceLeader'});
+  const room = db.doc(`chats/${chatId}`);
+  const profile = db.doc(`clans/${clanId}`);
+  const visible = async ref => (await readData(db, {uid: 'deputy', firebase: {sign_in_provider: 'password'}}, {path: ref.path})).docs[0].data;
+  const edit = fields => clan('artist', 'update', {clanId, ...fields});
+  await assert.rejects(clan('deputy', 'update', {clanId, iconUrl: '', bannerUrl: ''}), /not_leader/);
+  await assert.rejects(call(nchatSpace, 'artist', {action: 'update', id: chatId, banner: ''}), /not_allowed/);
+  await assert.rejects(edit({iconUrl: '', bannerUrl: false}), /url_invalid/);
+  await assert.rejects(edit({iconUrl: 'https://example.org/not an image.jpg'}), /url_invalid/);
+  await room.update({avatarUrl: 'https://example.org/legacy.jpg', bannerUrl: 'https://example.org/legacy-cover.jpg'});
+  const chatEvents = [], clanEvents = [];
+  t.after(room.onSnapshot(doc => chatEvents.push([doc.get('avatar'), doc.get('banner')])));
+  t.after(profile.onSnapshot(doc => clanEvents.push([doc.get('iconUrl'), doc.get('bannerUrl')])));
+  const replacement = 'https://res.cloudinary.com/nova/image/upload/v2/shore.jpg';
+  const logo = 'https://ucarecdn.com/2fc6324b-803f-4942-a289-4838ade9218c/';
+  const expected = [[iconUrl, bannerUrl], [iconUrl, replacement], [logo, ''], ['', '']];
+  await edit({bannerUrl: replacement});
+  await edit({iconUrl: logo, bannerUrl: ''});
+  await edit({iconUrl: ''});
+  const [chat, info] = await Promise.all([visible(room), visible(profile)]);
+  assert.deepEqual([chat.avatar, chat.banner, info.iconUrl, info.bannerUrl], ['', '', '', '']);
+  assert.equal(chat.avatarUrl, undefined);
+  assert.equal(chat.bannerUrl, undefined);
+  assert.deepEqual(chatEvents, expected);
+  assert.deepEqual(clanEvents, expected);
 });
 
 test('direct clan recruitment observes invite privacy and blocks before joining the roster and room', async () => {

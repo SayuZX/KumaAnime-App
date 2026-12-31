@@ -5,13 +5,27 @@ allprojects {
     }
 }
 
-rootProject.buildDir = '../build'
+rootProject.layout.buildDirectory.set(rootProject.layout.projectDirectory.dir('../build'))
 
+// Keep generated plugin classes out of iCloud Drive conflict copies on macOS.
+// Flutter requires :app at build/app and cleans everything under build/.
+def macOS = System.getProperty('os.name').startsWith('Mac')
 subprojects {
-    project.buildDir = "${rootProject.buildDir}/${project.name}"
+    def output = macOS && project.path != ':app' ? "plugins.nosync/${project.name}" : project.name
+    project.layout.buildDirectory.set(rootProject.layout.buildDirectory.dir(output))
+}
+
+def releaseApk = gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'assembleRelease' }
+if (releaseApk && !System.getenv('KUMA_PACKED_ABI')) {
+    apply from: 'kuma-release.gradle'
+}
+
+// AGP resolves default ProGuard paths when :app is evaluated. Configure all
+// output directories first, including when a plugin sorts before :app.
+subprojects {
     project.evaluationDependsOn(':app')
 }
 
-tasks.register("clean", Delete) {
-    delete rootProject.buildDir
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
 }

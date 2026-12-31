@@ -308,8 +308,6 @@ import FirebaseCore
   }
 }
 
-// WKWebView owns the media session. Scope notifications to the active visible
-// video without reconfiguring the shared audio session used by calls and clips.
 @MainActor
 private final class LauncherIcons: NSObject {
   private enum Key {

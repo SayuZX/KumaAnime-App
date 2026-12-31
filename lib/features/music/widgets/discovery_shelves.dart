@@ -54,8 +54,12 @@ class _DiscoveryState extends State<_Discovery> {
               history: music.history,
               favorites: music.favorites,
               playlists: music.playlists.values,
+              playCounts: music.playCounts,
             );
-            final tracks = profile.recommend(candidates, curated: widget.home);
+            // Filter the regional chart without changing its editorial order.
+            final tracks = widget.home
+                ? candidates.where(music.taste.includes).toList(growable: false)
+                : profile.recommend(candidates);
             return SliverMainAxisGroup(
               slivers: [
                 if (widget.home)
@@ -215,16 +219,16 @@ class _Personalized extends StatelessWidget {
       slivers: [
         if (history.isNotEmpty || favorites.isNotEmpty)
           _TasteShelves(
+            // Listening weights can change without changing the catalog seeds.
             key: ValueKey((
-              key,
-              music.tasteRevision,
-              music.playlistsRevision,
-              taste.revision,
-              tracks.first.id,
+              Object.hashAll(history.map((track) => track.id)),
+              Object.hashAll(favorites.map((track) => track.id)),
+              Object.hashAll(tracks.map((track) => track.id)),
             )),
             history: history,
             favorites: favorites,
             tracks: tracks,
+            profile: profile,
           ),
         SliverToBoxAdapter(
           child: _ChannelPlaylists(key: key, tracks: seeds),
@@ -240,7 +244,9 @@ class _TasteShelves extends StatefulWidget {
     required this.history,
     required this.favorites,
     required this.tracks,
+    required this.profile,
   });
+  final MusicAffinity profile;
   final List<MusicTrack> history;
   final List<MusicTrack> favorites;
   final List<MusicTrack> tracks;
@@ -255,6 +261,7 @@ class _TasteShelvesState extends State<_TasteShelves> {
       context.read<MusicController>().repository.loadHomeShelves(
         history: widget.history,
         favorites: widget.favorites,
+        playCounts: context.read<MusicController>().playCounts,
         chart: widget.tracks,
       );
 
@@ -264,7 +271,7 @@ class _TasteShelvesState extends State<_TasteShelves> {
     onRetry: () => setState(() {
       _shelves = _load()..ignore();
     }),
-    compact: true,
+    profile: widget.profile,
   );
 }
 
@@ -359,7 +366,9 @@ class _EditorialShelves extends StatelessWidget {
       );
     }
 
-    add(loc.musicRecommendedTracks, loved);
+    if (loved.length >= 2) {
+      add(loc.musicRecommendedTracks, profile.recommend(loved, curated: true));
+    }
     add(loc.discoveryNewWeek, weekly);
     if (weekly.length < 2) recent.insertAll(0, weekly);
     add(loc.discoveryNewReleases, recent);

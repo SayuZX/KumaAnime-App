@@ -52,7 +52,8 @@ class BackupInventory {
       for (final entry in await vault.entries()) {
         if (entry.messageId.isEmpty) continue;
         final message = ChatMessage.fromMap(entry.metadata, entry.messageId);
-        if (message.deleted ||
+        if (message.extras['viewOnce'] == true ||
+            message.deleted ||
             message.isHiddenFor(owner) ||
             message.expiresAt != null ||
             !policy.allows(mediaCategory(message)))

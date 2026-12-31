@@ -85,8 +85,9 @@ async function fixture(t, overrides = {}) {
       return bytes;
     }
     const json = await response.json();
-    assert.equal(response.status, expected, `${path} ${json.error?.code} ${json.error?.message}`);
-    return expected === 200 ? json.result : json.error;
+    assert.ok(Array.isArray(expected) ? expected.includes(response.status) : response.status === expected,
+      `${path}: expected ${expected}, received ${response.status} ${json.error?.code} ${json.error?.message}`);
+    return response.status === 200 ? json.result : json.error;
   }
   const post = (actor, action, data = {}, code = 200, headers = {}) => request(actor, `media/${action}`, data, 'POST', headers, code);
   const register = actor => post(actor, 'register', {publicKey: actor.publicKey});
@@ -97,7 +98,8 @@ async function fixture(t, overrides = {}) {
   const send = (actor, plan, code = 200, patch = {}) => request(actor, 'nchatMessage', {
     action: 'send', owner: actor.uid, id: plan.room, clientMessageId: plan.clientMessageId,
     message: {type: plan.type, mediaUrl: `https://media.nchat.invalid/v1/${plan.id}`, fileSize: plan.size,
-      fileName: 'report.bin', text: 'attachment', mime: plan.mime, mediaQuality: plan.mediaQuality, ...patch},
+      ...(plan.viewOnce ? {viewOnce: true, text: ''} : {fileName: 'report.bin', text: 'attachment'}),
+      mime: plan.mime, mediaQuality: plan.mediaQuality, ...patch},
   }, 'POST', {}, code);
   async function chat(actors, kind = 'direct', extra = {}) {
     const room = id();
@@ -122,11 +124,11 @@ function open(key, bytes) {
   cipher.setAuthTag(bytes.subarray(-16));
   return Buffer.concat([cipher.update(bytes.subarray(24, -16)), cipher.final()]);
 }
-function transfer(room, actors, options = {}) {
+function transfer(room, actors, options = {}, original) {
   const receipts = new Map();
   const key = randomBytes(32);
   const size = options.size ?? chunkSize + 87;
-  const source = randomBytes(size);
+  const source = original ?? randomBytes(size);
   const parts = [];
   for (let i=0; i<size; i+=chunkSize) parts.push(seal(key, source.subarray(i, i + chunkSize)));
   const wire = Buffer.concat(parts);
@@ -140,12 +142,15 @@ function transfer(room, actors, options = {}) {
     size, chunkSize, clientMessageId: randomUUID(), digest: hash(wire), devices, direct: false, ...options};
   return {plan, parts, wire, source, key, ref: {id: plan.id}, receipt(actor) { return {id: plan.id, receipt: receipts.get(actor.device)}; }};
 }
-async function publish(f, sender, upload) {
+async function prepareUpload(f, sender, upload) {
   const {plan, ref, parts} = upload;
   await f.post(sender, 'begin', plan);
   for (const [index, part] of parts.entries()) await f.put(sender, plan.id, index, part);
   assert.equal((await f.post(sender, 'complete', ref)).state, 'ready');
-  return f.send(sender, plan);
+}
+async function publish(f, sender, upload) {
+  await prepareUpload(f, sender, upload);
+  return f.send(sender, upload.plan);
 }
 
 integration('owner, profile and session checks bind key registration and keep backup hints private', async t => {
@@ -305,6 +310,197 @@ integration('offline delivery resumes after restart, publishes once and waits fo
   assert.deepEqual(requests, [{...ref, room, requester: b.uid}]);
   await f.post(a, 'resendDone', requests[0]);
   assert.deepEqual((await f.post(a, 'pending')).resends, []);
+});
+
+integration('one-time keys are claimed once per recipient across devices, tickets and gateway restart', async t => {
+  const f = await fixture(t);
+  const [a,b,c,outsider] = await Promise.all([user(t),user(t),user(t),user(t)]);
+  const phone = device(b), laptop = device(a);
+  await Promise.all([a,laptop,b,phone,c,outsider].map(f.register));
+  const room = await f.chat([a,b,c], 'group', {clanId: id()});
+  const targets = [b,phone,c];
+  const upload = transfer(room, targets, {type: 'video', mime: 'video/mp4', viewOnce: true, size: 333});
+  const {plan, ref, wire} = upload;
+  const request = {...ref, viewOnce: true};
+  assert.equal((await f.post(a, 'policy')).viewOnce, true);
+  await f.post(a, 'begin', {...plan, type: 'audio'}, 400);
+  await f.post(a, 'begin', {...plan, direct: true}, 400);
+  await f.post(a, 'begin', {...plan, devices: transfer(room,[...targets,laptop]).plan.devices}, 412);
+  assert.equal((await f.post(a, 'begin', plan)).viewOnce, true);
+  await f.post(a, 'begin', {...plan, viewOnce: false}, 409);
+  await f.put(a, plan.id, 0, wire);
+  await f.post(a, 'complete', ref);
+  await f.send(a, plan, 400, {viewOnce: false});
+  await f.send(a, plan, 400, {albumId: id()});
+  await f.send(a, plan, 400, {fileName: 'sensitive.mp4'});
+  await f.send(a, plan, 400, {text: 'private caption'});
+  await f.send(a, plan, 400, {mediaUrl: 'https://example.test/legacy.mp4'});
+  const {id: messageId} = await f.send(a, plan);
+  const path = `chats/${room}/messages/${messageId}`;
+  async function read(actor) { return (await f.request(actor, 'data', {path})).docs[0].data; }
+  const message = await read(b);
+  assert.equal(message.viewOnce, true);
+  assert.equal(message.noForward, true);
+  assert.equal(message.canReshare, undefined);
+  assert.deepEqual(message.viewedBy, []);
+  await f.request(b, 'nchatMessage', {action: 'send', owner: b.uid, id: room, clientMessageId: id(),
+    forward: {conversationId: room, messageId}}, 'POST', {}, 403);
+  for (const receiver of targets) {
+    assert.deepEqual(await f.post(receiver, 'pending'), {offers: [], items: [], resends: []});
+  }
+  await f.post(b, 'grant', ref, 403);
+  await f.post(laptop, 'grant', request, 403);
+  await f.post(b, 'resend', ref, 403);
+  await f.post(b, 'ack', upload.receipt(b), 403);
+  const grants = await Promise.all(targets.map(actor => f.post(actor, 'grant', request)));
+  for (const [i, grant] of grants.entries()) {
+    assert.equal(grant.box, undefined);
+    assert.equal(grant.digest, undefined);
+    assert.equal(grant.viewOnce, true);
+    assert.deepEqual(await f.get(targets[i], plan.id, 0, grant.ticket), wire);
+  }
+  const claim = {...ref, room, messageId, digest: hash(wire)};
+  await f.post(a, 'consume', claim, 403);
+  await f.post(outsider, 'consume', claim, 403);
+  await f.post(b, 'consume', {...claim, digest: hash('truncated')}, 412);
+  await f.post(b, 'consume', {...claim, messageId: id()}, 403);
+  // The winner is intentionally unspecified. Check each actual HTTP result,
+  // including the exact device envelope, not just the durable message count.
+  const results = await Promise.all([b,phone].map(actor => f.post(actor, 'consume', claim, [200,404])));
+  const winner = results.findIndex(response => response.box);
+  assert.notEqual(winner, -1);
+  assert.equal(results[winner].box, plan.devices[winner].box);
+  assert.equal(results[winner].senderKey, a.publicKey);
+  assert.equal(results[1-winner].message, 'media_expired');
+  assert.equal(results[1-winner].box, undefined);
+  assert.deepEqual((await read(b)).viewedBy, [b.uid]);
+  assert.deepEqual((await read(c)).viewedBy, []);
+  assert.deepEqual((await read(a)).viewedBy, [b.uid]);
+  await f.send(a, plan);
+  for (const [i, actor] of [b,phone].entries()) {
+    await f.post(actor, 'grant', request, 404);
+    await f.post(actor, 'consume', claim, 404);
+    await f.get(actor, plan.id, 0, grants[i].ticket, 404);
+    assert.equal((await f.post(actor, 'status', ref)).available, false);
+  }
+  assert.equal(existsSync(f.file(plan.id)), true);
+  await f.stop();
+  const sql = f.sql();
+  try {
+    assert.equal(sql.prepare('SELECT count(*) n FROM recipients WHERE id=? AND uid=? AND box IS NOT NULL').get(plan.id,b.uid).n, 0);
+    // Simulate power loss after the message transaction, before the separate
+    // media registry could acknowledge the account and erase device envelopes.
+    for (const target of plan.devices.slice(0,2)) {
+      sql.prepare('UPDATE recipients SET acknowledged=0,box=? WHERE id=? AND device=?').run(target.box,plan.id,target.device);
+    }
+  } finally { sql.close(); }
+  await f.start();
+  await f.post(phone, 'consume', claim, 404);
+  await f.post(b, 'grant', request, 404);
+  assert.equal((await f.post(phone, 'status', ref)).available, false);
+  assert.equal((await f.post(c, 'consume', claim)).box, plan.devices[2].box);
+  assert.deepEqual((await read(a)).viewedBy, [b.uid,c.uid]);
+  await f.post(c, 'consume', claim, 404);
+  assert.equal((await f.post(a, 'status', ref)).state, 'delivered');
+  assert.equal(existsSync(f.file(plan.id)), false);
+  await f.post(c, 'resend', ref, 403);
+});
+
+integration('one-time claims honor message removal and ordinary images keep scoped re-encryption rights', async t => {
+  const f = await fixture(t);
+  const [a,b] = await Promise.all([user(t),user(t)]);
+  await Promise.all([a,b].map(f.register));
+  const room = await f.chat([a,b]);
+  const photo = {size: 400, type: 'image', mime: 'image/jpeg'};
+  await db.doc(`users/${a.uid}/nchatSettings/account`).set({values: {forwardPrivacy: 'everyone'}});
+  const ordinary = transfer(room, [b], photo);
+  const sent = await publish(f, a, ordinary);
+  const path = `chats/${room}/messages/${sent.id}`;
+  const read = async () => (await f.request(b, 'data', {path})).docs[0].data;
+  assert.equal((await read()).canReshare, true);
+  assert.equal((await f.post(b, 'pending')).items[0].canReshare, true);
+  await f.send(a, ordinary.plan, 400, {viewOnce: true});
+  await f.post(b, 'consume', {...ordinary.ref, room, messageId: sent.id, digest: ordinary.plan.digest}, 403);
+  await db.doc(`chats/${room}`).update({allowForwarding: false});
+  assert.equal((await read()).canReshare, undefined);
+  assert.equal((await f.post(b, 'grant', ordinary.ref)).canReshare, undefined);
+  const once = transfer(room, [b], {...photo, viewOnce: true});
+  const {id: messageId} = await publish(f, a, once);
+  const ticket = (await f.post(b, 'grant', {...once.ref, viewOnce: true})).ticket;
+  const ciphertext = await f.get(b, once.plan.id, 0, ticket);
+  const message = db.doc(`chats/${room}/messages/${messageId}`);
+  await message.update({hiddenFor: [b.uid]});
+  await f.post(b, 'consume', {...once.ref, room, messageId, digest: hash(ciphertext)}, 403);
+  assert.deepEqual((await message.get()).get('viewedBy'), []);
+});
+
+integration('re-encrypted visual forwards require source rights, rebuild provenance and publish only the new marker', async t => {
+  const f = await fixture(t);
+  const [a,b,c] = await Promise.all([user(t),user(t),user(t)]);
+  await Promise.all([a,b,c].map(f.register));
+  const room = await f.chat([a,b]);
+  const destination = await f.chat([b,c]);
+  await db.doc(`users/${a.uid}`).update({displayName: 'Original author'});
+  const privacy = db.doc(`users/${a.uid}/nchatSettings/account`);
+  const video = {size: 1111, type: 'video', mime: 'video/mp4'};
+  const original = transfer(room, [b], video);
+  await prepareUpload(f, a, original);
+  const meta = {fileName: 'original.mp4', duration: 4, width: 640, height: 360, text: 'Original caption'};
+  const {id: messageId} = await f.send(a, original.plan, 200, meta);
+  const path = `chats/${room}/messages/${messageId}`;
+  const source = db.doc(path);
+  const rights = async () => (await f.request(b, 'data', {path})).docs[0].data.canReshare;
+  assert.equal((await source.get()).get('canReshare'), true);
+  assert.equal(await rights(), undefined);
+  const locator = {conversationId: room, messageId};
+  const mediaForward = {...locator, hideSender: false, hideCaption: true, caption: 'My note', batchId: id()};
+  const bytes = await f.get(b, original.plan.id, 0, (await f.post(b, 'grant', original.ref)).ticket);
+  const file = open(original.key, bytes);
+  const copy = transfer(destination, [c], video, file);
+  await prepareUpload(f, b, copy);
+  const forward = (code, patch = {}) => f.send(b, copy.plan, code, {mediaForward, ...patch});
+  await forward(403);
+  assert.deepEqual((await f.post(c, 'pending')).items, []);
+  await privacy.set({values: {forwardPrivacy: 'everyone'}});
+  assert.equal(await rights(), true);
+  await f.request(b, 'nchatMessage', {action: 'send', owner: b.uid, id: destination, clientMessageId: id(),
+    forward: locator}, 'POST', {}, 403);
+  await source.update({canReshare: false});
+  await forward(403);
+  await source.update({canReshare: true, hiddenFor: [b.uid]});
+  await forward(403);
+  await source.update({hiddenFor: [], private: true});
+  await forward(403);
+  await source.update({private: false});
+  for (const patch of [{size: video.size + 1}, {type: 'image', mime: 'image/jpeg'}]) {
+    const mismatch = transfer(destination, [c], {...video, ...patch});
+    await prepareUpload(f, b, mismatch);
+    await f.send(b, mismatch.plan, 403, {mediaForward});
+  }
+  const {id: forwarded} = await forward(200, {fileName: 'wrong.mp4', text: 'wrong', duration: 88, width: 9, height: 5});
+  const row = (await db.doc(`chats/${destination}/messages/${forwarded}`).get()).data();
+  assert.equal(row.type, video.type);
+  assert.equal(row.fileSize, video.size);
+  assert.equal(row.mediaUrl, `https://media.nchat.invalid/v1/${copy.plan.id}`);
+  assert.notEqual(row.mediaUrl, (await source.get()).get('mediaUrl'));
+  for (const field of ['fileName','duration','width','height']) assert.equal(row[field], meta[field]);
+  assert.equal(row.text, '');
+  assert.equal(row.forwardCaption, 'My note');
+  assert.equal(row.forwardedFrom, a.uid);
+  assert.equal(row.forwardedFromName, 'Original author');
+  assert.equal(row.senderId, b.uid);
+  assert.equal(row.noForward, true);
+  assert.equal(row.mediaForward, undefined);
+  const received = await f.post(c, 'grant', copy.ref);
+  assert.deepEqual(open(copy.key, await f.get(c, copy.plan.id, 0, received.ticket)), original.source);
+  await f.post(c, 'grant', original.ref, 403);
+  const anonymous = transfer(destination, [c], video, file);
+  await prepareUpload(f, b, anonymous);
+  const hidden = await f.send(b, anonymous.plan, 200, {mediaForward: {...locator, hideSender: true, hideCaption: false}});
+  const second = (await db.doc(`chats/${destination}/messages/${hidden.id}`).get()).data();
+  assert.equal(second.hideSender, true);
+  assert.equal(second.forwardedFrom, undefined);
+  assert.equal(second.text, meta.text);
 });
 
 integration('only the online peer may signal or confirm direct media; decline supports authenticated VPS fallback', async t => {

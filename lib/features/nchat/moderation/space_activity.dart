@@ -12,6 +12,8 @@ import 'package:kumaanime/ui/android/pages/messages/kit/nchatRoutes.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'room_reason.dart';
+
 enum _Collection { activity, requests, bans }
 
 String _title(BuildContext context, _Collection type) {
@@ -164,6 +166,7 @@ class _ActivityState extends State<_Activity> {
     if (!_busy.add(uid)) return;
     setState(() {});
     try {
+      String? reason;
       if (accept == null) {
         final yes = await AppDialog.confirm(
           context,
@@ -172,12 +175,15 @@ class _ActivityState extends State<_Activity> {
           confirmLabel: context.spaceText('Unban', 'Buka blokir'),
         );
         if (!mounted || !yes) return;
+        reason = await roomModerationReason(context);
+        if (!mounted || reason == null || _me != ChatService.instance.uid) return;
       }
       await applySpaceAction(
         context,
         widget.room!,
         accept == null ? 'unban' : 'review',
-        data: {'target': uid, if (accept != null) 'accept': accept},
+        data: {'target': uid, if (accept != null) 'accept': accept,
+          if (reason != null && reason.isNotEmpty) 'reason': reason},
       );
     } finally {
       if (mounted) setState(() => _busy.remove(uid));

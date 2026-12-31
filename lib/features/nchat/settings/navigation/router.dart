@@ -11,6 +11,9 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/app_icons/app_icons.dart';
 import 'package:kumaanime/features/nchat/backup/backup.dart';
+import 'package:kumaanime/features/nchat/moderation/center.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
+import 'package:kumaanime/features/nchat/moderation/repository.dart';
 import 'package:kumaanime/features/nchat/notifications/notification_center.dart';
 import 'package:kumaanime/features/nchat/settings/nchat_settings.dart';
 import 'package:kumaanime/features/policies/policies.dart';
@@ -51,6 +54,7 @@ HubCatalog hubCatalog(AppLocalizations l, PackageInfo? package) {
   return buildHubCatalog(
     l,
     member: social.memberUid != null,
+    moderator: canModerateNova(social.profile),
     subscription: SubscriptionAccess.instance.state.value.visible,
     mobile: DeviceProtection.instance.supported,
     emailVerified: user?.emailVerified ?? true,
@@ -108,6 +112,7 @@ Future<void> openHubEntry(
   final Widget? page = switch (entry.page) {
     'account' => const AndroidNChatAccountPage(),
     'standing' => const AndroidNChatAccountPage(standing: true),
+    'moderation' => ModeratorCenter(repository: ModerationRepository.member(uid!)),
     'profile' => AndroidUserProfilePage(
       peerUid: uid!,
       peerInfo: const {},

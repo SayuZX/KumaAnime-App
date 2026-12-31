@@ -1,5 +1,56 @@
 part of 'coordinator.dart';
 
+extension OnceDelivery on MediaCoordinator {
+  Future<File> stageOnce(
+    String owner,
+    String room,
+    ChatMessage message,
+    Directory workspace, {
+    required bool Function() allowed,
+    required ValueChanged<double> progress,
+  }) => _slots.run(() async {
+    final id = mediaIdOf(message.mediaUrl);
+    if (id == null ||
+        room.isEmpty ||
+        message.senderId == owner ||
+        message.extras['viewOnce'] != true ||
+        !const {
+          MessageType.image,
+          MessageType.video,
+          MessageType.gif,
+        }.contains(message.type)) {
+      throw _invalid;
+    }
+    final api = MediaGateway(owner);
+    bool active() =>
+        api.current &&
+        allowed() &&
+        !message.deleted &&
+        !message.isHiddenFor(owner);
+    _check(active);
+    final transfer = _Incoming(
+      api,
+      await LocalMedia.open(owner),
+      room,
+      id,
+      workspace,
+      active,
+      progress,
+    );
+    try {
+      return await transfer.openOnce(message);
+    } on StateError catch (error) {
+      if (error.message == 'cancelled') throw _cancelled;
+      rethrow;
+    } on FormatException {
+      throw _invalid;
+    }
+  });
+}
+
+Future<String> _wireDigest(String path) async =>
+    (await sha256.bind(File(path).openRead()).single).toString();
+
 class _Incoming {
   _Incoming(
     this.api,
@@ -20,9 +71,10 @@ class _Incoming {
   late final _plain = File('${dir.path}/verified.tmp');
 
   Future<_Data> _grant(ChatMessage message) async {
+    final once = message.extras['viewOnce'] == true;
     _Data grant;
     try {
-      grant = await api.call('grant', {'id': id});
+      grant = await api.call('grant', {'id': id, if (once) 'viewOnce': true});
     } on NovaMemberException catch (error) {
       if (error.code == 'permission-denied') {
         final state = await api.call('status', {'id': id});
@@ -30,7 +82,8 @@ class _Incoming {
       }
       rethrow;
     }
-    if (grant['room'] != room ||
+    if ((grant['viewOnce'] == true) != once ||
+        grant['room'] != room ||
         grant['id'] != id ||
         grant['type'] != message.type.name ||
         grant['sender'] != message.senderId ||
@@ -39,14 +92,69 @@ class _Incoming {
     return grant;
   }
 
+  Future<File> openOnce(ChatMessage message) async {
+    _check(active);
+    final grant = await _grant(message);
+    final size = _positive(grant, 'size');
+    final chunk = _positive(grant, 'chunkSize');
+    if (grant['state'] != 'published' ||
+        grant['box'] != null ||
+        size > 0x1fffffffffffff ||
+        chunk > 4194304) {
+      throw _invalid;
+    }
+    await _space(size + _wireSize(size, chunk));
+    await _download(message, grant, size, chunk);
+    _check(active);
+    // Never consume on a truncated or corrupt download. The gateway withholds
+    // both the expected digest and the device envelope until this request.
+    final digest = await compute(_wireDigest, _cipher.path);
+    _check(active);
+    final key = await api.call('consume', {
+      'id': id,
+      'room': room,
+      'messageId': message.id,
+      'digest': digest,
+    });
+    _check(active);
+    final extension = switch (grant['mime']) {
+      'video/mp4' => 'mp4',
+      'video/quicktime' => 'mov',
+      'video/x-matroska' => 'mkv',
+      'video/webm' => 'webm',
+      'video/3gpp' => '3gp',
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      'image/gif' => 'gif',
+      'image/webp' => 'webp',
+      _ => 'bin',
+    };
+    final output = File('${dir.path}/presentation.$extension');
+    await MediaCipher.open(
+      _cipher,
+      output,
+      {
+        ...grant,
+        'digest': digest,
+        'box': key['box'],
+        'senderKey': key['senderKey'],
+      },
+      owner: api.owner,
+      active: active,
+      progress: (value) => progress(.88 + .12 * value),
+    );
+    await _cipher.delete();
+    _check(active);
+    return output;
+  }
+
   Future<File> run(ChatMessage message, bool direct) async {
     final owner = api.owner;
     final existing = await vault.entry(id);
     if (existing != null) {
-      if (existing.room != room ||
-          existing.metadata['senderId'] != message.senderId ||
-          existing.metadata['type'] != message.type.name ||
-          existing.messageId != message.id && !direct)
+      if (!_matchesOriginal(existing, room, message) ||
+          existing.messageId != message.id &&
+              !(direct && !existing.sent && existing.messageId.isEmpty))
         throw _invalid;
       return existing.file;
     }
@@ -54,7 +162,11 @@ class _Incoming {
     final grant = await _grant(message);
     final size = _positive(grant, 'size');
     final chunk = _positive(grant, 'chunkSize');
-    if (chunk > 4194304 || size > 0x1fffffffffffff) throw _invalid;
+    final expected = nchatFileSizeOf(message);
+    if (chunk > 4194304 ||
+        size > 0x1fffffffffffff ||
+        expected > 0 && size != expected)
+      throw _invalid;
     final wire = _wireSize(size, chunk);
     final existingBytes = await _cipher.exists() ? await _cipher.length() : 0;
     await _space(2 * size + wire - math.min(existingBytes, wire));
@@ -100,10 +212,29 @@ class _Incoming {
         _check(active);
         final receipt = await MediaCipher.receipt(owner, grant);
         _check(active);
-        final ack = await api.call('ack', {'id': id, 'receipt': receipt});
-        if (!const {'ready', 'published', 'delivered'}.contains(ack['state']))
-          throw _invalid;
-        await box.delete(key);
+        try {
+          final ack = await api.call('ack', {'id': id, 'receipt': receipt});
+          if (!const {
+            'ready',
+            'published',
+            'delivered',
+          }.contains(ack['state'])) {
+            throw _invalid;
+          }
+          await box.delete(key);
+        } on NovaMemberException catch (failure) {
+          // A published file is playable once durably verified. Reconcile
+          // the persisted receipt later; direct offers still require an ACK.
+          if (direct ||
+              !const {
+                'unavailable',
+                'deadline-exceeded',
+                'resource-exhausted',
+              }.contains(failure.code)) {
+            rethrow;
+          }
+          _check(active);
+        }
         progress(1);
       } on FormatException {
         if (await _cipher.exists()) await _cipher.delete();
@@ -138,6 +269,12 @@ class _Incoming {
     return original!;
   }
 
+  String _ticket(_Data grant) {
+    final value = grant['ticket'];
+    if (value is! String || value.isEmpty) throw _invalid;
+    return value;
+  }
+
   Future<void> _download(
     ChatMessage message,
     _Data grant,
@@ -147,7 +284,7 @@ class _Incoming {
     final stride = chunk + _overhead;
     final wire = _wireSize(size, chunk);
     final count = (size + chunk - 1) ~/ chunk;
-    var ticket = grant['ticket'] as String;
+    var ticket = _ticket(grant);
     if (await FileSystemEntity.isLink(_cipher.path)) throw _invalid;
     final sink = await _cipher.open(mode: FileMode.append);
     try {
@@ -167,15 +304,18 @@ class _Incoming {
         try {
           bytes = await api.get(id, i, ticket);
         } on NovaMemberException catch (error) {
-          if (!const {
-            'permission-denied',
-            'unauthenticated',
-            'deadline-exceeded',
-          }.contains(error.code))
+          if (error.message != 'media_ticket_expired' &&
+              error.code != 'unauthenticated') {
             rethrow;
+          }
+          _check(active);
           final renew = await _grant(message);
-          if (renew['digest'] != grant['digest']) throw _invalid;
-          ticket = renew['ticket'] as String;
+          if (renew['digest'] != grant['digest'] ||
+              renew['size'] != size ||
+              renew['chunkSize'] != chunk) {
+            throw _invalid;
+          }
+          ticket = _ticket(renew);
           _check(active);
           bytes = await api.get(id, i, ticket);
         }

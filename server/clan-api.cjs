@@ -7,10 +7,12 @@ const functions = createRequire(resolve(__dirname, '../functions/package.json'))
 const {HttpsError, onCall} = functions('firebase-functions/v2/https');
 const {FieldValue} = functions('firebase-admin/firestore');
 const {db, REGION} = functions('./lib/src/core/firebase.js');
-const {isAdminRole, requireCaller} = functions('./lib/src/core/guards.js');
-const {asBool, asMap, asMillis, asNonNegInt, asString, asStringList, HOUR_MS} = functions('./lib/src/core/values.js');
+const {requireCaller} = functions('./lib/src/core/guards.js');
+const {asBool, asMap, asMillis, asNonNegInt, asString, HOUR_MS} = functions('./lib/src/core/values.js');
+const {staffRank, prepareRoomAction} = functions('./lib/src/nchat/moderation.js');
 const {addActivity, canChat, guardRate, memberLimit, validId} = functions('./lib/src/nchat/policy.js');
 const {guildLevel} = functions('./lib/src/nchat/guild.js');
+const {validUrl} = functions('./lib/src/requests/policy.js');
 const {mayAccess} = functions('./lib/src/nchat/privacy.js');
 const {windowAt} = functions('./lib/src/quests/progress.js');
 const {applyLedger, readWallet} = functions('./lib/src/orbs/ledger.js');
@@ -64,13 +66,10 @@ function clean(validator, value) {
   }
 }
 
-function image(raw) {
+function image(raw = '') {
+  if (typeof raw !== 'string') fail('invalid-argument', 'url_invalid');
   const url = clean(ClanPolicy.cleanUrl, raw);
-  if (url) {
-    if (!URL.canParse(url)) fail('invalid-argument', 'url_invalid');
-    const parsed = new URL(url);
-    if (parsed.username || parsed.password) fail('invalid-argument', 'url_invalid');
-  }
+  if (url && !validUrl(url)) fail('invalid-argument', 'url_invalid');
   return url;
 }
 
@@ -199,6 +198,8 @@ async function update(ctx) {
     if (privacy === 'closed') tx.delete(doc.ref);
     else tx.update(doc.ref, {clanName: fields.name});
   }
+  if (chatFields.avatar !== undefined && chat.get('avatarUrl') !== undefined) chatFields.avatarUrl = FieldValue.delete();
+  if (chatFields.banner !== undefined && chat.get('bannerUrl') !== undefined) chatFields.bannerUrl = FieldValue.delete();
   tx.update(clan.ref, fields);
   if (Object.keys(chatFields).length) tx.update(chat.ref, chatFields);
   addActivity(tx, chat.id, uid, 'clan.update');
@@ -310,7 +311,10 @@ async function addMember(ctx) {
   }
   const user = await tx.get(users.doc(target));
   if (!user.exists) fail('not-found', 'user_not_found');
-  if (!canChat(user.data()) || standingBlocks(user.data(), 'spaces')) fail('failed-precondition', 'target_not_signed_in');
+  const profile = user.data();
+  if (!canChat(profile) || standingBlocks(profile, 'spaces') || standingBlocks(profile, 'community')) {
+    fail('failed-precondition', 'target_not_signed_in');
+  }
   if (user.get('clanId')) {
     // The applicant joined another clan. Commit removal of their stale request before reporting it.
     if (request) tx.delete(request.ref);
@@ -398,7 +402,9 @@ async function manage(ctx) {
   if (change && current === role) return {uid: target, role, changed: false};
   const user = await tx.get(users.doc(target));
   if (kick) {
+    const record = await prepareRoomAction(tx, uid, ctx.user.data(), target, 'clan.kick', clan.ref.path, data.reason);
     const cfg = await tx.get(config);
+    record?.();
     remove(ctx, roster, user);
     tx.set(clan.ref.collection('bans').doc(target), {uid: target, by: uid, createdAt: timestamp(),
       until: deadline(number(cfg.get('kickCooldownHours'), 24))});
@@ -488,17 +494,14 @@ async function closeClan(tx, clan, moderated, members) {
   tx.delete(clan.ref);
 }
 
-async function disband({tx, clan, user, uid}) {
+async function disband({tx, clan, user, uid, data}) {
   const leader = uid === clan.leaderUid && user.get('clanId') === clan.id &&
     (await tx.get(clan.ref.collection('members').doc(uid))).get('role') === 'leader';
-  if (!leader) {
-    const role = user.get('role').trim().toLowerCase();
-    const permissions = asStringList(user.get('permissions')).map(value => value.toLowerCase());
-    if (role !== 'moderator' && !permissions.includes('moderator') && !isAdminRole(role, permissions)) {
-      fail('permission-denied', 'not_leader');
-    }
-  }
+  if (!leader && (uid === clan.leaderUid || !staffRank(user.data()))) fail('permission-denied', 'not_leader');
+  const record = leader ? null : await prepareRoomAction(tx, uid, user.data(), clan.leaderUid,
+    'clan.disband', clan.ref.path, data.reason);
   await closeClan(tx, clan, !leader);
+  record?.();
   return {status: 'disbanded', clanId: clan.id, moderated: !leader};
 }
 
@@ -522,8 +525,11 @@ const nchatClan = onCall({region: REGION, enforceAppCheck: true}, async request 
     await db.runTransaction(tx => guardRate(tx, uid, 'clan', 40, 60000));
     const result = await db.runTransaction(async tx => {
       const user = await tx.get(users.doc(uid));
-      if (!canChat(user.data())) fail('permission-denied', 'login_required');
-      if (handler !== leave && handler !== cancelRequest && standingBlocks(user.data(), data.iconUrl || data.bannerUrl ? 'media' : 'spaces')) {
+      const profile = user.data();
+      if (!canChat(profile)) fail('permission-denied', 'login_required');
+      if (handler !== leave && handler !== cancelRequest && (standingBlocks(profile, 'community') ||
+          standingBlocks(profile, handler === create ? 'createSpaces' : 'spaces') ||
+          ((handler === create || handler === update) && (data.iconUrl || data.bannerUrl) && standingBlocks(profile, 'media')))) {
         fail('permission-denied', 'not_allowed');
       }
       const ctx = {tx, uid, user, data};

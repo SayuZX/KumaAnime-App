@@ -14,8 +14,10 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dar
 import 'package:kumaanime/features/nchat/forward/forward.dart';
 import 'package:kumaanime/features/nchat/forward/forward_models.dart'
     show canForwardMessage;
+import 'package:kumaanime/features/nchat/moderation/room_reason.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
-import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart' show mediaExtension;
+import 'package:kumaanime/features/nchat/settings/storage/media_policy.dart'
+    show mediaExtension;
 import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
@@ -33,6 +35,7 @@ Future<bool> saveNChatMedia(String roomId, ChatMessage message) async {
   if (!canSaveNChatMedia ||
       uid == null ||
       message.deleted ||
+      message.extras['viewOnce'] == true ||
       message.isHiddenFor(uid) ||
       !isNChatVisual(message) ||
       safeMediaUri(message.mediaUrl) == null)
@@ -149,7 +152,10 @@ Future<bool> deleteNChatMedia(
   if (!result.confirmed || uid != chat.uid) return false;
   try {
     if (everyone && result.option) {
-      await chat.deleteMessagesForEveryone(room.id, [message.id]);
+      if (!context.mounted) return false;
+      final reason = message.senderId == uid ? '' : await roomModerationReason(context);
+      if (reason == null || uid != chat.uid) return false;
+      await chat.deleteMessagesForEveryone(room.id, [message.id], reason: reason);
     } else {
       await chat.hideMessagesForMe(room.id, [message.id]);
     }
@@ -162,8 +168,11 @@ Future<bool> deleteNChatMedia(
 
 Future<void> openDownloaded(BuildContext context, NChatDownload task) async {
   final l = AppLocalizations.of(context);
-  bool allowed() => context.mounted && task.uid == downloadOwner(task.room) &&
-      !task.message.deleted && !task.message.isHiddenFor(task.uid);
+  bool allowed() =>
+      context.mounted &&
+      task.uid == downloadOwner(task.room) &&
+      !task.message.deleted &&
+      !task.message.isHiddenFor(task.uid);
   if (!allowed()) return;
   if (task.expired) return requestMediaResend(context, task);
   try {
@@ -187,16 +196,22 @@ Future<void> openDownloaded(BuildContext context, NChatDownload task) async {
       final open = await AppBottomSheet.show<bool>(
         context,
         title: mediaName(task.message),
-        titleTrailing: Builder(builder: (sheet) => AppIconButton(
-          icon: AppIcons.arrowUpRight01,
-          tooltip: l.ncOpen,
-          onPressed: () => Navigator.pop(sheet, true),
-        )),
+        titleTrailing: Builder(
+          builder: (sheet) => AppIconButton(
+            icon: AppIcons.arrowUpRight01,
+            tooltip: l.ncOpen,
+            onPressed: () => Navigator.pop(sheet, true),
+          ),
+        ),
         child: SelectableText(text),
       );
       if (open != true || !allowed() || task.file?.path != file.path) return;
     }
-    final result = await OpenFile.open(file.path, type: content.mime, isIOSAppOpen: true);
+    final result = await OpenFile.open(
+      file.path,
+      type: content.mime,
+      isIOSAppOpen: true,
+    );
     if (result.type != ResultType.done) AppNotification.error(l.ncmOpenFailed);
   } on Exception {
     AppNotification.error(l.ncmOpenFailed);
@@ -212,7 +227,8 @@ Future<void> shareNChatAttachment(
   String? owner() =>
       task == null ? ChatService.instance.uid : downloadOwner(task.room);
   final uid = owner();
-  if (uid == null || task != null && task.uid != uid) return;
+  if (uid == null || task != null &&
+      (task.uid != uid || task.message.extras['viewOnce'] == true)) return;
   try {
     final file = await task?.start();
     if (!context.mounted ||

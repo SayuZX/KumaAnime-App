@@ -86,7 +86,9 @@ void main() {
     await mount(tester);
     const payload = {
       'kind': 'standing', 'recipientUid': 'member', 'updateId': 'decision',
-      'locale': 'en', 'body': 'Your account standing changed.',
+      'locale': 'en', 'body': 'Private moderation reason',
+      'reason': 'Private moderation reason', 'violationId': 'private-case',
+      'status': 'at_risk', 'operation': 'timeout',
     };
     final opened = <Map<String, String>>[];
     Future<void> deliver(String recipient) async {
@@ -99,14 +101,18 @@ void main() {
       await tester.pumpAndSettle();
     }
     await deliver('other');
-    expect(find.text(payload['body']!), findsNothing);
+    expect(find.textContaining('Nova Moderation'), findsNothing);
     await deliver('member');
+    expect(find.textContaining('Nova Moderation'), findsOneWidget);
+    expect(find.textContaining('Private moderation reason'), findsNothing);
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(opened.single['kind'], 'standing');
-    expect(opened.single.containsKey('body'), isFalse);
+    expect(opened.single, {
+      'kind': 'standing', 'recipientUid': 'member', 'updateId': 'decision',
+      'locale': 'en',
+    });
     await deliver('member');
-    expect(find.text(payload['body']!), findsNothing);
+    expect(find.textContaining('Nova Moderation'), findsNothing);
   });
 
   testWidgets('release rechecks DND and local privacy; opening keeps the content route, not the private title', (tester) async {

@@ -7,6 +7,8 @@ const sdk = createRequire(resolve(__dirname, '../functions/package.json'));
 const {allow, bool, canChat, exact, fail, FieldValue, https, identity, integer, map, only, pick, Timestamp,
   session, text, uidKey, valid} = require('./nova-access-common.cjs');
 const {accessPolicy, mutualContacts} = require('../functions/lib/src/nchat/privacy.js');
+const {createReport, sourceFor} = require('../functions/lib/src/nchat/reporting.js');
+const {attachmentBlocked, standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 const {mayAccess, profileAccess} = require('./nchat-privacy.cjs');
 const {editTrackedWish, trackedWishId, validateStatus} = require('./content_engine/tracking.cjs');
 const {collectTrack, collectCinema, prepareReaction} = require('./progression-activity.cjs');
@@ -249,22 +251,24 @@ async function interact(ctx, wishes) {
       const comment = input.action === 'reportComment';
       valid(text(input.reason, 500) && input.reason.trim());
       let target = ctx.target;
+      let reported = item;
       if (comment) {
         valid(token(input.commentId));
-        const author = (await tx.get(comments.doc(input.commentId))).get('uid');
+        reported = (await tx.get(comments.doc(input.commentId))).data();
+        const author = reported?.uid;
         allow(uidKey(author) && !(await ctx.data(`users/${uid}/blocks/${author}`)) &&
           !(await ctx.data(`users/${author}/blocks/${uid}`)));
         target = author;
       }
-      allow(target !== uid);
+      allow(target !== uid && !item.deletedAt && !item.deleted && !reported.deletedAt && !reported.deleted &&
+        (!item.uid || item.uid === ctx.target));
       ctx.charge('report', 8);
       const reports = ctx.db.collection('reports');
       const duplicate = await tx.get(reports.where('reporterId', '==', uid).where('postId', '==', input.id)
         .where('profileId', '==', ctx.target).where('commentId', '==', comment ? input.commentId : '').limit(1));
-      if (!duplicate.docs.length) tx.create(reports.doc(), {
-        type: comment ? 'profile_comment' : 'profile_post', profileId: ctx.target,
-        postId: input.id, commentId: comment ? input.commentId : '', target,
-        reason: input.reason.trim(), reporterId: uid, createdAt: FieldValue.serverTimestamp(),
+      if (!duplicate.docs.length) createReport(tx, ctx.db, uid, input.reason.trim(), {
+        profileId: ctx.target, postId: input.id, commentId: comment ? input.commentId : '', target,
+        source: sourceFor(comment ? 'profile_comment' : 'profile_post', reported, {postId: input.id}),
       });
       return {ok: true};
     }
@@ -343,6 +347,7 @@ async function activity(ctx, profile) {
   const title = input.title.trim();
   if (title) {
     allow(profile.shareActivity === true);
+    await ctx.requireFeature('profile');
     liveActivity[input.kind] = {title, until: Date.now() + 100000};
   } else delete liveActivity[input.kind];
   ctx.charge('profileActivity', 60);
@@ -377,9 +382,18 @@ async function runProfile(db, claims, input) {
     ctx.friends = !self && (await ctx.data(`users/${target}/friends/${uid}`))?.status === 'accepted';
     if (action === 'board' || action === 'wishlist') return feed(ctx, wishes);
     if (action === 'comments') return interact(ctx, false);
-    if (['savePost', 'comment', 'react'].includes(action)) {
-      await ctx.requireFeature(action === 'savePost' && (input.media || input.shared) ? 'media' : 'messages');
-    }
+    if (action === 'savePost') {
+      await ctx.requireFeature('board');
+      const author = await ctx.profile();
+      if (input.media || input.shared) {
+        await ctx.requireFeature('media');
+        if (input.media) allow(!attachmentBlocked(author, {kind: input.media.kind, mediaUrl: input.media.url}));
+        if (input.shared?.poster) await ctx.requireFeature('images');
+      } else if (standingBlocks(author, 'spaces')) {
+        // Legacy at-risk accounts could not post text. A standalone chat timeout is not a Board restriction.
+        await ctx.requireFeature('messages');
+      }
+    } else if (action === 'comment' || action === 'react') await ctx.requireFeature('messages');
     ctx.charge('socialProfile', 45);
     const result = action === 'saveWish' || action === 'savePost' ? await save(ctx, wishes) : await interact(ctx, wishes);
     await ctx.applyRates();

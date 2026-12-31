@@ -11,7 +11,6 @@ import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatViewers.dart';
 import 'package:kumaanime/ui/android/pages/messages/nchatBadge.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,7 +43,6 @@ class NovaGroupHeader extends StatelessWidget {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
     final accent = spaceColor(room.theme, colors.accent);
-    final motion = !NovaProfileMetrics.reduced(context);
     final count = room.participants.length;
     final subscribers = room.subscriberCount < count
         ? count
@@ -70,94 +68,21 @@ class NovaGroupHeader extends StatelessWidget {
             onTap: onCall!,
           ),
       ],
-      identity: LayoutBuilder(
-        builder: (context, box) {
-          final photo = FluentAvatar(
-            name: room.name,
-            avatar: room.avatar,
-            ring: accent,
-            size: NovaProfileMetrics.diameter(box.maxWidth),
-          );
-          return NovaProfileHeader(
-            centered: true,
-            banner: NovaProfileBanner(
-              image: fluentImageProvider(room.banner),
-              label: loc.clanBanner,
-              accent: accent,
-              tint: colors.tint(accent),
-              onTap: room.banner.isEmpty
-                  ? null
-                  : () => NChatImageViewer.open(context, room.banner),
-            ),
-            avatar: NovaProfileAvatar(
-              label: room.name,
-              onTap: room.avatar.isEmpty
-                  ? null
-                  : () => NChatImageViewer.open(context, room.avatar),
-              child: motion
-                  ? Hero(tag: 'nchat-room:${room.id}', child: photo)
-                  : photo,
-            ),
-            child: Column(
-              children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  room.name,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: colors.typography.title,
-                ),
-              ),
-              if (room.verified) ...[
-                const SizedBox(width: AppSpacing.xs),
-                const NChatVerifiedBadge(size: 22),
-              ],
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          ValueListenableBuilder<int?>(
-            valueListenable: online,
-            builder: (_, value, _) => Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: AppSpacing.sm,
-              children: [
-                Text(
-                  line,
-                  textAlign: TextAlign.center,
-                  style: colors.typography.bodySub,
-                ),
-                if (value != null &&
-                    value > 0 &&
-                    value <= count &&
-                    room.kind != 'channel')
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircleAvatar(
-                        radius: AppSpacing.itemTight / 2,
-                        backgroundColor: colors.success,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Flexible(
-                        child: Text(
-                          loc.ncOnlineCount(formatter.format(value)),
-                          style: colors.typography.bodySub,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-              ],
-            ),
-          );
-        },
+      identity: NovaSpaceIdentity(
+        name: room.name,
+        avatar: room.avatar,
+        banner: room.banner,
+        accent: accent,
+        avatarHeroTag: 'nchat-room:${room.id}',
+        child: NovaSpaceHeading(
+          name: room.name,
+          summary: line,
+          memberCount: count,
+          online: room.kind == 'channel' ? null : online,
+          suffix: room.verified
+              ? const NChatVerifiedBadge(size: AppIconSize.md)
+              : null,
+        ),
       ),
     );
   }
@@ -346,7 +271,10 @@ class _GroupDetailsState extends State<GroupDetails> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              trailing: const AppIcon(AppIcons.arrowRight01, size: AppIconSize.sm),
+                              trailing: const AppIcon(
+                                AppIcons.arrowRight01,
+                                size: AppIconSize.sm,
+                              ),
                               onTap: () => AndroidUserProfileSheet.show(
                                 context,
                                 peerUid: owner,

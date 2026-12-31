@@ -209,6 +209,7 @@ class _MusicDiscoveryState extends State<_MusicDiscovery>
                   taste: music.taste,
                   history: music.history,
                   favorites: music.favorites,
+                  playCounts: music.playCounts,
                   playlists: music.playlists.values,
                 ).recommend(candidates, curated: true);
                 if (tracks.isEmpty)

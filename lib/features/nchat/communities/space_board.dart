@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:kumaanime/core/auth/models/user_role.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart'
     show NovaMemberException;
@@ -10,6 +9,7 @@ import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
+import 'package:kumaanime/features/nchat/moderation/room_reason.dart';
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/features/nchat/widgets/space_identity.dart';

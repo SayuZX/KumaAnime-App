@@ -250,11 +250,11 @@ class _SettingsPageState extends State<_SettingsPage> {
           group.category.title.matches(_query);
       final rows = <Widget>[
         if (group == _Group.playback &&
-            (all || loc.musicYouTubeVisible.toLowerCase().contains(_query)))
+            (all || loc.musicAudioSources.toLowerCase().contains(_query)))
           FluentTile(
-            icon: AppIcons.playCircle,
-            title: 'YouTube',
-            description: loc.musicYouTubeVisible,
+            icon: AppIcons.headphones,
+            title: 'Nova Music',
+            description: loc.musicAudioSources,
           ),
         if (group == _Group.playback &&
             (all ||

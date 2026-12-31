@@ -7,11 +7,11 @@ import 'package:kumaanime/features/content/downloads/downloads.dart'
     show NovaDownloadsPage;
 import 'package:kumaanime/core/notifications/notification_actions.dart';
 import 'package:kumaanime/features/nchat/calls/rooms/call_rooms.dart';
+import 'package:kumaanime/features/nchat/notifications/moderation_notice.dart';
 import 'package:kumaanime/features/nchat/settings/security/devices_page.dart';
 import 'package:kumaanime/ui/android/pages/account/androidFriendsPage.dart';
 import 'package:kumaanime/ui/android/pages/account/androidRankAchievementsPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidClanInvitePage.dart';
-import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidPaymentHistoryPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatQuestsPage.dart';
 import 'package:kumaanime/ui/android/pages/monetization/androidSubscriptionPage.dart';
@@ -62,7 +62,7 @@ class NotificationRouter {
     }
     final page = switch (kind) {
       'security' => const NChatDevicesPage(),
-      'standing' => const AndroidNChatAccountPage(standing: true),
+      'standing' => standingNotificationPage,
       'subscription' when data['status'] == 'active' => const AndroidPaymentHistoryPage(),
       'contentDownload' => const NovaDownloadsPage(),
       'contentRelease' when data['contentId']?.contains(':') == true =>

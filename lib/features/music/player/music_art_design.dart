@@ -5,7 +5,7 @@ import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Artwork-only layouts. The official video surface never goes through these.
+/// Artwork layouts shared by the player and its appearance preview.
 class MusicArtDesign extends StatefulWidget {
   const MusicArtDesign({
     super.key,

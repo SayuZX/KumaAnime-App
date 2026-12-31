@@ -92,29 +92,6 @@ class _PostState extends State<_Post> {
     );
   }
 
-  Future<String?> _removalReason() async {
-    final social = SocialService.instance;
-    if (board.uid != social.memberUid) return null;
-    final profile = social.profile;
-    bool staff(String role) => UserRole.fromString(role).hasAtLeast(UserRole.moderator);
-    if (mine || (!staff(profile.role) && !profile.permissions.any(staff))) return '';
-    final loc = AppLocalizations.of(context);
-    final reason = await AppDialog.input(
-      context,
-      title: loc.msgDelete,
-      hint: loc.ncStandingReason,
-      confirmLabel: loc.msgDelete,
-      maxLines: 4,
-    );
-    if (!mounted || reason == null || board.uid != social.memberUid) return null;
-    if (reason.replaceAll(RegExp(r'\p{Cf}', unicode: true), '').trim().isEmpty ||
-        reason.runes.length > 1000) {
-      AppNotification.error(loc.ncStandingTextLimit);
-      return null;
-    }
-    return reason.trim();
-  }
-
   List<NChatMenuEntry> _menu() {
     final loc = AppLocalizations.of(context);
     final pinned = data['pinnedAt'] != null;
@@ -168,7 +145,7 @@ class _PostState extends State<_Post> {
               cancelLabel: loc.ncCancel,
               danger: true,
             ) && mounted) {
-              final reason = await _removalReason();
+              final reason = mine ? '' : await roomModerationReason(context);
               if (!mounted || reason == null || board.uid != SocialService.instance.memberUid) return;
               await _act('remove', {if (reason.isNotEmpty) 'reason': reason});
             }

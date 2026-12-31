@@ -15,6 +15,7 @@ import 'coordinator.dart';
 import 'gateway.dart';
 import 'local_media.dart';
 import 'reference.dart';
+import 'services/view_once.dart';
 
 typedef ResendPrompt = Future<bool> Function(
   String owner,
@@ -44,6 +45,7 @@ final class MediaSync {
   void Function()? onReconnect;
 
   void bind(String? owner) {
+    if (!_started || owner != _owner) unawaited(resetViewOnce());
     if (!_started) {
       _started = true;
       NChatUsage.instance.addListener(_connectivity);
@@ -162,7 +164,8 @@ final class MediaSync {
     required bool direct,
   }) {
     final id = row['id'] as String;
-    if (!_valid(revision) ||
+    if (row['viewOnce'] == true ||
+        !_valid(revision) ||
         _retry.containsKey(id) ||
         _declined.contains(id) && direct ||
         !_pending.add(id))
@@ -239,6 +242,7 @@ final class MediaSync {
       final entry = await vault.entry(row['id'] as String);
       if (!_valid(revision) ||
           entry == null ||
+          entry.metadata['viewOnce'] == true ||
           entry.room != room ||
           !entry.sent ||
           entry.messageId.isEmpty)

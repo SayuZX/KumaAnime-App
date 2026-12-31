@@ -1,10 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/profile/immersive.dart';
+import 'package:kumaanime/features/nchat/profile/nova_banner_editor.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatSettingsKit.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTiles.dart';
-import 'package:kumaanime/ui/android/pages/messages/kit/nchatViewers.dart';
 import 'package:material_ui/material_ui.dart';
 
 String spaceHex(Color color) =>
@@ -74,98 +73,120 @@ class SpaceColors extends StatelessWidget {
   }
 }
 
-class SpaceIdentity extends StatelessWidget {
-  const SpaceIdentity({
+mixin SpaceMediaDraft<T extends StatefulWidget> on State<T> {
+  String? avatarDraft;
+  String? bannerDraft;
+  String get avatar => avatarDraft ?? '';
+  String get banner => bannerDraft ?? '';
+  bool? editingBanner;
+
+  bool get canEditMedia;
+
+  Future<void> editMedia(bool cover) async {
+    if (editingBanner != null || !canEditMedia) return;
+    FocusScope.of(context).unfocus();
+    setState(() => editingBanner = cover);
+    try {
+      final result = await NovaBannerEditor.edit(
+        context,
+        current: cover ? banner : avatar,
+        banner: cover,
+        canEdit: () => mounted && canEditMedia,
+      );
+      if (!mounted || !canEditMedia || result == null) return;
+      if (cover) {
+        bannerDraft = result;
+      } else {
+        avatarDraft = result;
+      }
+    } finally {
+      if (mounted) setState(() => editingBanner = null);
+    }
+  }
+}
+
+class SpaceEditorLayout extends StatelessWidget {
+  const SpaceEditorLayout({
     super.key,
+    required this.title,
     required this.name,
     required this.avatar,
     required this.banner,
-    required this.theme,
-    this.heroTag,
+    required this.saving,
+    required this.onEdit,
+    required this.children,
+    this.accent,
+    this.showSave = false,
+    this.onSave,
   });
-  final Object? heroTag;
-  final String name;
-  final String avatar;
-  final String banner;
-  final String theme;
+
+  final String title, name, avatar, banner;
+  final Color? accent;
+  final bool saving, showSave;
+  final ValueChanged<bool>? onEdit;
+  final VoidCallback? onSave;
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final accent = spaceColor(theme, colors.accent);
-    final cover = banner.isNotEmpty;
-    final photo = NChatSettingsPhoto(url: avatar, name: name, size: 64);
-    return RepaintBoundary(
-      child: Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          if (cover || theme.isNotEmpty)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: ColoredBox(
-                color: colors.tint(accent),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: cover ? 112 : 54,
-                  child: cover
-                      ? Semantics(
-                          button: true,
-                          label: AppLocalizations.of(context).clanBanner,
-                          child: GestureDetector(
-                            onTap: () => NChatImageViewer.open(context, banner),
-                            child: CachedNetworkImage(
-                              imageUrl: banner,
-                              fit: BoxFit.cover,
-                              memCacheWidth: 1080,
-                              fadeInDuration: Duration.zero,
-                              fadeOutDuration: Duration.zero,
-                              errorWidget: (_, _, _) => Center(
-                                child: AppIcon(
-                                  AppIcons.imageNotFound01,
-                                  color: colors.textSub,
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                      : null,
-                ),
+    final edit = onEdit;
+    return Scaffold(
+      backgroundColor: colors.background,
+      body: AbsorbPointer(
+        absorbing: saving,
+        child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            NovaCollapsibleAppBar(
+              title: title,
+              expandedTitle: title,
+              actions: [
+                if (showSave)
+                  if (saving)
+                    const SizedBox.square(
+                      dimension: kMinInteractiveDimension,
+                      child: Center(child: AppLoading(size: 20)),
+                    )
+                  else
+                    AppIconButton(
+                      icon: AppIcons.tick02,
+                      size: kMinInteractiveDimension,
+                      tooltip: AppLocalizations.of(context).ncSave,
+                      onPressed: onSave,
+                      color: colors.accent,
+                    ),
+              ],
+            ),
+            SliverToBoxAdapter(
+              child: NovaSpaceIdentity(
+                name: name,
+                avatar: avatar,
+                banner: banner,
+                accent: accent ?? colors.accent,
+                onEditBanner: edit == null ? null : () => edit(true),
+                onEditAvatar: edit == null ? null : () => edit(false),
               ),
             ),
-          Padding(
-            padding: EdgeInsets.only(
-              top: cover
-                  ? 76
-                  : theme.isEmpty
-                  ? 0
-                  : 18,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.background,
-                border: Border.all(
-                  color: theme.isEmpty ? colors.divider : accent,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.xs),
-                child: Semantics(
-                  button: avatar.isNotEmpty,
-                  label: name,
-                  child: GestureDetector(
-                    onTap: avatar.isEmpty
-                        ? null
-                        : () => NChatImageViewer.open(context, avatar),
-                    child: heroTag == null || AppAnimations.disabled(context)
-                        ? photo
-                        : Hero(tag: heroTag!, child: photo),
+            SliverLayoutBuilder(
+              builder: (context, geometry) {
+                final inset = NovaProfileMetrics.inset(
+                  context,
+                  geometry.crossAxisExtent,
+                );
+                return SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    AppSpacing.lg,
+                    inset,
+                    MediaQuery.paddingOf(context).bottom + AppSpacing.xxxl,
                   ),
-                ),
-              ),
+                  sliver: SliverList.list(children: children),
+                );
+              },
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

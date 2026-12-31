@@ -197,7 +197,7 @@ void main() {
       expect(social.profile.bannerSeed, second);
       expect(social.profile.resolvedName, 'Alya');
       expect(find.text('Alya Rose'), findsWidgets);
-      await tap(find.byType(NovaProfileAvatar));
+      await tap(find.byType(NovaAvatarOverlay));
       await captureNova(tester, 'avatar-picker');
       await tap(find.text('Restore Default Avatar'));
       expect(social.profile.avatar, avatar);

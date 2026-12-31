@@ -176,7 +176,7 @@ function clanBridge(root) {
       for (const [i, doc] of docs.entries()) {
         const [id] = viewers[i];
         const user = doc.data();
-        const eligible = canChat(user) && !standingBlocks(user, 'spaces');
+        const eligible = canChat(user) && !standingBlocks(user, 'spaces') && !standingBlocks(user, 'community');
         const status = profiles[id] = {eligible, id: ''};
         if (!user?.clanId) continue;
         status.blocked = 'Keanggotaan tidak cocok. Periksa clan di NChat.';
@@ -296,7 +296,9 @@ function clanBridge(root) {
       const joining = incoming.has(wid);
       requireClan(joining ? !doc.get('clanId') : doc.get('clanId') === id);
       if (joining || actors.includes(wid) || Object.hasOwn(xp, wid)) {
-        requireClan(canChat(doc.data()) && !standingBlocks(doc.data(), 'spaces'), 'Semua pendiri dan anggota aktif memerlukan akun NChat.');
+        const profile = doc.data();
+        requireClan(canChat(profile) && !standingBlocks(profile, create ? 'createSpaces' : 'spaces') &&
+          !standingBlocks(profile, 'community'), 'Semua pendiri dan anggota aktif memerlukan akun NChat.');
       }
     }
     if (create) {

@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -9,179 +9,343 @@ import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/music/music.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/music/player/music_art_design.dart';
 import 'package:kumaanime/features/music/settings/music_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/musicFullPlayer.dart';
 import 'package:kumaanime/ui/pages/music/musicPlayer.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart'
-    show JavaScriptChannelParams;
 
+import '../nova_capture.dart';
 import 'music_fixtures.dart';
 
-class _Platform extends AndroidWebViewPlatform {
-  final frames = <_Frame>[];
+class _Remote extends FocusBridge {
+  bool denied = false;
+  bool playDenied = false;
+  final pending = Completer<MusicTransport?>();
+  bool pendingFirst = false;
+
+  List<String> get opened => [
+    for (final (method, args) in commands)
+      if (method == 'openMusic') (args as Map)['videoId'] as String,
+  ];
 
   @override
-  AndroidWebViewController createPlatformWebViewController(
-    PlatformWebViewControllerCreationParams params,
-  ) {
-    final frame = _Frame();
-    frames.add(frame);
-    return frame;
+  Future<void> send(String command, [Object? argument]) async {
+    await super.send(command, argument);
+    if (playDenied && command == 'playMusic') {
+      throw PlatformException(code: 'music_unavailable');
+    }
   }
 
   @override
-  AndroidNavigationDelegate createPlatformNavigationDelegate(
-    PlatformNavigationDelegateCreationParams params,
-  ) => _Navigation();
-
-  @override
-  AndroidWebViewWidget createPlatformWebViewWidget(
-    PlatformWebViewWidgetCreationParams params,
-  ) => _Surface();
-}
-
-class _Navigation extends Fake
-    with MockPlatformInterfaceMixin
-    implements AndroidNavigationDelegate {
-  @override
-  Future<void> setOnNavigationRequest(
-    NavigationRequestCallback callback,
-  ) async {}
-  @override
-  Future<void> setOnWebResourceError(WebResourceErrorCallback callback) async {}
-}
-
-class _Frame extends Fake
-    with MockPlatformInterfaceMixin
-    implements AndroidWebViewController {
-  late JavaScriptChannelParams channel;
-  final commands = <String>[];
-  bool closed = false;
-  String? origin;
-
-  void send(String message) =>
-      channel.onMessageReceived(JavaScriptMessage(message: message));
-
-  @override
-  Future<void> addJavaScriptChannel(JavaScriptChannelParams params) async =>
-      channel = params;
-  @override
-  Future<void> setPlatformNavigationDelegate(
-    AndroidNavigationDelegate handler,
-  ) async {}
-  @override
-  Future<void> setMediaPlaybackRequiresUserGesture(bool require) async {}
-  @override
-  Future<void> setJavaScriptMode(JavaScriptMode mode) async {}
-  @override
-  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
-    origin = baseUrl;
-    closed = baseUrl == null;
+  Future<MusicTransport?> connect(int request, String videoId) async {
+    if (pendingFirst) {
+      pendingFirst = false;
+      return pending.future;
+    }
+    if (denied) throw PlatformException(code: 'music_unavailable');
+    final remote = YouTubeMusicTransport(this, request);
+    await remote.connect(videoId);
+    return remote;
   }
 
-  @override
-  Future<void> runJavaScript(String javaScript) async =>
-      commands.add(javaScript);
-}
-
-class _Surface extends Fake
-    with MockPlatformInterfaceMixin
-    implements AndroidWebViewWidget {
-  @override
-  Widget build(BuildContext context) => const ColoredBox(
-    color: Colors.black,
-    child: Center(
-      child: Text(
-        'WebView · offline fixture',
-        style: TextStyle(color: Colors.white, fontSize: 12),
-      ),
-    ),
-  );
+  void state(int request, String action, int position, {bool seekable = true}) {
+    updates.add({
+      'request': request,
+      'musicState': action,
+      'position': position,
+      'duration': 192000,
+      'seekable': seekable,
+    });
+  }
 }
 
 void main() {
-  testWidgets('only a visible, foreground player may run the YouTube iframe', (
-    tester,
-  ) async {
-    const phase = String.fromEnvironment('NOVA_MUSIC_CAPTURE');
-    final boundary = GlobalKey();
-    final temp = await tester.runAsync(
-      () => Directory.systemTemp.createTemp('nova-youtube-surface'),
-    );
-    addTearDown(() => temp!.delete(recursive: true));
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (_) async => temp!.path,
-    );
-    final previous = WebViewPlatform.instance;
-    final platform = _Platform();
-    WebViewPlatform.instance = platform;
-    if (previous != null)
-      addTearDown(() => WebViewPlatform.instance = previous);
-    PackageInfo.setMockInitialValues(
-      appName: 'Nova',
-      packageName: 'app.Nova.test',
-      version: '1',
-      buildNumber: '1',
-      buildSignature: '',
-    );
-    if (phase.isNotEmpty) {
-      await tester.runAsync(() async {
-        for (final family in ['NotoSans', 'Inter']) {
-          await (FontLoader(family)
-                ..addFont(
-                  rootBundle.load('lib/assets/fonts/$family-Regular.ttf'),
-                )
-                ..addFont(rootBundle.load('lib/assets/fonts/$family-Bold.ttf')))
-              .load();
-        }
-        await (FontLoader(
-          'MaterialIcons',
-        )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'YouTube playback stays inside Nova without opening a visible player',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final opened = <Map>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        opened.add(call.arguments as Map);
+        return true;
       });
-    }
-    final oldSettings = currentUserSettings;
-    final oldTheme = appTheme;
-    currentUserSettings = SettingsModal.fromMap({});
-    appTheme = AppColors.dark;
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 800);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final box = await Hive.openBox('youtube_surface', bytes: Uint8List(0));
-    final focus = FocusBridge();
+      final box = await Hive.openBox('external_yt', bytes: Uint8List(0));
+      final music = MusicController(
+        storage: box,
+        repository: FixtureRepository(),
+      );
+      addTearDown(() async {
+        music.dispose();
+        await box.close();
+      });
+      final tracks = [
+        testVideo('AA-0_1234Bb', title: 'Same'),
+        testVideo('zz_1111-222', title: 'Same'),
+      ];
+      await music.start(tracks, 1);
+      await tester.pump();
+      expect(music.current, same(tracks.last));
+      expect(opened, isEmpty);
+      expect(music.history, isEmpty);
+      await music.previous();
+      await tester.pump();
+      expect(opened, isEmpty);
+      expect(music.playing, isFalse);
+    },
+  );
+
+  test('leaving before a denied connection resolves cancels the pending YouTube launch', () async {
+    final box = await Hive.openBox('canceled_yt', bytes: Uint8List(0));
+    final bridge = _Remote()..pendingFirst = true;
     final music = MusicController(
       storage: box,
-      playback: focus,
+      playback: bridge,
       repository: FixtureRepository(),
     );
-    music.preferences
-      ..dynamicColors = false
-      ..animatedBackground = false
-      ..haptics = false;
     addTearDown(() async {
-      currentUserSettings = oldSettings;
-      appTheme = oldTheme;
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
       music.dispose();
       await box.close();
     });
-    Future<void> render(double scale, {bool reduced = true}) async {
-      await tester.pumpWidget(
-        RepaintBoundary(
-          key: boundary,
-          child: ChangeNotifierProvider.value(
+    await music.start(soundtracks(), 0);
+    await music.stop();
+    bridge.pending.completeError(PlatformException(code: 'music_unavailable'));
+    await pumpEventQueue();
+    expect(bridge.opened, isEmpty);
+    expect(music.current, isNull);
+    expect(music.history, isEmpty);
+  });
+
+  test('a denied or stale provider never gets credit for a listen or starts the next song', () async {
+    final box = await Hive.openBox('provider_test', bytes: Uint8List(0));
+    final bridge = _Remote()..denied = true;
+    final music = MusicController(
+      storage: box,
+      playback: bridge,
+      repository: FixtureRepository(),
+    );
+    addTearDown(() async {
+      music.dispose();
+      await box.close();
+    });
+    final tracks = soundtracks();
+    await music.start(tracks, 0);
+    await pumpEventQueue();
+    final stale = music.playbackRequest;
+    expect(music.failed, isTrue);
+    expect(bridge.opened, isEmpty);
+    expect(music.history, isEmpty);
+    expect(music.canSeek, isFalse);
+    expect(bridge.commands.map((c) => c.$1), isNot(contains('playMusic')));
+    bridge.denied = false;
+    await music.toggle();
+    await pumpEventQueue();
+    final active = music.playbackRequest;
+    expect(active, isNot(stale));
+    expect(
+      (bridge.commands.firstWhere((c) => c.$1 == 'connectMusic').$2
+          as Map)['videoId'],
+      tracks.first.id,
+    );
+    expect(bridge.commands.last.$1, 'playMusic');
+    bridge.state(stale, 'playing', 41000);
+    bridge.state(active, 'buffering', -1);
+    expect(music.history, isEmpty);
+    bridge.state(active, 'playing', 0, seekable: false);
+    expect(music.canSeek, isFalse);
+    await music.seek(42000);
+    expect(music.position.value, 0);
+    bridge.state(active, 'playing', 1200);
+    await music.seek(42000);
+    expect((bridge.commands.last.$2 as Map)['milliseconds'], 42000);
+    bridge.state(active, 'playing', 42500);
+    await music.pause();
+    bridge.state(active, 'paused', 42500);
+    await music.toggle();
+    bridge.state(active, 'playing', 42700);
+    expect(music.playing, isTrue);
+    expect(music.playCounts[tracks.first.id], 1);
+    bridge.state(stale, 'ended', 192000);
+    expect(music.index, 0);
+    bridge.state(active, 'ended', 192000);
+    await pumpEventQueue();
+    expect(music.index, 1);
+    expect(music.needsPlayerPresentation, isFalse);
+    bridge.state(active, 'unavailable', -1);
+    expect(music.loading, isTrue);
+    bridge.state(music.playbackRequest, 'unavailable', -1);
+    expect(music.failed, isTrue);
+    expect(music.history, [tracks.first]);
+    expect(
+      bridge.opened,
+      isEmpty,
+      reason: 'Playback failure must stay in Nova',
+    );
+  });
+
+  test('a YouTube ID wins over an old audio association and late requests cannot open the wrong song', () async {
+    final box = await Hive.openBox('selected_yt', bytes: Uint8List(0));
+    final tracks = soundtracks();
+    final bridge = _Remote()
+      ..pendingFirst = true
+      ..denied = true;
+    await box.put(
+      'music.audio.youtube.${tracks.last.id}',
+      '${tracks.last.id}-12345.mp3',
+    );
+    final music = MusicController(
+      storage: box,
+      playback: bridge,
+      repository: FixtureRepository(),
+    );
+    addTearDown(() async {
+      music.dispose();
+      await box.close();
+    });
+    await music.start(tracks, 0);
+    await music.next();
+    await pumpEventQueue();
+    bridge.pending.completeError(PlatformException(code: 'music_unavailable'));
+    await pumpEventQueue();
+    expect(bridge.opened, isEmpty);
+    expect(music.current, tracks.last);
+    await music.previous();
+    await pumpEventQueue();
+    expect(bridge.opened, isEmpty);
+    await music.skipTo(1);
+    await pumpEventQueue();
+    expect(bridge.opened, isEmpty);
+    expect(music.history, isEmpty);
+    expect(music.playCounts, isEmpty);
+    expect(music.position.value, 0);
+    expect(music.playing, isFalse);
+  });
+
+  test(
+    'play denial stays in Nova and confirmed playback never opens a link',
+    () async {
+      final box = await Hive.openBox('unavailable_yt', bytes: Uint8List(0));
+      final bridge = _Remote()..playDenied = true;
+      final music = MusicController(
+        storage: box,
+        playback: bridge,
+        repository: FixtureRepository(),
+      );
+      addTearDown(() async {
+        music.dispose();
+        await box.close();
+      });
+      final tracks = soundtracks();
+      await music.playCollection(tracks);
+      await pumpEventQueue();
+      expect(music.failed, isTrue);
+      expect(bridge.opened, isEmpty);
+      expect(music.history, isEmpty);
+      bridge..playDenied = false;
+      await music.toggle();
+      await pumpEventQueue();
+      bridge.state(music.playbackRequest, 'playing', 1000);
+      expect(music.playing, isTrue);
+      bridge.state(music.playbackRequest, 'unavailable', -1);
+      await pumpEventQueue();
+      expect(bridge.opened, isEmpty);
+      expect(music.playing, isFalse);
+      expect(music.history, [tracks.first]);
+      await music.stop();
+      bridge.denied = true;
+      await music.appendAll(tracks);
+      await pumpEventQueue();
+      expect(bridge.opened, isEmpty);
+      await music.startRadio(tracks.last);
+      await pumpEventQueue();
+      expect(bridge.opened, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'cover stays in the foreground; lyrics, queue, menus and collapse share one transport',
+    (tester) async {
+      final previous = currentUserSettings;
+      final theme = appTheme;
+      currentUserSettings = SettingsModal.fromMap({});
+      appTheme = AppColors.dark;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final box = await Hive.openBox('music_cover', bytes: Uint8List(0));
+      final bridge = FocusBridge();
+      final music = MusicController(
+        storage: box,
+        playback: bridge,
+        repository: FixtureRepository(
+          cues: const [
+            LyricsLine(timeMs: 0, text: 'Satu gerbong, dua jendela'),
+            LyricsLine(timeMs: 24500, text: 'Kota menyala di ujung rel'),
+            LyricsLine(timeMs: 49000, text: 'Pintu berikutnya terbuka'),
+          ],
+        ),
+      );
+      music.preferences
+        ..animatedBackground = false
+        ..haptics = false;
+      final song = MusicTrack.youtube(
+        videoId: 'music000001',
+        title: 'Senja di Stasiun',
+        artist: 'Studio Utara',
+        seconds: 210,
+        art: 'https://art.invalid/rail.webp',
+      )!;
+      final cacheKeys = <Object>[];
+      addTearDown(() async {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        for (final key in cacheKeys) {
+          imageCache.evict(key);
+        }
+        currentUserSettings = previous;
+        appTheme = theme;
+        music.dispose();
+        await box.close();
+      });
+      await tester.runAsync(() async {
+        await loadNovaFonts();
+        final image = await decodeImageFromList(
+          await File('assets/decorations/banners/neon.webp').readAsBytes(),
+        );
+        for (final width in [16, for (var w = 32; w <= 480; w += 32) w]) {
+          final key = await ResizeImage(
+            CachedNetworkImageProvider(song.art),
+            width: width,
+            height: width == 16 ? 16 : null,
+          ).obtainKey(ImageConfiguration.empty);
+          imageCache.putIfAbsent(
+            key,
+            () => OneFrameImageStreamCompleter(
+              Future.value(ImageInfo(image: image.clone())),
+            ),
+          );
+          cacheKeys.add(key);
+        }
+        image.dispose();
+      });
+      Future<void> render({double scale = 1, bool light = false}) async {
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
             value: music,
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              theme: AppTheme.build(appTheme),
+              theme: AppTheme.build(
+                light ? AppColors.light : AppColors.dark,
+                fontFamily: 'NotoSans',
+              ),
               locale: const Locale('id'),
               localizationsDelegates: const [
                 AppLocalizations.delegate,
@@ -190,7 +354,7 @@ void main() {
               supportedLocales: AppLocalizations.supportedLocales,
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(
-                  disableAnimations: reduced,
+                  disableAnimations: true,
                   textScaler: TextScaler.linear(scale),
                 ),
                 child: child!,
@@ -198,240 +362,131 @@ void main() {
               home: const Scaffold(bottomNavigationBar: MusicMiniPlayer()),
             ),
           ),
-        ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await render();
+      final loc = AppLocalizations.of(
+        tester.element(find.byType(MusicMiniPlayer)),
       );
+      openMusicSettings(tester.element(find.byType(MusicMiniPlayer)), music);
       await tester.pumpAndSettle();
-    }
-
-    Future<void> capture(String name) async {
-      if (phase.isEmpty) return;
-      await tester.runAsync(() async {
-        final surface =
-            boundary.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final image = await surface.toImage();
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        image.dispose();
-        await File('output/nova-rework/$phase/music-$name.png')
-            .writeAsBytes(bytes!.buffer.asUint8List());
-      });
-    }
-
-    await render(1);
-    openMusicSettings(tester.element(find.byType(MusicMiniPlayer)), music);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Audio & pemutaran'));
-    await tester.pumpAndSettle();
-    await capture('settings');
-    expect(find.text('YouTube'), findsOneWidget);
-    expect(find.textContaining('Biarkan pemutar ini terbuka'), findsOneWidget);
-    final resume = find.text('Lanjutkan sesi terakhir');
-    await tester.ensureVisible(resume);
-    await tester.tap(resume);
-    await tester.pumpAndSettle();
-    expect(music.preferences.resumeSession, isFalse);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    final clip = MusicTrack.youtube(
-      videoId: 'video000001',
-      title: 'Senja di Stasiun',
-      artist: 'Studio Utara',
-      seconds: 210,
-    )!;
-    await music.start([clip], 0);
-    await tester.pumpAndSettle();
-    final frame = platform.frames.single;
-    expect(frame.origin, 'https://app.nova.test/');
-    frame.send('rates:0.5,1,1.5,2');
-    frame.send('ready');
-    expect(music.history, isEmpty);
-    frame.send('1:26500:210000');
-    await tester.pumpAndSettle();
-    expect(find.byType(MusicFullPlayer), findsOneWidget);
-    await capture('360-dark');
-    await render(1, reduced: false);
-    double elapsed() => tester.widget<Slider>(find.byType(Slider)).value;
-    frame.send('1:27500:210000');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(elapsed(), closeTo(27000, 1));
-    frame.send('1:75000:210000');
-    await tester.pump();
-    expect(elapsed(), 75000);
-    frame.send('2:26500:210000');
-    await tester.pump();
-    expect(elapsed(), 26500);
-    final beforeResume = frame.commands.length;
-    frame.send('1:26500:210000');
-    frame.send('1:26800:210000');
-    await render(1);
-    expect(music.position.value, 26800);
-    expect(frame.commands.skip(beforeResume), isEmpty);
-    final loc = AppLocalizations.of(
-      tester.element(find.byType(MusicFullPlayer)),
-    );
-    await tester.tap(find.byTooltip(loc.musicPlayerSpeed));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1,5×'));
-    await tester.pumpAndSettle();
-    expect(frame.commands.last, contains('setPlaybackRate(1.5)'));
-    frame.send('rate:1.5');
-    await tester.pumpAndSettle();
-    expect(music.speed, 1.5);
-    expect(music.playing, isTrue);
-    expect(frame.closed, isFalse);
-    await tester.tap(find.byTooltip(loc.musicFavorite));
-    await tester.pumpAndSettle();
-    expect(music.liked(clip), isTrue);
-    expect(find.byTooltip(loc.musicUnfavorite), findsOneWidget);
-    await tester.tap(find.byTooltip(loc.musicShuffle));
-    await tester.pumpAndSettle();
-    expect(music.shuffle, isTrue);
-    await tester.tap(find.byTooltip(loc.musicShuffle));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.queue_music_rounded).last);
-    await tester.pumpAndSettle();
-    await capture('queue');
-    expect(find.text(clip.title), findsOneWidget);
-    await tester.tap(find.byTooltip(loc.dlPause));
-    await tester.pump();
-    expect(frame.commands.last, contains('pauseVideo()'));
-    frame.send('2:26500:210000');
-    await tester.pumpAndSettle();
-    expect(music.playing, isFalse);
-    await tester.tap(find.byTooltip(loc.musicPlay));
-    await tester.pump();
-    expect(frame.commands.last, contains('playVideo()'));
-    frame.send('1:26500:210000');
-    await tester.pumpAndSettle();
-    expect(find.byType(WebViewWidget), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(WebViewWidget)).shortestSide,
-      greaterThanOrEqualTo(200),
-    );
-    await tester.tap(find.byIcon(Icons.queue_music_rounded).last);
-    await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(412, 915);
-    appTheme = AppColors.light;
-    await render(1.3);
-    await capture('412-light');
-    tester.view.physicalSize = const Size(320, 640);
-    await render(2);
-    expect(find.byTooltip(loc.musicShuffle), findsOneWidget);
-    expect(find.byTooltip(loc.musicUnfavorite), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(WebViewWidget)).shortestSide,
-      greaterThanOrEqualTo(200),
-    );
-    tester.view.physicalSize = const Size(800, 360);
-    await render(1.3);
-    await capture('landscape');
-    expect(find.byType(WebViewWidget), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(WebViewWidget)).shortestSide,
-      greaterThanOrEqualTo(200),
-    );
-    expect(platform.frames, hasLength(1));
-    expect(music.playing, isTrue);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(frame.closed, isTrue);
-    expect(music.playing, isFalse);
-    expect(music.position.value, 26500);
-    expect(find.byType(WebViewWidget), findsNothing);
-    await tester.tap(find.text(clip.title));
-    await tester.pumpAndSettle();
-    expect(platform.frames, hasLength(1));
-    expect(music.playing, isFalse);
-    await music.toggle();
-    await tester.pumpAndSettle();
-    final next = platform.frames.last;
-    expect(next, isNot(same(frame)));
-    next.send('ready');
-    next.send('1:29500:210000');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pumpAndSettle();
-    expect(next.closed, isTrue);
-    next.send('1:42000:210000');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(music.position.value, 29500);
-    expect(music.playing, isFalse);
-    expect(find.byType(WebViewWidget), findsNothing);
-    expect(platform.frames, hasLength(2));
-    tester.view.physicalSize = const Size(740, 288);
-    await music.toggle();
-    await tester.pumpAndSettle();
-    expect(music.loading, isFalse);
-    expect(platform.frames, hasLength(2));
-    expect(
-      find.text(
-        'Perbesar pemutar atau putar perangkat untuk memutar video ini.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text(loc.musicWatchYouTube), findsOneWidget);
-    expect(find.byType(WebViewWidget), findsNothing);
-    tester.view.physicalSize = const Size(360, 800);
-    await tester.pumpAndSettle();
-    expect(platform.frames, hasLength(2));
-    await tester.tap(find.byTooltip(loc.musicPlay));
-    await tester.pumpAndSettle();
-    final covered = platform.frames.last;
-    covered.send('ready');
-    covered.send('1:31500:210000');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Pengaturan musik'));
-    await tester.pumpAndSettle();
-    expect(covered.closed, isTrue);
-    expect(music.playing, isFalse);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.byType(WebViewWidget), findsNothing);
-    expect(music.position.value, 31500);
-    await tester.tap(find.byTooltip(loc.musicPlay));
-    await tester.pumpAndSettle();
-    final retry = platform.frames.last;
-    expect(retry, isNot(same(covered)));
-    retry.send('ready');
-    retry.send('1:32500:210000');
-    focus.updates.add({'online': false});
-    retry.send('error');
-    await tester.pumpAndSettle();
-    expect(retry.closed, isTrue);
-    expect(music.failed, isTrue);
-    expect(find.text(loc.musicUnavailable), findsOneWidget);
-    final beforeReconnect = music.videoRequest;
-    final beforeCover = focus.commands.length;
-    await tester.tap(find.byTooltip('Pengaturan musik'));
-    await tester.pumpAndSettle();
-    expect(find.byType(MusicFullPlayer), findsNothing);
-    retry.send('1:34500:210000');
-    focus.updates.add({'online': true});
-    await tester.pumpAndSettle();
-    expect(music.videoRequest, beforeReconnect);
-    expect(music.position.value, 32500);
-    expect(focus.commands.length, beforeCover);
-    expect(platform.frames.last, same(retry));
-    expect(find.byType(MusicFullPlayer), findsNothing);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byTooltip(loc.retry));
-    await tester.tap(find.byTooltip(loc.retry));
-    await tester.pumpAndSettle();
-    final restricted = platform.frames.last;
-    expect(restricted, isNot(same(retry)));
-    restricted.send('external');
-    await tester.pumpAndSettle();
-    expect(restricted.closed, isTrue);
-    expect(music.videoExternal, isTrue);
-    expect(music.playing, isFalse);
-    expect(find.text(loc.musicWatchYouTube), findsOneWidget);
-    expect(find.byTooltip(loc.retry), findsNothing);
-    expect(find.byType(WebViewWidget), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 6));
-  });
+      await tester.tap(find.text('Audio & pemutaran'));
+      await tester.pumpAndSettle();
+      expect(find.text(loc.musicAudioSources), findsOneWidget);
+      final resume = find.text('Lanjutkan sesi terakhir');
+      await tester.ensureVisible(resume);
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+      expect(music.preferences.resumeSession, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await music.start([song], 0);
+      final player = TestTransport.attach(music);
+      music.transportRates(player, [.5, 1, 1.5, 2]);
+      expect(music.history, isEmpty);
+      music.transportUpdate(player, 1, 26500, 210000);
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicFullPlayer), findsOneWidget);
+      expect(find.byType(WebViewWidget, skipOffstage: false), findsNothing);
+      final cover = tester.getRect(find.byType(MusicArtDesign));
+      expect(cover.width, greaterThan(280));
+      expect(cover.width, cover.height);
+      expect(
+        cover.bottom,
+        lessThanOrEqualTo(tester.getTopLeft(find.text(song.title)).dy),
+      );
+      expect(find.byType(Slider), findsOneWidget);
+      expect(find.text('Nova Music · YouTube'), findsOneWidget);
+      expect(find.text(loc.musicOpenYouTubeMusic), findsNothing);
+      await captureNova(tester, 'music-cover');
+      await tester.tap(find.byTooltip(loc.musicPlayerSpeed));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1,5×'));
+      await tester.pumpAndSettle();
+      expect(player.calls.last, 'speed:1.5');
+      music.transportRateChanged(player, 1.5);
+      await tester.tap(find.byTooltip(loc.musicFavorite));
+      await tester.pumpAndSettle();
+      expect(music.liked(song), isTrue);
+      await tester.tap(find.byTooltip(loc.musicTrackMenu));
+      await tester.pumpAndSettle();
+      expect(find.text('Pilih file audio'), findsNothing);
+      expect(find.text('Ganti file audio'), findsNothing);
+      expect(find.text('Hapus salinan lokal'), findsNothing);
+      expect(find.text(loc.musicWatchYouTube), findsOneWidget);
+      expect(music.playing, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(loc.musicLyrics));
+      await tester.pumpAndSettle();
+      expect(find.text('Kota menyala di ujung rel'), findsOneWidget);
+      final verse = tester.element(find.text('Kota menyala di ujung rel'));
+      expect(DefaultTextStyle.of(verse).style.fontFamily, 'NotoSans');
+      await captureNova(tester, 'music-synced');
+      await tester.tap(find.byIcon(Icons.queue_music_rounded).last);
+      await tester.pumpAndSettle();
+      expect(find.text(loc.imRelated), findsOneWidget);
+      expect(find.byType(WebViewWidget, skipOffstage: false), findsNothing);
+      await tester.tap(find.byTooltip(loc.dlPause));
+      await tester.pump();
+      expect(player.calls.last, 'pause');
+      music.transportUpdate(player, 2, 26500, 210000);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(loc.musicPlay));
+      await tester.pump();
+      expect(player.calls.last, 'play');
+      music.transportUpdate(player, 1, 27000, 210000);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.queue_music_rounded).last);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(812, 375);
+      await render(light: true);
+      expect(
+        tester.getRect(find.byType(MusicArtDesign)).right,
+        lessThan(tester.getCenter(find.byType(Slider)).dx),
+      );
+      await captureNova(tester, 'music-landscape');
+      tester.view.physicalSize = const Size(320, 640);
+      await render(scale: 1.8);
+      expect(find.byType(MusicArtDesign), findsOneWidget);
+      await captureNova(tester, 'music-small');
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicFullPlayer), findsNothing);
+      expect(music.playing, isTrue);
+      expect(player.calls, isNot(contains('close')));
+      music.transportUpdate(player, 1, 28000, 210000);
+      expect(music.position.value, 28000);
+      expect(music.playCounts[song.id], 1);
+      await tester.tap(find.text(song.title));
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicFullPlayer), findsOneWidget);
+      expect(find.byType(WebViewWidget, skipOffstage: false), findsNothing);
+      await music.stop();
+      await tester.pumpAndSettle();
+      expect(player.calls.last, 'close');
+      expect(find.byType(MusicFullPlayer), findsNothing);
+      tester.view.physicalSize = const Size(375, 812);
+      await render();
+      bridge.unavailable = true;
+      await music.start([song], 0);
+      await tester.pumpAndSettle();
+      expect(find.text('Putar dengan…'), findsNothing);
+      expect(find.text('Pilih file audio'), findsNothing);
+      expect(find.byType(WebViewWidget, skipOffstage: false), findsNothing);
+      expect(find.byType(MusicArtDesign), findsOneWidget);
+      expect(music.failed, isTrue);
+      expect(find.textContaining(loc.musicAudioSources), findsOneWidget);
+      expect(find.text(loc.musicOpenYouTubeMusic), findsOneWidget);
+      await captureNova(tester, 'music-youtube-audio-failure');
+      await music.stop();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

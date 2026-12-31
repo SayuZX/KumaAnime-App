@@ -8,7 +8,7 @@ const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 const columns = names => names.split(' ');
 const directoryFields = columns('kind name visibility avatar banner description welcome rules verification theme interests subscriberCount publicSlug lastMessageAt lastBoardAt verified');
 const roomFields = [...directoryFields, ...columns('participants title avatarUrl bannerUrl ownerId requesterId requesterName admins moderators mutedMembers memberRoles customRoles roleNames lastMessageId lastMessage lastMessageType lastSenderId typing recording lastMentions lastRead lastDelivered pinnedMessageIds clanId waitingForStaff createdAt updatedAt slowModeSeconds postingPolicy restrictedUntil disappearSeconds lastMessageExpiresAt')];
-const messageFields = columns('type text senderId senderName senderRole senderAvatar mediaUrl mediaQuality mime replyToId replyPreview replySenderId replySenderName reactions edited deleted createdAt expiresAt albumId forwardCaption subtype duration fileName fileSize forwardedFrom forwardedFromName forwardedMessageType clientMessageId eventKind width height waveform hideSender suppressNotification callType callStatus callId location poll pollVotes checklist checklistDone share');
+const messageFields = columns('type text senderId senderName senderRole senderAvatar mediaUrl mediaQuality mime viewOnce noForward replyToId replyPreview replySenderId replySenderName reactions edited deleted createdAt expiresAt albumId forwardCaption subtype duration fileName fileSize forwardedFrom forwardedFromName forwardedMessageType clientMessageId eventKind width height waveform hideSender suppressNotification callType callStatus callId location poll pollVotes checklist checklistDone share');
 const boardFields = columns('uid name avatar body title kind channelId createdAt feedAt pinnedAt announcedAt locked reactions commentCount options votes closed startsAt endsAt attending media channels categories updatedAt');
 const requestFields = columns('requesterId uid requesterName category title altTitle japaneseTitle poster type count episodes year genre creator studio releaseStatus airingStatus reason synopsis description notes note contentId contentUrl url rejectionReason rejectReason timeline priorityScore trendingScore priority status progress votes commentCount createdAt updatedAt');
 const callHistory = columns('callerId calleeId participants chatId convId callerName callerAvatar type status createdAt answeredAt endedAt endedBy');
@@ -64,6 +64,13 @@ function unavailable(room, uid, data) {
   return !data || data.deleted || member(data.hiddenFor, uid) || cleared(room, uid, data.createdAt) ||
     (data.expiresAt instanceof Timestamp && data.expiresAt.toMillis() <= Date.now());
 }
+// A verified local original may be encrypted for a new audience. Its opaque
+// locator is never forwardable, and a change to room policy takes effect on read.
+function reshareAllowed(room, row, uid) {
+  return !room.disappearSeconds && room.allowForwarding !== false && !room.protectedContent && !room.noForward &&
+    !row.viewOnce && !row.expiresAt && !row.private && !row.restricted && row.allowForwarding !== false && !row.protectedContent &&
+    ((row.senderId ?? row.sender) === uid || (room.kind ?? 'direct') === 'direct' || (room.visibility === 'public' && !room.clanId));
+}
 function projectRoom(room, uid, invitations) {
   const value = pick(room, roomFields);
   const hidden = member(room.lastHiddenFor, uid);
@@ -106,7 +113,15 @@ async function chatGrant(ctx, keys, kind) {
         }
         const row = pick(data, messageFields);
         if (row.type === 'sticker') Object.assign(row, pick(data, stickerMessageFields));
-        if (data.thumbnailUrl && ['image', 'video', 'gif'].includes(row.type) &&
+        if (row.viewOnce) {
+          row.viewedBy = uid === row.senderId ? data.viewedBy ?? [] : member(data.viewedBy, uid) ? [uid] : [];
+        } else if (data.canReshare === true && reshareAllowed(room, data, uid)) {
+          const decisions = ctx.forwardPolicy ??= new Map();
+          if (!decisions.has(row.senderId)) decisions.set(row.senderId, row.senderId === uid ||
+            await mayAccess(ctx.tx, ctx.db, row.senderId, uid, 'forwardPrivacy', ctx.dependencies));
+          if (decisions.get(row.senderId)) row.canReshare = true;
+        }
+        if (!row.viewOnce && data.thumbnailUrl && ['image', 'video', 'gif'].includes(row.type) &&
             https(data.thumbnailUrl, 8192) && https(row.mediaUrl, 8192)) {
           const preview = new URL(data.thumbnailUrl);
           if (!preview.port && preview.origin === new URL(row.mediaUrl).origin &&
@@ -126,7 +141,7 @@ async function chatGrant(ctx, keys, kind) {
         }
         if (row.replyToId && segment(row.replyToId) && row.replyToId !== key) {
           const source = await ctx.data(`chats/${id}/messages/${row.replyToId}`);
-          if (unavailable(room, uid, source)) {
+          if (unavailable(room, uid, source) || source.viewOnce) {
             delete row.replyPreview;
             delete row.replySenderName;
             delete row.replySenderId;
@@ -166,7 +181,10 @@ async function grant(ctx, keys, query = {}) {
   const kind = shape(keys);
   const has = (key, op, value) => query.where?.some(row => row[0] === key && row[1] === op && row[2] === value);
   if (collection === 'calls' || kind === 'users/roomCalls') await ctx.requireFeature('calls');
-  else if (kind === 'chats/access') await ctx.requireFeature('spaces');
+  else if (kind === 'chats/access') {
+    await ctx.requireFeature('spaces');
+    await ctx.requireFeature('community');
+  }
   else if (collection === 'chats' || collection === 'clans' || collection === 'clan_invites' || collection === 'stickerCatalog' ||
       (collection.startsWith('nchat_') && collection !== 'nchat_security') ||
       (collection === 'users' && ['friends', 'spaceInvites', 'stickerPacks'].includes(sub))) await ctx.requireFeature('nchat');
@@ -183,7 +201,8 @@ async function grant(ctx, keys, query = {}) {
     case 'chats': {
       const chat = await ctx.chat();
       const staff = await ctx.staff();
-      const invitations = !standingBlocks(await ctx.profile(), 'spaces');
+      const profile = await ctx.profile();
+      const invitations = !standingBlocks(profile, 'spaces') && !standingBlocks(profile, 'community');
       if (!id) allow((chat && has('participants', 'array-contains', uid)) || (staff && has('kind', '==', 'support')));
       return {fields: ['kind', 'participants'], guard: room => room.kind === 'support' ?
         !room.deletedAt && (room.requesterId === uid || staff) : chat && participant(room, uid),
@@ -228,6 +247,10 @@ async function grant(ctx, keys, query = {}) {
     }};
     case 'nchat_quests': return {project: project(questFields)};
     case 'nchat_meta':
+      if (id === 'moderation') {
+        allow(ctx.registered && require('./nchat-moderation-policy.cjs').canModerate(await ctx.profile()));
+        return {get: true, project: project(['revision'])};
+      }
       allow(['rank_user','rank_clan','rank_community'].includes(id) && await ctx.chat());
       return {get:true, project:project(['updatedAt'])};
     case 'content_access': return {get: true, project: project(['earlyAccess', 'releaseAt'])};
@@ -378,4 +401,4 @@ async function read(ctx, spec) {
   return {docs};
 }
 
-module.exports = {read, readVersion, participant, supportAccess, callAccess, shape, unavailable};
+module.exports = {read, readVersion, participant, supportAccess, callAccess, shape, unavailable, reshareAllowed};

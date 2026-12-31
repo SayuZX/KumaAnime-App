@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatBubbles.dart';
 
 const double _screen = 411;
@@ -69,6 +70,16 @@ void main() {
         expect(size.height, lessThanOrEqualTo(NChatPhotoSizing.maxHeight));
       },
     );
+
+    test('a landscape viewport keeps portrait video controls onscreen without distortion', () {
+      const clip = ChatMessage(
+        id: 'portrait', senderId: 'peer', type: MessageType.video,
+        extras: {'width': 1080, 'height': 1920},
+      );
+      final size = NChatPhotoSizing.forMessage(clip, 740, 440, viewportHeight: 375);
+      expect(size.height, lessThan(375 - 80));
+      expect(size.width / size.height, closeTo(9 / 16, .001));
+    });
 
     test('missing or malformed image dimensions reserve a finite preview', () {
       for (final hint in [0.0, double.infinity, double.nan]) {

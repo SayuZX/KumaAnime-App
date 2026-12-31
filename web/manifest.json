@@ -1,11 +1,11 @@
 {
-    "name": "Kuma Anime",
-    "short_name": "Kuma Anime",
+    "name": "Nova",
+    "short_name": "Nova",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F5F5F7",
+    "theme_color": "#5968D9",
+    "description": "Nova lets you discover, stream, and download anime.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

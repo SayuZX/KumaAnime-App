@@ -8,7 +8,7 @@ const {mayAccess: mayMessage} = require('./nchat-privacy.cjs');
 const {isNovaGreeting, greetingMetadata} = require('../functions/lib/src/nchat/greetings.js');
 const {directPulse} = require('./progression-activity.cjs');
 const {requirePremium} = require('./together-access.cjs');
-const {standingBlocks} = require('../functions/lib/src/nchat/standing.js');
+const {attachmentBlocked, standingBlocks} = require('../functions/lib/src/nchat/standing.js');
 
 async function checkPeer(ctx, peer) {
   const {uid} = ctx;
@@ -81,7 +81,11 @@ async function state(ctx, write) {
         break;
       case `recording.${uid}`: case `typing.${uid}`:
         allow(!member(before.mutedMembers, uid));
-        if (!transform(value, 'delete')) await ctx.requireFeature(key === `recording.${uid}` ? 'media' : 'messages');
+        if (!transform(value, 'delete')) {
+          await ctx.requireFeature('messages');
+          if (key === `recording.${uid}`) await ctx.requireFeature('voice');
+          if (before.kind && before.kind !== 'direct') await ctx.requireFeature('community');
+        }
         data[key] = transform(value, 'delete') || !await chatPreference(ctx, write.keys[1], 'typing')
           ? FieldValue.delete() : serverTime(value);
         break;
@@ -224,7 +228,14 @@ async function chatWrite(ctx, write) {
   const room = sub ? await ctx.data(`chats/${id}`) : before;
   if (room?.kind === 'support') {
     allow(await supportAccess(ctx, room));
-    if (sub) await ctx.requireFeature(sub === 'uploads' || data?.type !== 'text' ? 'media' : 'messages');
+    if (sub) {
+      await ctx.requireFeature('messages');
+      const attachment = sub === 'uploads' ? before ?? data : data;
+      if (attachment && attachment.type !== 'text') {
+        await ctx.requireFeature('media');
+        allow(!attachmentBlocked(await ctx.profile(), attachment));
+      }
+    }
     if (sub === 'uploads') return supportUpload(ctx, write);
     if (sub === 'messages') return supportMessage(ctx, write);
     allow(!sub && op === 'update');
@@ -256,6 +267,7 @@ async function chatWrite(ctx, write) {
 
 async function folder(ctx, write) {
   await ctx.requireFeature('spaces');
+  await ctx.requireFeature('community');
   const {data, op, keys: [, id], before} = write;
   allow(await ctx.chat() && !before && op === 'set' && /^[a-z0-9]{10}$/.test(id) &&
     exact(data, ['ownerId', 'folderName', 'folderEmoji', 'folderColor', 'chats', 'createdAt']) && data.ownerId === ctx.uid);
@@ -288,6 +300,7 @@ async function callWrite(ctx, write) {
       return;
     }
     allow(!before && op === 'set' && active.includes(call.status) && sub === (call.callerId === uid ? 'callerCandidates' : 'calleeCandidates'));
+    allow(!standingBlocks(await ctx.data(`users/${uid === call.callerId ? call.calleeId : call.callerId}`), 'calls'));
     ctx.charge('iceCandidates', 180);
     const revision = 'revision' in data ? data.revision : 0;
     const fields = ['candidate', 'sdpMid', 'sdpMLineIndex'];
@@ -342,6 +355,9 @@ async function callWrite(ctx, write) {
   allow(op === 'update' && callAccess(before, uid) && active.includes(before.status));
   const caller = before.callerId === uid;
   const ringing = before.status === 'ringing';
+  if (data.status === undefined || data.status === 'ongoing') {
+    allow(!standingBlocks(await ctx.data(`users/${caller ? before.calleeId : before.callerId}`), 'calls'));
+  }
   switch (data.status) {
     case undefined: {
       const role = caller ? 'caller' : 'callee';

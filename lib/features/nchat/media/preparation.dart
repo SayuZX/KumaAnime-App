@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image/image.dart' as img;
 import 'package:kumaanime/core/messages/messageModels.dart';
@@ -14,9 +15,10 @@ import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:media_kit/media_kit.dart' as kit;
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
-import 'package:video_compress/video_compress.dart';
 
+import 'editor/video_edit.dart';
 import 'preferences.dart';
+import 'services/video_source.dart';
 
 part 'preparation_image.dart';
 part 'preparation_video.dart';
@@ -24,6 +26,22 @@ part 'preparation_video.dart';
 void _check(bool Function() active) {
   if (!active())
     throw const NovaMemberException('cancelled', 'media_cancelled');
+}
+
+Future<File> _destination(File source, Directory staging, String name) async {
+  final file = File(p.join(staging.path, name));
+  await staging.create(recursive: true);
+  if (p.equals(source.path, file.path) ||
+      await FileSystemEntity.isLink(file.path)) {
+    throw const FormatException('invalid_staging');
+  }
+  if (await file.exists()) {
+    if (await FileSystemEntity.identical(source.path, file.path)) {
+      throw const FormatException('invalid_staging');
+    }
+    await file.delete();
+  }
+  return file;
 }
 
 String _baseName(String name) => p.windows
@@ -50,17 +68,26 @@ Future<String> _mime(File file, String name, MessageType type) async {
       !(hint?.startsWith('application/vnd.') ?? false)) {
     return 'application/zip';
   }
-  if (detected == 'audio/weba' && type != MessageType.audio) {
+  if (signature.startsWith('\x1a\x45\xdf\xa3')) {
+    if (type == MessageType.audio) return 'audio/webm';
     return hint == 'video/x-matroska' ? 'video/x-matroska' : 'video/webm';
+  }
+  if (header.length >= 12 &&
+      signature.startsWith('RIFF') &&
+      signature.startsWith('AVI ', 8)) {
+    return 'video/x-msvideo';
   }
   if (header.length >= 12 && signature.startsWith('ftyp', 4)) {
     final brand = signature.substring(8, 12);
     if (brand == 'avif' || brand == 'avis') return 'image/avif';
+    if (const {'heic', 'heix', 'hevc', 'hevx'}.contains(brand))
+      return 'image/heic';
+    if (brand == 'mif1' || brand == 'msf1') return 'image/heif';
+    if (type == MessageType.audio || brand == 'M4A ') return 'audio/mp4';
     if (brand == 'qt  ') return 'video/quicktime';
-    if (brand == 'M4A ' || type == MessageType.audio || hint == 'audio/mp4') {
-      return 'audio/mp4';
-    }
-    if (detected == null && type == MessageType.video) return 'video/mp4';
+    if (brand.startsWith('3gp')) return 'video/3gpp';
+    if (type == MessageType.video) return 'video/mp4';
+    if (hint == 'audio/mp4') return 'audio/mp4';
   }
   return detected ?? hint ?? 'application/octet-stream';
 }
@@ -90,6 +117,55 @@ abstract final class MediaPreparation {
         _ => 'standard',
       };
 
+  static bool get canExportVideo => _nativeVideo;
+
+  static Future<Uint8List?> videoFrame(File file, Duration position) async {
+    try {
+      if (!_nativeVideo) {
+        return await _probe(file, (player) async {
+          if (position > Duration.zero) await player.seek(position);
+          return player.screenshot();
+        });
+      }
+      return await _exporter
+          .invokeMethod<Uint8List>('frame', {
+            'source': file.path,
+            'positionMicros': math.max(0, position.inMicroseconds),
+          })
+          .timeout(const Duration(seconds: 10));
+    } on Exception {
+      return null;
+    } on UnsupportedError {
+      return null;
+    }
+  }
+
+  static Future<
+    ({int width, int height, int durationMs, int bytes, bool animated})
+  >
+  reviewInfo(File file, {required bool video}) async {
+    final bytes = await file.length();
+    if (video) {
+      final info = await _inspectVideo(file);
+      return (
+        width: info.width,
+        height: info.height,
+        durationMs: info.durationMs,
+        bytes: bytes,
+        animated: false,
+      );
+    }
+    final size = await _dimensions(file);
+    final mime = await _mime(file, file.path, MessageType.image);
+    return (
+      width: size.width,
+      height: size.height,
+      durationMs: 0,
+      bytes: bytes,
+      animated: mime == 'image/gif',
+    );
+  }
+
   /// Layout hints only. Delivery still validates and measures the encoded file.
   static Future<Map<String, int>> previewMetadata(
     File source,
@@ -97,7 +173,8 @@ abstract final class MediaPreparation {
   ) async {
     try {
       if (type == MessageType.video) {
-        final info = await _inspectVideo(source).timeout(const Duration(seconds: 10));
+        final info = await _inspectVideo(source)
+            .timeout(const Duration(seconds: 10));
         return {'width': info.width, 'height': info.height};
       }
       if (type == MessageType.image || type == MessageType.gif) {
@@ -141,6 +218,15 @@ abstract final class MediaPreparation {
             'original' => 'original',
             _ => quality(owner, room, video: video),
           };
+    final edit = VideoEdit.read(metadata);
+    final prepared = metadata['mediaPrepared'] == true;
+    if (edit.changed && (!video || prepared || selected == 'original')) {
+      throw const FormatException('invalid_video_edit');
+    }
+    if (prepared &&
+        (video ? mime != 'video/mp4' : !image || mime != 'image/jpeg')) {
+      throw const FormatException('invalid_media_preview');
+    }
     _check(active);
     File output = source;
     final details = <String, dynamic>{};
@@ -148,7 +234,7 @@ abstract final class MediaPreparation {
       if (image ||
           type == MessageType.gif ||
           type == MessageType.sticker && mime.startsWith('image/')) {
-        if (selected != 'original') {
+        if (!prepared && selected != 'original') {
           output = await _photo(
             source,
             staging,
@@ -162,28 +248,41 @@ abstract final class MediaPreparation {
         details['width'] = dimensions.width;
         details['height'] = dimensions.height;
       } else if (video) {
-        final result = await _video(source, staging, selected, active);
+        final result = prepared
+            ? await _inspectVideo(source)
+            : await _video(source, staging, selected, edit, active);
         output = result.file;
-        if (output.path == source.path) {
-          selected = 'original';
-        } else {
-          mime = 'video/mp4';
-        }
+        if (!prepared && output.path == source.path) selected = 'original';
+        if (output.path != source.path) mime = 'video/mp4';
         details['width'] = result.width;
         details['height'] = result.height;
-        details['duration'] = result.seconds;
+        details['duration'] = math.max(1, (result.durationMs / 1000).round());
       } else if (type == MessageType.audio) {
         final recorded = nchatDurationOf(message);
         final seconds = recorded > 0 ? recorded : await _audioDuration(source);
         if (seconds != null) details['duration'] = seconds;
       }
-      if (type != MessageType.file && lookupMimeType(name) != mime) {
-        final ext = mime == 'image/jpeg' ? 'jpg' : extensionFromMime(mime);
+      if (type != MessageType.file) {
+        final ext = switch (mime) {
+          'image/jpeg' => 'jpg',
+          'video/mp4' => 'mp4',
+          'video/quicktime' => 'mov',
+          'video/3gpp' => '3gp',
+          'video/x-matroska' => 'mkv',
+          'video/webm' => 'webm',
+          'audio/mp4' => 'm4a',
+          _ => lookupMimeType(name) == mime ? null : extensionFromMime(mime),
+        };
         if (ext != null) name = p.setExtension(name, '.$ext');
       }
       final size = await output.length();
       if (size == 0) throw const FormatException('empty_media');
       _check(active);
+      metadata
+        ..remove('mediaPrepared')
+        ..remove('videoStart')
+        ..remove('videoEnd')
+        ..remove('videoMuted');
       metadata.addAll({
         ...details,
         'fileName': name,
@@ -213,8 +312,11 @@ abstract final class MediaPreparation {
       return null;
     }
     try {
-      final frame = video ? await _cover(file) : null;
+      final frame = video ? await videoFrame(file, Duration.zero) : null;
       if (video && frame == null) return null;
+      // Native frames are bounded, metadata-free JPEGs. Do not re-encode
+      // them when the requested thumbnail already fits the maximum edge.
+      if (_nativeVideo && frame != null && width >= 512) return frame;
       final buffer = frame == null
           ? await ui.ImmutableBuffer.fromFilePath(file.path)
           : await ui.ImmutableBuffer.fromUint8List(frame);

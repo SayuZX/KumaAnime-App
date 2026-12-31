@@ -49,7 +49,7 @@ Future<MusicController> _showLyrics(
     ..dynamicColors = false;
   music.setPlayerStyle(MusicPlayerStyle.lyricsFirst);
   await music.start([_track], 0);
-  music.hideVideo(music.videoRequest);
+  music.closeTransport(music.playbackRequest);
   await tester.pump();
   music.lyricsNotifier.value = lyrics;
   await tester.pumpWidget(

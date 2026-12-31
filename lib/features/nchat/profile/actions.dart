@@ -8,6 +8,9 @@ import 'package:kumaanime/features/nchat/calls/pages/call_actions.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
+import 'package:kumaanime/features/nchat/moderation/repository.dart';
+import 'package:kumaanime/features/nchat/moderation/tools.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/ui/android/pages/account/friendActions.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidChatRoomPage.dart';
@@ -409,6 +412,10 @@ class _ProfileActionsState extends State<ProfileActions> {
     final favorites = enabled && _settings.list('favorites').contains(_room);
     final alias = enabled ? _settings.text('nickname', room: _room) : '';
     final ignored = _chat.ignored.contains(_uid);
+    final viewer = widget.repo.viewer;
+    bool permitted() => _current && !widget.repo.self &&
+        viewer == SocialService.instance.memberUid &&
+        canModerateNova(SocialService.instance.profile);
     final menu = <(Object, String, VoidCallback)>[
       if (_callable &&
           widget.access['videoCallPrivacy'] == true &&
@@ -471,6 +478,21 @@ class _ProfileActionsState extends State<ProfileActions> {
       ],
       if (!blocked)
         (AppIcons.userBlock01, loc.msgBlock, () => _friend(FriendAction.block)),
+      if (viewer != null && permitted())
+        (
+          AppIcons.shield01,
+          loc.modLabel('tools'),
+          () {
+            if (permitted()) {
+              showModerationTools(
+                context,
+                ModerationRepository.member(viewer),
+                targetUid: _uid,
+                permitted: permitted,
+              );
+            }
+          },
+        ),
       (AppIcons.flag02, loc.msgReportUser, () => _run(_report)),
     ];
     final selected = await AppBottomSheet.show<int>(

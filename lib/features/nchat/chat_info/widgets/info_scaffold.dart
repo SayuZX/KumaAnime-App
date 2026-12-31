@@ -274,7 +274,7 @@ class _NChatInfoScaffoldState extends State<NChatInfoScaffold> {
               ),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
-                NovaCollapsingAppBar(
+                NovaCollapsibleAppBar(
                   title: widget.compactTitle.isEmpty
                       ? widget.title
                       : widget.compactTitle,

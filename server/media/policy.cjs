@@ -27,7 +27,7 @@ function configuration(env) {
   const peerBytes = Math.min(maxBytes, number('PEER_BYTES', 32 * MiB, 0));
   return {
     root: env.NOVA_MEDIA_DIR,
-    public: {maxBytes, chunkSize, maxParallel, ttlSeconds, peerBytes, iceServers},
+    public: {maxBytes, chunkSize, maxParallel, ttlSeconds, peerBytes, iceServers, viewOnce: true, mediaForward: true},
     userParallel: number('USER_PARALLEL', 2, 1, 16),
     quota: number('QUOTA_BYTES', 4096 * MiB), userQuota: number('USER_BYTES', 512 * MiB),
     reserve: number('RESERVE_BYTES', 8192 * MiB, 0),

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:kumaanime/core/data/hive.dart';
 import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/settings/storage/usage.dart';
 
@@ -17,6 +18,7 @@ import 'local_media.dart';
 import 'peer.dart';
 import 'preparation.dart';
 import 'reference.dart';
+import 'services/once_workspace.dart';
 
 part 'inbound.dart';
 part 'outbound.dart';
@@ -54,6 +56,19 @@ int _wireSize(int size, int chunk) =>
     size + _overhead * ((size + chunk - 1) ~/ chunk);
 void _check(bool Function() allowed) {
   if (!allowed()) throw _cancelled;
+}
+
+bool _blocked(ChatMessage message, String owner) =>
+    message.extras['viewOnce'] == true ||
+    message.deleted ||
+    message.isHiddenFor(owner);
+
+bool _matchesOriginal(MediaEntry entry, String room, ChatMessage message) {
+  final expected = nchatFileSizeOf(message);
+  return entry.room == room &&
+      entry.metadata['senderId'] == message.senderId &&
+      entry.metadata['type'] == message.type.name &&
+      (expected <= 0 || expected == entry.size);
 }
 
 Future<void> _space(int bytes) async {
@@ -167,15 +182,10 @@ class MediaCoordinator {
 
   Future<File?> local(String owner, String room, ChatMessage message) async {
     final id = mediaIdOf(message.mediaUrl);
-    if (id == null || message.deleted || message.isHiddenFor(owner))
-      return null;
+    if (id == null || _blocked(message, owner)) return null;
     final vault = await LocalMedia.open(owner);
     final entry = await vault.entry(id);
-    if (entry == null ||
-        entry.room != room ||
-        entry.metadata['senderId'] != message.senderId ||
-        entry.metadata['type'] != message.type.name)
-      return null;
+    if (entry == null || !_matchesOriginal(entry, room, message)) return null;
     if (entry.messageId.isEmpty) {
       if (message.extras['state'] == 'direct') return null;
       final operation = message.extras['clientMessageId'];
@@ -185,10 +195,11 @@ class MediaCoordinator {
               'client_${sha256.convert(utf8.encode('${message.senderId}\u0000$operation'))}')
         return null;
       if (!await _reveal(vault, entry, message.id)) return null;
-    } else if (entry.messageId != message.id) {
-      return null;
+      return vault.find(room, id);
     }
-    return vault.find(room, id);
+    // entry() already checked the file stamp and checksum. Looking up a
+    // bubble must not enqueue a second verification and Hive write.
+    return entry.messageId == message.id ? entry.file : null;
   }
 
   Future<bool> _reveal(LocalMedia vault, MediaEntry entry, String messageId) {
@@ -198,8 +209,10 @@ class MediaCoordinator {
         final api = MediaGateway(entry.owner);
         final state = await api.call('status', {'id': entry.id});
         if (state['messageId'] != messageId) {
-          if (const {'expired', 'cancelled'}.contains(state['state']))
+          if (!entry.sent &&
+              const {'expired', 'cancelled'}.contains(state['state'])) {
             await vault.discardPending(entry.id);
+          }
           return false;
         }
         final ref = NovaStore.instance
@@ -210,9 +223,8 @@ class MediaCoordinator {
         final data = (await ref.get(serverOnly: true)).data();
         if (!api.current || data == null) return false;
         final row = ChatMessage.fromMap(data, messageId);
-        if (row.deleted ||
-            row.isHiddenFor(entry.owner) ||
-            row.senderId != entry.metadata['senderId'] ||
+        if (_blocked(row, entry.owner) ||
+            !_matchesOriginal(entry, entry.room, row) ||
             mediaIdOf(row.mediaUrl) != entry.id)
           return false;
         await vault.published(entry.id, messageId, metadata: row.toMap());
@@ -250,9 +262,20 @@ class MediaCoordinator {
     bool direct,
   ) {
     final id = mediaIdOf(message.mediaUrl);
-    if (id == null || message.deleted || message.isHiddenFor(owner))
-      throw _invalid;
+    if (id == null || room.isEmpty || _blocked(message, owner)) throw _invalid;
     final key = (owner, id);
+    final running = _active[key];
+    if (running != null) {
+      // A second room or message cannot inherit a running transfer's grant,
+      // particularly a direct offer still awaiting publication.
+      return running.then((_) async {
+        _check(allowed);
+        final verified = await local(owner, room, message);
+        _check(allowed);
+        if (verified == null) throw _invalid;
+        return verified;
+      });
+    }
     return _active.putIfAbsent(
       key,
       () => (direct ? _offers : _slots)
@@ -299,8 +322,20 @@ class MediaCoordinator {
       _cancelledDownloads.add(key);
       await current.then<void>((_) {}, onError: (Object _) {});
     }
-    if (!_active.containsKey(key) && !_sending.containsKey(key))
-      await (await LocalMedia.open(owner)).clearStaging(id);
+    if (_active.containsKey(key) || _sending.containsKey(key)) return;
+    final vault = await LocalMedia.open(owner);
+    if (_active.containsKey(key) || _sending.containsKey(key)) return;
+    // The same ID can still own a durable outbox plan after a restart. Only
+    // remove the two inbound artifacts, never upload.json or its ciphertext.
+    final directory = await vault.staging(id);
+    try {
+      for (final name in const ['download.part', 'verified.tmp']) {
+        final file = File('${directory.path}/$name');
+        if (await file.exists()) await file.delete();
+      }
+    } finally {
+      vault.releaseStaging(id);
+    }
   }
 
   Future<bool> available(String owner, String id) async =>
@@ -313,11 +348,7 @@ class MediaCoordinator {
     ChatMessage message,
   ) async {
     final id = mediaIdOf(message.mediaUrl);
-    if (id == null ||
-        message.deleted ||
-        message.isHiddenFor(owner) ||
-        room.isEmpty)
-      throw _invalid;
+    if (id == null || _blocked(message, owner) || room.isEmpty) throw _invalid;
     await MediaGateway(owner).call('resend', {'id': id});
   }
 
@@ -376,7 +407,10 @@ class MediaCoordinator {
           if (failure.code == 'not-found' ||
               failure.code == 'permission-denied' ||
               failure.message == 'media_published') {
-            if (action == 'visibility') await vault.discardPending(id);
+            if (action == 'visibility' &&
+                (await vault.entry(id))?.sent == false) {
+              await vault.discardPending(id);
+            }
             await box.delete(key);
             continue;
           }

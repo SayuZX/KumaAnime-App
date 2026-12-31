@@ -122,7 +122,7 @@ void main() {
         )).user!;
         await command('register', {
           'token': await user.getIdToken(),
-          'admin': role == 'admin',
+          'admin': role == 'admin' || role == 'reviewer',
         });
         return user.uid;
       }
@@ -142,6 +142,7 @@ void main() {
         currentUserSettings = null;
       });
       final member = await register('member');
+      final reviewer = await register('reviewer');
       final admin = await register('admin');
       StandingRepository repo(String who) => StandingRepository(
         owner: who,
@@ -239,8 +240,8 @@ void main() {
       await tester.enterText(reason, 'The invitations were requested.');
       await tap(key('standing.appeal'));
       await waitFor(find.text(loc.ncStandingPending));
-      await login('admin');
-      await mount(StandingAdminPage(repository: staff), dark: false);
+      await login('reviewer');
+      await mount(StandingAdminPage(repository: repo(reviewer)), dark: false);
       await tap(row);
       await waitFor(reason);
       await tester.enterText(reason, 'Permission confirmed');
@@ -252,6 +253,7 @@ void main() {
         ),
       );
       await waitFor(find.text(loc.ncStandingApproved));
+      await login('admin');
       for (final violation in sanctions.violations.where(
         (item) => item.id != id,
       )) {

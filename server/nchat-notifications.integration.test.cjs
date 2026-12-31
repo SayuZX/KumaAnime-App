@@ -88,6 +88,7 @@ test('standing alerts reach suspended members without sending severity, details,
   assert.deepEqual(pushes.map(p => p.token).sort(), ['standing-recipient-phone', 'standing-tablet']);
   for (const push of pushes) {
     assert.equal(push.data.kind, 'standing');
+    assert.equal(push.data.title, 'Nova Moderation');
     assert.equal(push.data.recipientUid, uid);
     assert.doesNotMatch(JSON.stringify(push), /suspended|Private reason|standing-admin/);
     assert.equal((await db.doc(`users/${uid}/notifications/${push.data.updateId}`).get()).get('payload.status'), 'suspended');

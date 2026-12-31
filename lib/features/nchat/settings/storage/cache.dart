@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
+import 'package:kumaanime/features/nchat/media/services/media_cache_service.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'media_policy.dart';
@@ -19,6 +21,10 @@ class CacheRecord {
     required this.name,
     required this.category,
     this.validator,
+    this.revision,
+    this.total,
+    this.checksum,
+    this.pending = false,
   });
   final String room;
   final String id;
@@ -26,6 +32,20 @@ class CacheRecord {
   final String name;
   final CacheCategory category;
   final String? validator;
+  final String? revision;
+  final int? total;
+  final String? checksum;
+  final bool pending;
+
+  bool matches(CacheRecord target) =>
+      room == target.room &&
+      id == target.id &&
+      extension == target.extension &&
+      name == target.name &&
+      (category == target.category ||
+          revision == null && category == CacheCategory.documents &&
+              attachmentCategory(extension) == target.category) &&
+      (revision == null || revision == target.revision);
 
   static CacheRecord? parse(String id, Object? value) {
     if (value case {
@@ -43,7 +63,17 @@ class CacheRecord {
             !type.removable ||
             type == CacheCategory.temporary)
           continue;
-        final etag = (value as Map)['etag'];
+        final fields = value as Map;
+        final etag = fields['etag'];
+        final revision = fields['revision'];
+        final total = fields['total'];
+        final checksum = fields['checksum'];
+        if (revision != null && revision is! String ||
+            total != null && (total is! int || total <= 0) ||
+            checksum != null &&
+                (checksum is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(checksum))) {
+          return null;
+        }
         return CacheRecord(
           room: room,
           id: id,
@@ -51,6 +81,10 @@ class CacheRecord {
           name: name,
           category: type,
           validator: etag is String ? etag : null,
+          revision: revision as String?,
+          total: total as int?,
+          checksum: checksum as String?,
+          pending: fields['pending'] == true,
         );
       }
     }
@@ -63,6 +97,10 @@ class CacheRecord {
     'name': name,
     'category': category.name,
     if (etag != null) 'etag': etag,
+    if (revision != null) 'revision': revision,
+    if (total != null) 'total': total,
+    if (checksum != null) 'checksum': checksum,
+    if (pending) 'pending': true,
   };
 }
 
@@ -82,7 +120,9 @@ class CacheFile {
   final DateTime _changed;
   final bool partial;
   CacheCategory get category {
-    if (partial) return CacheCategory.temporary;
+    if (partial || record.pending || record.total != null && size != record.total) {
+      return CacheCategory.temporary;
+    }
     return record.category == CacheCategory.documents
         ? attachmentCategory(record.extension)
         : record.category;
@@ -104,6 +144,29 @@ class ChatCache {
   final Directory directory;
   final String prefix;
   final Box box;
+  final _verified = <String, (MediaStamp, String)>{};
+  Future<void> _verification = Future.value();
+
+  // A gallery can bind many files in one frame. Keep cold-cache hashing to
+  // one streaming isolate per account instead of spawning one per tile.
+  Future<String?> _checksum(File file, MediaStamp stamp, CacheRecord record) async {
+    final previous = _verification;
+    final done = Completer<void>();
+    _verification = done.future;
+    await previous;
+    try {
+      if (!_matchesIndex(record)) return null;
+      return await mediaChecksum(
+        file.path,
+        stamp.size,
+        video: record.category == CacheCategory.videos ||
+            record.category == CacheCategory.documents &&
+                attachmentCategory(record.extension) == CacheCategory.videos,
+      );
+    } finally {
+      done.complete();
+    }
+  }
 
   static Future<ChatCache> open(String uid, {bool guest = false}) async {
     final name = HiveBox.kumaanime.boxName;
@@ -129,6 +192,115 @@ class ChatCache {
       box.put('$prefix${record.id}', record.toMap(etag));
 
   CacheRecord? get(String id) => CacheRecord.parse(id, box.get('$prefix$id'));
+
+  Future<void> beginTransfer(CacheRecord record, String? tag, int total) async {
+    final old = get(record.id);
+    if (old != null && old.extension != record.extension) {
+      if (old.room != record.room) {
+        throw const FileSystemException('Conflicting media transfer');
+      }
+      // A corrected file extension moves both paths out of the new index.
+      for (final partial in [false, true]) {
+        final stale = file(old, partial: partial);
+        if (await FileSystemEntity.type(stale.path, followLinks: false) ==
+            FileSystemEntityType.file) {
+          await stale.delete();
+        }
+      }
+    }
+    _verified.remove(record.id);
+    await box.put('$prefix${record.id}', {
+      ...record.toMap(tag),
+      'pending': true,
+      if (total > 0) 'total': total,
+    });
+  }
+
+  void _remember(String id, MediaStamp stamp, String digest) {
+    if (_verified.length >= 256) _verified.remove(_verified.keys.first);
+    _verified[id] = (stamp, digest);
+  }
+
+  /// Verify a legacy or Drive-restored copy on first use. Reuse the result
+  /// only while both the content stamp and the indexed checksum still match.
+  Future<File?> verified(CacheRecord record, {required int expected}) async {
+    final old = get(record.id);
+    if (old == null || old.pending || !old.matches(record)) return null;
+    if (await FileSystemEntity.isLink(directory.path) ||
+        await FileSystemEntity.isLink(directory.parent.path)) return null;
+    final local = file(record);
+    final stamp = await mediaStamp(local);
+    if (stamp == null ||
+        expected > 0 && stamp.size != expected ||
+        old.total != null && stamp.size != old.total ||
+        !_matchesIndex(old)) {
+      return null;
+    }
+    if (record.category == CacheCategory.thumbnails) {
+      return stamp.size <= 5 * mib ? local : null;
+    }
+    if (_verified[record.id] != (stamp, old.checksum)) {
+      final digest = await _checksum(local, stamp, old);
+      if (digest == null ||
+          old.checksum != null && digest != old.checksum ||
+          await mediaStamp(local) != stamp ||
+          !_matchesIndex(old)) {
+        return null;
+      }
+      if (old.checksum == null) {
+        try {
+          await box.put('$prefix${record.id}', {
+            ...record.toMap(old.validator),
+            'total': stamp.size,
+            'checksum': digest,
+          });
+        } on FileSystemException {
+          // A full volume must not block replay of a verified older copy.
+          return local;
+        }
+      }
+      _remember(record.id, stamp, digest);
+    }
+    return local;
+  }
+
+  Future<File?> commitTransfer(
+    CacheRecord record, {
+    required bool Function() allowed,
+  }) async {
+    final pending = get(record.id);
+    if (pending == null || !pending.pending || !pending.matches(record)) {
+      return null;
+    }
+    final part = file(record, partial: true);
+    final stamp = await mediaStamp(part);
+    if (stamp == null || pending.total != null && pending.total != stamp.size) {
+      throw const HttpException('Incomplete file');
+    }
+    String? digest;
+    if (record.category != CacheCategory.thumbnails) {
+      digest = await _checksum(part, stamp, pending);
+      if (digest == null || await mediaStamp(part) != stamp) {
+        throw const HttpException('Invalid media');
+      }
+    }
+    if (!allowed() || !_matchesIndex(pending)) return null;
+    // Publish integrity metadata before the atomic rename. A crash immediately
+    // after the rename must leave an offline-replayable file, not a pending row.
+    await box.put('$prefix${record.id}', {
+      ...record.toMap(pending.validator),
+      'total': stamp.size,
+      if (digest != null) 'checksum': digest,
+    });
+    if (!allowed()) return null;
+    final local = await part.rename(file(record).path);
+    final saved = await mediaStamp(local);
+    if (saved == null || saved.size != stamp.size || saved.modified != stamp.modified) {
+      throw const HttpException('Incomplete cache write');
+    }
+    if (digest != null) _remember(record.id, saved, digest);
+    return local;
+  }
 
   Future<List<CacheFile>> scan({String? room}) async {
     if (!await directory.exists()) return const [];
@@ -167,7 +339,11 @@ class ChatCache {
         current.extension == measured.extension &&
         current.category == measured.category &&
         current.name == measured.name &&
-        current.validator == measured.validator;
+        current.validator == measured.validator &&
+        current.total == measured.total &&
+        current.revision == measured.revision &&
+        current.pending == measured.pending &&
+        current.checksum == measured.checksum;
   }
 
   Future<bool> remove(
@@ -196,6 +372,7 @@ class ChatCache {
     }
     try {
       await target.delete();
+      if (!item.partial) _verified.remove(record.id);
     } on PathNotFoundException {
       return false;
     }
@@ -274,7 +451,9 @@ List<CacheFile> cleanupPlan(
   for (final item in files) {
     final age = now.difference(item.modified);
     final lifetime = item.partial ? 1 : days(item.record.room);
-    if (active(item.record.id)) {
+    if (active(item.record.id) ||
+        item.partial && item.record.pending &&
+            item.record.validator != null && age.inDays < 1) {
       retained += item.size;
     } else if (lifetime > 0 && age.inDays >= lifetime) {
       expired.add(item);

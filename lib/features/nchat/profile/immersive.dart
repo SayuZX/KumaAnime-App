@@ -1,11 +1,19 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/cosmetics/widgets/nova_avatar_decoration.dart'
+    show AvatarPhoto;
 import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile/nova_banner_art.dart';
+import 'package:kumaanime/features/profile/nova_banner_generator.dart';
+import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
+
+part 'space_header.dart';
 
 /// Only the art bleeds beyond the reading column. All pages use the same
 /// geometry for the cover, overlap, system insets and toolbar transition.
@@ -13,13 +21,11 @@ abstract final class NovaProfileMetrics {
   static const contentWidth = 720.0;
   static const _minCover = AppSpacing.touchTarget * 3;
   static const _maxCover = AppSpacing.touchTarget * 8;
-  static const _aspect = 2.65;
-  static const _parallax = .18;
-  static const _avatarShrink = .42;
+  static const bannerAspect = 2.5;
+  static const _parallax = .14;
+  static const _avatarShrink = .34;
   static const _viewportLimit = .44;
   static const _collapseThreshold = .65;
-  static const _tintOpacity = .45;
-  static const _actionOpacity = .96;
 
   static double toolbar(BuildContext context) {
     final style = context.appColors.typography.title;
@@ -44,7 +50,7 @@ abstract final class NovaProfileMetrics {
       min,
       math.min(MediaQuery.sizeOf(context).height * _viewportLimit, _maxCover),
     );
-    return (width / _aspect).clamp(min, max);
+    return (width / bannerAspect).clamp(min, max);
   }
 
   static double margin(BuildContext context, double width) {
@@ -109,8 +115,8 @@ class NovaProfileScroll<T extends Object> extends ScrollController {
   );
 }
 
-class NovaProfileGradient extends StatelessWidget {
-  const NovaProfileGradient({super.key, required this.height});
+class NovaBannerGradient extends StatelessWidget {
+  const NovaBannerGradient({super.key, required this.height});
   final double height;
 
   @override
@@ -118,8 +124,11 @@ class NovaProfileGradient extends StatelessWidget {
     final palette = context.appColors;
     final top = palette.scrim;
     final bottom = palette.background;
-    final titleCenter = ((MediaQuery.paddingOf(context).top + NovaProfileMetrics.toolbar(context)) /
-            (2 * height)).clamp(.10, .40);
+    final titleCenter =
+        ((MediaQuery.paddingOf(context).top +
+                    NovaProfileMetrics.toolbar(context)) /
+                (2 * height))
+            .clamp(.10, .40);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -183,10 +192,7 @@ class NovaProfileBanner extends StatelessWidget {
               begin: AlignmentDirectional.topStart,
               end: AlignmentDirectional.bottomEnd,
               colors: [
-                Color.alphaBlend(
-                  accent.withValues(alpha: NovaProfileMetrics._tintOpacity),
-                  tint,
-                ),
+                Color.alphaBlend(accent.withValues(alpha: .45), tint),
                 tint,
               ],
             ),
@@ -209,10 +215,12 @@ class NovaProfileBanner extends StatelessWidget {
         button: onTap != null,
         child: GestureDetector(
           onTap: onTap,
+          behavior: HitTestBehavior.opaque,
           child: SizedBox(
             height: height,
             child: Stack(
               fit: StackFit.expand,
+              clipBehavior: Clip.none,
               children: [
                 if (position == null)
                   art
@@ -231,8 +239,12 @@ class NovaProfileBanner extends StatelessWidget {
                       ),
                     ),
                   ),
+                // Cover fractional image edges even during a subpixel scroll.
                 Positioned.fill(
-                  child: IgnorePointer(child: NovaProfileGradient(height: height)),
+                  bottom: -1 / MediaQuery.devicePixelRatioOf(context),
+                  child: IgnorePointer(
+                    child: NovaBannerGradient(height: height),
+                  ),
                 ),
               ],
             ),
@@ -243,19 +255,21 @@ class NovaProfileBanner extends StatelessWidget {
   );
 }
 
-class NovaProfileAvatar extends StatelessWidget {
-  const NovaProfileAvatar({
+class NovaAvatarOverlay extends StatelessWidget {
+  const NovaAvatarOverlay({
     super.key,
     required this.label,
     required this.child,
     this.onTap,
     this.motion = true,
+    this.bordered = false,
   });
 
   final String label;
   final Widget child;
   final VoidCallback? onTap;
   final bool motion;
+  final bool bordered;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -264,8 +278,14 @@ class NovaProfileAvatar extends StatelessWidget {
     child: GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: Padding(
+      child: Container(
         padding: const EdgeInsets.all(AppSpacing.xs),
+        decoration: bordered
+            ? BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.appColors.background,
+              )
+            : null,
         child: child,
       ),
     ),
@@ -286,7 +306,7 @@ class NovaProfileHeader extends StatelessWidget {
   });
 
   final NovaProfileBanner banner;
-  final NovaProfileAvatar avatar;
+  final NovaAvatarOverlay avatar;
   final Widget child;
   final bool centered;
   final Widget? trailing, coverAction;
@@ -376,7 +396,7 @@ class NovaProfileAction extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     shape: const CircleBorder(),
     color: context.appColors.layer.withValues(
-      alpha: NovaProfileMetrics._actionOpacity,
+      alpha: context.appColors.isDark ? .54 : .78,
     ),
     child: child,
   );
@@ -384,8 +404,8 @@ class NovaProfileAction extends StatelessWidget {
 
 /// A zero-layout-extent pinned toolbar leaves the art flush with the viewport
 /// while reporting its obstruction to the next pinned sliver (the tab strip).
-class NovaCollapsingAppBar extends StatefulWidget {
-  const NovaCollapsingAppBar({
+class NovaCollapsibleAppBar extends StatefulWidget {
+  const NovaCollapsibleAppBar({
     super.key,
     required this.title,
     this.expandedTitle,
@@ -399,10 +419,10 @@ class NovaCollapsingAppBar extends StatefulWidget {
   final List<Widget> actions;
 
   @override
-  State<NovaCollapsingAppBar> createState() => _NovaCollapsingAppBarState();
+  State<NovaCollapsibleAppBar> createState() => _NovaCollapsibleAppBarState();
 }
 
-class _NovaCollapsingAppBarState extends State<NovaCollapsingAppBar> {
+class _NovaCollapsibleAppBarState extends State<NovaCollapsibleAppBar> {
   final _overlap = SliverOverlapAbsorberHandle();
 
   @override
@@ -440,7 +460,7 @@ class _NovaCollapsingAppBarState extends State<NovaCollapsingAppBar> {
               ? (compact ? 1.0 : 0.0)
               : Curves.easeInOut.transform(t);
           final title = compact ? widget.title : widget.expandedTitle;
-          final textOpacity = reduced
+          final textOpacity = reduced || widget.expandedTitle == widget.title
               ? 1.0
               : ((t - threshold).abs() / (1 - threshold)).clamp(0.0, 1.0);
           final overlay = compact && !palette.isDark
@@ -481,6 +501,18 @@ class _NovaCollapsingAppBarState extends State<NovaCollapsingAppBar> {
                                               color: compact
                                                   ? palette.text
                                                   : AppTokens.overlayIcon,
+                                              shadows: compact
+                                                  ? null
+                                                  : [
+                                                      Shadow(
+                                                        color: palette.scrim
+                                                            .withValues(
+                                                              alpha: .8,
+                                                            ),
+                                                        blurRadius:
+                                                            AppSpacing.sm,
+                                                      ),
+                                                    ],
                                             ),
                                       ),
                                     ),

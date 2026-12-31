@@ -6,12 +6,14 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/settings/security/protection.dart';
+import 'package:kumaanime/features/nchat/standing/repository.dart';
 import 'package:kumaanime/features/startup/controllers/notification_router.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'activity.dart';
+import 'moderation_notice.dart';
 
 class NChatNotificationCenter extends StatelessWidget {
   const NChatNotificationCenter({super.key});
@@ -37,6 +39,7 @@ class _Center extends StatefulWidget {
 
 class _CenterState extends State<_Center> {
   static const _pageSize = 40;
+  late final _standing = StandingRepository.member(widget.owner!);
   StreamSubscription<User?>? _auth;
   StreamSubscription<NovaPage>? _subscription;
   List<NotificationActivity> _rows = const [];
@@ -327,6 +330,15 @@ class _CenterState extends State<_Center> {
                     itemBuilder: (context, index) {
                       final item = _rows[index];
                       final read = item.read || _marking.contains(item.row.id);
+                      if (item.kind == 'standing') {
+                        return ModerationNotice(
+                          key: ValueKey(item.row.id),
+                          repository: _standing,
+                          payload: item.payload,
+                          createdAt: item.createdAt,
+                          onRead: read ? null : () => _read([item]),
+                        );
+                      }
                       final detail = item.detail(loc);
                       final material = MaterialLocalizations.of(context);
                       final date = item.createdAt.toLocal();

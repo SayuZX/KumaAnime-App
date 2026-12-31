@@ -225,8 +225,10 @@ async function finishAccountDeletion(ref) {
   await db.runTransaction(async tx => {
     const handles = await tx.get(db.collection('usernames').where('uid', '==', uid));
     const tokens = await tx.get(db.collection('nchat_push_owners').where('uid', '==', uid));
-    const history = await tx.get(db.collection('nchat_violations').where('uid', '==', uid).select());
-    for (const doc of history.docs) tx.delete(doc.ref);
+    for (const collection of ['nchat_violations', 'nchat_suspensions']) {
+      const history = await tx.get(db.collection(collection).where('uid', '==', uid).select());
+      for (const doc of history.docs) tx.delete(doc.ref);
+    }
     tx.delete(db.doc(`nchat_standing_due/${uid}`));
     for (const doc of handles.docs) tx.delete(doc.ref);
     for (const doc of tokens.docs) tx.delete(doc.ref);

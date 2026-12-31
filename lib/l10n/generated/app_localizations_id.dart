@@ -1061,6 +1061,58 @@ class AppLocalizationsId extends AppLocalizations {
   String get ncmExpired => 'Media kedaluwarsa';
 
   @override
+  String get ncmViewOnce => 'Lihat sekali';
+
+  @override
+  String get ncmViewed => 'Sudah dibuka';
+
+  @override
+  String get ncmPrivateCaption =>
+      'Media sekali lihat tidak mendukung keterangan.';
+
+  @override
+  String get ncmUnmute => 'Aktifkan suara';
+
+  @override
+  String get ncmTrim => 'Pangkas video';
+
+  @override
+  String get ncmPreview => 'Pratinjau hasil';
+
+  @override
+  String get ncmStickers => 'Stiker';
+
+  @override
+  String get ncmReorder => 'Tahan dan seret untuk mengurutkan';
+
+  @override
+  String get ncmPreviewFailed => 'Tidak dapat menyiapkan pratinjau.';
+
+  @override
+  String get ncmEstimated => 'Perkiraan ukuran';
+
+  @override
+  String get ncmOriginalFile => 'File asli';
+
+  @override
+  String get ncmResetEdits => 'Mengirim file asli akan menghapus editan Anda.';
+
+  @override
+  String get ncmFlip => 'Balik horizontal';
+
+  @override
+  String get ncmRotate => 'Putar ke kiri';
+
+  @override
+  String get ncmFit => 'Sesuaikan dengan layar';
+
+  @override
+  String get ncmFill => 'Penuhi layar';
+
+  @override
+  String get ncmOriginalSize => 'Ukuran asli';
+
+  @override
   String get ncmRequestResend => 'Minta kirim ulang';
 
   @override
@@ -1710,8 +1762,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get directReminderSaved => 'Pengingat telepon balik disimpan';
 
   @override
-  String get musicYouTubeTooSmall =>
-      'Perbesar pemutar atau putar perangkat untuk memutar video ini.';
+  String get musicOpenYouTubeMusic => 'Buka YouTube Music';
 
   @override
   String get novaQuestEarnedOne => 'Kamu mendapat 1 Orb';
@@ -1802,8 +1853,8 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get musicYouTubeVisible =>
-      'Biarkan pemutar ini terbuka untuk memutar video YouTube.';
+  String get musicAudioSources =>
+      'Aplikasi resmi YouTube Music mengontrol pemutaran. Pemutaran di Nova dan di latar belakang bergantung pada izin YouTube Music untuk akun kamu. Nova tidak mengekstrak audio.';
 
   @override
   String get directAnswerAudio => 'Jawab tanpa kamera';
@@ -7034,10 +7085,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get musicWatchYouTube => 'Tonton di YouTube';
 
   @override
-  String get musicYouTubeExternal =>
-      'Buka YouTube untuk menonton video ini di perangkat Anda.';
-
-  @override
   String get musicSleepTimer => 'Pengatur waktu tidur';
 
   @override
@@ -7126,8 +7173,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get musicPlaylistEmpty => 'Buka menu lagu untuk membuat playlist.';
 
   @override
-  String get musicUnavailable =>
-      'Gagal memutar. Periksa koneksi atau pilih lagu lain.';
+  String get musicUnavailable => 'Lagu ini tidak bisa diputar di Nova.';
 
   @override
   String get musicSaveError => 'Perubahan gagal disimpan di perangkat ini.';

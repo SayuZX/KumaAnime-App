@@ -1,8 +1,7 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
 class _QueuePane extends StatefulWidget {
-  const _QueuePane(this.music, {required this.external});
-  final bool external;
+  const _QueuePane(this.music);
   final MusicController music;
 
   @override
@@ -96,9 +95,6 @@ class _QueuePaneState extends State<_QueuePane> {
                     itemBuilder: (context, i) {
                       final item = music.queue[i];
                       final active = i == music.index;
-                      final VoidCallback toggle = widget.external
-                          ? () => openTrackSource(context, item)
-                          : music.toggle;
                       return Dismissible(
                         key: ObjectKey(item),
                         direction: active
@@ -151,10 +147,7 @@ class _QueuePaneState extends State<_QueuePane> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (active)
-                                _QueuePlayback(
-                                  toggle,
-                                  external: widget.external,
-                                )
+                                _QueuePlayback(music.toggle)
                               else
                                 AppIconButton(
                                   icon: Icons.close_rounded,
@@ -178,7 +171,7 @@ class _QueuePaneState extends State<_QueuePane> {
                                 ),
                             ],
                           ),
-                          onTap: active ? toggle : () => music.skipTo(i),
+                          onTap: active ? music.toggle : () => music.skipTo(i),
                           onLongPress: () =>
                               showTrackContextSheet(context, music, item),
                         ),
@@ -193,9 +186,8 @@ class _QueuePaneState extends State<_QueuePane> {
 }
 
 class _QueuePlayback extends StatelessWidget {
-  const _QueuePlayback(this.toggle, {required this.external});
+  const _QueuePlayback(this.toggle);
   final VoidCallback toggle;
-  final bool external;
 
   @override
   Widget build(BuildContext context) {
@@ -204,16 +196,12 @@ class _QueuePlayback extends StatelessWidget {
     );
     final loc = AppLocalizations.of(context);
     return AppIconButton(
-      tooltip: external
-          ? loc.musicWatchYouTube
-          : failed
+      tooltip: failed
           ? loc.retry
           : playing
           ? loc.dlPause
           : loc.musicPlay,
-      icon: external
-          ? Icons.open_in_new_rounded
-          : failed
+      icon: failed
           ? Icons.refresh_rounded
           : playing
           ? Icons.pause_rounded

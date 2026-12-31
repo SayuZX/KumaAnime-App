@@ -45,6 +45,10 @@ class NovaBannerGenerator extends StatefulWidget {
                      .light
                : null);
 
+  NovaBannerGenerator.space({super.key, required this.accent})
+    : seed = NovaBannerPalette.midnightIndigo.index,
+      avatar = '';
+
   final int seed;
   final String avatar;
   final Color? accent;

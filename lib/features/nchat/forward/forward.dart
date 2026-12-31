@@ -3,6 +3,11 @@ import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/nchatModels.dart';
+import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
+import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
+import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 import 'package:kumaanime/features/nchat/home/services/saved_messages.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -75,6 +80,40 @@ Future<bool> showNChatForward(
         if (room.id != target.conversationId || !room.canPost(owner))
           throw ChatAccessDenied(room.id);
         opened.add(room.id);
+      }
+      if (mediaIdOf(message.mediaUrl) != null) {
+        final task = NChatDownloads.instance.task(conversationId, message);
+        final source = await task.start();
+        if (source == null || chat.uid != owner || task.uid != owner ||
+            !canForwardMessage(message, owner)) {
+          throw ChatAccessDenied(conversationId);
+        }
+        final item = PendingText(
+          sender: owner,
+          text: result.hideCaption ? '' : message.text,
+          type: message.type,
+          reply: null,
+          replyName: '',
+          original: true,
+          localPath: source.path,
+          extras: {
+            'fileName': nchatFileNameOf(message),
+            for (final key in ['width', 'height', 'duration', 'fileSize'])
+              if (message.extras[key] != null) key: message.extras[key],
+            'mediaForward': {
+              'conversationId': conversationId,
+              'messageId': message.id,
+              'batchId': batchId,
+              'hideSender': result.hideSender,
+              'hideCaption': result.hideCaption,
+              'caption': caption,
+            },
+          },
+        );
+        if (!await RoomDelivery.instance.enqueue(target.conversationId, item)) {
+          throw const FormatException('media_outbox');
+        }
+        return;
       }
       await chat.forwardMessage(
         target.conversationId,

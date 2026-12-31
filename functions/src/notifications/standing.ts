@@ -24,8 +24,8 @@ export async function dispatchStanding(ref: DocumentReference, created: Timestam
     // No severity, appeal, moderator or reason goes to the lock screen or FCM.
     const delivery = await deliverPush(targets, id => ({
       ...policy.settings, kind: "standing", recipientUid: uid, updateId: ref.id,
-      preview: "false", protected: "true", title: "NChat",
-      body: id ? "Ada pembaruan pada status akun Anda." : "Your account standing has been updated.",
+      preview: "false", protected: "true", title: "Nova Moderation",
+      body: id ? "Buka Nova untuk melihat pembaruan moderasi." : "Open Nova to view a moderation update.",
     }), DAY_MS, accepted);
     if (delivery.transient) throw new Error("notification_delivery_transient_failure");
     await dispatch.update({...finish, status: "sent", accepted: FieldValue.delete()});

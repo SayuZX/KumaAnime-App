@@ -171,7 +171,7 @@ function mountIntegrations(api, {express, authenticate, allow, db, config = cred
   }));
 
   const member = async (req, res, next) => {
-    try { if (await identity(req, res, 'media')) next(); } catch (error) { next(error); }
+    try { if (await identity(req, res, 'stickers')) next(); } catch (error) { next(error); }
   };
   const upload = express.raw({type: 'multipart/form-data', limit: maxFile + 16384, inflate: false});
   for (const [action, method] of [['create','createNewStickerSet'], ['add','addStickerToSet']]) {

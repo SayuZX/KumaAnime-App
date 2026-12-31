@@ -81,6 +81,7 @@ const _wallKeys = {'wallpaper', ...AppearanceConfig.localKeys};
 /// Only project model fields. Do not serialize the entire Hive box, database
 /// documents, invite links, SDK credentials, pending writes or media grants.
 Data chatProjection(ChatMessage row) {
+  if (row.extras['viewOnce'] == true) throw invalidBackup;
   final data = row.toMap()
     ..['id'] = row.id
     ..['createdAt'] = row.createdAt?.toUtc().toIso8601String()
@@ -128,6 +129,7 @@ Object? _safe(Object? value) => switch (value) {
 };
 
 bool visibleMessage(ChatMessage row, String owner, DateTime? cutoff) =>
+    row.extras['viewOnce'] != true &&
     !row.deleted &&
     !row.isHiddenFor(owner) &&
     row.createdAt != null &&
@@ -149,7 +151,10 @@ Future<void> mergeWindow(
   };
   var changed = false;
   for (final row in rows) {
-    if (row.deleted || row.isHiddenFor(owner) || byId.containsKey(row.id))
+    if (row.extras['viewOnce'] == true ||
+        row.deleted ||
+        row.isHiddenFor(owner) ||
+        byId.containsKey(row.id))
       continue;
     byId[row.id] = chatProjection(row);
     changed = true;

@@ -1,4 +1,21 @@
 
+## Unreleased — Nova
+
+- Add opt-in local Kuma Engine builds on Flutter 3.50.3, with separate host/target checks, signed Android asset packaging, runtime identification and a same-device benchmark. Keep the existing Android renderer preference unless explicitly overridden. Set the iOS deployment target to 15.0.
+
+- Add the Nova icon family, quieter light and dark themes, solid cards, and a compact Messages inbox with filters beside search.
+- Open Home banners directly without playback controls. Stop automatic changes when motion is reduced.
+- Support optional YouTube discovery and visible YouTube playback alongside Audius. Keep favorites, playlists and queue controls in Music.
+
+- Rename application display names, native/web metadata, installer output, and app-owned service copy to Nova while retaining stable package and account identities.
+- Redesign the shared Android/desktop home with responsive featured artwork, accessible controls, and existing navigation and catalog features.
+- Share selected avatar effects across profiles, comments, user lists, and chat surfaces; bound effects to their avatar footprint and pause hidden or reduced-motion animation.
+- Align reply previews and message text, shrink short quoted bubbles, and place timestamps and delivery marks alongside the reply when space permits, with a safe trailing footer otherwise.
+- Preserve desktop support/cache data during the product-name change without overwriting newer records or reimporting deleted credentials.
+- Process decoded Android PCM16 in the Better Player/Media3 pipeline with capability-aware EQ, preamp, dialogue shaping and stereo widening; fail open to public session effects for unsupported output, without proprietary components.
+- Use native audio-track identities and acknowledged selection, preserve unambiguous choices after reload, and apply desktop effects through MDK's `audio.avfilter` API.
+- Bundle the upstream `DolbySound.apk` and `daxService.apk` as Android-only assets, without installation or playback integration; record source revision, checksums and proprietary redistribution limitations in NOTICE.
+
 ### 🎉 New Features
 * [7d8a9ac](https://github.com/SayuZX/KumaAnime-App/commit/7d8a9ac): feat: rollback animepahe to HLS streams
 * [bf77d31](https://github.com/SayuZX/KumaAnime-App/commit/bf77d31): feat: + linux support

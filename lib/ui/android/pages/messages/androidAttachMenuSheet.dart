@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:kumaanime/core/ui/ui.dart';
-import 'package:kumaanime/core/audio/audio_session_manager.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_player.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/messages/deviceMediaService.dart';
 import 'package:kumaanime/features/nchat/location/location_copy.dart';
@@ -16,7 +16,6 @@ import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatTokens.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:video_player/video_player.dart';
 
 enum NChatAttachAction {
   camera,
@@ -921,120 +920,26 @@ class _AssetPreviewPage extends StatefulWidget {
   State<_AssetPreviewPage> createState() => _AssetPreviewPageState();
 }
 
-class _AssetPreviewPageState extends State<_AssetPreviewPage> with WidgetsBindingObserver {
+class _AssetPreviewPageState extends State<_AssetPreviewPage> {
   File? _file;
-  VideoPlayerController? _video;
   Object? _error;
-  AudioLease? _lease;
-  int _generation = 0;
-  bool _foreground = true;
-  bool _claiming = false;
-
   bool get _isVideo => widget.asset.type == AssetType.video;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _load();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) unawaited(_pause());
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    ++_generation;
-    final video = _video;
-    final lease = _lease;
-    _video = null;
-    _lease = null;
-    if (video != null) unawaited(video.dispose().whenComplete(() async => lease?.release()));
-    super.dispose();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
-    VideoPlayerController? video;
     try {
-      final file =
-          _isVideo ? await widget.asset.originFile : await widget.asset.file;
-      if (file == null) throw StateError('media_unavailable');
-      if (_isVideo) {
-        video = VideoPlayerController.file(file,
-            videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true));
-        await video.initialize();
-        await video.setLooping(true);
-      }
-      if (!mounted) {
-        await video?.dispose();
-        return;
-      }
-      setState(() {
-        _file = file;
-        _video = video;
-      });
-      if (video != null) await _play(video);
-    } catch (err) {
-      await video?.dispose();
-      if (mounted) setState(() => _error = err);
-    }
-  }
-
-  Future<void> _play(VideoPlayerController video) async {
-    if (!_foreground || _claiming || _lease?.isActive == true) return;
-    final generation = ++_generation;
-    _claiming = true;
-    bool current() => mounted && identical(video, _video) && generation == _generation && _foreground;
-    Future<void> resume() async {
-      if (!current()) return;
-      await video.play();
-      if (current()) setState(() {});
-    }
-    try {
-      final lease = await AudioSessionManager.instance.acquire(AudioUse.video,
-        onInterrupt: () async {
-          if (!current()) return;
-          await video.pause();
-          if (current()) setState(() {});
-        },
-        onResume: resume,
-      );
-      if (!current() || lease == null || !lease.isActive) {
-        await lease?.release();
-        if (current() && lease == null) {
-          AppNotification.warning(AppLocalizations.of(context).ncmAudioBusy);
-        }
-        return;
-      }
-      _lease = lease;
-      await resume();
+      final file = await (_isVideo ? widget.asset.originFile : widget.asset.file)
+          .timeout(const Duration(seconds: 30));
+      if (file == null) throw const FileSystemException('media_unavailable');
+      if (mounted) setState(() => _file = file);
     } on Exception catch (error) {
-      await _pause();
       if (mounted) setState(() => _error = error);
-    } finally {
-      _claiming = false;
     }
-  }
-
-  Future<void> _pause() async {
-    ++_generation;
-    final lease = _lease;
-    _lease = null;
-    try {
-      await _video?.pause();
-    } finally {
-      await lease?.release();
-      if (mounted) setState(() {});
-    }
-  }
-
-  void _togglePlayback() {
-    final video = _video;
-    if (video != null) unawaited(video.value.isPlaying ? _pause() : _play(video));
   }
 
   @override
@@ -1081,41 +986,7 @@ class _AssetPreviewPageState extends State<_AssetPreviewPage> with WidgetsBindin
         child: Image.file(_file!, fit: BoxFit.contain),
       );
     }
-    final video = _video;
-    if (video == null || !video.value.isInitialized) {
-      return const AppLoading(color: Colors.white);
-    }
-    final ratio =
-        video.value.aspectRatio > 0 ? video.value.aspectRatio : 16 / 9;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _togglePlayback,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Center(
-            child: AspectRatio(
-              aspectRatio: ratio,
-              child: VideoPlayer(video),
-            ),
-          ),
-          if (!video.value.isPlaying)
-            Container(
-              width: 62,
-              height: 62,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.58),
-                shape: BoxShape.circle,
-              ),
-              child: const AppIcon(
-                AppIcons.play,
-                size: AppIconSize.xl,
-                color: Colors.white,
-              ),
-            ),
-        ],
-      ),
-    );
+    return NChatMediaPlayer.preview(file: _file!, autoplay: true);
   }
 }
 

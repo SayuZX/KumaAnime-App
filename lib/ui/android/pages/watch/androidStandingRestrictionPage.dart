@@ -1,8 +1,9 @@
-import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/services/watchQuotaService.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/standing/models.dart';
 import 'package:kumaanime/features/nchat/standing/presentation.dart';
 import 'package:kumaanime/features/nchat/standing/repository.dart';
+import 'package:kumaanime/features/nchat/standing/standing_copy.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
@@ -28,10 +29,11 @@ class AndroidStandingRestrictionPage extends StatelessWidget {
               child: StandingView(
                 repository: repository,
                 builder: (context, controller) {
-                  final level = controller.standing?.level;
-                  final clear = level == NChatStanding.allGood;
-                  final blocked = level == null ? issue == WatchStandingIssue.restricted : !clear;
-                  final title = clear ? l.ncStandingClear : blocked ? l.standingRestricted : l.ncStandingFailed;
+                  final state = controller.standing;
+                  final level = state?.level;
+                  final clear = state != null && !state.restricted.contains(StandingRestriction.watch);
+                  final blocked = state == null ? issue == WatchStandingIssue.restricted : !clear;
+                  final title = clear ? l.standingWatchAvailable : blocked ? l.standingRestricted : l.ncStandingFailed;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,

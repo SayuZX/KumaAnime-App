@@ -9,6 +9,7 @@ class ImageCompressor {
   static const int maxBytes = 2 * 1024 * 1024;
 
   static const maxSourceBytes = 20 * 1024 * 1024;
+  static const minSourceSide = 64;
 
   static Future<ui.Image> decodeProfileImage(Uint8List bytes) async {
     if (bytes.isEmpty || bytes.length >= maxSourceBytes) {
@@ -20,7 +21,8 @@ class ImageCompressor {
       try {
         final width = descriptor.width;
         final height = descriptor.height;
-        if (math.min(width, height) < 64 || width * height > 64000000) {
+        if (math.min(width, height) < minSourceSide ||
+            width * height > 64000000) {
           throw const FormatException('invalid_dimensions');
         }
         final codec = await descriptor.instantiateCodec(
@@ -44,12 +46,20 @@ class ImageCompressor {
     ui.Image image,
     ui.Rect source, {
     required bool banner,
+    double? aspect,
   }) async {
-    final ratio = banner ? 3 : 1;
     final mobile = Platform.isAndroid || Platform.isIOS;
     final maxWidth = mobile ? (banner ? 1536 : 768) : (banner ? 1152 : 640);
-    final width = math.min(source.width.floor(), maxWidth);
-    final height = (width / ratio).round();
+    var width = math.min(source.width.floor(), maxWidth);
+    final int height;
+    if (aspect == null) {
+      height = banner ? (width / 3).round() : width;
+    } else {
+      // Even rows keep half-integer cover ratios exact at both output caps.
+      // Sample the entire viewport, including any fractional edge pixels.
+      height = (width / (aspect * 2)).floor() * 2;
+      width = (height * aspect).round();
+    }
     if (height < 32) throw const FormatException('crop_too_small');
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
@@ -86,7 +96,9 @@ class ImageCompressor {
             quality: 88,
           )
         : bytes;
-    if (data.isEmpty || data.length >= maxBytes) {
+    if (data.isEmpty ||
+        data.length > maxBytes ||
+        (aspect == null && data.length == maxBytes)) {
       throw const FormatException('invalid_size');
     }
     return data;

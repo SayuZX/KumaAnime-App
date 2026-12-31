@@ -84,15 +84,24 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
+import 'package:kumaanime/core/audio/audio_session_manager.dart';
+import 'package:kumaanime/core/messages/nchatAccountService.dart';
+import 'package:kumaanime/features/nchat/chat_info/pages/media_viewer_page.dart';
+import 'package:kumaanime/features/nchat/media/viewers/video_viewer_page.dart';
+import 'package:kumaanime/features/nchat/media/widgets/video_controls.dart';
+import 'package:kumaanime/ui/android/pages/messages/kit/nchatGallery.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 part 'nchat_profile_coverage.dart';
 part 'nchat_platform_coverage.dart';
+part 'nchat_playback_coverage.dart';
 
 // ADB reverse only. Faults interrupt real IO; no HTTP responses are synthesized.
 class _Transport extends HttpOverrides {
   bool offline = false;
   int? stopAt;
   int? stopDownload;
+  bool stopAck = false;
   @override
   HttpClient createHttpClient(SecurityContext? context) =>
       _Loopback(super.createHttpClient(context), this);
@@ -131,6 +140,9 @@ class _Loopback implements HttpClient {
         policy.stopDownload != null &&
         int.tryParse(url.pathSegments.last) == policy.stopDownload)
       policy.offline = true;
+    if (policy.stopAck && url.path.endsWith('/media/ack')) {
+      policy.offline = true;
+    }
     if (policy.offline) throw const SocketException('offline');
     return client.openUrl(
       method,
@@ -206,15 +218,25 @@ Future<void> main() async {
   for (final box in HiveBox.values) {
     await Hive.openBox(box.boxName);
   }
-  await Firebase.initializeApp();
+  final demo = (await PackageInfo.fromPlatform()).packageName == 'app.kumaanime.mediaqa';
+  if (demo) {
+    final app = await Firebase.initializeApp(
+      name: defaultFirebaseAppName, demoProjectId: 'demo-nova-nchat',
+    );
+    if (app.options.projectId != 'demo-nova-nchat') throw StateError('Wrong project');
+  } else {
+    await Firebase.initializeApp();
+  }
   await FirebaseAuth.instance.useAuthEmulator(
     '127.0.0.1',
     9099,
     automaticHostMapping: false,
   );
-  await FirebaseStorage.instance.useStorageEmulator(
-    '127.0.0.1', 9199, automaticHostMapping: false,
-  );
+  if (!demo) {
+    await FirebaseStorage.instance.useStorageEmulator(
+      '127.0.0.1', 9199, automaticHostMapping: false,
+    );
+  }
   FirebaseBootstrap.initialized = true;
   bridge.writeln(jsonEncode({'ready': true}));
   await for (final line
@@ -237,7 +259,7 @@ Future<void> main() async {
           },
           'reason': switch (e) {
             NovaMemberException(:final message) => message,
-            StateError(:final message) when message.startsWith('Missing UI:') => message,
+            StateError(:final message) when message.startsWith('Missing UI:') || message.startsWith('Playback:') => message,
             _ => null,
           },
           'errors': _errors,
@@ -298,7 +320,12 @@ Future<_Data> _run(_Data command) async {
       }
       _uid = auth.currentUser!.uid;
       if (_uid != command['uid']) throw StateError('unexpected profile');
+      if (command['playback'] == true) {
+        await DeviceProtection.instance.bind(_uid);
+        await _sessions.register(_uid);
+      }
       await SocialService.instance.init();
+      if (command['playback'] == true) await NChatAccountService.instance.load();
       await ChatService.instance.loadPrefs();
       NChatUsage.instance.start();
       NChatDownloads.instance.start();
@@ -312,6 +339,8 @@ Future<_Data> _run(_Data command) async {
         'member': _uid == ChatService.instance.uid,
         'drive': ChatBackup.instance.account != null,
       };
+    case 'playback':
+      return _playbackCoverage(command);
     case 'coverage':
       return _coverage(command);
     case 'platform':
@@ -492,6 +521,7 @@ Future<_Data> _run(_Data command) async {
       _network.offline = command['offline'] == true;
       _network.stopAt = command['stopAt'] as int?;
       _network.stopDownload = command['stopDownload'] as int?;
+      _network.stopAck = command['stopAck'] == true;
       if (_network.offline) {
         MediaSync.instance.bind(null);
       } else {
@@ -525,11 +555,15 @@ Future<_Data> _run(_Data command) async {
         replyName: '',
         type: type,
         localPath: file.path,
-        original: command['hd'] != true,
+        original: command['hd'] != true && command['trim'] != true,
         extras: {
           ...dimensions,
           'fileName': fileName,
           if (command['hd'] == true) 'mediaQuality': 'hd',
+          if (command['trim'] == true) ...{
+            'mediaQuality': 'standard', 'videoStart': 1, 'videoEnd': 4, 'videoMuted': true,
+          },
+          if (command['once'] == true) 'viewOnce': true,
           if (command['voice'] == true) ...{
             'duration': 3,
             'subtype': 'voice',

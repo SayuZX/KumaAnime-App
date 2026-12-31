@@ -35,8 +35,8 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
   Widget build(BuildContext context) {
     final music = widget.music;
     final prefs = music.preferences;
-    final (track, speed, rates) = context.select(
-      (MusicController m) => (m.current, m.speed, m.speeds),
+    final (speed, rates) = context.select(
+      (MusicController m) => (m.speed, m.speeds),
     );
     final loc = AppLocalizations.of(context);
     final id = loc.localeName.startsWith('id');
@@ -46,12 +46,8 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
     }
 
     final (duration, playing, enabled, offset) = context.select(
-      (MusicController m) => (
-        m.duration,
-        m.playing,
-        !m.failed && !m.loading && m.duration > 0,
-        m.lyricsOffsetMs,
-      ),
+      (MusicController m) =>
+          (m.duration, m.playing, m.canSeek, m.lyricsOffsetMs),
     );
     final total = math.max(duration, 1).toDouble();
     final colors = context.appColors;
@@ -211,37 +207,27 @@ class _MusicSeekBarState extends State<MusicSeekBar> {
                     Expanded(
                       flex: largeText ? 2 : 4,
                       child: line < 0
-                          ? Tooltip(
-                              message: rates.length > 1
-                                  ? loc.musicPlayerSpeed
-                                  : loc.musicWatchYouTube,
-                              child: TextButton(
-                                onPressed: track == null
-                                    ? null
-                                    : rates.length > 1
-                                    ? () => setState(() => _showRates = true)
-                                    : () => openTrackSource(context, track),
-                                style: TextButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: const Size.square(48),
-                                  foregroundColor: colors.text,
-                                ),
-                                child: largeText
-                                    ? Icon(
-                                        rates.length > 1
-                                            ? Icons.speed_rounded
-                                            : Icons.open_in_new_rounded,
-                                      )
-                                    : Text(
-                                        rates.length > 1
-                                            ? rateLabel(speed)
-                                            : 'YouTube',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: timeStyle,
+                          ? rates.length < 2
+                                ? const SizedBox.shrink()
+                                : Tooltip(
+                                    message: loc.musicPlayerSpeed,
+                                    child: TextButton(
+                                      onPressed: () =>
+                                          setState(() => _showRates = true),
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        minimumSize: const Size.square(48),
+                                        foregroundColor: colors.text,
                                       ),
-                              ),
-                            )
+                                      child: largeText
+                                          ? const Icon(Icons.speed_rounded)
+                                          : Text(
+                                              rateLabel(speed),
+                                              maxLines: 1,
+                                              style: timeStyle,
+                                            ),
+                                    ),
+                                  )
                           : Text(
                               lyrics!.syncedLines[line].text,
                               textAlign: TextAlign.center,

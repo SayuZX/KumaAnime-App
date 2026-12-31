@@ -68,6 +68,7 @@ class TextLayer {
     this.color = Colors.white,
     this.style = TextLayerStyle.plain,
     this.fontSize = 28,
+    this.sticker,
   });
 
   final int id;
@@ -78,6 +79,7 @@ class TextLayer {
   Color color;
   TextLayerStyle style;
   double fontSize;
+  final ui.Image? sticker;
 }
 
 class ImageAdjust {
@@ -375,20 +377,6 @@ class CropOverlayPainter extends CustomPainter {
   @override
   bool shouldRepaint(CropOverlayPainter oldDelegate) =>
       oldDelegate.rect != rect;
-}
-
-/// Result handed back to the chat page after editing.
-class MediaEditorResult {
-  const MediaEditorResult({
-    required this.path,
-    required this.caption,
-    this.original = false,
-  });
-
-  final bool original;
-
-  final String path;
-  final String caption;
 }
 
 /// Shared helper so preview and export agree on the oriented image widget.

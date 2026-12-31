@@ -53,6 +53,13 @@ void main() {
       message('m2'),
       message('m1'),
       message('m0', hidden: true),
+      ChatMessage(
+        id: 'once',
+        senderId: 'user',
+        type: MessageType.image,
+        createdAt: time,
+        extras: const {'viewOnce': true},
+      ),
     ];
     final first = HistoryIndex('a', history);
     await first.insert('one', data);
@@ -93,6 +100,34 @@ void main() {
       final loc = lookupAppLocalizations(Locale(language));
       expect(backupFailureText(loc, TimeoutException('private')), loc.nbNetworkError);
     }
+  });
+
+  test('restored pending edits cannot downgrade a private video to a regular attachment', () {
+    final message = ChatMessage.fromMap({
+      'type': 'video',
+      'senderId': 'u',
+      'createdAt': DateTime.utc(2026).toIso8601String(),
+      'mediaUrl': 'https://media.nchat.invalid/v1/12345678901234567890123456789012',
+      'thumbnailUrl': 'https://media.nchat.invalid/cover.jpg',
+      'viewOnce': true,
+      'viewedBy': ['b'],
+      'videoStart': 2000,
+      'videoEnd': 6000,
+      'videoMuted': true,
+      'mediaPrepared': true,
+    }, 'once');
+    final restored = ChatMessage.fromMap(message.toMap(), message.id);
+    expect(restored.extras, {
+      'viewOnce': true,
+      'viewedBy': ['b'],
+      'videoStart': 2000,
+      'videoEnd': 6000,
+      'videoMuted': true,
+      'mediaPrepared': true,
+    });
+    expect(visibleMessage(restored, 'u', null), isFalse);
+    expect(visibleMessage(restored, 'b', null), isFalse);
+    expect(() => chatProjection(restored), throwsA(isA<BackupFailure>()));
   });
 
   test('backup preserves bundled greetings but never arbitrary asset references', () {

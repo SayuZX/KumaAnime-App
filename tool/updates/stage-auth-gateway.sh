@@ -38,14 +38,16 @@ cp "$root/server/"{google-auth,recovery,registration,registration-email,transact
 cp "$root/server/"{nchat-security,nchat-notifications,nchat-settings,nchat-privacy,nova-access,nova-access-profiles,nova-access-reads,nova-access-chat,nova-live,social-profile,sticker-pack,call-rooms}.cjs "$stage/server/"
 cp "$root/server/"{nova-access-common,nchat-location,progression,progression-activity,progression-catalog,progression-rewards,progression-state,leaderboard,watch-rewards,reward-projection,updates,updates-manifest}.cjs "$stage/server/"
 cp "$root/server/"{nchat-standing,direct-call-expiry,nova-membership,clan-api,clans,nova-integrations}.cjs "$stage/server/"
+cp "$root/server/"{nchat-moderation,nchat-moderation-policy,nchat-moderation-queues,moderated-content}.cjs "$stage/server/"
+cp "$root/server/"{together,together-access,together-policy}.cjs "$stage/server/"
 cp "$root/server/media/"{access,registry,revocation,publication}.cjs "$stage/server/media/"
-for dir in content_engine content_engine/{core,providers,providers/cinema,schedulers}; do
+for dir in content_engine content_engine/{core,providers,providers/cinema,providers/comics,schedulers}; do
   mkdir -p "$stage/server/$dir"
   for file in "$root/server/$dir/"*.cjs; do
     [[ $file == *.test.cjs ]] || cp "$file" "$stage/server/$dir/"
   done
 done
-for module in nchat/{privacy,outbox,notifications,greetings,messages,standing,policy,board,callables,guild} \
+for module in nchat/{privacy,outbox,notifications,greetings,messages,standing,policy,board,callables,guild,reporting,moderation} \
   notifications/{center,policy,messageNotifications,contentRelease,push,standing} requests/{notifications,access,comments} \
   friends/callables avatarDecorations/callables quests/{dispatch,missions,progress,badgeActivity,xp} world/{badgeProgress,worldLogic} watch/callables; do
   dest="functions/lib/src/$module.js"

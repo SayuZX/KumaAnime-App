@@ -49,7 +49,10 @@ test('restricted sticker uploads are rejected before external processing', async
   await db.doc('users/account').update({standing: 'limited'});
   assert.equal((await post('stickers/create', {})).status, 403);
   assert.equal((await post('stickers/add', {})).status, 403);
-  await db.doc('users/account').update({standing: 'suspended'});
+  await db.doc('users/account').update({standing: 'very_limited', standingRestrictions: ['stickers']});
+  assert.equal((await post('stickers/create', {})).status, 403);
+  assert.equal((await post('stickers/add', {})).status, 403);
+  await db.doc('users/account').update({standing: 'suspended', standingRestrictions: []});
   assert.equal((await post('stickers/link', {file_id: 'file'})).status, 403);
 });
 

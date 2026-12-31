@@ -2,78 +2,73 @@
 
 const {db} = require('../functions/lib/src/core/firebase.js');
 const {sha256} = require('../functions/lib/src/core/hash.js');
-const {writeAudit} = require('../functions/lib/src/core/audit.js');
-const {isAdminRole} = require('../functions/lib/src/core/guards.js');
-const {asStringList} = require('../functions/lib/src/core/values.js');
-const {enqueueNotification} = require('../functions/lib/src/nchat/outbox.js');
 const {standingLevels, normalizeStanding, restrictions, standingBlocks} = require('../functions/lib/src/nchat/standing.js');
-const {allow, valid, exact, fail, identity, integer, text, uidKey, roleOf, pick, FieldValue} = require('./nova-access-common.cjs');
+const {allow, valid, exact, only, fail, identity, integer, uidKey, pick, FieldValue} = require('./nova-access-common.cjs');
 const {endRestrictedCalls} = require('./direct-call-expiry.cjs');
+const {ADMIN, rank, account, canModerate, canAct, userInfo, note, rowFeatures, due, canReview, canRevoke,
+  violationView, audit, notify} = require('./nchat-moderation-policy.cjs');
+const {prepareQueues, searchUsers, dashboard, work} = require('./nchat-moderation-queues.cjs');
+const {caseId, nonce, getReport, decideReport, moderate, resolveSuspension} = require('./nchat-moderation.cjs');
+const {publicPosts} = require('./moderated-content.cjs');
 
 const violations = db.collection('nchat_violations');
 const schedule = db.collection('nchat_standing_due');
-const fields = ['id', 'uid', 'level', 'reason', 'createdAt', 'expiresAt', 'endedAt', 'status', 'appeal', 'legacy'];
+const fields = ['id', 'uid', 'level', 'reason', 'createdAt', 'expiresAt', 'endedAt', 'status', 'appeal', 'legacy',
+  'operation', 'features', 'category', 'severity'];
 const visible = row => pick(row, fields);
 const active = row => row.status === 'active';
-const due = (row, now) => active(row) && row.expiresAt !== null && row.expiresAt <= now;
 const actions = new Map([
-  ['get', []], ['inspect', ['targetUid']], ['queue', []],
+  ['get', []], ['inspect', ['targetUid']], ['queue', []], ['dashboard', []], ['users', ['query']],
+  ['dossier', ['targetUid']], ['decide', ['id', 'decision', 'reason']], ['suspension', ['id', 'decision', 'reason']],
   ['issue', ['targetUid', 'level', 'reason', 'durationMinutes', 'requestId']],
   ['appeal', ['id', 'text']], ['revoke', ['id', 'reason']], ['review', ['id', 'decision', 'reason']],
 ]);
 
-function note(value) {
-  valid(text(value, 1000) && value.replace(/\p{Cf}/gu, '').trim());
-  return value.trim();
-}
-
-function account(profile) {
-  if (!profile || profile.deletedAt) fail('not-found', 'user_missing');
-  allow(profile.anonymous !== true && profile.provider !== 'anonymous' && roleOf(profile) !== 'guest');
-}
-
 function effective(rows) {
-  let rank = 0, next = null, last = 0, permanent = false;
+  let rank = 0, next = null, last = 0, permanent = false, inherited = 0;
+  const custom = new Set();
   for (const row of rows) {
     if (!active(row)) continue;
-    rank = Math.max(rank, standingLevels.indexOf(row.level));
+    const index = standingLevels.indexOf(row.level);
+    rank = Math.max(rank, index);
+    if (row.features) for (const feature of row.features) custom.add(feature);
+    else inherited = Math.max(inherited, index);
     if (row.expiresAt === null) permanent = true;
     else {
       next = Math.min(next ?? row.expiresAt, row.expiresAt);
       last = Math.max(last, row.expiresAt);
     }
   }
-  return {standing: standingLevels[rank], next, until: permanent || !last ? null : last};
+  const restricted = [...new Set([...restrictions(standingLevels[inherited]), ...custom])];
+  return {standing: standingLevels[rank], restricted, next, until: permanent || !last ? null : last};
 }
 
 function record(ctx, row, action, reason = '', decision = null) {
-  const {tx, actor, uid} = ctx;
   const ref = violations.doc(row.id);
   const system = action === 'expire' || action === 'legacy';
-  const adding = action === 'issue' || action === 'legacy';
-  if (adding) {
+  if (action === 'issue' || action === 'legacy') {
+    row.hasRestrictions = rowFeatures(row).length > 0;
     ctx.rows.unshift(row);
-    tx.create(ref, row);
-  } else tx.set(ref, row);
+    ctx.tx.create(ref, row);
+  } else ctx.tx.set(ref, row);
   const after = effective(ctx.rows);
-  writeAudit(tx, {category: 'standing', action, actorType: system ? 'system' : action === 'appeal' ? 'user' : 'admin',
-    actorUid: system ? null : actor, subjectUid: uid, refPath: ref.path, fromStatus: ctx.standing,
-    toStatus: after.standing, reasons: reason ? [reason] : [],
-    metadata: {id: row.id, level: row.level, expiresAt: row.expiresAt, decision}});
-  ctx.changed = true;
-  ctx.standing = after.standing;
-  ctx.next = after.next;
-  ctx.until = after.until;
-  if (action !== 'legacy' && action !== 'appeal') ctx.notify = true;
+  const operation = action === 'issue' ? row.operation ?? action : action;
+  audit(system ? {...ctx, actor: null} : ctx, row.id, operation, reason, ref,
+    {level: row.level, expiresAt: row.expiresAt, decision, ...pick(row, ['reportId']),
+      ...(action === 'issue' && pick(row, ['evidence', 'source']))},
+    {fromStatus: ctx.standing, toStatus: after.standing});
+  Object.assign(ctx, after, {changed: true});
+  if (action !== 'legacy' && action !== 'appeal') notify(ctx, operation, row.id, reason || row.reason, row);
 }
 
-async function load(tx, actor, uid, profile, now) {
+async function load(ctx) {
+  const {tx, uid, profile, now} = ctx;
   const standing = normalizeStanding(profile.standing);
   if (!standing) fail('failed-precondition', 'unknown_standing');
   // Drive the lookup from the indexed owner, not the global date index.
   const history = await tx.get(violations.where('uid', '==', uid));
   const rows = history.docs.map(doc => doc.data()).sort((a, b) => b.createdAt - a.createdAt);
-  const ctx = {tx, actor, uid, profile, now, standing, rows};
+  Object.assign(ctx, {rows, standing, restricted: effective(rows).restricted});
   // Imported profiles only had a level. Preserve it as an appealable sanction
   // without inventing an incident time, moderator, reason or recovery date.
   if (!rows.length && standing !== 'all_good') {
@@ -91,19 +86,14 @@ async function load(tx, actor, uid, profile, now) {
 
 async function persist(ctx) {
   if (!ctx.changed) return;
-  const {tx, uid, profile, standing, next, until, notify} = ctx;
-  const owner = db.doc(`users/${uid}`);
-  if (standingBlocks({standing}, 'calls') && (!standingBlocks(profile, 'calls') || !profile.standingRevision)) {
+  const {tx, uid, profile, standing, next, until, restricted} = ctx;
+  const patch = {standing, standingRestrictions: restricted, standingUntilMs: until, standingRevision: FieldValue.increment(1)};
+  if (standingBlocks(patch, 'calls') && (!standingBlocks(profile, 'calls') || !profile.standingRevision)) {
     await endRestrictedCalls(tx, db, uid);
   }
-  tx.update(owner, {standing, standingUntilMs: until, standingRevision: FieldValue.increment(1)});
+  tx.update(db.doc(`users/${uid}`), patch);
   if (next === null) tx.delete(schedule.doc(uid));
   else tx.set(schedule.doc(uid), {dueAt: next});
-  if (notify) {
-    const ref = owner.collection('notifications').doc();
-    tx.create(ref, {kind: 'standing', payload: {status: standing}, read: false, createdAt: FieldValue.serverTimestamp()});
-    enqueueNotification(tx, ref, 'standing');
-  }
 }
 
 function issue(ctx, data, id, previous) {
@@ -119,7 +109,8 @@ function issue(ctx, data, id, previous) {
     return;
   }
   record(ctx, {id, uid: ctx.uid, level, reason, createdAt: ctx.now, expiresAt: duration ? ctx.now + duration : null,
-    endedAt: null, status: 'active', appeal: null}, 'issue', reason);
+    actorUid: ctx.actor, actorType: ctx.rank === ADMIN ? 'admin' : 'moderator', endedAt: null, status: 'active', appeal: null,
+    ...pick(data, ['operation', 'features', 'category', 'severity', 'evidence', 'source', 'reportId', 'requestedBy'])}, 'issue', reason);
 }
 
 function change(ctx, data, row) {
@@ -133,7 +124,7 @@ function change(ctx, data, row) {
     if (!active(row)) fail('failed-precondition', 'violation_inactive');
     row.appeal = {text: value, status: 'pending', submittedAt: now, reviewedAt: null, reason: null};
     row.kind = 'pending';
-    record(ctx, row, action);
+    record(ctx, row, action, value);
     return;
   }
   const reason = note(data.reason);
@@ -141,10 +132,12 @@ function change(ctx, data, row) {
     valid(decision === 'approved' || decision === 'rejected');
     if (row.reviewedBy === actor && appeal?.status === decision && appeal.reason === reason) return;
     if (appeal?.status !== 'pending') fail('failed-precondition', 'appeal_not_pending');
+    allow(canReview(ctx, row));
     row.reviewedBy = actor;
   } else {
     if (row.revokedBy === actor && row.revokeReason === reason) return;
     if (!active(row)) fail('failed-precondition', 'violation_inactive');
+    allow(canRevoke(ctx, row));
     row.revokedBy = actor;
     row.revokeReason = reason;
   }
@@ -160,52 +153,91 @@ function change(ctx, data, row) {
 }
 
 function createStanding(clock = Date.now) {
+  let prepared = false;
   async function run({auth, data}) {
     const actor = identity(auth?.token);
     allow(actor === auth.uid && auth.token.firebase.sign_in_provider !== 'anonymous' && data?.owner === actor);
     const {action} = data;
-    valid(actions.has(action) && exact(data, ['owner', 'action', ...actions.get(action)]));
+    if (!['moderate', 'work', 'posts'].includes(action)) {
+      valid(actions.has(action) && exact(data, ['owner', 'action', ...actions.get(action)]));
+    }
+    const staff = action !== 'get' && action !== 'appeal';
+    // SQLite transactions publish writes only at commit. Start all queue reads on the migrated indexes.
+    if (staff && !prepared) {
+      await db.runTransaction(async tx => {
+        allow(canModerate((await tx.get(db.doc(`users/${actor}`))).data()));
+        await prepareQueues({db, tx, now: clock()});
+      });
+      prepared = true;
+    }
     return db.runTransaction(async tx => {
       const now = clock();
       const caller = (await tx.get(db.doc(`users/${actor}`))).data();
       account(caller);
-      if (action !== 'get' && action !== 'appeal') {
-        allow(!standingBlocks(caller, 'nchat') && isAdminRole(roleOf(caller), asStringList(caller.permissions).map(p => p.toLowerCase())));
+      const ctx = {db, tx, actor, rank: rank(caller), now};
+      if (staff) {
+        allow(canModerate(caller));
+        if (action === 'issue') allow(ctx.rank === ADMIN);
+      }
+      if (action === 'dashboard') return dashboard(ctx);
+      if (action === 'users') return searchUsers(ctx, data.query);
+      if (action === 'work') return work(ctx, data);
+      if (action === 'decide') {
+        await decideReport(ctx, await getReport(ctx, data.id), data.decision, note(data.reason));
+        return {id: data.id};
       }
       if (action === 'queue') {
         const pending = await tx.get(violations.where('kind', '==', 'pending').orderBy('appeal.submittedAt'));
-        return {serverTimeMs: now, violations: pending.docs.map(doc => {
-          const row = visible(doc.data());
+        const eligible = [];
+        for (const doc of pending.docs) {
+          const row = doc.data();
+          const profile = (await tx.get(db.doc(`users/${row.uid}`))).data();
+          if (!canReview({...ctx, profile}, row)) continue;
           if (due(row, now)) Object.assign(row, {status: 'expired', endedAt: row.expiresAt});
-          return row;
-        })};
+          eligible.push(visible(row));
+        }
+        return {serverTimeMs: now, violations: eligible};
       }
       let uid = actor, id, previous;
-      if (action === 'issue' || action === 'inspect') {
+      if (['issue', 'inspect', 'dossier', 'posts', 'moderate'].includes(action)) {
         uid = data.targetUid;
         valid(uidKey(uid));
         if (action === 'issue') {
-          valid(typeof data.requestId === 'string' && /^[a-f0-9]{32}$/.test(data.requestId));
+          valid(nonce(data.requestId));
           id = sha256(`issue:${actor}:${data.requestId}`);
           previous = (await tx.get(violations.doc(id))).data();
         }
       } else if (action !== 'get') {
         id = data.id;
-        valid(typeof id === 'string' && /^[a-f0-9]{64}$/.test(id));
-        previous = (await tx.get(violations.doc(id))).data();
+        valid(caseId(id));
+        const ref = action === 'suspension' ? db.doc(`nchat_suspensions/${id}`) : violations.doc(id);
+        previous = (await tx.get(ref)).data();
         if (action === 'appeal') allow(previous?.uid === actor);
         if (!previous) fail('not-found', 'violation_missing');
         uid = previous.uid;
       }
-      if (id && action !== 'appeal') allow(uid !== actor);
       const profile = uid === actor ? caller : (await tx.get(db.doc(`users/${uid}`))).data();
       account(profile);
-      const ctx = await load(tx, actor, uid, profile, now);
+      Object.assign(ctx, {uid, profile});
+      if (staff) {
+        allow(uid !== actor);
+        if (action !== 'inspect' && action !== 'dossier') allow(canAct(ctx, uid, profile));
+      }
+      if (action === 'posts') {
+        valid(only(data, ['owner', 'action', 'targetUid', 'cursor']));
+        return publicPosts(ctx, data);
+      }
+      await load(ctx);
       if (action === 'issue') issue(ctx, data, id, previous);
+      else if (action === 'moderate') ({id} = await moderate(ctx, data, issue));
+      else if (action === 'suspension') await resolveSuspension(ctx, previous, data, issue);
       else if (id) change(ctx, data, ctx.rows.find(row => row.id === id));
       await persist(ctx);
       if (id) return {id};
-      return {standing: ctx.standing, restricted: restrictions(ctx.standing), violations: ctx.rows.map(visible), serverTimeMs: now};
+      const result = {standing: ctx.standing, restricted: ctx.restricted, serverTimeMs: now};
+      if (action === 'dossier') return {...result, admin: ctx.rank === ADMIN,
+        user: {...userInfo(ctx, uid, profile), standing: ctx.standing}, violations: ctx.rows.map(row => violationView(ctx, row))};
+      return {...result, violations: ctx.rows.map(visible)};
     });
   }
 
@@ -216,7 +248,7 @@ function createStanding(clock = Date.now) {
       if (!expiry.exists || expiry.get('dueAt') > now) return;
       const profile = (await tx.get(db.doc(`users/${uid}`))).data();
       if (!profile) return tx.delete(schedule.doc(uid));
-      await persist(await load(tx, null, uid, profile, now));
+      await persist(await load({tx, db, actor: null, uid, profile, now}));
     });
   }
 

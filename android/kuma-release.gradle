@@ -1,0 +1,35 @@
+// Flutter reads the engine, ABI and Dart properties when its plugin is applied.
+// Set them before evaluating :app, not in an afterEvaluate callback.
+def app = project(':app')
+def local = new Properties()
+file('local.properties').withInputStream { local.load(it) }
+def workspace = System.getenv('KUMA_WORKSPACE') ?: local.getProperty('kuma.workspace') ?: file('../.tmp').absolutePath
+def privateKey = System.getenv('KUMA_PRIVATE_KEY') ?: local.getProperty('kuma.privateKey') ?:
+        new File(System.getProperty('user.home'), '.config/kuma-engine/payload-private.ed25519').path
+def publicKey = System.getenv('KUMA_PUBLIC_KEY') ?: local.getProperty('kuma.publicKey')
+if (!new File(privateKey).isFile()) {
+    throw new GradleException('Missing FEAP signing key. Set KUMA_PRIVATE_KEY or kuma.privateKey in android/local.properties.')
+}
+def target = app.findProperty('target-platform') ?: 'android-arm64'
+if (target == 'android-arm,android-arm64,android-x64' && !app.findProperty('split-per-abi')?.toBoolean()) {
+    target = 'android-arm64'
+}
+if (!(target in ['android-arm', 'android-arm64', 'android-x64'])) {
+    throw new GradleException('Packed APKs require one ABI. Use --target-platform android-arm64 or tool/build_release_hidden_assets.sh.')
+}
+def config = providers.exec {
+    workingDir rootDir.parentFile
+    commandLine 'bash', 'custom-engine/scripts/packed_gradle.sh', target
+    environment.remove('KUMA_PRIVATE_KEY')
+    environment 'KUMA_WORKSPACE', workspace
+    if (publicKey) environment 'KUMA_PUBLIC_KEY', publicKey
+}.standardOutput.asText.get()
+def engine = new Properties()
+engine.load(new StringReader(config))
+def packEnv = [KUMA_PRIVATE_KEY: privateKey]
+engine.each { key, value ->
+    if (key.startsWith('KUMA_')) packEnv[key] = value
+    else app.ext.set(key, value)
+}
+app.ext.kumaPackEnv = packEnv
+logger.quiet("Nova: packing Flutter assets into libpayload.so (${packEnv.KUMA_PACKED_ABI})")

@@ -11,6 +11,8 @@ import 'package:kumaanime/features/nchat/stickers/stickers.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/files/file_tile.dart'
     show NChatFileKind;
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart'
+    show NChatViewOnceCard;
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/transfer_control.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
 import 'package:kumaanime/features/nchat/media/upload_indicator.dart';
@@ -300,17 +302,38 @@ class NChatBubble extends StatelessWidget {
     final bubbleMax = math
         .min(available, width * (width < 360 ? 0.84 : 0.79))
         .clamp(0.0, NChatTokens.maxBubbleWidth);
+    final once = !message.deleted && message.extras['viewOnce'] == true;
     final isSticker = message.type == MessageType.sticker && !message.deleted;
     final staged = album.isEmpty && pending.isNotEmpty && pending.first.message == message
         ? pending.first
         : null;
     final isMedia =
-        !message.deleted &&
+        !once && !message.deleted &&
         (message.type == MessageType.image ||
             message.type == MessageType.gif ||
             message.type == MessageType.video) &&
         (message.mediaUrl.isNotEmpty || staged != null || album.isNotEmpty);
-    final body = isSticker
+    final body = once
+        ? MessageBubbleSurface(
+            mine: mine,
+            joinedAbove: joinedAbove,
+            showTail: showTail,
+            selected: selected,
+            edgeToEdge: true,
+            padding: EdgeInsets.zero,
+            child: SizedBox(
+              width: math.min(bubbleMax, NChatTokens.previewHeight),
+              child: NChatViewOnceCard(
+                room: conversationId,
+                uid: myUid,
+                mine: mine,
+                message: message,
+                onTap: staged == null ? onTapImage : null,
+                metadata: _meta,
+              ),
+            ),
+          )
+        : isSticker
         ? _stickerBody(context, loc, width)
         : _bubbleBody(context, loc, nchatSubtypeOf(message), isMedia, width, bubbleMax, staged);
     final hasReactions =
@@ -890,7 +913,12 @@ class NChatBubble extends StatelessWidget {
   ) {
     final width = math.min(bubbleMax, NChatPhotoSizing.maxWidth(screenWidth));
     final display = album.isEmpty
-        ? NChatPhotoSizing.forMessage(message, screenWidth, bubbleMax)
+        ? NChatPhotoSizing.forMessage(
+            message,
+            screenWidth,
+            bubbleMax,
+            viewportHeight: MediaQuery.sizeOf(context).height,
+          )
         : null;
     final caption = message.text.trim();
     final inset = NChatLook.of(context).padding;
@@ -911,6 +939,7 @@ class NChatBubble extends StatelessWidget {
             items: album,
             width: width,
             room: conversationId,
+            myUid: myUid,
             pending: pending,
             canRetry: canRetry,
             open: openAlbumItem,
@@ -951,28 +980,24 @@ class NChatBubble extends StatelessWidget {
               Stack(children: [
                 media,
                 PositionedDirectional(
-                  start: 0,
-                  end: 0,
-                  bottom: 0,
+                  start: AppSpacing.itemTight,
+                  end: AppSpacing.itemTight,
+                  bottom: AppSpacing.itemTight,
                   child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            NChatTokens.mediaScrim.withValues(alpha: 0),
-                            NChatTokens.mediaScrim,
-                            NChatTokens.mediaScrim,
-                          ],
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(AppSpacing.sm, AppSpacing.xxxl, AppSpacing.sm, AppSpacing.itemTight),
-                        child: Align(
-                          alignment: AlignmentDirectional.bottomEnd,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
+                    child: Align(
+                      alignment: AlignmentDirectional.bottomEnd,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: NChatTokens.mediaScrim,
+                            borderRadius: BorderRadius.circular(NChatTokens.metaChipRadius),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                              vertical: AppSpacing.xs / 2,
+                            ),
                             child: NChatMessageStatus(
                               message: message,
                               mine: mine,
@@ -1496,7 +1521,12 @@ class NChatPhotoSizing {
   static const double maxHeight = 360.0;
   static const double minWidth = 130.0;
 
-  static Size forMessage(ChatMessage message, double screenWidth, double available) {
+  static Size forMessage(
+    ChatMessage message,
+    double screenWidth,
+    double available, {
+    double viewportHeight = double.infinity,
+  }) {
     final w = message.extras['width'];
     final h = message.extras['height'];
     final size = fit(
@@ -1505,6 +1535,7 @@ class NChatPhotoSizing {
       screenWidth,
       available: available,
       video: message.type == MessageType.video,
+      heightLimit: (viewportHeight * .75).clamp(AppSpacing.touchTarget * 2, maxHeight),
     );
     return Size(size.width, math.max(size.height, AppSpacing.touchTarget * 2));
   }
@@ -1515,15 +1546,16 @@ class NChatPhotoSizing {
     double screenWidth, {
     double available = double.infinity,
     bool video = false,
+    double heightLimit = maxHeight,
   }) {
     final maxW = math.min(available, maxWidth(screenWidth));
     if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0) {
-      return Size(maxW, maxW * (video ? .62 : .72));
+      return Size(maxW, math.min(heightLimit, maxW * (video ? 9 / 16 : .75)));
     }
-    final scale = math.min(maxW / w, maxHeight / h);
+    final scale = math.min(maxW / w, heightLimit / h);
     final outW = (w * scale).clamp(math.min(minWidth, maxW), maxW).toDouble();
     final outH = h * (outW / w);
-    return Size(outW, math.min(outH, maxHeight));
+    return Size(outW, math.min(outH, heightLimit));
   }
 }
 

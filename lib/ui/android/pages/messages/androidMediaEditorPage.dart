@@ -5,7 +5,8 @@ import 'dart:ui' as ui;
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/social/imageCompressor.dart';
-import 'package:kumaanime/features/chat/widgets/chat_composer.dart';
+import 'package:kumaanime/features/nchat/stickers/models/sticker_model.dart';
+import 'package:kumaanime/features/nchat/stickers/services/sticker_registry.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -18,32 +19,15 @@ class AndroidMediaEditorPage extends StatefulWidget {
   const AndroidMediaEditorPage({
     super.key,
     required this.sourcePath,
-    this.title = '',
-    this.initialCaption = '',
-    required this.original,
   });
 
   final String sourcePath;
-  final String title;
-  final String initialCaption;
-  final bool original;
 
-  static Future<MediaEditorResult?> open(
-    BuildContext context, {
-    required String sourcePath,
-    String title = '',
-    String initialCaption = '',
-    required bool original,
-  }) {
-    return Navigator.of(context).push<MediaEditorResult>(
+  static Future<String?> open(BuildContext context, {required String sourcePath}) {
+    return Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => AndroidMediaEditorPage(
-          sourcePath: sourcePath,
-          title: title,
-          initialCaption: initialCaption,
-          original: original,
-        ),
+        builder: (_) => AndroidMediaEditorPage(sourcePath: sourcePath),
       ),
     );
   }
@@ -54,7 +38,6 @@ class AndroidMediaEditorPage extends StatefulWidget {
 
 class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   final GlobalKey _captureKey = GlobalKey();
-  final TextEditingController _caption = TextEditingController();
 
   ui.Image? _image;
   bool _busy = false;
@@ -74,7 +57,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   int _textSeq = 0;
   int? _activeTextId;
 
-  Color _brushColor = TgEditor.palette[2];
+  Color _brushColor = TgEditor.accent;
   double _brushWidth = 0.012;
   bool _eraser = false;
   double _blurRadius = 0.06;
@@ -83,19 +66,23 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   final ImageAdjust _adjust = ImageAdjust();
   int _adjustTab = 0;
 
-  late bool _hd = widget.original;
+  double _startScale = 1;
+  double _startRotation = 0;
+  int _initialTurns = 0;
+  bool _initialFlip = false;
   AppLocalizations get _loc => AppLocalizations.of(context);
 
   @override
   void initState() {
     super.initState();
-    _caption.text = widget.initialCaption;
     _load();
   }
 
   @override
   void dispose() {
-    _caption.dispose();
+    for (final layer in _texts) {
+      layer.sticker?.dispose();
+    }
     _image?.dispose();
     super.dispose();
   }
@@ -112,7 +99,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
         try {
           final scale = math.min(
             1.0,
-            4096 / math.max(descriptor.width, descriptor.height),
+            2560 / math.max(descriptor.width, descriptor.height),
           );
           final codec = await descriptor.instantiateCodec(
             targetWidth: math.max(1, (descriptor.width * scale).round()),
@@ -172,21 +159,56 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
 
   // ── canvas ────────────────────────────────────────────────────────────────
 
-  Widget _base(Size box, Rect crop) {
-    final img = _image!;
-    final fullW = box.width / crop.width;
-    final fullH = box.height / crop.height;
-    return Stack(
-      children: [
-        Positioned(
-          left: -crop.left * fullW,
-          top: -crop.top * fullH,
-          width: fullW,
-          height: fullH,
-          child: orientedImage(img, _quarterTurns, _flipH),
+  // Redactions, ink, stickers and the photo share the same coordinate space.
+  // Crop only the outer viewport: changing a crop must not move a blur mask.
+  Widget _artwork(Size full) {
+    final matrix = _matrix;
+    Widget base() {
+      final image = orientedImage(_image!, _quarterTurns, _flipH);
+      if (_filterIndex == 0 && _adjust.isNeutral) return image;
+      return ColorFiltered(colorFilter: ColorFilter.matrix(matrix), child: image);
+    }
+    return Stack(fit: StackFit.expand, children: [
+      RepaintBoundary(child: base()),
+      if (_blurs.isNotEmpty)
+        ClipPath(
+          clipper: BlurMaskClipper(_blurs),
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16, tileMode: TileMode.decal),
+            child: base(),
+          ),
         ),
-      ],
-    );
+      if (_strokes.isNotEmpty) CustomPaint(painter: StrokePainter(_strokes)),
+      for (final layer in _texts) _textLayer(layer, full),
+    ]);
+  }
+
+  void _transformLayers(Offset Function(Offset) map, {double rotation = 0}) {
+    void transform(List<Offset> points) {
+      for (var i = 0; i < points.length; i++) {
+        points[i] = map(points[i]);
+      }
+    }
+    for (final stroke in _strokes) { transform(stroke.points); }
+    for (final stroke in _blurs) { transform(stroke.points); }
+    for (final text in _texts) {
+      text.center = map(text.center);
+      text.rotation += rotation;
+    }
+  }
+
+  void _rotateLeft() {
+    _transformLayers((point) => Offset(point.dy, 1 - point.dx), rotation: -math.pi / 2);
+    _quarterTurns = (_quarterTurns + 3) % 4;
+    _cropDraft = Rect.fromLTWH(_cropDraft.top, 1 - _cropDraft.right, _cropDraft.height, _cropDraft.width);
+    _cropAspect = null;
+  }
+
+  void _mirror() {
+    _transformLayers((point) => Offset(1 - point.dx, point.dy));
+    if (_quarterTurns.isOdd) _quarterTurns = (_quarterTurns + 2) % 4;
+    _flipH = !_flipH;
+    _cropDraft = Rect.fromLTWH(1 - _cropDraft.right, _cropDraft.top, _cropDraft.width, _cropDraft.height);
   }
 
   Widget _canvas() {
@@ -198,6 +220,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final box = constraints.biggest;
+          final full = Size(box.width / crop.width, box.height / crop.height);
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -207,28 +230,13 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      ColorFiltered(
-                        colorFilter: ColorFilter.matrix(_matrix),
-                        child: _base(box, crop),
+                      Positioned(
+                        left: -crop.left * full.width,
+                        top: -crop.top * full.height,
+                        width: full.width,
+                        height: full.height,
+                        child: _artwork(full),
                       ),
-                      if (_blurs.isNotEmpty)
-                        ClipPath(
-                          clipper: BlurMaskClipper(_blurs),
-                          child: ImageFiltered(
-                            imageFilter: ui.ImageFilter.blur(
-                              sigmaX: 16,
-                              sigmaY: 16,
-                              tileMode: TileMode.decal,
-                            ),
-                            child: ColorFiltered(
-                              colorFilter: ColorFilter.matrix(_matrix),
-                              child: _base(box, crop),
-                            ),
-                          ),
-                        ),
-                      if (_strokes.isNotEmpty)
-                        CustomPaint(painter: StrokePainter(_strokes)),
-                      for (final layer in _texts) _textLayer(layer, box),
                     ],
                   ),
                 ),
@@ -237,15 +245,15 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
                 Positioned.fill(
                   child: _CropSurface(
                     rect: _cropDraft,
-                    aspect: _cropAspect,
+                    aspect: _cropAspect == null ? null : _cropAspect! * _orientedH / _orientedW,
                     onChanged: (r) => setState(() => _cropDraft = r),
                   ),
                 ),
               if (_tool == EditorTool.draw || _tool == EditorTool.blur)
                 Positioned.fill(
                   child: _PaintSurface(
-                    onStart: _onPaintStart,
-                    onUpdate: _onPaintUpdate,
+                    onStart: (point) => _onPaintStart(_uncrop(point)),
+                    onUpdate: (point) => _onPaintUpdate(_uncrop(point)),
                   ),
                 ),
             ],
@@ -257,15 +265,22 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
 
   // ── painting ──────────────────────────────────────────────────────────────
 
+  double get _cropScale => math.min(_crop.width * _orientedW, _crop.height * _orientedH) /
+      math.min(_orientedW, _orientedH);
+
+  Offset _uncrop(Offset point) => Offset(
+    _crop.left + point.dx * _crop.width, _crop.top + point.dy * _crop.height,
+  );
+
   void _onPaintStart(Offset normalized) {
     setState(() {
       if (_tool == EditorTool.blur) {
-        _blurs.add(BlurStroke(radius: _blurRadius, points: [normalized]));
+        _blurs.add(BlurStroke(radius: _blurRadius * _cropScale, points: [normalized]));
       } else {
         _strokes.add(
           DrawStroke(
             color: _brushColor,
-            width: _brushWidth,
+            width: _brushWidth * _cropScale,
             eraser: _eraser,
             points: [normalized],
           ),
@@ -291,7 +306,8 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
           if (_blurs.isNotEmpty) _blurs.removeLast();
           break;
         case EditorTool.text:
-          if (_texts.isNotEmpty) _texts.removeLast();
+          if (_texts.isNotEmpty) _texts.removeLast().sticker?.dispose();
+          _activeTextId = null;
           break;
         default:
           if (_strokes.isNotEmpty) _strokes.removeLast();
@@ -305,13 +321,23 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     final selected =
         !_exporting && _tool == EditorTool.text && _activeTextId == layer.id;
 
-    Widget label = Text(
+    final sticker = layer.sticker;
+    final shortest = box.shortestSide;
+    Widget label = sticker != null ? RawImage(
+      image: sticker,
+      width: shortest * .32,
+      height: shortest * .32,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+    ) : Text(
       layer.text,
       textAlign: TextAlign.center,
       style: TextStyle(
-        color: layer.style == TextLayerStyle.filled
-            ? _contrastOn(layer.color)
-            : layer.color,
+        color: switch (layer.style) {
+          TextLayerStyle.filled => _contrastOn(layer.color),
+          TextLayerStyle.plain => layer.color,
+          TextLayerStyle.outlined => null,
+        },
         fontSize: layer.fontSize,
         fontWeight: FontWeight.w700,
         height: 1.15,
@@ -327,7 +353,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
       ),
     );
 
-    if (layer.style == TextLayerStyle.filled) {
+    if (sticker == null && layer.style == TextLayerStyle.filled) {
       label = Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
@@ -352,36 +378,39 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
               onTap: () {
                 if (_tool != EditorTool.text) return;
                 setState(() => _activeTextId = layer.id);
-                _editText(layer);
+                if (sticker == null) _editText(layer);
               },
               onScaleStart: (_) {
                 if (_tool != EditorTool.text) return;
+                _startScale = layer.scale;
+                _startRotation = layer.rotation;
                 setState(() => _activeTextId = layer.id);
               },
               onScaleUpdate: (details) {
                 if (_tool != EditorTool.text) return;
                 setState(() {
-                  layer.center += Offset(
-                    details.focalPointDelta.dx / box.width,
-                    details.focalPointDelta.dy / box.height,
+                  layer.center = Offset(
+                    (layer.center.dx + details.focalPointDelta.dx / box.width).clamp(_crop.left, _crop.right),
+                    (layer.center.dy + details.focalPointDelta.dy / box.height).clamp(_crop.top, _crop.bottom),
                   );
                   if (details.pointerCount > 1) {
-                    layer.scale = (layer.scale * details.scale)
-                        .clamp(0.3, 6.0)
-                        .toDouble();
-                    layer.rotation += details.rotation * 0.35;
+                    layer.scale = (_startScale * details.scale).clamp(0.3, 6.0);
+                    layer.rotation = _startRotation + details.rotation;
                   }
                 });
               },
               child: Container(
-                decoration: selected
+                foregroundDecoration: selected
                     ? BoxDecoration(
                         border: Border.all(color: const Color(0x99FFFFFF)),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
                       )
                     : null,
                 padding: const EdgeInsets.all(4),
-                child: label,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.width * .9),
+                  child: label,
+                ),
               ),
             ),
           ),
@@ -393,8 +422,56 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   Color _contrastOn(Color background) =>
       background.computeLuminance() > 0.55 ? Colors.black : Colors.white;
 
+  Future<void> _addSticker() async {
+    final selected = await AppBottomSheet.show<StickerModel>(
+      context,
+      title: _loc.ncmStickers,
+      child: Builder(builder: (sheet) => Wrap(
+        alignment: WrapAlignment.center,
+        spacing: AppSpacing.sm,
+        children: [
+          for (final sticker in StickerRegistry.greetings)
+            Tooltip(
+              message: sticker.label(_loc),
+              child: InkWell(
+                onTap: () => Navigator.pop(sheet, sticker),
+                child: Image.asset(sticker.still, width: 64, height: 64, cacheWidth: 144),
+              ),
+            ),
+        ],
+      )),
+    );
+    if (!mounted || selected == null) return;
+    setState(() => _busy = true);
+    try {
+      final bytes = await rootBundle.load(selected.still);
+      final codec = await ui.instantiateImageCodec(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+          targetWidth: 512, allowUpscaling: false);
+      try {
+        final image = (await codec.getNextFrame()).image;
+        if (!mounted) {
+          image.dispose();
+          return;
+        }
+        final layer = TextLayer(id: ++_textSeq, text: selected.label(_loc),
+            center: _crop.center, sticker: image, scale: _cropScale);
+        setState(() {
+          _tool = EditorTool.text;
+          _texts.add(layer);
+          _activeTextId = layer.id;
+        });
+      } finally {
+        codec.dispose();
+      }
+    } on Exception {
+      if (mounted) AppNotification.error(_loc.epImageFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _editText([TextLayer? existing]) async {
-    final controller = TextEditingController(text: existing?.text ?? '');
+    var draft = existing?.text ?? '';
     var color = existing?.color ?? Colors.white;
     var style = existing?.style ?? TextLayerStyle.plain;
 
@@ -435,8 +512,9 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
                   child: Center(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: TextField(
-                        controller: controller,
+                      child: TextFormField(
+                        initialValue: draft,
+                        onChanged: (value) => draft = value,
                         autofocus: true,
                         maxLines: null,
                         textAlign: TextAlign.center,
@@ -464,13 +542,15 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
       ),
     );
 
-    final text = controller.text.trim();
-    controller.dispose();
+    final text = draft.trim();
     if (saved != true || !mounted) return;
 
     setState(() {
       if (text.isEmpty) {
-        if (existing != null) _texts.remove(existing);
+        if (existing != null) {
+          _texts.remove(existing);
+          _activeTextId = null;
+        }
         return;
       }
       if (existing != null) {
@@ -482,7 +562,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
         final layer = TextLayer(
           id: ++_textSeq,
           text: text,
-          center: const Offset(0.5, 0.5),
+          center: _crop.center,
           color: color,
           style: style,
         );
@@ -558,7 +638,10 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
       Logs.messages.log('media editor export failed: $err');
     }
 
-    if (!mounted) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      if (path != null && path != widget.sourcePath) await File(path).delete();
+      return;
+    }
     setState(() {
       _busy = false;
       _exporting = false;
@@ -568,13 +651,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
       AppNotification.error(_loc.epImageFailed);
       return;
     }
-    Navigator.of(context).pop(
-      MediaEditorResult(
-        path: path,
-        caption: _caption.text.trim(),
-        original: _hd,
-      ),
-    );
+    Navigator.of(context).pop(path);
   }
 
   Future<String?> _capture() async {
@@ -587,7 +664,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     final targetWidth = _crop.width * _orientedW;
     var ratio = targetWidth / displayed;
     final longSide = math.max(displayed, boundary.size.height);
-    ratio = math.min(ratio, (_hd ? 4096 : 1280) / longSide);
+    ratio = math.min(ratio, 2560 / longSide);
     final image = await boundary.toImage(pixelRatio: ratio);
     final ByteData? data;
     try {
@@ -599,25 +676,38 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
 
     final dir = await getTemporaryDirectory();
     final file = File(
-      '${dir.path}/kuma_edit_${DateTime.now().millisecondsSinceEpoch}.png',
+      '${dir.path}/kuma_edit_${DateTime.now().microsecondsSinceEpoch}.png',
     );
-    await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
-    return file.path;
+    await file.create(exclusive: true);
+    try {
+      await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      return file.path;
+    } on FileSystemException {
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
   }
 
   // ── chrome ────────────────────────────────────────────────────────────────
 
   void _selectTool(EditorTool tool) {
     setState(() {
+      if (_tool == EditorTool.crop) _crop = _cropDraft;
+      if (tool == EditorTool.text && _tool != tool && _texts.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _tool == EditorTool.text) _editText();
+        });
+      }
       if (_tool == tool) {
-        if (tool == EditorTool.crop) _cropDraft = _crop;
         _tool = EditorTool.none;
         return;
       }
       _tool = tool;
-      if (tool == EditorTool.crop) _cropDraft = _crop;
-      if (tool == EditorTool.text && _texts.isEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _editText());
+      if (tool == EditorTool.crop) {
+        _initialTurns = _quarterTurns;
+        _initialFlip = _flipH;
+        _cropAspect = null;
+        _cropDraft = _crop;
       }
     });
   }
@@ -635,11 +725,17 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
       ),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
+          AppIconButton(
+            icon: AppIcons.arrowLeft01,
+            color: TgEditor.icon,
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
             onPressed: () {
               if (cropping) {
-                setState(() => _tool = EditorTool.none);
+                setState(() {
+                  if (_flipH != _initialFlip) _mirror();
+                  while (_quarterTurns != _initialTurns) { _rotateLeft(); }
+                  _tool = EditorTool.none;
+                });
               } else {
                 Navigator.of(context).pop();
               }
@@ -651,7 +747,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  widget.title.isEmpty ? _loc.ncmEdit : widget.title,
+                  _loc.ncmEdit,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -660,12 +756,8 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
-                  cropping
-                      ? _loc.ncmCropHint
-                      : _hd
-                      ? _loc.ncmOriginal
-                      : _loc.ncmCompressed,
+                if (cropping) Text(
+                  _loc.ncmCropHint,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -678,19 +770,17 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
           ),
           if (cropping) ...[
             IconButton(
+              tooltip: _loc.ncmRotate,
               icon: const Icon(
                 Icons.rotate_90_degrees_ccw,
                 color: Colors.white,
               ),
-              onPressed: () => setState(() {
-                _quarterTurns = (_quarterTurns + 3) % 4;
-                _cropDraft = const Rect.fromLTWH(0, 0, 1, 1);
-                _cropAspect = null;
-              }),
+              onPressed: () => setState(_rotateLeft),
             ),
             IconButton(
+              tooltip: _loc.ncmFlip,
               icon: const Icon(Icons.flip, color: Colors.white),
-              onPressed: () => setState(() => _flipH = !_flipH),
+              onPressed: () => setState(_mirror),
             ),
             _roundCheck(
               () => setState(() {
@@ -699,14 +789,10 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
               }),
             ),
           ] else ...[
-            _hdBadge(),
-            _roundCheck(() {
-              if (_tool != EditorTool.none) {
-                setState(() => _tool = EditorTool.none);
-              } else {
-                _send();
-              }
-            }),
+            AppIconButton(icon: AppIcons.smile, tooltip: _loc.ncmStickers,
+              color: TgEditor.icon, onPressed: _addSticker),
+            TextButton(onPressed: _busy ? null : _send,
+              child: Text(_loc.ncSave, style: AppTypography.bodyStrong.copyWith(color: TgEditor.accent))),
           ],
           const SizedBox(width: 6),
         ],
@@ -720,26 +806,6 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     color: TgEditor.accent,
     iconSize: AppIconSize.lg,
     onPressed: _busy ? null : onTap,
-  );
-
-  Widget _hdBadge() => TextButton(
-    onPressed: _busy
-        ? null
-        : () async {
-            final original = await AppBottomSheet.choose<bool>(
-              context,
-              title: _loc.ncmQuality,
-              choices: {true: _loc.ncmOriginal, false: _loc.ncmCompressed},
-              selected: _hd,
-            );
-            if (mounted && original != null) setState(() => _hd = original);
-          },
-    child: Text(
-      _hd ? _loc.ncmHd : _loc.ncmSd,
-      style: AppTypography.bodyStrong.copyWith(
-        color: _hd ? TgEditor.accent : TgEditor.icon,
-      ),
-    ),
   );
 
   Widget _toolPanel() {
@@ -774,21 +840,23 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   }
 
   Widget _colorStrip(Color current, ValueChanged<Color> onPick) {
+    final palette = TgEditor.palette;
     return SizedBox(
-      height: 42,
-      child: ListView.separated(
+      height: AppSpacing.touchTarget,
+      child: ListView.builder(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        itemCount: TgEditor.palette.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        itemCount: palette.length,
         itemBuilder: (context, i) {
-          final color = TgEditor.palette[i];
+          final color = palette[i];
           final active = color.toARGB32() == current.toARGB32();
           return GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: () => onPick(color),
             child: Container(
-              width: 30,
-              height: 30,
+              margin: const EdgeInsets.all(AppSpacing.sm),
+              width: AppSpacing.largeGap,
+              height: AppSpacing.largeGap,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -831,7 +899,8 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
                   onChanged: (v) => setState(() => _brushWidth = v),
                 ),
               ),
-              _panelIcon(Icons.undo, onTap: _undo),
+              AppIconButton(icon: AppIcons.arrowTurnBackward, tooltip: _loc.homeUndo,
+                  color: TgEditor.icon, onPressed: _undo),
             ],
           ),
           _colorStrip(_brushColor, (c) {
@@ -860,8 +929,10 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
               onChanged: (v) => setState(() => _blurRadius = v),
             ),
           ),
-          _panelIcon(Icons.undo, onTap: _undo),
-          _panelIcon(Icons.delete_outline, onTap: () => setState(_blurs.clear)),
+          AppIconButton(icon: AppIcons.arrowTurnBackward, tooltip: _loc.homeUndo,
+              color: TgEditor.icon, onPressed: _undo),
+          AppIconButton(icon: AppIcons.delete02, tooltip: _loc.ncDelete,
+              color: TgEditor.icon, onPressed: () => setState(_blurs.clear)),
         ],
       ),
     );
@@ -871,7 +942,8 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     return _panelShell(
       child: Row(
         children: [
-          _panelIcon(Icons.add, onTap: () => _editText()),
+          AppIconButton(icon: AppIcons.add01, tooltip: _loc.ncmAddText, color: TgEditor.icon,
+            onPressed: () => _editText()),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -879,7 +951,15 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
               style: const TextStyle(color: TgEditor.iconDim, fontSize: 12),
             ),
           ),
-          _panelIcon(Icons.undo, onTap: _undo),
+          if (_activeTextId != null)
+            AppIconButton(icon: AppIcons.delete02, tooltip: _loc.ncDelete, color: TgEditor.icon,
+              onPressed: () => setState(() {
+                final index = _texts.indexWhere((layer) => layer.id == _activeTextId);
+                if (index >= 0) _texts.removeAt(index).sticker?.dispose();
+                _activeTextId = null;
+              })),
+          AppIconButton(icon: AppIcons.arrowTurnBackward, tooltip: _loc.homeUndo,
+            color: TgEditor.icon, onPressed: _undo),
         ],
       ),
     );
@@ -895,7 +975,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     };
     return _panelShell(
       child: SizedBox(
-        height: 34,
+        height: AppSpacing.touchTarget,
         child: ListView(
           scrollDirection: Axis.horizontal,
           children: presets.entries.map((e) {
@@ -948,7 +1028,7 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
   Widget _filterPanel() {
     return _panelShell(
       child: SizedBox(
-        height: 74,
+        height: 56 + MediaQuery.textScalerOf(context).scale(16),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: kPhotoFilters.length,
@@ -1071,8 +1151,8 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
               ),
             ],
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          Wrap(
+            alignment: WrapAlignment.center,
             children: List.generate(tabs.length, (i) {
               final active = i == _adjustTab;
               return GestureDetector(
@@ -1114,18 +1194,6 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     );
   }
 
-  Widget _captionRow() => NChatMessageComposer(
-    controller: _caption,
-    hint: _loc.ncmCaption,
-    maxLength: kChatCaptionLimit,
-    attachmentCount: 1,
-    confirmLabel: _loc.ncSave,
-    enabled: !_busy,
-    sending: _busy,
-    clearOnSend: false,
-    onSend: (_) => _send(),
-  );
-
   Widget _toolBar() {
     const tools = <EditorTool, IconData>{
       EditorTool.crop: Icons.crop_rotate,
@@ -1137,8 +1205,8 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
     };
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      margin: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       decoration: BoxDecoration(
         color: TgEditor.pill,
         borderRadius: BorderRadius.circular(26),
@@ -1183,21 +1251,23 @@ class _AndroidMediaEditorPageState extends State<AndroidMediaEditorPage> {
         body: SafeArea(
           child: _image == null
               ? const Center(child: AppLoading(color: Colors.white))
-              : Column(
-                  children: [
-                    _topBar(),
-                    Expanded(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: _canvas(),
-                        ),
+              : AbsorbPointer(
+                  absorbing: _busy,
+                  child: LayoutBuilder(builder: (context, bounds) => Column(
+                    children: [
+                      _topBar(),
+                      Expanded(child: Center(child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.sm), child: _canvas(),
+                      ))),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: bounds.maxHeight * .48),
+                        child: SingleChildScrollView(reverse: true, child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [_toolPanel(), _toolBar()],
+                        )),
                       ),
-                    ),
-                    _toolPanel(),
-                    _captionRow(),
-                    _toolBar(),
-                  ],
+                    ],
+                  )),
                 ),
         ),
       ),
@@ -1223,6 +1293,7 @@ class _PaintSurface extends StatelessWidget {
         );
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
+          onTapUp: (d) => onStart(norm(d.localPosition)),
           onPanStart: (d) => onStart(norm(d.localPosition)),
           onPanUpdate: (d) => onUpdate(norm(d.localPosition)),
         );
@@ -1303,17 +1374,19 @@ class _CropSurfaceState extends State<_CropSurface> {
       return Rect.fromLTRB(l + dx, t + dy, r + dx, b + dy);
     }
 
-    if (_grab & 1 != 0) l = (l + delta.dx).clamp(0.0, r - _minSize);
-    if (_grab & 2 != 0) t = (t + delta.dy).clamp(0.0, b - _minSize);
-    if (_grab & 4 != 0) r = (r + delta.dx).clamp(l + _minSize, 1.0);
-    if (_grab & 8 != 0) b = (b + delta.dy).clamp(t + _minSize, 1.0);
+    final minWidth = math.min(_minSize, rect.width);
+    final minHeight = math.min(_minSize, rect.height);
+    if (_grab & 1 != 0) l = (l + delta.dx).clamp(0.0, math.max(0.0, r - minWidth));
+    if (_grab & 2 != 0) t = (t + delta.dy).clamp(0.0, math.max(0.0, b - minHeight));
+    if (_grab & 4 != 0) r = (r + delta.dx).clamp(math.min(1.0, l + minWidth), 1.0);
+    if (_grab & 8 != 0) b = (b + delta.dy).clamp(math.min(1.0, t + minHeight), 1.0);
 
     var next = Rect.fromLTRB(l, t, r, b);
 
     final aspect = widget.aspect;
     if (aspect != null) {
       final center = next.center;
-      var w = next.width;
+      var w = _grab & 5 == 0 ? math.min(1.0, next.height * aspect) : next.width;
       var h = w / aspect;
       if (h > 1) {
         h = 1;

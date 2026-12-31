@@ -135,7 +135,8 @@ function blobs({config, store, access, limits, lifecycle}) {
     const size = length(item, index);
     const release = limits.acquire(actor.uid, size);
     try {
-      await access.visible(item, actor.uid, false, actor.device);
+      const message = await access.visible(item, actor.uid, false, actor.device);
+      if (item.viewOnce && message.viewedBy.includes(actor.uid)) gone();
       const expected = statement('SELECT hash FROM chunks WHERE id=? AND idx=?').get(item.id, index)?.hash;
       const file = await open(path(item.id), O_RDONLY | O_NOFOLLOW);
       const data = Buffer.allocUnsafe(size);

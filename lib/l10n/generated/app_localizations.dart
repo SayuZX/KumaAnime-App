@@ -1991,6 +1991,108 @@ abstract class AppLocalizations {
   /// **'Media expired'**
   String get ncmExpired;
 
+  /// No description provided for @ncmViewOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'View once'**
+  String get ncmViewOnce;
+
+  /// No description provided for @ncmViewed.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened'**
+  String get ncmViewed;
+
+  /// No description provided for @ncmPrivateCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Captions aren’t available for view-once media.'**
+  String get ncmPrivateCaption;
+
+  /// No description provided for @ncmUnmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get ncmUnmute;
+
+  /// No description provided for @ncmTrim.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim video'**
+  String get ncmTrim;
+
+  /// No description provided for @ncmPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview output'**
+  String get ncmPreview;
+
+  /// No description provided for @ncmStickers.
+  ///
+  /// In en, this message translates to:
+  /// **'Stickers'**
+  String get ncmStickers;
+
+  /// No description provided for @ncmReorder.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold and drag to reorder'**
+  String get ncmReorder;
+
+  /// No description provided for @ncmPreviewFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t prepare a preview.'**
+  String get ncmPreviewFailed;
+
+  /// No description provided for @ncmEstimated.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated size'**
+  String get ncmEstimated;
+
+  /// No description provided for @ncmOriginalFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Original file'**
+  String get ncmOriginalFile;
+
+  /// No description provided for @ncmResetEdits.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending original files removes your edits.'**
+  String get ncmResetEdits;
+
+  /// No description provided for @ncmFlip.
+  ///
+  /// In en, this message translates to:
+  /// **'Flip horizontally'**
+  String get ncmFlip;
+
+  /// No description provided for @ncmRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate left'**
+  String get ncmRotate;
+
+  /// No description provided for @ncmFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit to screen'**
+  String get ncmFit;
+
+  /// No description provided for @ncmFill.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill screen'**
+  String get ncmFill;
+
+  /// No description provided for @ncmOriginalSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Original size'**
+  String get ncmOriginalSize;
+
   /// No description provided for @ncmRequestResend.
   ///
   /// In en, this message translates to:
@@ -3185,11 +3287,11 @@ abstract class AppLocalizations {
   /// **'Callback reminder saved'**
   String get directReminderSaved;
 
-  /// No description provided for @musicYouTubeTooSmall.
+  /// No description provided for @musicOpenYouTubeMusic.
   ///
   /// In en, this message translates to:
-  /// **'Make the player larger or rotate your device to play this video.'**
-  String get musicYouTubeTooSmall;
+  /// **'Open YouTube Music'**
+  String get musicOpenYouTubeMusic;
 
   /// No description provided for @novaQuestEarnedOne.
   ///
@@ -3335,11 +3437,11 @@ abstract class AppLocalizations {
   /// **'{names} typing…'**
   String roomTyping(String names);
 
-  /// No description provided for @musicYouTubeVisible.
+  /// No description provided for @musicAudioSources.
   ///
   /// In en, this message translates to:
-  /// **'Keep this player open to play YouTube videos.'**
-  String get musicYouTubeVisible;
+  /// **'The official YouTube Music app controls playback. In-app and background playback depend on what YouTube Music allows for your account. Nova doesn’t extract audio.'**
+  String get musicAudioSources;
 
   /// No description provided for @directAnswerAudio.
   ///
@@ -12791,12 +12893,6 @@ abstract class AppLocalizations {
   /// **'Watch on YouTube'**
   String get musicWatchYouTube;
 
-  /// No description provided for @musicYouTubeExternal.
-  ///
-  /// In en, this message translates to:
-  /// **'Open YouTube to watch this video on your device.'**
-  String get musicYouTubeExternal;
-
   /// No description provided for @musicSleepTimer.
   ///
   /// In en, this message translates to:
@@ -12974,7 +13070,7 @@ abstract class AppLocalizations {
   /// No description provided for @musicUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'Unable to play. Check your connection or choose another track.'**
+  /// **'Can’t play this track in Nova.'**
   String get musicUnavailable;
 
   /// No description provided for @musicSaveError.

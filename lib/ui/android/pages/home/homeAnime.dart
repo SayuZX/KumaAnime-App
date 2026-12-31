@@ -39,7 +39,7 @@ class _Watching extends StatelessWidget {
           gutter: gutter,
           actionLabel: loc.homeViewAll,
           onAction: onLibrary,
-          height: ResumeCard.height(context),
+          height: ResumeCard.height(context, banner: session != null),
           itemCount: count,
           itemBuilder: (context, index) {
             if (session != null && index == 0) {

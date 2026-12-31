@@ -76,7 +76,7 @@ DateTime _nextQuotaReset(DateTime instant) {
   }
 }
 
-/// Official Data API metadata only. Playback belongs to the YouTube player.
+/// Official Data API metadata only. These endpoints never provide audio.
 class YouTubeDataApiClient {
   YouTubeDataApiClient({
     http.Client? client,

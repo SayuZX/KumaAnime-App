@@ -3,9 +3,20 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image;
 import 'package:kumaanime/core/messages/messageModels.dart';
+import 'package:kumaanime/core/messages/mediaUploadService.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/file_open.dart';
+import 'package:kumaanime/features/nchat/media/editor/review_item.dart';
+import 'package:kumaanime/features/nchat/media/editor/video_edit.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _ReviewPaths extends PathProviderPlatform {
+  _ReviewPaths(this.directory);
+  final Directory directory;
+  @override
+  Future<String?> getTemporaryPath() async => directory.path;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -109,6 +120,88 @@ void main() {
     expect(await inspectAttachment(executable, 'exe'), isNull);
     final link = await Link('${root.path}/link.txt').create(safe.path);
     expect(await inspectAttachment(File(link.path), 'txt'), isNull);
+  });
+
+  test('reviewed HD bytes survive the outbox copy without a second JPEG encode', () async {
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _ReviewPaths(root);
+    addTearDown(() => PathProviderPlatform.instance = paths);
+    final pixels = image.Image(width: 36, height: 48);
+    for (final pixel in pixels) {
+      pixel.setRgb(pixel.x * 7, pixel.y * 5, (pixel.x * pixel.y) % 255);
+    }
+    final bytes = image.encodePng(pixels);
+    final original = await File('${root.path}/kuma_edit_999.png').writeAsBytes(bytes);
+    final item = ReviewItem(original.path, ChatMediaKind.image);
+    await item.preparePreview(owner: photo.senderId, room: 'room', quality: 'hd', active: () => true);
+    final edits = <String, Map<String, dynamic>>{};
+    final preview = File(item.take(edits));
+    final expected = await preview.readAsBytes();
+    final outbox = await preview.copy('${root.path}/attachment');
+    await releaseReviewFile(preview.path);
+    expect(await preview.parent.exists(), isFalse);
+    await releaseReviewFile(original.path);
+    expect(await original.readAsBytes(), bytes);
+    final metadata = edits[preview.path]!;
+    final output = await prep(outbox, metadata, message: ChatMessage(
+      id: photo.id, type: photo.type, senderId: photo.senderId, extras: metadata,
+    ));
+    expect(await output.readAsBytes(), expected);
+    expect(metadata['fileName'], 'kuma_edit_999.jpg');
+    expect(metadata['mediaQuality'], 'hd');
+    expect(metadata.containsKey('mediaPrepared'), isFalse);
+    expect(await staging.exists(), isFalse);
+  });
+
+  test('a cancelled review removes its private derivatives but never the picked file', () async {
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _ReviewPaths(root);
+    addTearDown(() => PathProviderPlatform.instance = paths);
+    final bytes = image.encodePng(image.Image(width: 28, height: 64));
+    final file = await File('${root.path}/source.png').writeAsBytes(bytes);
+    final item = ReviewItem(file.path, ChatMediaKind.image);
+    await expectLater(item.preparePreview(owner: 'sender', room: 'room',
+      quality: 'standard', active: () => false), throwsA(isA<NovaMemberException>()));
+    expect(await root.list().map((entry) => entry.path).toList(), [file.path]);
+    expect(await file.readAsBytes(), bytes);
+  });
+
+  test('reviewed mute and trim survive staging with an exclusive end and fractional tail', () {
+    final item = ReviewItem('camera.mov', ChatMediaKind.video)
+      ..clip = const VideoEdit(start: 3, end: 8, muted: true);
+    final edits = <String, Map<String, dynamic>>{};
+    final key = item.take(edits);
+    final pending = ChatMessage(id: 'clip', senderId: 'sender', type: MessageType.video,
+        extras: edits[key]!);
+    final restored = VideoEdit.read(ChatMessage.fromMap(pending.toMap(), pending.id).extras);
+    expect(restored.durationMs(12028), 5000);
+    expect(restored.start, 3);
+    expect(restored.muted, isTrue);
+    expect(const VideoEdit(start: 3).durationMs(12028), 9028);
+    expect(() => restored.durationMs(7800), throwsFormatException);
+    expect(() => VideoEdit.read({'videoStart': 6, 'videoEnd': 4}), throwsFormatException);
+  });
+
+  test('inconsistent pending edits never publish untrimmed source bytes', () async {
+    final file = await File('${root.path}/source.mov').writeAsString('original');
+    const movie = ChatMessage(id: 'video', senderId: 'sender', type: MessageType.video);
+    for (final options in [
+      {'mediaQuality': 'original', 'videoMuted': true},
+      {'mediaPrepared': true, 'videoStart': 4},
+      {'mediaQuality': 'hd', 'videoEnd': -1},
+    ]) {
+      await expectLater(prep(file, Map<String, dynamic>.from(options), message: movie), throwsFormatException);
+    }
+    expect(await file.readAsString(), 'original');
+  });
+
+  test('a linked staging target cannot replace the source', () async {
+    final bytes = image.encodePng(image.Image(width: 80, height: 48));
+    final file = await File('${root.path}/image.png').writeAsBytes(bytes);
+    await staging.create();
+    await Link('${staging.path}/photo.jpg').create(file.path);
+    await expectLater(prep(file, {'mediaQuality': 'hd'}), throwsFormatException);
+    expect(await file.readAsBytes(), bytes);
   });
 
   test('invalid photo bytes never produce a trusted preview', () async {

@@ -58,8 +58,18 @@ class FixtureRepository extends MusicRepository {
 }
 
 class FocusBridge implements MusicPlayback {
+  @override
+  bool supportsBackgroundPlayback = false;
+
   final updates = StreamController<Map>.broadcast(sync: true);
   final commands = <(String, Object?)>[];
+  final _connections = <int, Completer<MusicTransport?>>{};
+  bool unavailable = false;
+
+  @override
+  Future<MusicTransport?> connect(int request, String videoId) => unavailable
+      ? Future.value()
+      : (_connections[request] = Completer<MusicTransport?>()).future;
 
   @override
   Stream<Map> get events => updates.stream;
@@ -67,28 +77,37 @@ class FocusBridge implements MusicPlayback {
   @override
   Future<void> send(String command, [Object? argument]) async {
     commands.add((command, argument));
+    if (command == 'releaseFocus') {
+      _connections.remove((argument as Map)['request'])?.complete(null);
+    }
   }
 
   @override
-  void dispose() => updates.close();
+  void dispose() {
+    for (final pending in _connections.values) {
+      pending.complete(null);
+    }
+    _connections.clear();
+    unawaited(updates.close());
+  }
 }
 
-/// A play request alone does not confirm playback. Tests deliver the iframe's
-/// ready and state-change callbacks independently of the recorded commands.
-class TestFrame implements YouTubePlayback, MusicRatePlayback {
+/// Tests deliver decoder callbacks independently of the recorded commands.
+class TestTransport
+    implements MusicTransport, MusicRatePlayback, MusicGainPlayback {
   final calls = <String>[];
   Completer<void>? closing;
 
-  static TestFrame attach(MusicController music) {
-    final frame = TestFrame();
-    expect(music.attachVideo(music.videoRequest, frame), isTrue);
-    music.videoReady(frame);
+  static TestTransport attach(MusicController music) {
+    final frame = TestTransport();
+    expect(music.attachTransport(music.playbackRequest, frame), isTrue);
+    music.transportReady(frame);
     return frame;
   }
 
-  static TestFrame playing(MusicController music, {int position = 0}) {
+  static TestTransport playing(MusicController music, {int position = 0}) {
     final frame = attach(music);
-    music.videoUpdate(frame, 1, position, music.current!.seconds * 1000);
+    music.transportUpdate(frame, 1, position, music.current!.seconds * 1000);
     return frame;
   }
 

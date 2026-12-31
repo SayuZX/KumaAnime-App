@@ -987,12 +987,16 @@ class ChatService {
 
   Future<void> deleteMessagesForEveryone(
     String convId,
-    List<String> ids,
-  ) async {
+    List<String> ids, {
+    String reason = '',
+  }) async {
     final me = uid;
     for (final batch in ids.toSet().toList().slices(150)) {
       if (me == null || me != uid) throw ChatAccessDenied(convId);
-      await SpaceService.message('delete', convId, {'ids': batch});
+      await SpaceService.message('delete', convId, {
+        'ids': batch,
+        if (reason.isNotEmpty) 'reason': reason,
+      });
       await _clearRoomCache(convId, me);
     }
   }

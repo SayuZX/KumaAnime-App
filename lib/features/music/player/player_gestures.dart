@@ -1,6 +1,6 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
-/// Only the header, cover and track info opt in. The seek bar, video, lyrics
+/// Only the header, cover and track info opt in. The seek bar, lyrics
 /// and reorderable queue keep their own gesture arenas.
 class _PlayerGestures extends StatefulWidget {
   const _PlayerGestures({

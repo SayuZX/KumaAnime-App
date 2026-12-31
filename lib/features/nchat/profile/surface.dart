@@ -260,7 +260,7 @@ class _ProfileSurfaceState extends State<ProfileSurface> {
     if (status == null || (!_restricted && _doc == null)) {
       return CustomScrollView(
         slivers: [
-          NovaCollapsingAppBar(
+          NovaCollapsibleAppBar(
             title: loc.msgViewProfile,
             showBack: widget.showBack,
             actions: _actions(loc),
@@ -524,7 +524,7 @@ class _ProfileLayoutState extends State<ProfileLayout> {
             controller: _scroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
-              NovaCollapsingAppBar(
+              NovaCollapsibleAppBar(
                 title: restricted
                     ? loc.spUnavailable
                     : profile.resolvedName.isNotEmpty

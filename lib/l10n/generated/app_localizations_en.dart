@@ -1054,6 +1054,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ncmExpired => 'Media expired';
 
   @override
+  String get ncmViewOnce => 'View once';
+
+  @override
+  String get ncmViewed => 'Opened';
+
+  @override
+  String get ncmPrivateCaption =>
+      'Captions aren’t available for view-once media.';
+
+  @override
+  String get ncmUnmute => 'Unmute';
+
+  @override
+  String get ncmTrim => 'Trim video';
+
+  @override
+  String get ncmPreview => 'Preview output';
+
+  @override
+  String get ncmStickers => 'Stickers';
+
+  @override
+  String get ncmReorder => 'Hold and drag to reorder';
+
+  @override
+  String get ncmPreviewFailed => 'Couldn’t prepare a preview.';
+
+  @override
+  String get ncmEstimated => 'Estimated size';
+
+  @override
+  String get ncmOriginalFile => 'Original file';
+
+  @override
+  String get ncmResetEdits => 'Sending original files removes your edits.';
+
+  @override
+  String get ncmFlip => 'Flip horizontally';
+
+  @override
+  String get ncmRotate => 'Rotate left';
+
+  @override
+  String get ncmFit => 'Fit to screen';
+
+  @override
+  String get ncmFill => 'Fill screen';
+
+  @override
+  String get ncmOriginalSize => 'Original size';
+
+  @override
   String get ncmRequestResend => 'Ask to resend';
 
   @override
@@ -1708,8 +1760,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get directReminderSaved => 'Callback reminder saved';
 
   @override
-  String get musicYouTubeTooSmall =>
-      'Make the player larger or rotate your device to play this video.';
+  String get musicOpenYouTubeMusic => 'Open YouTube Music';
 
   @override
   String get novaQuestEarnedOne => 'You earned 1 Orb';
@@ -1798,8 +1849,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get musicYouTubeVisible =>
-      'Keep this player open to play YouTube videos.';
+  String get musicAudioSources =>
+      'The official YouTube Music app controls playback. In-app and background playback depend on what YouTube Music allows for your account. Nova doesn’t extract audio.';
 
   @override
   String get directAnswerAudio => 'Answer without camera';
@@ -7118,10 +7169,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get musicWatchYouTube => 'Watch on YouTube';
 
   @override
-  String get musicYouTubeExternal =>
-      'Open YouTube to watch this video on your device.';
-
-  @override
   String get musicSleepTimer => 'Sleep timer';
 
   @override
@@ -7212,8 +7259,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Open the menu on a track to create a playlist.';
 
   @override
-  String get musicUnavailable =>
-      'Unable to play. Check your connection or choose another track.';
+  String get musicUnavailable => 'Can’t play this track in Nova.';
 
   @override
   String get musicSaveError => 'Changes could not be saved on this device.';

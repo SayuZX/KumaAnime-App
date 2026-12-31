@@ -97,7 +97,10 @@ test('billing watch authorization honors the Firebase subject, denies proxies, a
     assert.deepEqual(await watch(account), restricted);
     assert.equal((await action(member, 'get')).result.standing, 'limited');
     assert.equal((await action(member, 'appeal', {...issued.result, text: 'Review'})).status, 200);
-    assert.equal((await action(admin, 'review', {...issued.result, decision: 'approved', reason: 'Restored'})).status, 200);
+    const reviewer = await register(t);
+    await db.doc(`users/${reviewer.uid}`).update({role: 'administrator'});
+    assert.equal((await action(admin, 'review', {...issued.result, decision: 'approved', reason: 'Restored'})).status, 403);
+    assert.equal((await action(reviewer, 'review', {...issued.result, decision: 'approved', reason: 'Restored'})).status, 200);
     assert.deepEqual(await watch(account), allowed(member.uid));
     const {createStanding} = require('./nchat-standing.cjs');
     const past = createStanding(() => Date.now() - 120000);

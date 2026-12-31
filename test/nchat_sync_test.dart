@@ -174,6 +174,27 @@ void main() {
     expect(timeline.confirmedEmpty, isFalse);
   });
 
+  test('a cleared group cover stays cleared after a legacy inbox restore', () {
+    const legacy = {
+      'kind': 'group',
+      'avatarUrl': 'https://example.org/old-avatar.jpg',
+      'bannerUrl': 'https://example.org/old-banner.jpg',
+    };
+    Conversation restored(Map<String, dynamic> patch) {
+      final room = Conversation.fromMap({...legacy, ...patch}, 'group');
+      return Conversation.fromMap(room.toMap(), room.id);
+    }
+
+    final original = restored({});
+    expect(original.avatar, legacy['avatarUrl']);
+    expect(original.banner, legacy['bannerUrl']);
+    const icon = 'https://ucarecdn.com/074d3f42-191a-4936-96bf-238636cf1b32/';
+    final replaced = restored({'avatar': icon, 'banner': ''});
+    expect(replaced.avatar, icon);
+    expect(replaced.banner, isEmpty);
+    expect(restored({'avatar': ''}).avatar, isEmpty);
+  });
+
   test('group receipts require every recipient, survive cache, and ignore former members', () {
     const participants = ['me', 'a', 'b'];
     Conversation room(

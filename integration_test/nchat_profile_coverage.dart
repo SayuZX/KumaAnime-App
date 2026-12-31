@@ -132,7 +132,7 @@ Future<_Data> _coverage(_Data command) async {
       final previous = SocialService.instance.avatar;
       final stored = FirebaseStorage.instance.ref(Uri.parse(previous).pathSegments.last);
       final saved = Navigator.of(_view.currentContext!).push<bool>(MaterialPageRoute(builder: (_) => const EditProfilePage()));
-      await _tap(find.descendant(of: find.byType(EditProfilePage), matching: find.byType(NovaProfileAvatar)));
+      await _tap(find.descendant(of: find.byType(EditProfilePage), matching: find.byType(NovaAvatarOverlay)));
       await _tap(find.text(loc.restoreDefaultAvatar));
       await _tap(find.text(loc.epSaveChanges));
       if (await saved.timeout(const Duration(seconds: 25)) != true) throw StateError('removal cancelled');

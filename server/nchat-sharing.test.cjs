@@ -157,6 +157,38 @@ test('album members keep one private batch identity without copying an expiring 
   await assert.rejects(copy('temporary', 'batch2'), /not_allowed/);
 });
 
+test('group artwork follows admin edits and clears in live chat, discovery and invite previews', async t => {
+  const id = 'art-club';
+  const room = db.doc(`chats/${id}`);
+  const avatarUrl = 'https://example.org/old-avatar.jpg';
+  const bannerUrl = 'https://example.org/old-cover.jpg';
+  await room.create({name: 'Art club', kind: 'group', ownerId: 'host', participants: ['host', 'guest'],
+    visibility: 'public', publicSlug: id, avatarUrl, bannerUrl});
+  const preview = () => space('other', 'preview', '', {key: id});
+  const art = row => [row.avatar, row.banner];
+  assert.deepEqual(art(await preview()), [avatarUrl, bannerUrl]);
+  const edit = fields => space('guest', 'update', id, fields);
+  await assert.rejects(edit({avatar: '', banner: ''}), {code: 'permission-denied'});
+  await space('host', 'role', id, {target: 'guest', role: 'admin'});
+  const avatar = 'https://ucarecdn.com/5f9ee328-6ea2-41f4-8545-36674133918b/';
+  const banner = 'https://res.cloudinary.com/nova/image/upload/v2/cover.jpg';
+  await assert.rejects(edit({avatar, banner: 'https:broken'}), /invalid_image/);
+  assert.deepEqual(art(await preview()), [avatarUrl, bannerUrl]);
+  const live = [];
+  t.after(room.onSnapshot(doc => live.push(art(doc.data()))));
+  for (const [patch, expected] of [[{avatar, banner}, [avatar, banner]], [{banner: ''}, [avatar, '']], [{avatar: ''}, ['', '']]]) {
+    await edit(patch);
+    const chat = (await read('host', room.path)).docs[0].data;
+    const listing = (await read('other', `nchat_directory/${id}`)).docs[0].data;
+    assert.deepEqual(art(chat), expected);
+    assert.deepEqual(art(listing), expected);
+    assert.deepEqual(art(await preview()), expected);
+    assert.equal(chat.avatarUrl, undefined);
+    assert.equal(chat.bannerUrl, undefined);
+  }
+  assert.deepEqual(live.slice(1), [[avatar, banner], [avatar, ''], ['', '']]);
+});
+
 test('invite, role, access withdrawal, ownership transfer, leave and dissolve revoke subsequent reads', async () => {
   const {id, privateToken} = await space('host', 'create', '', {kind: 'group', name: 'Readers', visibility: 'invite'});
   for (const user of ['guest', 'other']) await space(user, 'join', id, {token: privateToken});

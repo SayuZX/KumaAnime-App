@@ -162,6 +162,7 @@ async function search(db, claims, payload) {
       case 'saved': return saved(ctx, data);
       case 'requests': return requests(ctx, data);
       case 'people': case 'directory':
+        if (data.action === 'directory') await ctx.requireFeature('community');
         valid(typeof data.query === 'string');
         return directory(ctx, data);
       default: valid(false);

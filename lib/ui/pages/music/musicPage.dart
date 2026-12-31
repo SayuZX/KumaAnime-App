@@ -500,20 +500,21 @@ class _HomeShelvesSliver extends StatelessWidget {
   const _HomeShelvesSliver({
     required this.future,
     required this.onRetry,
-    this.compact = false,
+    this.profile,
   });
 
   final Future<List<MusicShelf>> future;
   final VoidCallback onRetry;
-  final bool compact;
+  final MusicAffinity? profile;
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<MusicShelf>>(
       future: future,
       builder: (context, snap) {
+        final recommendations = profile;
         if (snap.connectionState != ConnectionState.done) {
-          if (compact)
+          if (recommendations != null)
             return const SliverToBoxAdapter(child: SizedBox.shrink());
           return const SliverToBoxAdapter(child: _LoadingTracks());
         }
@@ -536,7 +537,7 @@ class _HomeShelvesSliver extends StatelessWidget {
         final loc = AppLocalizations.of(context);
         final title = loc.musicRecommendedTracks;
         if (shelves.isEmpty) {
-          if (compact) {
+          if (recommendations != null) {
             return SliverToBoxAdapter(
               child: snap.hasError
                   ? _ShelfError(
@@ -557,18 +558,16 @@ class _HomeShelvesSliver extends StatelessWidget {
           );
         }
 
-        if (compact) {
+        if (recommendations != null) {
           return SliverToBoxAdapter(
             child: MusicShelfRail(
               shelf: MusicShelf(
                 title: title,
                 subtitle:
                     '${shelves.map((s) => s.title).join(' · ')} · YouTube',
-                tracks: MusicTrendingService.curate(
-                  [for (final shelf in shelves) ...shelf.tracks],
-                  include: taste.includes,
-                  affinity: taste.affinity,
-                ),
+                tracks: recommendations.recommend([
+                  for (final shelf in shelves) ...shelf.tracks,
+                ]),
               ),
             ),
           );
@@ -795,33 +794,38 @@ class _Spotlight extends StatelessWidget {
           radius: AppRadius.lg,
           border: false,
           selected: active,
-          padding: const EdgeInsets.all(AppSpacing.md),
           onTap: onPlay,
           semanticsLabel: '${loc.musicPlay} · ${track.title}',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Row(
-                children: [
-                  art,
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: tight || wide
-                        ? info
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              info,
-                              const SizedBox(height: AppSpacing.sm),
-                              actions,
-                            ],
-                          ),
-                  ),
-                  if (!tight && wide) actions,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Row(
+                  children: [
+                    art,
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: tight || wide
+                          ? info
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                info,
+                                const SizedBox(height: AppSpacing.sm),
+                                actions,
+                              ],
+                            ),
+                    ),
+                    if (!tight && wide) actions,
+                  ],
+                ),
+                if (tight) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  actions,
                 ],
-              ),
-              if (tight) ...[const SizedBox(height: AppSpacing.sm), actions],
-            ],
+              ],
+            ),
           ),
         );
       },

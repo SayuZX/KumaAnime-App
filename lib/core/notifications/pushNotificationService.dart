@@ -45,11 +45,13 @@ Future<void> presentForegroundActivity(
   await delivery.activity(uid, data, () async {
     if (!allowed()) return;
     final loc = noticeStrings(data['locale']);
-    final body = data['kind'] == 'contentRelease' &&
-            (data['protected'] == 'true' || data['preview'] == 'false' ||
-                !previewAllowed(uid, ''))
-        ? loc.nvReleaseAlerts
-        : data['body'] ?? data['title'] ?? loc.ncNoticeCenter;
+    final body = switch (data['kind']) {
+      'standing' => '$moderationNoticeTitle · ${loc.moderationPreview}',
+      'contentRelease' when data['protected'] == 'true' ||
+          data['preview'] == 'false' || !previewAllowed(uid, '') =>
+        loc.nvReleaseAlerts,
+      _ => data['body'] ?? data['title'] ?? loc.ncNoticeCenter,
+    };
     final show = security ? AppNotification.warning : AppNotification.info;
     show(
       body,

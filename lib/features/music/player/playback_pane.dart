@@ -25,7 +25,7 @@ class _TopBar extends StatelessWidget {
             const SizedBox(height: 6),
             Flexible(
               child: Text(
-                '${AppLocalizations.of(context).musicNow} · YouTube',
+                'Nova Music · YouTube',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.appColors.typography.caption.copyWith(
@@ -46,14 +46,10 @@ class _ListeningPane extends StatelessWidget {
   const _ListeningPane({
     required this.music,
     required this.track,
-    required this.showCover,
-    required this.external,
     required this.onCover,
   });
   final MusicController music;
   final MusicTrack track;
-  final bool showCover;
-  final bool external;
   final VoidCallback onCover;
 
   @override
@@ -63,10 +59,11 @@ class _ListeningPane extends StatelessWidget {
     context.select((MusicController m) => (m.lyricsOffsetMs, m.failed));
     return LayoutBuilder(
       builder: (context, bounds) {
-        final header = showCover && bounds.maxHeight > 320 * scale;
+        // Keep room for the active line and at least three adjacent cues.
+        final header = bounds.maxHeight > 360 * scale;
         final controls =
-            bounds.maxHeight - (header ? 80 : 0) > 310 * scale &&
-            bounds.maxWidth >= 300;
+            bounds.maxHeight >= 460 * scale && bounds.maxWidth >= 300;
+        final fullControls = bounds.maxHeight >= 570 * scale;
         return Column(
           children: [
             if (header)
@@ -113,6 +110,7 @@ class _ListeningPane extends StatelessWidget {
                       music: music,
                       track: track,
                     ),
+                    const SizedBox(width: 8),
                     AppIconButton(
                       icon: Icons.more_horiz_rounded,
                       tooltip: AppLocalizations.of(context).musicTrackMenu,
@@ -129,12 +127,10 @@ class _ListeningPane extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Column(
                   children: [
-                    if (!external && !music.failed)
+                    if (fullControls && !music.failed)
                       MusicSeekBar(key: ValueKey(track), music: music),
-                    _Transport(music, track, external: external),
-                    if (!external &&
-                        !music.failed &&
-                        bounds.maxHeight > 560 * scale)
+                    _Transport(music, compact: !fullControls),
+                    if (!music.failed && bounds.maxHeight > 660 * scale)
                       const MusicVolumeBar(),
                   ],
                 ),
@@ -150,140 +146,137 @@ class _PlaybackPane extends StatelessWidget {
   const _PlaybackPane(
     this.music,
     this.track, {
-    required this.artwork,
-    required this.external,
     required this.edge,
     required this.lyrics,
     required this.openQueue,
   });
   final MusicController music;
   final MusicTrack track;
-  final bool artwork;
-  final bool external;
   final bool edge;
   final VoidCallback lyrics;
   final VoidCallback openQueue;
 
   @override
   Widget build(BuildContext context) {
-    final (failed, style) = context.select(
-      (MusicController m) => (m.failed, m.playerStyle),
+    final (failed, style, request) = context.select(
+      (MusicController m) => (m.failed, m.playerStyle, m.playbackRequest),
     );
     final scale = MediaQuery.textScalerOf(context);
-    final seekable = !failed && !external;
+    final loc = AppLocalizations.of(context);
     return LayoutBuilder(
       builder: (context, bounds) {
         final width = bounds.maxWidth;
         final gap = width < 330 ? 12.0 : 24.0;
         final inset = EdgeInsets.symmetric(horizontal: gap);
         final minimal = style == MusicPlayerStyle.minimal;
-        final compact = bounds.maxHeight < (artwork ? 565 : 380);
-        final volume = seekable && !minimal && !compact;
-        if (compact && artwork && bounds.maxHeight < 350 && width >= 290) {
-          final side = math.min(100.0, width * .25);
-          return SingleChildScrollView(
-            padding: inset,
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    _PlayerGestures(
-                      music: music,
-                      track: track,
-                      openQueue: openQueue,
-                      child: _Artwork(music, track, side),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _TrackInfo(music, track, openQueue, compact: true),
-                    ),
-                  ],
-                ),
-                _Transport(music, track, compact: true, external: external),
-              ],
-            ),
-          );
-        }
+        final wide = width >= 600 && width > bounds.maxHeight;
+        final compact = bounds.maxHeight < 565;
+        final volume = !failed && !minimal && !compact;
+        final preview = !compact && !minimal;
         final maxWidth = style == MusicPlayerStyle.classic && !edge
             ? width * .85
             : math.max(0.0, width - (edge ? 0 : 2 * gap));
-        final showLyrics = !compact && !minimal;
-        final available = math.max(
-          160.0,
-          bounds.maxHeight -
-              (compact ? 96 : 120) -
-              scale.scale(compact ? 21 : 24) * 1.2 -
-              scale.scale(compact ? 15 : 17) * 1.25 -
-              (showLyrics ? 48 : 0),
-        );
-        final artSize = edge
+        final reserved =
+            (compact ? 198 : 230) +
+            scale.scale(compact ? 21 : 24) * 1.2 +
+            scale.scale(compact ? 15 : 17) * 1.25 +
+            (preview && music.lyricsNotifier.value != null ? 48 : 0);
+        final available = math.max(140.0, bounds.maxHeight - reserved);
+        final ratio = style == MusicPlayerStyle.cassette ? 1.58 : 1.0;
+        final artSize = wide
+            ? math.min(
+                width * .42,
+                (bounds.maxHeight - 16).clamp(100.0, 440.0) * ratio,
+              )
+            : edge
             ? width
-            : math.min(
-                maxWidth,
-                available * (style == MusicPlayerStyle.cassette ? 1.58 : 1),
-              );
+            : math.min(maxWidth, available * ratio);
+        final cover = _PlayerGestures(
+          music: music,
+          track: track,
+          openQueue: openQueue,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Center(
+              child: edge
+                  ? SizedBox(
+                      height: math.min(available, width),
+                      child: ShaderMask(
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: (rect) => const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.white, Colors.transparent],
+                          stops: [.67, 1],
+                        ).createShader(rect),
+                        child: _Artwork(music, track, artSize, edge: true),
+                      ),
+                    )
+                  : _Artwork(music, track, artSize),
+            ),
+          ),
+        );
+        final controls = Padding(
+          padding: inset,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _TrackInfo(music, track, openQueue, compact: compact),
+              if (preview) _LyricPreview(music, lyrics),
+              if (failed) ...[
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    '${loc.musicUnavailable} ${loc.musicAudioSources}',
+                    textAlign: TextAlign.center,
+                    style: context.appColors.typography.bodySub,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    if (!music.failed ||
+                        music.loading ||
+                        music.playbackRequest != request ||
+                        music.current?.id != track.id) {
+                      return;
+                    }
+                    try {
+                      await NativeMusicPlayback.openLink(track.id);
+                    } on Exception {
+                      if (context.mounted) {
+                        AppNotification.error(loc.musicLinkError);
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  label: Text(loc.musicOpenYouTubeMusic),
+                ),
+              ] else
+                MusicSeekBar(key: ValueKey(track), music: music),
+              if (!compact) const SizedBox(height: 8),
+              _Transport(music, compact: compact),
+              if (volume) const MusicVolumeBar(),
+            ],
+          ),
+        );
+        if (wide) {
+          return Row(
+            children: [
+              Expanded(
+                flex: 9,
+                child: FittedBox(fit: BoxFit.scaleDown, child: cover),
+              ),
+              Expanded(flex: 11, child: SingleChildScrollView(child: controls)),
+            ],
+          );
+        }
         return SingleChildScrollView(
           physics: const ClampingScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: bounds.maxHeight),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                if (artwork)
-                  _PlayerGestures(
-                    music: music,
-                    track: track,
-                    openQueue: openQueue,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Center(
-                        child: edge
-                            ? SizedBox(
-                                height: math.min(available, width),
-                                child: ShaderMask(
-                                  blendMode: BlendMode.dstIn,
-                                  shaderCallback: (rect) =>
-                                      const LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          Colors.white,
-                                          Colors.transparent,
-                                        ],
-                                        stops: [.67, 1],
-                                      ).createShader(rect),
-                                  child: _Artwork(
-                                    music,
-                                    track,
-                                    artSize,
-                                    edge: true,
-                                  ),
-                                ),
-                              )
-                            : _Artwork(music, track, artSize),
-                      ),
-                    ),
-                  ),
-                Padding(
-                  padding: inset,
-                  child: Column(
-                    children: [
-                      _TrackInfo(music, track, openQueue, compact: compact),
-                      if (showLyrics) _LyricPreview(music, lyrics),
-                      if (seekable)
-                        MusicSeekBar(key: ValueKey(track), music: music),
-                      if (!compact) const SizedBox(height: 8),
-                      _Transport(
-                        music,
-                        track,
-                        compact: compact,
-                        external: external,
-                      ),
-                      if (volume) const MusicVolumeBar(),
-                    ],
-                  ),
-                ),
-              ],
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [cover, controls],
             ),
           ),
         );

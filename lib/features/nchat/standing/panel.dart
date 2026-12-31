@@ -50,7 +50,10 @@ class StandingPanel extends StatelessWidget {
                 children: [
                   _Summary(state: state, controller: controller),
                   if (state.restricted.isNotEmpty)
-                    StandingRestrictions(state.restricted),
+                    StandingRestrictions(
+                      state.restricted,
+                      custom: state.hasCustomRestrictions,
+                    ),
                   StandingHistory(
                     rows: state.violations,
                     onOpen: (item) => _open(context, controller, item),
@@ -94,7 +97,7 @@ class _Summary extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final type = context.appColors.typography;
     final level = state.level;
-    final clear = level == NChatStanding.allGood;
+    final clear = state.restricted.isEmpty;
     return AppSurface(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:kumaanime/core/design_system/design_system.dart'
     show NovaProfileCard;
 import 'package:kumaanime/core/messages/nchatAccountService.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
 import 'package:kumaanime/features/nchat/settings/widgets/preference.dart';
 import 'package:kumaanime/features/nchat/standing/panel.dart';
 import 'package:kumaanime/features/nchat/standing/repository.dart';
@@ -200,6 +201,8 @@ class _NChatMemberAccountState extends State<NChatMemberAccount> {
                   : null,
               onTap: presence == null ? null : () => _choosePresence(statuses),
             ),
+          if (canModerateNova(profile) && entries.containsKey('moderation'))
+            link('moderation'),
           if (profile.username.isNotEmpty)
             identifier(
               AppIcons.fingerPrint,

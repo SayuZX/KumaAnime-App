@@ -102,8 +102,8 @@ export const nchatGuild = onCall({region: REGION, enforceAppCheck: true}, async 
   const {uid, data} = await requireSpaceCaller(request);
   const id = validId(data.id);
   return db.runTransaction(async (tx) => {
-    const profile = await tx.get(db.collection("users").doc(uid));
-    assertAllowed(canChat(profile.data()) && !standingBlocks(profile.data(), "spaces") && profile.get("clanId") === id);
+    const profile = (await tx.get(db.collection("users").doc(uid))).data();
+    assertAllowed(canChat(profile) && !standingBlocks(profile, "spaces") && !standingBlocks(profile, "community") && profile?.clanId === id);
     const guild = await guildFor(tx, uid, id);
     assertAllowed(guild);
     const {hall, member, clan, hallRef, memberRef} = guild;

@@ -35,9 +35,10 @@ Future<MusicController> _showMini(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   final storage = await Hive.openBox('mini_player_test', bytes: Uint8List(0));
+  final bridge = FocusBridge();
   final music = MusicController(
     storage: storage,
-    playback: FocusBridge(),
+    playback: bridge,
     repository: FixtureRepository(),
   );
   addTearDown(() async {
@@ -50,7 +51,8 @@ Future<MusicController> _showMini(
     ..animatedBackground = false
     ..haptics = false;
   await music.start(video == null ? _tracks : [video], 0);
-  music.hideVideo(music.videoRequest);
+  music.closeTransport(music.playbackRequest);
+  bridge.unavailable = true;
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(
     ChangeNotifierProvider.value(
@@ -305,13 +307,38 @@ void main() {
     await tester.tap(find.byTooltip('Next track'));
     await tester.pumpAndSettle();
     expect(music.current, same(_tracks.last));
-    expect(find.byType(MusicFullPlayer), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    expect(find.byType(MusicFullPlayer), findsNothing);
     await tester.tap(find.byTooltip('Previous track'));
     await tester.pumpAndSettle();
     expect(music.current, same(_tracks.first));
     expect(music.playing, isFalse);
+  });
+
+  testWidgets('denial opens only the selected link on request, not a listen', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final opened = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      opened.add((call.arguments as Map)['url'] as String);
+      return true;
+    });
+    final music = await _showMini(tester, reduced: true, video: _tracks.last);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pumpAndSettle();
+    expect(music.failed, isTrue);
+    expect(opened, isEmpty);
+    expect(music.history, isEmpty);
+    final handoff = find.text('Open YouTube Music');
+    await tester.ensureVisible(handoff);
+    await tester.tap(handoff);
+    await tester.pumpAndSettle();
+    expect(opened, ['https://music.youtube.com/watch?v=${_tracks.last.id}']);
+    expect(music.playing, isFalse);
+    expect(music.history, isEmpty);
+    expect(music.playCounts, isEmpty);
   });
 
   testWidgets('large text keeps transport and title tappable at phone width', (
@@ -333,7 +360,10 @@ void main() {
     await tester.tap(find.byTooltip('Play'));
     await tester.pumpAndSettle();
     expect(find.byType(MusicFullPlayer), findsOneWidget);
-    expect(find.text('Watch on YouTube'), findsOneWidget);
+    expect(find.text('Play with…'), findsNothing);
+    expect(find.text('Choose audio file'), findsNothing);
+    expect(find.text('Open YouTube Music'), findsOneWidget);
+    expect(find.byType(WebViewWidget), findsNothing);
     expect(music.playing, isFalse);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

@@ -162,7 +162,7 @@ function createTogether({db, now = Date.now, resolve, notify, authorize, role}) 
     const ctx = await session(db, tx, peer.claims);
     const profile = await ctx.profile();
     allow(await ctx.chat() && !profile.deletedAt && (!profile.uid || profile.uid === peer.uid));
-    await ctx.requireFeature('watch');
+    await ctx.requireFeature('together');
     await requirePremium(ctx, now());
     const rights = await authorize(ctx, peer.hub.id);
     allow(rights.room.rootId === peer.room.rootId && ['group', 'community'].includes(rights.chat.kind) && live(peer, now()));

@@ -1,13 +1,14 @@
 Developer: Raihan Nugroho
 
-Thank you for choosing Kuma Anime.
+Thank you for choosing Nova.
 
 By installing, accessing, or using this software, you acknowledge that you have read, understood, and agree to the following Privacy Policy and Terms of Use.
 
 1. Data Collection
 
-  - Kuma Anime does not collect, store, or transmit personally identifiable information unless explicitly stated within a specific feature of the application.
+  - Nova does not collect, store, or transmit personally identifiable information unless explicitly stated within a specific feature of the application.
   - Some features may communicate with third-party services to retrieve publicly available content or provide functionality. Any information processed by those services is governed by their respective privacy policies.
+  - Music sends search terms and playback requests to Audius. Artwork and audio are delivered by its content hosts. Nova stores music favorites, playlists, up to 100 recent tracks and Android queue metadata locally on this installation, shared across sign-ins. Music does not send these lists to Nova's account services.
   - The developer does not sell, rent, or share personal information with third parties for advertising or marketing purposes.
 
 2. Application Usage
@@ -18,24 +19,24 @@ By installing, accessing, or using this software, you acknowledge that you have 
 
 3. Software Updates
 
-  - Kuma Anime may receive updates, bug fixes, security improvements, performance enhancements, and new features.
+  - Nova may receive updates, bug fixes, security improvements, performance enhancements, and new features.
   - Official updates are distributed only through the project's official repository or authorized release channels.
   - Users are encouraged to keep the application updated to benefit from the latest improvements and security fixes.
 
 4. Open-Source Software
 
-  - Kuma Anime includes or depends on various open-source libraries and components.
+  - Nova includes or depends on various open-source libraries and components.
   - Each open-source component remains subject to its own license terms and copyright notices.
   - Full license information is available within the application or accompanying documentation where applicable.
 
 5. Third-Party Content
 
-  - Kuma Anime may display or access content provided by third-party sources.
+  - Nova may display or access content provided by third-party sources.
   - The developer does not claim ownership of third-party content and is not responsible for its accuracy, availability, legality, or continued accessibility.
   - All trademarks, logos, and copyrights belong to their respective owners.
 
 6. Acceptance
 
-By clicking "I Agree", installing, or using Kuma Anime, you confirm that you accept this Privacy Policy and Terms of Use.
+By clicking "I Agree", installing, or using Nova, you confirm that you accept this Privacy Policy and Terms of Use.
 
 If you do not agree with these terms, please cancel the installation and remove the software from your device.

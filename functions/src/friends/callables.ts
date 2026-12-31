@@ -79,7 +79,9 @@ export const friendshipChange = onCall(guarded, async (request) => {
     const [sender, target] = await tx.getAll(users.doc(uid), users.doc(peer));
     if (!member(sender) || !member(target)) throw new HttpsError("not-found", "friend_unavailable");
     if (op === "send") {
-      if (!await mayAccess(tx, db, peer, uid, "friendPrivacy")) throw new HttpsError("permission-denied", "friend_unavailable");
+      if (standingBlocks(sender.data(), "friends") || !await mayAccess(tx, db, peer, uid, "friendPrivacy")) {
+        throw new HttpsError("permission-denied", "friend_unavailable");
+      }
       const limit = await tx.get(quota);
       enqueueNotification(tx, theirs);
       tx.set(quota, {sends: recordSend(limit.get("sends"), peer, Date.now())});

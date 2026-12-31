@@ -84,6 +84,14 @@ class ChatMessage {
       'fileSize',
       'mediaQuality',
       'mime',
+      'viewOnce',
+      'viewedBy',
+      'noForward',
+      'canReshare',
+      'videoStart',
+      'videoEnd',
+      'videoMuted',
+      'mediaPrepared',
       'forwardedFrom',
       'forwardedFromName',
       'forwardedMessageType',
@@ -117,8 +125,12 @@ class ChatMessage {
       if (data['assetVersion'] case final int version when version > 0) extras['assetVersion'] = version;
       if (data['animated'] case final bool animated) extras['animated'] = animated;
     }
+    if (data['mediaForward'] case Map forward) {
+      extras['mediaForward'] = Map<String, dynamic>.from(forward);
+    }
     final thumbnail = data['thumbnailUrl'];
-    if (thumbnail is String &&
+    if (data['viewOnce'] != true &&
+        thumbnail is String &&
         thumbnail.isNotEmpty &&
         thumbnail.length <= 8192 &&
         const {'image', 'video', 'gif'}.contains(data['type'])) {

@@ -4,16 +4,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
+import 'package:kumaanime/core/services/watchQuotaService.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/content/admin/standing.dart';
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
+import 'package:kumaanime/features/nchat/notifications/moderation_notice.dart';
 import 'package:kumaanime/features/nchat/settings/navigation/components.dart';
 import 'package:kumaanime/features/nchat/standing/models.dart';
 import 'package:kumaanime/features/nchat/standing/panel.dart';
 import 'package:kumaanime/features/nchat/standing/presentation.dart';
 import 'package:kumaanime/features/nchat/standing/repository.dart';
+import 'package:kumaanime/features/nchat/standing/standing_copy.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
+import 'package:kumaanime/ui/android/pages/messages/androidNChatAccountPage.dart';
 import 'package:kumaanime/ui/android/pages/messages/kit/nchatChrome.dart';
+import 'package:kumaanime/ui/android/pages/watch/androidStandingRestrictionPage.dart';
 import 'package:kumaanime/ui/android/shell/androidRoutes.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,6 +106,22 @@ Future<void> _close(WidgetTester tester) async {
   await tester.pump();
 }
 
+Map<String, dynamic> _custom(List<String> features) => {
+  ...standingFixture(
+    NChatStanding.atRisk,
+    rows: [
+      {
+        ...violationFixture(level: NChatStanding.atRisk),
+        'features': features,
+        'operation': 'violation',
+        'category': 'spam',
+        'severity': 'high',
+      },
+    ],
+  ),
+  'restricted': features,
+};
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadNovaFonts);
@@ -144,6 +166,240 @@ void main() {
       }
     },
   );
+
+  test('active rows supply a union, not the restrictions of the highest level', () {
+    final data = _custom(['images', 'friends']);
+    final rows = data['violations'] as List<Map<String, dynamic>>;
+    rows.addAll([
+      violationFixture(id: 'old-level'),
+      {
+        ...violationFixture(id: 'warning'),
+        'operation': 'warning',
+        'features': <String>[],
+      },
+      {
+        ...violationFixture(id: 'overlap'),
+        'features': ['images', 'stickers'],
+      },
+      {
+        ...violationFixture(id: 'revoked', status: 'revoked'),
+        'features': ['calls'],
+      },
+    ]);
+    data['restricted'] = ['friends', 'watch', 'stickers', 'images', 'media'];
+    final state = StandingSnapshot.parse(data, standingMember);
+    expect(state.level, NChatStanding.atRisk);
+    expect(state.violations[2].features, isEmpty);
+    expect(state.restricted, {
+      StandingRestriction.images,
+      StandingRestriction.friends,
+      StandingRestriction.stickers,
+      StandingRestriction.media,
+      StandingRestriction.watch,
+    });
+    expect(state.violations.last.features, {StandingRestriction.calls});
+    expect(state.violations.last.canAppeal, isFalse);
+  });
+
+  test('explicit empty masks do not inherit legacy gates; invalid masks fail closed', () {
+    final warning = {
+      ...standingFixture(NChatStanding.limited, rows: [
+        {...violationFixture(), 'features': [], 'operation': 'warning'},
+      ]),
+      'restricted': [],
+    };
+    expect(StandingSnapshot.parse(warning, standingMember).restricted, isEmpty);
+    final all = StandingSnapshot.parse(_custom(moderationFeatures), standingMember);
+    expect(all.restricted.map((f) => f.name), unorderedEquals(moderationFeatures));
+    for (final response in [
+      _custom(['unsupported']),
+      _custom(['images', 'images']),
+      {..._custom(['images']), 'restricted': ['images', 'images']},
+      {..._custom(['images']), 'restricted': ['watch']},
+      {..._custom(['stickers']), 'restricted': []},
+      {...warning, 'restricted': ['watch', 'media']},
+      for (final invalid in [null, 'messages', ['bogus'], [1], ['calls', 'calls']])
+        {
+          ...standingFixture(NChatStanding.limited),
+          'violations': [{...violationFixture(), 'features': invalid}],
+        },
+      {
+        ...standingFixture(NChatStanding.suspended),
+        'restricted': [],
+        'violations': [
+          {...violationFixture(level: NChatStanding.suspended), 'features': []},
+        ],
+      },
+    ]) {
+      expect(() => StandingSnapshot.parse(response, standingMember), throwsFormatException);
+    }
+  });
+
+  testWidgets('custom restrictions update live at a fixed level without blocking watch', (tester) async {
+    final updates = StreamController<void>.broadcast();
+    addTearDown(updates.close);
+    var features = ['images', 'board'];
+    final source = _repository((_) async => _custom(features), updates: updates);
+    await _screen(tester, _panel(source));
+    expect(find.text(_en.modLabel('images')), findsOneWidget);
+    expect(find.text(_en.ncStandingWatch), findsNothing);
+    expect(find.text(_en.ncStandingMessages), findsNothing);
+    expect(find.textContaining('Case ID: case-1'), findsOneWidget);
+    expect(find.textContaining('Violation ·'), findsOneWidget);
+    final context = tester.element(find.byType(StandingPanel));
+    expect(await AndroidRoutes.checkStanding(context, repository: source), isTrue);
+    await _tap(tester, _row);
+    expect(find.text('case-1'), findsOneWidget);
+    expect(find.text(_en.modLabel('spam')), findsOneWidget);
+    expect(find.text(_en.modLabel('high')), findsOneWidget);
+    expect(find.text(_en.ncStandingIssued), findsOneWidget);
+    expect(find.text(_en.ncStandingEnds), findsOneWidget);
+    features = ['profile', 'together'];
+    updates.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text(_en.modLabel('profile')), findsOneWidget);
+    expect(find.text(_en.modLabel('together')), findsOneWidget);
+    expect(find.text(_en.modLabel('images')), findsNothing);
+    expect(find.text(_en.ncStandingWatch), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('a warning changes standing but grants no implicit restrictions', (tester) async {
+    final l = lookupAppLocalizations(const Locale('id'));
+    final source = _repository((_) async => {
+      ...standingFixture(NChatStanding.limited, rows: [
+        {...violationFixture(), 'features': [], 'operation': 'warning'},
+      ]),
+      'restricted': [],
+    });
+    await _screen(tester, _panel(source), compact: true);
+    expect(find.text(l.ncStandingHeadline(l.ncStandingLimited)), findsOneWidget);
+    expect(find.text(l.ncStandingClear), findsOneWidget);
+    expect(find.textContaining('Peringatan resmi'), findsOneWidget);
+    expect(find.byType(StandingRestrictions), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('watch recovers when an unrelated restriction remains', (tester) async {
+    final updates = StreamController<void>.broadcast();
+    addTearDown(updates.close);
+    var data = standingFixture(NChatStanding.limited);
+    final source = _repository((_) async => data, updates: updates);
+    await _screen(tester, AndroidStandingRestrictionPage(
+      repository: source, issue: WatchStandingIssue.restricted,
+    ));
+    expect(find.text(_en.standingRestricted), findsOneWidget);
+    data = _custom(['voice']);
+    updates.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text(_en.standingWatchAvailable), findsOneWidget);
+    expect(find.text(_en.ncStandingClear), findsNothing);
+    expect(find.text(_en.standingRestricted), findsNothing);
+    await _close(tester);
+  });
+
+  for (final language in ['en', 'id']) {
+    testWidgets('official notice opens standing and the matching appeal ($language)', (tester) async {
+      final l = lookupAppLocalizations(Locale(language));
+      var marked = false;
+      var submitted = false;
+      final source = _repository((request) async {
+        if (request['action'] == 'appeal') {
+          expect(request['id'], 'case-2');
+          expect(request['text'], _approval);
+          submitted = true;
+          return {'id': 'case-2'};
+        }
+        expect(request['action'], 'get');
+        return {
+          ...standingFixture(NChatStanding.limited, rows: [
+            {...violationFixture(), 'features': ['voice']},
+            {
+              ...violationFixture(id: 'case-2', appeal: submitted ? appealFixture() : null),
+              'operation': 'warning', 'features': [],
+            },
+          ]),
+          'restricted': ['voice'],
+        };
+      });
+      await _screen(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ModerationNotice(
+              repository: source,
+              createdAt: DateTime.fromMillisecondsSinceEpoch(standingTime),
+              payload: const {
+                'operation': 'warning',
+                'status': 'limited',
+                'durationMinutes': '1440',
+                'caseId': 'case-2',
+                'violationId': 'case-2',
+                'reason': _promotion,
+                'evidence': 'Private evidence',
+                'actor': 'Private moderator',
+              },
+              onRead: () => marked = true,
+            ),
+          ),
+        ),
+        compact: language == 'id',
+      );
+      expect(find.text('Nova Moderation'), findsOneWidget);
+      expect(find.textContaining(language == 'id' ? 'Pedoman Komunitas' : 'Community Guidelines'), findsOneWidget);
+      expect(find.text('${l.ncStandingReason}: $_promotion'), findsOneWidget);
+      expect(find.text('${l.ncStandingDuration}: ${l.ncStandingDays(1)}'), findsOneWidget);
+      expect(find.text('${l.modLabel('standing')}: ${l.ncStandingLimited}'), findsOneWidget);
+      expect(find.textContaining('Private'), findsNothing);
+      await captureNova(tester, 'moderation-notice-$language');
+      await _tap(tester, find.text(l.standingViewDetails));
+      expect(marked, isTrue);
+      expect(tester.widget<AndroidNChatAccountPage>(find.byType(AndroidNChatAccountPage)).standing, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      marked = false;
+      await _tap(tester, find.text(l.ncStandingSubmit));
+      expect(marked, isTrue);
+      expect(find.text('case-2'), findsOneWidget);
+      expect(find.text('case-1'), findsNothing);
+      expect(find.text(l.standingNoFeatures), findsOneWidget);
+      expect(find.text(l.ncStandingWatch), findsNothing);
+      expect(find.text(l.modLabel('voice')), findsNothing);
+      await tester.enterText(_reason, _approval);
+      await _tap(tester, find.byKey(const ValueKey('standing.appeal')));
+      expect(submitted, isTrue);
+      expect(find.text(l.ncStandingPending), findsOneWidget);
+      expect(_reason, findsNothing);
+      expect(tester.takeException(), isNull);
+      await _close(tester);
+    });
+  }
+
+  testWidgets('legacy and non-appealable notices omit missing facts and appeal action', (tester) async {
+    final source = _repository((_) async => standingFixture(NChatStanding.allGood));
+    await _screen(tester, Scaffold(body: SingleChildScrollView(child: Column(
+      children: [
+        for (final payload in const [
+          {'status': 'all_good'},
+          {'status': 'all_good', 'operation': 'resolve', 'reason': '', 'durationMinutes': ''},
+          {'status': 'suspended', 'operation': 'ban', 'durationMinutes': '0', 'violationId': '../outside'},
+        ])
+          ModerationNotice(
+            repository: source,
+            createdAt: DateTime.fromMillisecondsSinceEpoch(standingTime),
+            payload: payload,
+            onRead: null,
+          ),
+      ],
+    ))));
+    expect(find.text(_en.standingViewDetails), findsNWidgets(3));
+    expect(find.text(_en.ncStandingSubmit), findsNothing);
+    expect(find.textContaining('${_en.ncStandingReason}:'), findsNothing);
+    expect(find.textContaining('${_en.ncStandingDuration}:'), findsOneWidget);
+    expect(find.text('${_en.ncStandingDuration}: ${_en.ncStandingPermanent}'), findsOneWidget);
+    expect(find.text('Report resolved'), findsOneWidget);
+    await _close(tester);
+  });
 
   test(
     'session changes invalidate even a successful response still in flight',

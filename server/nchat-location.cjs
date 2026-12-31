@@ -42,8 +42,9 @@ async function authorize(ctx, row, id, now) {
   for (const user of new Set([sender, uid])) {
     const profile = await get(`users/${user}`);
     allow(canChat(profile) && !profile.deletedAt && !await get(`chats/${room}/bans/${user}`));
-    if (user === sender) allow(!standingBlocks(profile, 'media'));
+    if (user === sender) allow(!standingBlocks(profile, 'media') && !standingBlocks(profile, 'messages'));
     if (chat.kind && chat.kind !== 'direct') {
+      allow(!standingBlocks(profile, 'community'));
       dependencies?.add(`chats/${room}/activity`);
       allow(!await leftSince(db, tx, row, user));
     }

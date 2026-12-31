@@ -56,6 +56,7 @@ async function fixture(uid, extra = {}, start = anchor) {
 
 test.before(async () => {
   await profile('admin').create({role: 'administrator'});
+  await profile('reviewer').create({role: 'administrator'});
   await profile('delegated').create({role: 'member', permissions: ['developer']});
   await profile('mod').create({role: 'moderator'});
   await profile('peer').create({role: 'member'});
@@ -63,12 +64,14 @@ test.before(async () => {
 });
 test.after(async () => { await db.terminate(); rmSync(root, {recursive: true, force: true}); });
 
-test('only current admins may moderate; no self-review, anonymous, forged owner, invalid data or public/history access', async () => {
+test('only current admins may choose an arbitrary penalty; no anonymous, forged owner, invalid data or public/history access', async () => {
   const uid = 'private';
   const {issue, run, get, service} = await fixture(uid);
   assert.deepEqual(await get(), {standing: 'all_good', restricted: [], serverTimeMs: anchor, violations: []});
   const fields = {targetUid: uid, level: 'limited', durationMinutes: 1, reason: 'reason', requestId: nonce()};
-  for (const user of ['peer', 'mod', 'blockedStaff']) {
+  await denied(run('mod', 'issue', fields));
+  assert.deepEqual(await run('mod', 'inspect', {targetUid: uid}), await get());
+  for (const user of ['peer', 'blockedStaff']) {
     await denied(run(user, 'issue', fields));
     await denied(run(user, 'inspect', {targetUid: uid}));
     await denied(run(user, 'queue'));
@@ -160,18 +163,21 @@ test('suspended accounts can appeal, read private updates and recover; retries a
   assert.equal(state.standing, 'suspended');
   assert.deepEqual(state.restricted, ['watch', 'media', 'calls', 'spaces', 'messages', 'nchat']);
   const notices = (await read(uid, inbox(uid).path)).docs;
-  assert.deepEqual(notices.map(n => n.data.payload), [{status: 'suspended'}]);
+  assert.deepEqual(notices.map(n => n.data.payload), [{status: 'suspended', caseId: id, violationId: id,
+    operation: 'issue', reason: 'Private moderation record', durationMinutes: '0'}]);
   assert.equal(notices[0].data.kind, 'standing');
-  assert.doesNotMatch(JSON.stringify(notices), /Private moderation record/);
+  assert.doesNotMatch(JSON.stringify(notices), /actorUid|admin/);
   await write(uid, notices[0].path, {read: true});
   const appeal = text => run(uid, 'appeal', {id, text});
   await invalid(appeal(' '));
   await Promise.all([appeal('Please reconsider'), appeal('Please reconsider')]);
   await conflict(appeal('Different appeal'));
-  const pending = (await run('admin', 'queue')).violations.find(v => v.id === id);
+  assert.equal((await run('admin', 'queue')).violations.some(v => v.id === id), false);
+  await denied(run('admin', 'review', {id, decision: 'approved', reason: 'My case'}));
+  const pending = (await run('reviewer', 'queue')).violations.find(v => v.id === id);
   assert.deepEqual(pending.appeal, {status: 'pending', submittedAt: anchor + 200 * 86400000,
     text: 'Please reconsider', reviewedAt: null, reason: null});
-  const review = decision => run('admin', 'review', {id, decision, reason: 'Reviewed'});
+  const review = decision => run('reviewer', 'review', {id, decision, reason: 'Reviewed'});
   await invalid(review('other'));
   const results = await Promise.allSettled([review('approved'), review('rejected')]);
   assert.deepEqual(results.map(r => r.status), ['fulfilled', 'rejected']);
@@ -185,15 +191,15 @@ test('suspended accounts can appeal, read private updates and recover; retries a
   assert.equal((await run('admin', 'queue')).violations.some(v => v.id === id), false);
   assert.equal((await profile(uid).get()).get('standingRevision'), 3);
   assert.equal((await inbox(uid).get()).size, 2);
-  assert.deepEqual((await audits(uid)).map(e => [e.action, e.actorUid]), [['issue', 'admin'], ['appeal', uid], ['review', 'admin']]);
+  assert.deepEqual((await audits(uid)).map(e => [e.action, e.actorUid]), [['issue', 'admin'], ['appeal', uid], ['review', 'reviewer']]);
 });
 
 test('rejection preserves the restriction, manual revocation closes pending reviews, and stale appeals never reinstate an expired restriction', async () => {
   const uid = 'review';
   const {issue, get, advance, run} = await fixture(uid);
   const appeal = id => run(uid, 'appeal', {id, text: 'Review this'});
-  const review = id => run('admin', 'review', {id, reason: 'Confirmed', decision: 'rejected'});
-  const revoke = id => run('admin', 'revoke', {id, reason: 'Record corrected'});
+  const review = id => run('reviewer', 'review', {id, reason: 'Confirmed', decision: 'rejected'});
+  const revoke = id => run('reviewer', 'revoke', {id, reason: 'Record corrected'});
   const first = await issue('at_risk');
   await appeal(first.id);
   await review(first.id);
@@ -210,7 +216,7 @@ test('rejection preserves the restriction, manual revocation closes pending revi
   const fourth = await issue('suspended', 5);
   await appeal(third.id);
   advance(300000);
-  const queued = (await run('admin', 'queue')).violations.find(v => v.id === third.id);
+  const queued = (await run('reviewer', 'queue')).violations.find(v => v.id === third.id);
   assert.equal(queued.status, 'expired');
   await review(third.id);
   await assert.rejects(appeal(fourth.id), {code: 'failed-precondition'});

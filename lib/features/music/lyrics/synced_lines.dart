@@ -142,13 +142,12 @@ class _SyncedLinesState extends State<_SyncedLines> {
 
   @override
   Widget build(BuildContext context) {
-    final music = widget.music;
     final lines = widget.lyrics.syncedLines;
     final colors = context.appColors;
     final reduce = AppAnimations.disabled(context);
     final timing = reduce ? Duration.zero : AppAnimations.normal;
     final centered = widget.align == TextAlign.center;
-    final canSeek = !music.failed && music.duration > 0;
+    final canSeek = context.select((MusicController m) => m.canSeek);
     final gap = AppLocalizations.of(context).musicInstrumental;
     final muted = widget.style.copyWith(
       color: colors.text.withValues(

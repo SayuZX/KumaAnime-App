@@ -60,7 +60,8 @@ async function main() {
     if (sha && !(await readFile(progress, 'utf8')).includes('export function recordMilestones(')) {
       execFileSync('git', ['apply', '--unidiff-zero', 'tool/updates/registration-progress.patch'], {stdio:'inherit'});
     }
-    if (sha && !(await readFile('functions/src/nchat/policy.ts', 'utf8')).includes('export async function requireParticipation(')) {
+    // Only private baseline files need this migration; the checkout owns NChat policy.
+    if (sha && !(await readFile('functions/src/core/audit.ts', 'utf8')).includes('"standing"')) {
       execFileSync('git', ['apply', '--unidiff-zero', 'tool/updates/standing-moderation.patch'], {stdio:'inherit'});
     }
     const player = 'betterplayer/android/src/main/kotlin/com/jhomlala/better_player/BetterPlayer.kt';

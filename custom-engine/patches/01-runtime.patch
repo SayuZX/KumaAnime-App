@@ -1,0 +1,29 @@
+diff --git a/engine/src/flutter/shell/common/shell.cc b/engine/src/flutter/shell/common/shell.cc
+--- a/engine/src/flutter/shell/common/shell.cc
++++ b/engine/src/flutter/shell/common/shell.cc
+@@ -8,6 +8,10 @@
+ #include "impeller/renderer/context.h"
+ #define RAPIDJSON_HAS_STDSTRING 1
+ #include "flutter/shell/common/shell.h"
++
++#if defined(__ANDROID__)
++#include <android/log.h>
++#endif
+ 
+ #include <memory>
+ #include <sstream>
+@@ -806,6 +810,14 @@ void Shell::RunEngine(
+             if (run_result == flutter::Engine::RunStatus::Failure) {
+               FML_LOG(ERROR) << "Could not launch engine with configuration.";
+             }
++            if (run_result == flutter::Engine::RunStatus::Success) {
++              static constexpr char kKumaBuild[] = "KumaEngine/fd698b389/3.50.3";
++#if defined(__ANDROID__)
++              __android_log_write(ANDROID_LOG_INFO, "KumaEngine", kKumaBuild);
++#else
++              FML_LOG(INFO) << kKumaBuild;
++#endif
++            }
+ 
+             result(run_result);
+           }));

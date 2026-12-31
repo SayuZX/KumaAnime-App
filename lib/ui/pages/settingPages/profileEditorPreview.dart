@@ -72,7 +72,7 @@ class _ProfileEditorPreviewState extends State<ProfileEditorPreview> {
                   child: CustomScrollView(
                     controller: _scroll,
                     slivers: [
-                      NovaCollapsingAppBar(title: AppLocalizations.of(context).epPreview),
+                      NovaCollapsibleAppBar(title: AppLocalizations.of(context).epPreview),
                       SliverToBoxAdapter(
                         child: DraftProfileHeader(
                           profile: profile,

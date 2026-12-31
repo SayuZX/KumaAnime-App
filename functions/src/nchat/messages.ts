@@ -15,7 +15,8 @@ import {accessPolicy, mayAccess} from "./privacy";
 import {recordProgress} from "../quests/progress";
 import {activityXp} from "../quests/xp";
 import {addActivity, assertAllowed, canChat, checkMessageText, guardRate, member, permits, requireParticipation, requireSpaceCaller, roomKinds, text, validId} from "./policy";
-import {standingBlocks} from "./standing";
+import {attachmentBlocked, standingBlocks} from "./standing";
+import {prepareRoomAction, staffRank} from "./moderation";
 
 const types = ["text", "image", "video", "gif", "file", "audio", "sticker"];
 const messagesPerDayWithXp = 50;
@@ -198,12 +199,17 @@ function temporaryMedia(value: unknown): boolean {
     (keys.has("signature") && (keys.has("expires") || keys.has("policy"))) || (keys.has("sig") && keys.has("se"));
 }
 
-function assertShareable(room: DocumentData | undefined, row: DocumentData | undefined, uid: string, leaving: boolean): asserts row is DocumentData {
+function assertShareable(room: DocumentData | undefined, row: DocumentData | undefined, uid: string, leaving: boolean,
+  reupload = false): asserts row is DocumentData {
   assertAllowed(room && !room.deletedAt && ((room.kind ?? "direct") === "direct" || roomKinds.includes(room.kind)) &&
     room.allowForwarding !== false && !room.protectedContent && !room.noForward);
   assertReadable(row, room, uid);
   assertAllowed(!temporaryMedia(row.mediaUrl) && !temporaryMedia(row.share?.poster) && !temporaryMedia(row.share?.refId));
-  assertAllowed(!row.expiresAt && !row.private && !row.restricted && !row.viewOnce && !row.noForward &&
+  // Room-bound encrypted locators cannot be forwarded verbatim. Only the
+  // authenticated gateway can attach a freshly sealed copy for this target.
+  const encrypted = /^https:\/\/media\.nchat\.invalid\/v1\/[a-f0-9]{32}$/.test(asString(row.mediaUrl));
+  assertAllowed(reupload ? encrypted && row.canReshare === true : !encrypted && !row.noForward);
+  assertAllowed(!row.expiresAt && !row.private && !row.restricted && !row.viewOnce &&
     row.allowForwarding !== false && !row.protectedContent && row.subtype !== "event" && !row.eventKind);
   if (leaving && row.senderId !== uid && (room.kind ?? "direct") !== "direct") {
     assertAllowed(room.visibility === "public" && !room.clanId);
@@ -235,7 +241,7 @@ async function resolveShare(tx: Transaction, share: DocumentData, uid: string) {
   share.source = "";
 }
 
-async function forwardedMessage(tx: Transaction, uid: string, destination: string, input: Json) {
+async function forwardedMessage(tx: Transaction, uid: string, destination: string, input: Json, user: DocumentData, reupload?: Json) {
   const id = validId(input.conversationId);
   const messageId = validId(input.messageId);
   const source = db.collection("chats").doc(id);
@@ -244,7 +250,8 @@ async function forwardedMessage(tx: Transaction, uid: string, destination: strin
   const room = conversation.data();
   const row = snapshot.data();
   assertAllowed(room && member(room, uid) && !room.hiddenFor?.includes(uid) && !isRestricted(room, uid));
-  assertShareable(room, row, uid, id !== destination);
+  assertShareable(room, row, uid, id !== destination, !!reupload);
+  assertAllowed((!room.kind || room.kind === "direct" || !standingBlocks(user, "community")) && !attachmentBlocked(user, row));
   const sender = validId(row.senderId);
   if (id !== destination && sender !== uid) assertAllowed(await mayAccess(tx, db, sender, uid, "forwardPrivacy"));
 
@@ -259,7 +266,7 @@ async function forwardedMessage(tx: Transaction, uid: string, destination: strin
     const root = db.collection("chats").doc(validId(origin.conversationId));
     const [rootRoom, rootMessage] = await tx.getAll(root, root.collection("messages").doc(validId(origin.messageId)));
     const value = rootMessage.data();
-    assertShareable(rootRoom.data(), value, uid, root.id !== destination);
+    assertShareable(rootRoom.data(), value, uid, root.id !== destination, !!reupload);
     assertAllowed(value.senderId === author && !hasProvenance(value));
     original = value;
     if (author !== uid && author !== sender && id !== destination && root.id !== destination) {
@@ -273,6 +280,12 @@ async function forwardedMessage(tx: Transaction, uid: string, destination: strin
   // Never copy replies, votes, reactions, mentions, sender roles or previous
   // commentary. Rebuild each attachment from its allow-listed fields.
   attachment(row, payload);
+  if (reupload) {
+    assertAllowed(["image", "video", "gif"].includes(type) && reupload.type === type &&
+      reupload.fileSize === row.fileSize && reupload.mediaUrl !== row.mediaUrl && !reupload.viewOnce &&
+      /^https:\/\/media\.nchat\.invalid\/v1\/[a-f0-9]{32}$/.test(asString(reupload.mediaUrl)));
+    payload.mediaUrl = reupload.mediaUrl;
+  }
   if (payload.albumId && input.batchId !== undefined) {
     payload.albumId = sha256(JSON.stringify([uid, destination, validId(input.batchId), id, sender, payload.albumId]));
   } else {
@@ -297,9 +310,9 @@ async function forwardedMessage(tx: Transaction, uid: string, destination: strin
   return {payload, origin};
 }
 
-async function authorizeText(tx: Transaction, uid: string, room: DocumentData, value: string) {
+async function authorizeText(tx: Transaction, uid: string, room: DocumentData, user: DocumentData, value: string) {
   if (/n\.chat\/private\/|kumaanime:\/\/(?:join|chat|clan)[^\s]*(?:token|invite)=/i.test(value)) {
-    await requireParticipation(tx, uid, "spaces");
+    assertAllowed(!standingBlocks(user, "spaces") && !standingBlocks(user, "community"));
   }
   if ((room.kind ?? "direct") === "direct") {
     const peer = room.participants.find((who: string) => who !== uid);
@@ -326,7 +339,7 @@ async function authorizeText(tx: Transaction, uid: string, room: DocumentData, v
   return [...ids];
 }
 
-export async function send(tx: Transaction, uid: string, ref: DocumentReference, room: DocumentData, data: Json) {
+export async function send(tx: Transaction, uid: string, ref: DocumentReference, room: DocumentData, data: Json, reupload?: Json) {
   assertAllowed(member(room, uid));
   const operation = validId(data.clientMessageId);
   if (operation.length > 128) invalid();
@@ -344,17 +357,20 @@ export async function send(tx: Transaction, uid: string, ref: DocumentReference,
   assertAllowed(user && canChat(user) && !standingBlocks(user, "messages"));
   const posting = await checkPosting(tx, ref.id, room, uid);
   const direct = (room.kind ?? "direct") === "direct";
+  if (!direct) assertAllowed(!standingBlocks(user, "community"));
   if (room.kind === "channel") assertAllowed(permits(room, uid, "announce"));
   if (data.forward !== undefined && data.message !== undefined) invalid();
-  const forward = data.forward === undefined ? null : await forwardedMessage(tx, uid, ref.id, asMap(data.forward));
+  const forward = data.forward === undefined ? null : await forwardedMessage(tx, uid, ref.id, asMap(data.forward), user, reupload);
   const payload = forward?.payload ?? message(asMap(data.message));
   // Authorize the reconstructed attachment, never the client-supplied type.
   if (payload.type !== "text" || payload.mediaUrl || payload.share || ["location", "voice", "video"].includes(payload.subtype)) {
-    assertAllowed(!standingBlocks(user, "media"));
+    assertAllowed(!standingBlocks(user, "media") && !attachmentBlocked(user, payload));
   }
   if (payload.subtype === "event") assertAllowed(!standingBlocks(user, "calls"));
+  if (payload.share?.kind === "community") assertAllowed(!standingBlocks(user, "community"));
   if (payload.share) await resolveShare(tx, payload.share, uid);
   if (payload.share?.source === "novaParty") {
+    assertAllowed(!standingBlocks(user, "together"));
     const party = (await tx.get(db.collection("content_parties").doc(uid))).data();
     assertAllowed(party && party.partyId === payload.share.refId && party.roomId === ref.id && party.expiresAt > Date.now());
     if (direct) {
@@ -369,7 +385,7 @@ export async function send(tx: Transaction, uid: string, ref: DocumentReference,
     payload.replySenderId = parent.senderId;
     if (parent.expiresAt) delete payload.replyPreview;
   }
-  const lastMentions = await authorizeText(tx, uid, room, payload.forwardCaption ? `${payload.forwardCaption}\n${payload.text}` : payload.text);
+  const lastMentions = await authorizeText(tx, uid, room, user, payload.forwardCaption ? `${payload.forwardCaption}\n${payload.text}` : payload.text);
   const now = Date.now();
   if ([86400, 604800, 2592000].includes(room.disappearSeconds)) {
     payload.expiresAt = Timestamp.fromMillis(now + room.disappearSeconds * 1000);
@@ -455,12 +471,26 @@ async function vote(tx: Transaction, uid: string, ref: DocumentReference, row: D
   }
 }
 
-async function remove(tx: Transaction, uid: string, room: DocumentData, ref: DocumentReference, ids: unknown) {
+export async function remove(tx: Transaction, uid: string, room: DocumentData, ref: DocumentReference, ids: unknown,
+  local?: {user: DocumentData; reason: unknown}) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 150) invalid();
   const docs = await tx.getAll(...[...new Set(ids.map(validId))].map((id) => ref.collection("messages").doc(id)));
   const unread = {...room.unread};
   const patch: DocumentData = {unread, pinnedMessageIds: FieldValue.arrayRemove(...ids)};
+  const decisions = [];
+  if (local && staffRank(local.user)) {
+    const subjects = new Set<string>();
+    for (const doc of docs) {
+      const sender = doc.get("senderId");
+      if (!doc.exists || sender === uid || subjects.has(sender)) continue;
+      assertAllowed(roomKinds.includes(room.kind) && permits(room, uid, "moderate") && !isRestricted(room, uid) &&
+        !standingBlocks(local.user, "community"));
+      subjects.add(sender);
+      decisions.push(await prepareRoomAction(tx, uid, local.user, sender, "deleteEveryone", doc.ref.path, local.reason));
+    }
+  }
   await guardRate(tx, uid, "delete", 20, 60000);
+  for (const record of decisions) record?.();
   for (const doc of docs) {
     const row = doc.data();
     if (!row) continue;
@@ -488,7 +518,8 @@ export const nchatMessage = onCall({region: REGION, enforceAppCheck: true, maxIn
     const room = (await tx.get(ref)).data();
     assertAllowed(room && member(room, uid) && (roomKinds.includes(room.kind) || (room.kind ?? "direct") === "direct"));
     if (data.action === "send") return send(tx, uid, ref, room, data);
-    await requireParticipation(tx, uid, data.action === "delete" ? "nchat" : "messages");
+    const user = await requireParticipation(tx, uid, data.action === "delete" ? "nchat" : "messages");
+    if (data.action !== "delete" && roomKinds.includes(room.kind)) assertAllowed(!standingBlocks(user, "community"));
     if (data.action === "reaction") {
       const msg = ref.collection("messages").doc(validId(data.msgId));
       const row = (await tx.get(msg)).data();
@@ -513,7 +544,7 @@ export const nchatMessage = onCall({region: REGION, enforceAppCheck: true, maxIn
       return {ok: true};
     }
     if (data.action === "delete") {
-      await remove(tx, uid, room, ref, data.ids);
+      await remove(tx, uid, room, ref, data.ids, {user, reason: data.reason});
       return {ok: true};
     }
     assertAllowed(!isRestricted(room, uid));
@@ -530,8 +561,12 @@ export const nchatMessage = onCall({region: REGION, enforceAppCheck: true, maxIn
     switch (data.action) {
       case "edit": {
         assertAllowed(row.senderId === uid && !hasProvenance(row) && (room.kind !== "channel" || permits(room, uid, "announce")));
+        assertAllowed(!attachmentBlocked(user, row));
+        if (row.share?.source === "novaParty") assertAllowed(!standingBlocks(user, "together"));
+        if (row.share?.kind === "community") assertAllowed(!standingBlocks(user, "community"));
+        if (row.subtype === "event") assertAllowed(!standingBlocks(user, "calls"));
         const value = body(data.text, true);
-        const lastMentions = await authorizeText(tx, uid, room, value);
+        const lastMentions = await authorizeText(tx, uid, room, user, value);
         await guardRate(tx, uid, "edit", 20, 10000);
         tx.update(msg, {text: value, edited: true});
         if (room.lastMessageId === msg.id || (!room.lastMessageId && room.lastSenderId === uid && asMillis(room.lastMessageAt) === asMillis(row.createdAt))) {

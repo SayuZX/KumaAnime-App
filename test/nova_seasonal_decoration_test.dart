@@ -280,7 +280,7 @@ void main() {
               tint: Colors.black,
               onTap: () => taps++,
             ),
-            avatar: const NovaProfileAvatar(
+            avatar: const NovaAvatarOverlay(
               label: 'Avatar',
               child: SizedBox.square(dimension: 80),
             ),
@@ -289,7 +289,7 @@ void main() {
         );
         final cover = tester.getRect(find.byType(NovaProfileBanner));
         expect(cover.width, size.width);
-        expect(find.byType(NovaProfileAvatar), findsOneWidget);
+        expect(find.byType(NovaAvatarOverlay), findsOneWidget);
         await tester.tapAt(cover.topLeft + const Offset(24, 24));
         expect(taps, 3);
         await tester.pumpWidget(const SizedBox());

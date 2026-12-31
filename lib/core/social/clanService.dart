@@ -441,8 +441,8 @@ class ClanService {
     return (res['clanId'] ?? '').toString();
   }
 
-  Future<void> kick(String clanId, String userId) =>
-      _call('clan.kick', {'clanId': clanId, 'uid': userId});
+  Future<void> kick(String clanId, String userId, String reason) =>
+      _call('clan.kick', {'clanId': clanId, 'uid': userId, if (reason.isNotEmpty) 'reason': reason});
 
   Future<void> setRole(String clanId, String userId, ClanMemberRole role) =>
       _call('clan.setRole', {
@@ -467,8 +467,8 @@ class ClanService {
     return ClanActionResult((res['status'] ?? '').toString(), res);
   }
 
-  Future<void> disband(String clanId) =>
-      _call('clan.disband', {'clanId': clanId});
+  Future<void> disband(String clanId, {String? reason}) =>
+      _call('clan.disband', {'clanId': clanId, if (reason != null) 'reason': reason});
 
   static String reasonOf(Object error) =>
       error is MonetizationException ? error.reason : 'internal_error';

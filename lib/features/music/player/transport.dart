@@ -1,16 +1,9 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
 class _Transport extends StatelessWidget {
-  const _Transport(
-    this.music,
-    this.track, {
-    required this.external,
-    this.compact = false,
-  });
-  final bool external;
+  const _Transport(this.music, {this.compact = false});
   final bool compact;
   final MusicController music;
-  final MusicTrack track;
 
   @override
   Widget build(BuildContext context) {
@@ -69,9 +62,7 @@ class _Transport extends StatelessWidget {
                 music.previous,
               ),
               IconButton(
-                tooltip: external
-                    ? loc.musicWatchYouTube
-                    : failed
+                tooltip: failed
                     ? loc.retry
                     : playing || loading
                     ? loc.dlPause
@@ -80,18 +71,9 @@ class _Transport extends StatelessWidget {
                   minimumSize: Size.square(compact ? 64 : 80),
                   padding: EdgeInsets.zero,
                 ),
-                onPressed: tap(
-                  external
-                      ? () => openTrackSource(context, track)
-                      : music.toggle,
-                ),
-                icon: external || failed
-                    ? AppIcon(
-                        external
-                            ? Icons.open_in_new_rounded
-                            : Icons.refresh_rounded,
-                        size: 32,
-                      )
+                onPressed: tap(music.toggle),
+                icon: failed
+                    ? const AppIcon(Icons.refresh_rounded, size: 32)
                     : loading
                     ? const AppLoading(size: 28)
                     : MusicPlayGlyph(pausing: playing, size: compact ? 54 : 64),

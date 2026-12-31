@@ -343,6 +343,27 @@ test('Watch Together follows the authenticated SFU session, not a link, across h
   assert.equal((await db.doc(`nchat_together/${id}`).get()).exists, false);
 });
 
+test('a restriction applied during a live room revokes only the selected session capability', async t => {
+  const {env} = await janus(t);
+  const {run, db, controller} = await fixture(t, env);
+  const {id} = await run('alice', 'create', mask);
+  const {ticket} = await run('bob', 'join', {id, ...voice});
+  const sync = () => run('bob', 'sync', {id, ticket, ...pulse});
+  const watch = () => run('bob', 'together', {id, ticket, operation: {command: 'history'}});
+  const restrict = feature => db.doc('users/bob').update({standing: 'very_limited', standingRestrictions: [feature]});
+  await restrict('calls');
+  assert.deepEqual((await watch()).history, []);
+  await restrict('together');
+  await denied(watch());
+  const state = await sync();
+  assert.equal(state.active, true);
+  assert.equal(state.togetherState, null);
+  await restrict('rooms');
+  await denied(sync());
+  assert.equal(controller.busy('bob'), false);
+  await run('alice', 'close', {id});
+});
+
 test('three publishers: mic policy, live roles, hand, reaction expiry, spotlight and stale control', async t => {
   const {traces, env} = await janus(t);
   const {run, chat, advance, controller} = await fixture(t, env);

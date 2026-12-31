@@ -8,8 +8,10 @@ import 'package:kumaanime/core/app/logging.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/supportChatService.dart';
 import 'package:kumaanime/features/nchat/media/coordinator.dart';
+import 'package:kumaanime/features/nchat/media/editor/review_item.dart' show releaseReviewFile;
 import 'package:kumaanime/features/nchat/media/local_media.dart';
 import 'package:kumaanime/features/nchat/media/reference.dart';
+import 'package:kumaanime/features/nchat/media/services/once_workspace.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/monetization/novaFunctions.dart';
 import 'package:kumaanime/core/monetization/verifiedClaimService.dart';
@@ -40,6 +42,23 @@ class RoomDelivery {
 
   Future<Box<dynamic>> _storage() => Hive.openBox<dynamic>('nchat_outbox_v1');
 
+  Future<void>? _privateRecovery;
+  Future<void> _recoverPrivate(Box store) =>
+      _privateRecovery ??= _sweepPrivate(store);
+
+  Future<void> _sweepPrivate(Box store) async {
+    try {
+      await OnceWorkspace.recoverOutbox(
+        await getApplicationSupportDirectory(),
+        store.values.whereType<Map>(),
+      );
+    } on Exception catch (error) {
+      Logs.messages.log('Private outbox cleanup: ${error.runtimeType}');
+    } on HiveError {
+      Logs.messages.log('Private outbox unavailable');
+    }
+  }
+
   RoomOutbox box(String owner, String room) =>
       _boxes.putIfAbsent((owner: owner, room: room), RoomOutbox.new);
 
@@ -62,6 +81,7 @@ class RoomDelivery {
       _restored = null;
       try {
         final store = await _storage();
+        unawaited(_recoverPrivate(store));
         if (owner != _owner) return;
         if (_restored != owner) {
           for (final row in store.values.whereType<Map>()) {
@@ -135,7 +155,16 @@ class RoomDelivery {
       if (item.localPath.isNotEmpty) {
         final root = await getApplicationSupportDirectory();
         final id = attachmentId(owner, room, item.message.id);
-        final dir = await Directory('${root.path}/nchat_outbox/$id')
+        final once = item.message.extras['viewOnce'] == true;
+        final parent = once ? OnceWorkspace.outbox : 'nchat_outbox';
+        if (once) {
+          await _recoverPrivate(store);
+          if (Platform.isIOS) {
+            const channel = MethodChannel('kumaanime.app/nchat_device');
+            await channel.invokeMethod<void>('privateOutbox');
+          }
+        }
+        final dir = await Directory('${root.path}/$parent/$id')
             .create(recursive: true);
         if (await FileSystemEntity.isLink(dir.path) ||
             await FileSystemEntity.isLink(dir.parent.path))
@@ -147,14 +176,16 @@ class RoomDelivery {
             '';
         final path = '${dir.path}/source$suffix';
         if (item.localPath != path) {
+          final source = item.localPath;
           final tmp = File('$path.partial');
           if (await FileSystemEntity.isLink(tmp.path) ||
               await FileSystemEntity.isLink(path))
             throw const FileSystemException('Invalid outbox path');
           try {
-            await File(item.localPath).openRead().pipe(tmp.openWrite());
+            await File(source).openRead().pipe(tmp.openWrite());
             await tmp.rename(path);
             item.localPath = path;
+            await releaseReviewFile(source);
           } finally {
             if (await tmp.exists()) await tmp.delete();
           }
@@ -264,6 +295,7 @@ class RoomDelivery {
     item.cancellation = null;
     item.phase.value = TransferPhase.cancelled;
     queue.discard(item);
+    if (item.localPath.isNotEmpty) await releaseReviewFile(item.localPath);
     if (item.localPath.isNotEmpty && item.uploaded.isEmpty) {
       try {
         await MediaCoordinator.instance.discard(
@@ -336,8 +368,11 @@ class RoomDelivery {
       if (item.localPath.isNotEmpty) {
         final file = File(item.localPath);
         final root = await getApplicationSupportDirectory();
-        final parent = '${root.path}/nchat_outbox';
+        final once = item.message.extras['viewOnce'] == true;
+        final name = once ? OnceWorkspace.outbox : 'nchat_outbox';
+        final parent = '${root.path}/$name';
         final legacy =
+            !once &&
             file.parent.path == parent &&
             file.uri.pathSegments.last.startsWith(item.message.id);
         final scoped =
@@ -358,6 +393,19 @@ class RoomDelivery {
       Logs.messages.log('Outbox removal failed: ${error.runtimeType}');
     } on Exception catch (error) {
       Logs.messages.log('Outbox cleanup failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _clearPrivatePlan(_Scope scope, PendingText item) async {
+    try {
+      final store = await _storage();
+      if (store.containsKey(item.message.id)) return;
+      final vault = await LocalMedia.open(scope.owner);
+      await vault.clearStaging(attachmentId(scope.owner, scope.room, item.message.id));
+    } on Exception catch (error) {
+      Logs.messages.log('Private plan cleanup: ${error.runtimeType}');
+    } on HiveError {
+      Logs.messages.log('Private plan cleanup failed');
     }
   }
 
@@ -414,6 +462,9 @@ class RoomDelivery {
           item.serverId = id;
           _attempt.remove(scope);
           if (!acknowledged) await _forget(item, scope.room);
+          if (item.message.extras['viewOnce'] == true) {
+            await _clearPrivatePlan(scope, item);
+          }
           if (!queue.observed) queue.discard(item);
           if (item.bot && active()) {
             unawaited(_botCommand(scope.room, id));
@@ -512,6 +563,9 @@ class RoomDelivery {
 
   Future<String?> _submit(String room, PendingText item) {
     final body = item.message;
+    if (body.extras['viewOnce'] == true || body.extras['mediaForward'] != null) {
+      throw const NovaMemberException('failed-precondition', 'invalid_media');
+    }
     final url = item.uploaded.isEmpty ? body.mediaUrl : item.uploaded;
     if (room.startsWith('support_') && body.type == MessageType.sticker) {
       return SupportChatService.instance.sendText(

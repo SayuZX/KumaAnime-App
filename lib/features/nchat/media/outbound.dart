@@ -31,6 +31,35 @@ class _Outgoing {
   ) async {
     _check(active);
     final type = message.type.name;
+    final viewOnce = message.extras['viewOnce'] == true;
+    final forward = message.extras['mediaForward'];
+    if (forward != null) {
+      if (limits['mediaForward'] != true) {
+        throw const NovaMemberException(
+          'failed-precondition',
+          'media_forward_unavailable',
+        );
+      }
+      if (forward is! Map ||
+          viewOnce ||
+          !const {'image', 'video', 'gif'}.contains(type)) {
+        throw _invalid;
+      }
+    }
+    if (viewOnce) {
+      if (limits['viewOnce'] != true) {
+        throw const NovaMemberException(
+          'failed-precondition',
+          'view_once_unavailable',
+        );
+      }
+      if (!const {'image', 'video', 'gif'}.contains(type) ||
+          message.text.isNotEmpty ||
+          message.isForwarded ||
+          message.extras['albumId'] != null) {
+        throw _invalid;
+      }
+    }
     final owner = api.owner;
     final chunkSize = _positive(limits, 'chunkSize');
     final maxBytes = _positive(limits, 'maxBytes');
@@ -39,7 +68,8 @@ class _Outgoing {
     final checkpoint = await _plan.exists();
     final stored = await vault.entry(id);
     if (stored != null) {
-      if (stored.room != room ||
+      if (viewOnce ||
+          stored.room != room ||
           !stored.sent ||
           stored.metadata['clientMessageId'] != message.id)
         throw _invalid;
@@ -52,7 +82,8 @@ class _Outgoing {
     _Data plan;
     if (checkpoint) {
       plan = jsonDecode(await _plan.readAsString()) as _Data;
-      if (plan['device'] != devices.device ||
+      if ((plan['viewOnce'] == true) != viewOnce ||
+          plan['device'] != devices.device ||
           plan['id'] != id ||
           plan['room'] != room ||
           plan['clientMessageId'] != message.id)
@@ -60,88 +91,101 @@ class _Outgoing {
     } else {
       phase(TransferPhase.preparing);
       final recipients = await api.call('recipients', {'room': room});
-      final targets = (recipients['devices'] as List).cast<_Data>();
+      final roster = (recipients['devices'] as List).cast<_Data>();
+      final targets = viewOnce
+          ? roster.where((target) => target['uid'] != owner).toList()
+          : roster;
       if (recipients['missing'] != 0 || targets.isEmpty)
         throw const NovaMemberException('unavailable', 'waiting_keys');
       _check(active);
       final metadata = <String, dynamic>{...message.extras};
       final prior = stored?.file;
-      File prepared;
-      if (prior == null) {
-        if (!await source.exists())
-          throw const NovaMemberException('not-found', 'file_missing');
-        final bytes = await source.length();
-        if (bytes == 0) throw _invalid;
-        if (original && bytes > maxBytes)
-          throw const NovaMemberException('invalid-argument', 'too-large');
-        if (!original && (type == 'image' || type == 'video'))
-          phase(TransferPhase.compressing);
-        prepared = await MediaPreparation.prepare(
-          source,
-          dir,
-          message,
-          original: original,
-          room: room,
-          metadata: metadata,
-          active: active,
-        );
-      } else {
-        prepared = prior;
-        final entry = stored!;
-        for (final field in [
-          'mime',
-          'fileName',
-          'fileSize',
-          'duration',
-          'width',
-          'height',
-          'mediaQuality',
-        ]) {
-          if (entry.metadata[field] != null)
-            metadata[field] = entry.metadata[field];
+      final scratch = viewOnce ? await OnceWorkspace.create() : null;
+      late final _Data sealed;
+      late final int size;
+      try {
+        File prepared;
+        if (prior == null) {
+          if (!await source.exists())
+            throw const NovaMemberException('not-found', 'file_missing');
+          final bytes = await source.length();
+          if (bytes == 0) throw _invalid;
+          if (original && bytes > maxBytes)
+            throw const NovaMemberException('invalid-argument', 'too-large');
+          if (!original && (type == 'image' || type == 'video'))
+            phase(TransferPhase.compressing);
+          prepared = await MediaPreparation.prepare(
+            source,
+            scratch ?? dir,
+            message,
+            original: original,
+            room: room,
+            metadata: metadata,
+            active: active,
+          );
+        } else {
+          prepared = prior;
+          final entry = stored!;
+          for (final field in [
+            'mime',
+            'fileName',
+            'fileSize',
+            'duration',
+            'width',
+            'height',
+            'mediaQuality',
+          ]) {
+            if (entry.metadata[field] != null)
+              metadata[field] = entry.metadata[field];
+          }
         }
-      }
-      final size = await prepared.length();
-      if (size <= 0 || size > maxBytes)
-        throw const NovaMemberException('invalid-argument', 'too-large');
-      await _space(_wireSize(size, chunkSize) + (prior == null ? size : 0));
-      _check(active);
-      phase(TransferPhase.encrypting);
-      if (await _cipher.exists()) await _cipher.delete();
-      final sealed = await MediaCipher.seal(
-        prepared,
-        _cipher,
-        chunkSize: chunkSize,
-        id: id,
-        room: room,
-        owner: owner,
-        type: type,
-        devices: targets,
-        active: active,
-        progress: progress,
-      );
-      _check(active);
-      if (prior == null) {
-        await vault.persist(
-          room: room,
+        size = await prepared.length();
+        if (size <= 0 || size > maxBytes)
+          throw const NovaMemberException('invalid-argument', 'too-large');
+        final persist = prior == null && !viewOnce;
+        await _space(_wireSize(size, chunkSize) + (persist ? size : 0));
+        _check(active);
+        phase(TransferPhase.encrypting);
+        if (await _cipher.exists()) await _cipher.delete();
+        sealed = await MediaCipher.seal(
+          prepared,
+          _cipher,
+          chunkSize: chunkSize,
           id: id,
-          messageId: '',
-          source: prepared,
-          metadata: {
-            ...message.toMap(),
-            ...metadata,
-            'mediaUrl': reference,
-            'clientMessageId': message.id,
-          },
-          checksum: sealed['checksum'] as String,
-          sent: true,
+          room: room,
+          owner: owner,
+          type: type,
+          devices: targets,
+          active: active,
+          progress: progress,
         );
-        if (prepared.path != source.path &&
-            prepared.parent.path == dir.path &&
-            await prepared.exists())
-          await prepared.delete();
+        _check(active);
+        if (persist) {
+          await vault.persist(
+            room: room,
+            id: id,
+            messageId: '',
+            source: prepared,
+            metadata: {
+              ...message.toMap(),
+              ...metadata,
+              'mediaUrl': reference,
+              'clientMessageId': message.id,
+            },
+            checksum: sealed['checksum'] as String,
+            sent: true,
+          );
+          if (prepared.path != source.path &&
+              prepared.parent.path == dir.path &&
+              await prepared.exists())
+            await prepared.delete();
+        }
+      } finally {
+        if (scratch != null) await OnceWorkspace.remove(scratch);
       }
       final direct =
+          !viewOnce &&
+          forward == null &&
           recipients['kind'] == 'direct' &&
           targets.length == 1 &&
           targets.single['online'] == true &&
@@ -158,9 +202,22 @@ class _Outgoing {
         'digest': sealed['digest'],
         'devices': sealed['devices'],
         'direct': direct,
+        if (viewOnce) 'viewOnce': true,
         'mediaQuality': metadata['mediaQuality'],
         'mime': metadata['mime'],
-        'metadata': metadata,
+        'metadata': viewOnce
+            ? {
+                for (final field in [
+                  'fileSize',
+                  'duration',
+                  'width',
+                  'height',
+                  'mime',
+                  'mediaQuality',
+                ])
+                  if (metadata[field] != null) field: metadata[field],
+              }
+            : metadata,
       };
       final pending = File('${_plan.path}.new');
       await pending.writeAsString(jsonEncode(plan), flush: true);
@@ -177,6 +234,13 @@ class _Outgoing {
     _Data result;
     try {
       result = await api.call('begin', begin);
+      if (viewOnce &&
+          (result['viewOnce'] != true || result['state'] == 'direct')) {
+        throw const NovaMemberException(
+          'failed-precondition',
+          'view_once_unavailable',
+        );
+      }
     } on NovaMemberException catch (e) {
       if (e.message == 'recipients_changed') {
         await _plan.delete();
@@ -235,8 +299,10 @@ class _Outgoing {
       'type': type,
       'mediaUrl': reference,
       'text': message.text,
+      if (viewOnce) 'viewOnce': true,
+      if (forward != null) 'mediaForward': forward,
       for (final field in [
-        'fileName',
+        if (!viewOnce) 'fileName',
         'fileSize',
         'duration',
         'waveform',
@@ -257,8 +323,13 @@ class _Outgoing {
     };
     phase(TransferPhase.queued);
     final msgId = await api.publish(room, message.id, payload);
-    await vault.published(id, msgId);
-    await vault.clearStaging(id, finished: true);
+    // A private upload has no durable MediaEntry. Keep its immutable plan
+    // until RoomDelivery removes the pending operation, so a process death
+    // here reuses the accepted ciphertext rather than resealing a new key.
+    if (!viewOnce) {
+      await vault.published(id, msgId);
+      await vault.clearStaging(id, finished: true);
+    }
     phase(TransferPhase.sent);
     progress(1);
     return msgId;

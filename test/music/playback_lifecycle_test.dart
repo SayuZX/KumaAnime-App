@@ -35,7 +35,7 @@ class _Related extends FixtureRepository {
   }) => pending.future;
 }
 
-class _PauseGate extends TestFrame {
+class _PauseGate extends TestTransport {
   final pending = Completer<void>();
 
   @override
@@ -77,18 +77,18 @@ void main() {
       final gate = focus.gate = Completer<void>();
       final pending = music.playCollection(soundtracks());
       await focus.acquiring.future;
-      final request = music.videoRequest;
-      music.hideVideo(request);
+      final request = music.playbackRequest;
+      music.closeTransport(request);
       gate.complete();
       await pending;
-      expect(music.attachVideo(request, TestFrame()), isFalse);
-      expect(music.needsVideoPresentation, isFalse);
+      expect(music.attachTransport(request, TestTransport()), isFalse);
+      expect(music.needsPlayerPresentation, isFalse);
       expect(music.loading, isFalse);
       expect(music.history, isEmpty);
       expect(media.activeOwner, MediaAudioOwner.none);
       await music.toggle();
-      expect(music.videoRequest, isNot(request));
-      expect(music.needsVideoPresentation, isTrue);
+      expect(music.playbackRequest, isNot(request));
+      expect(music.needsPlayerPresentation, isTrue);
     },
   );
 
@@ -101,11 +101,11 @@ void main() {
       gate.completeError(PlatformException(code: 'music_focus'));
       await pending;
       expect(music.failed, isTrue);
-      expect(music.videoCanAttach, isFalse);
+      expect(music.canAttachTransport, isFalse);
       expect(media.activeOwner, MediaAudioOwner.none);
       focus.gate = null;
       await music.toggle();
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       expect(music.current!.id, 'soundtrackB');
       expect(music.failed, isFalse);
       expect(music.playing, isTrue);
@@ -117,9 +117,9 @@ void main() {
     () async {
       await music.playCollection(soundtracks());
       final frame = _PauseGate();
-      expect(music.attachVideo(music.videoRequest, frame), isTrue);
-      music.videoReady(frame);
-      music.videoUpdate(frame, 1, 12000, 192000);
+      expect(music.attachTransport(music.playbackRequest, frame), isTrue);
+      music.transportReady(frame);
+      music.transportUpdate(frame, 1, 12000, 192000);
       final pausing = music.pause();
       final sessions = AudioSessionManager.instance;
       final request = sessions.acquire(AudioUse.call);
@@ -130,40 +130,91 @@ void main() {
       final call = (await request)!;
       addTearDown(call.release);
       expect(call.isActive, isTrue);
-      music.videoUpdate(frame, 2, 13000, 192000);
+      music.transportUpdate(frame, 2, 13000, 192000);
       await call.release();
-      music.videoUpdate(frame, 1, 14000, 192000);
+      music.transportUpdate(frame, 1, 14000, 192000);
       expect(music.playing, isFalse);
       expect(music.position.value, 12000);
       expect(frame.calls.last, 'pause');
     },
   );
 
-  test('shuffle repeat-all visits each occurrence once per full cycle', () async {
-    final tracks = [...soundtracks(), testVideo('new_video01')];
-    await music.playCollection(tracks, shuffled: true);
-    await music.cycleRepeat();
-    await music.cycleRepeat();
-    for (var cycle = 0; cycle < 3; cycle++) {
-      final played = <String>[];
-      for (var i = 0; i < tracks.length; i++) {
-        final track = music.current!;
-        played.add(track.id);
-        final frame = TestFrame.playing(music);
-        music.videoUpdate(frame, 0, track.seconds * 1000, track.seconds * 1000);
-        await pumpEventQueue();
-        expect(music.current!.id, isNot(track.id));
+  test(
+    'shuffle repeat-all visits each occurrence once per full cycle',
+    () async {
+      final tracks = [...soundtracks(), testVideo('new_video01')];
+      await music.playCollection(tracks, shuffled: true);
+      await music.cycleRepeat();
+      await music.cycleRepeat();
+      for (var cycle = 0; cycle < 3; cycle++) {
+        final played = <String>[];
+        for (var i = 0; i < tracks.length; i++) {
+          final track = music.current!;
+          played.add(track.id);
+          final frame = TestTransport.playing(music);
+          music.transportUpdate(
+            frame,
+            0,
+            track.seconds * 1000,
+            track.seconds * 1000,
+          );
+          await pumpEventQueue();
+          expect(music.current!.id, isNot(track.id));
+        }
+        expect(played, unorderedEquals(tracks.map((t) => t.id)));
       }
-      expect(played, unorderedEquals(tracks.map((t) => t.id)));
-    }
+    },
+  );
+
+  test('ten seconds heard qualifies once; skipping at 30s is neutral; seek is not a listen', () async {
+    final [a, b] = soundtracks();
+    await music.start([a, b], 0);
+    final first = TestTransport.playing(music, position: 9999);
+    expect(music.taste.dialWeight(a, DateTime.now()), isNull);
+    expect(music.speedDial(), isEmpty);
+    music.transportUpdate(first, 1, 10000, 192000);
+    expect(music.speedDial(), [a]);
+    music.transportUpdate(first, 1, 30000, 192000);
+    expect(music.taste.dialWeight(a, DateTime.now())!.plays, closeTo(1, .001));
+    await music.next();
+    expect(music.taste.signal(a), 0);
+    final second = TestTransport.playing(music, position: 1000);
+    await music.seek(176000);
+    music.transportUpdate(second, 1, 179000, 192000);
+    await music.next();
+    expect(music.taste.dialWeight(b, DateTime.now()), isNull);
+    expect(music.taste.signal(b), -1);
+    TestTransport.playing(music, position: 154000);
+    await music.next();
+    expect(music.taste.signal(a), 1);
+  });
+
+  test('near-end radio preserves manual order, earlier songs and cleared ownership', () async {
+    final tracks = [
+      for (var n = 0; n < 5; n++) testVideo('manual0000$n', artist: 'Band $n'),
+    ];
+    final extra = testVideo('radio000001', artist: 'Band 9');
+    await music.start(tracks, 0);
+    music.relatedNotifier.value = [extra];
+    TestTransport.playing(music);
+    expect(music.queue, tracks);
+    await music.next();
+    music.relatedNotifier.value = [tracks.first, extra, extra];
+    TestTransport.playing(music);
+    expect(music.queue, [...tracks, extra]);
+    expect(music.needsPlayerPresentation, isFalse);
+    music.setAutoplay(false);
+    expect(music.queue, tracks);
+    await music.clearUpNext();
+    expect(music.queue, tracks.take(2));
   });
 
   test('clearing history cannot discard the next confirmed playback', () async {
     await music.start(soundtracks(), 0);
-    TestFrame.playing(music);
+    TestTransport.playing(music);
     await music.next();
     final clear = music.clearHistory();
-    TestFrame.playing(music);
+    TestTransport.playing(music);
     expect(await clear, isTrue);
     expect(music.playCounts, {'soundtrackB': 1});
     expect(music.history.single.id, 'soundtrackB');
@@ -174,20 +225,20 @@ void main() {
     expect(music.history.single.id, 'soundtrackB');
   });
 
-  test('only a confirmed visible frame may advance a playlist', () async {
+  test('only a confirmed active transport may advance a playlist', () async {
     await music.start(soundtracks(), 0);
-    final frame = TestFrame.attach(music);
-    music.videoUpdate(frame, 0, 192000, 192000);
+    final frame = TestTransport.attach(music);
+    music.transportUpdate(frame, 0, 192000, 192000);
     expect(music.current!.id, 'soundtrackA');
     expect(music.history, isEmpty);
-    music.videoUpdate(frame, 1, 10000, 192000);
+    music.transportUpdate(frame, 1, 10000, 192000);
     await music.pause();
     await music.toggle();
-    music.videoUpdate(frame, 0, 192000, 192000);
+    music.transportUpdate(frame, 0, 192000, 192000);
     expect(music.current!.id, 'soundtrackA');
     expect(music.position.value, 10000);
-    music.videoUpdate(frame, 1, 16000, 192000);
-    music.videoUpdate(frame, 0, 192000, 192000);
+    music.transportUpdate(frame, 1, 16000, 192000);
+    music.transportUpdate(frame, 0, 192000, 192000);
     await pumpEventQueue();
     expect(music.current!.id, 'soundtrackB');
   });
@@ -198,18 +249,18 @@ void main() {
       music = open(repository: related);
       final [first, second] = soundtracks();
       await music.start([first], 0);
-      final frame = TestFrame.playing(music);
-      music.videoUpdate(frame, 0, 192000, 192000);
+      final frame = TestTransport.playing(music);
+      music.transportUpdate(frame, 0, 192000, 192000);
       switch (action) {
         case 'hide':
-          music.hideVideo(music.videoRequest);
+          music.closeTransport(music.playbackRequest);
         case 'pause':
           await music.pause();
         case 'stop':
           await music.stop();
         case 'change':
           await music.start([second], 0);
-          music.hideVideo(music.videoRequest);
+          music.closeTransport(music.playbackRequest);
         case 'call':
           final call = (await AudioSessionManager.instance.acquire(
             AudioUse.call,
@@ -223,7 +274,7 @@ void main() {
       ]);
       expect(music.playing, isFalse);
       expect(music.loading, isFalse);
-      expect(music.needsVideoPresentation, isFalse);
+      expect(music.needsPlayerPresentation, isFalse);
       expect(media.activeOwner, MediaAudioOwner.none);
     });
   }
@@ -232,14 +283,14 @@ void main() {
     'a hidden failed frame cannot restart when connectivity returns',
     () async {
       await music.start(soundtracks(), 0);
-      TestFrame.playing(music, position: 22500);
+      TestTransport.playing(music, position: 22500);
       focus.updates.add({'online': false});
-      music.videoUnavailable(music.videoRequest);
-      music.hideVideo(music.videoRequest);
+      music.transportUnavailable(music.playbackRequest);
+      music.closeTransport(music.playbackRequest);
       focus.updates.add({'online': true});
       await pumpEventQueue();
       expect(music.failed, isTrue);
-      expect(music.needsVideoPresentation, isFalse);
+      expect(music.needsPlayerPresentation, isFalse);
       expect(music.position.value, 22500);
       expect(media.activeOwner, MediaAudioOwner.none);
     },
@@ -254,7 +305,7 @@ void main() {
       'artist': 'Artist',
     })!;
     await music.start([missing, a, missing, b, missing, a], 3);
-    final frame = TestFrame.playing(music);
+    final frame = TestTransport.playing(music);
     expect(music.index, 1);
     expect(music.current, same(b));
     expect(music.queue.map((t) => t.id), [a.id, b.id, a.id]);
@@ -271,7 +322,7 @@ void main() {
     ]);
     expect(music.queueRevision, revision + 1);
     expect(music.queue.map((t) => t.id), [a.id, b.id, a.id, 'new_video01']);
-    music.videoUpdate(frame, 0, 192000, 192000);
+    music.transportUpdate(frame, 0, 192000, 192000);
     await pumpEventQueue();
     expect(music.index, 2);
     expect(music.current!.id, a.id);
@@ -316,24 +367,24 @@ void main() {
       )!;
       final [a, b] = soundtracks();
       await music.start([child, a, b], 0);
-      final frame = TestFrame.playing(music, position: 14000);
+      final frame = TestTransport.playing(music, position: 14000);
       expect(box.get('music.library.session'), isEmpty);
       final saved = box.get('music.library.queue') as List;
       expect(saved.map((item) => item['id']), [a.id, b.id]);
-      music.videoUpdate(frame, 0, 120000, 120000);
+      music.transportUpdate(frame, 0, 120000, 120000);
       await pumpEventQueue();
       music.preferences.listenHistory = false;
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       await music.next();
       expect(music.history, isEmpty);
       expect(music.playCounts, isEmpty);
       expect(music.taste.signal(a), 0);
       expect(music.taste.signal(child), 0);
       music.preferences.listenHistory = true;
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       await music.previous();
       expect(music.taste.signal(b), -1);
-      music.videoUpdate(TestFrame.playing(music), 0, 192000, 192000);
+      music.transportUpdate(TestTransport.playing(music), 0, 192000, 192000);
       expect(music.taste.signal(a), 1);
       expect(await music.clearHistory(), isTrue);
       expect(music.taste.signal(a), 0);
@@ -348,7 +399,7 @@ void main() {
       music.createPlaylist('One', [song, song]);
       music.favorite(song);
       await music.start([song], 0);
-      final frame = TestFrame.playing(music, position: 44000);
+      final frame = TestTransport.playing(music, position: 44000);
       final dates = [for (final t in music.playlists['One']!) t.addedAt];
       final replacement = testVideo(song.id, title: 'Updated');
       var notifications = 0;
@@ -373,7 +424,7 @@ void main() {
     'failed saves roll back to the last confirmed settings and keep history',
     () async {
       await music.start(soundtracks(), 0);
-      TestFrame.playing(music);
+      TestTransport.playing(music);
       music.setPlayerStyle(MusicPlayerStyle.vinyl);
       music.setBackgroundStyle(MusicBackgroundStyle.mesh);
       music.setLyricsOffset(700);

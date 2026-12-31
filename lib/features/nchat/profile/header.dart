@@ -90,33 +90,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     DecorationController.instance.settings,
   ]);
 
-  void _expand(ImageProvider image, Object tag, String title) {
-    final reduced = NovaProfileMetrics.reduced(context);
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) {
-          final full = Image(
-            image: ResizeImage.resizeIfNeeded(2048, null, image),
-            fit: BoxFit.contain,
-            semanticLabel: title,
-            errorBuilder: (_, _, _) => const AppIcon(AppIcons.imageNotFound01),
-          );
-          return Scaffold(
-            appBar: FluentAppBar(title: title),
-            body: SafeArea(
-              child: InteractiveViewer(
-                maxScale: 5,
-                child: Center(
-                  child: reduced ? full : Hero(tag: tag, child: full),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _preferences,
@@ -260,7 +233,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             widget.onBanner ??
             (image == null
                 ? null
-                : () => _expand(image, _coverTag, loc.clanBanner)),
+                : () => openNovaProfileImage(context, image, _coverTag, loc.clanBanner, motion: motion)),
       ),
       coverAction: widget.onBanner != null
           ? NovaProfileAction(
@@ -271,7 +244,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
               ),
             )
           : null,
-      avatar: NovaProfileAvatar(
+      avatar: NovaAvatarOverlay(
         label: loc.epAvatar,
         motion: motion,
         onTap:
@@ -279,7 +252,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
             () {
               final image = fluentImageProvider(profile.avatar);
               if (image != null) {
-                _expand(image, hero, name);
+                openNovaProfileImage(context, image, hero, name, motion: motion);
               } else {
                 showDialog<void>(
                   context: context,

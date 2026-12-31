@@ -20,13 +20,14 @@ import 'package:kumaanime/core/music/services/recommendation_engine.dart';
 import 'package:kumaanime/features/music/controllers/music_preferences.dart';
 import 'package:kumaanime/features/music/controllers/music_queue_controller.dart';
 import 'package:kumaanime/features/music/services/music_taste.dart';
+import 'package:kumaanime/features/music/services/music_trending.dart';
 import 'package:kumaanime/features/music/services/playlist_details.dart';
 
 enum _PlaybackState { paused, loading, playing, failed, ended }
 
 /// The only playback state observed by the dock, full player, queue and library.
-/// Transport callbacks belong to one visible IFrame. A separate intent revision
-/// invalidates pending focus/close work even when resuming the same frame.
+/// Playback is owned by a selection, not a visible route. Each intent invalidates
+/// stale decoder, connection and audio-focus callbacks.
 class MusicController extends ChangeNotifier {
   MusicController({
     MusicPlayback? playback,
@@ -45,7 +46,7 @@ class MusicController extends ChangeNotifier {
     _badges = MusicBadgeTracker(_storage);
     _listening = MusicHistoryService(_library, _save);
     _playlists = _library.readPlaylists();
-    taste = MusicTaste(_storage);
+    taste = MusicTaste(_storage)..addListener(_tasteChanged);
     playlistDetails = MusicPlaylistDetails(_storage);
     preferences = MusicPreferences(_storage, _library.save);
     _lastNetwork = _networkSettings;
@@ -111,8 +112,8 @@ class MusicController extends ChangeNotifier {
   bool? _wifi;
   int _lastCheckpoint = 0;
   int? _nativeFocus;
-  List<double> _videoSpeeds = const [];
-  double _videoSpeed = 1;
+  List<double> _availableSpeeds = const [];
+  double _playbackSpeed = 1;
   late final Map<String, List<MusicTrack>> _playlists;
   List<MusicTrack> get favorites => _listening.favorites;
   List<MusicTrack> get history => _listening.history;
@@ -153,20 +154,24 @@ class MusicController extends ChangeNotifier {
   bool _started = false;
   bool _needsMetadata = false;
   int _lyricsRequest = 0;
-  int _videoRequest = DateTime.now().microsecondsSinceEpoch;
-  int _presentedRequest = 0;
+  int _request = DateTime.now().microsecondsSinceEpoch;
+  bool _showPlayer = false;
+  int _heard = 0;
+  bool _qualified = false;
+  List<double>? _sample;
+  final _radioHistory = <String, List<MusicTrack>>{};
+  List<MusicTrack> _radioBatch = const [];
   bool _radio = false;
-  bool _videoCanAttach = false;
-  bool _videoReady = false;
+  bool _canAttach = false;
+  bool _ready = false;
   bool _awaitingPause = false;
   bool _interrupted = false;
-  bool _videoExternal = false;
-  YouTubePlayback? _video;
-  Future<void>? _closingVideo;
-  Future<void>? _pausingVideo;
-  bool _playingFrame = false;
-  bool _frameAllowed = false;
-  (int, int, int)? _frameStart;
+  MusicTransport? _transport;
+  Future<void>? _closing;
+  Future<void>? _pausing;
+  bool _confirmed = false;
+  bool _canPlay = false;
+  (int, int, int)? _resumeSample;
   Timer? _watchdog;
   static const _loadLimit = Duration(seconds: 20);
   int _lyricsOffsetMs = 0;
@@ -195,16 +200,20 @@ class MusicController extends ChangeNotifier {
 
   void _lifecycleChanged(AppLifecycleState state) {
     final foreground = state == AppLifecycleState.resumed;
-    if (_foreground == foreground) return;
+    if (_foreground == foreground && state != AppLifecycleState.detached)
+      return;
     _foreground = foreground;
     if (foreground) {
       _configureCache();
+    } else if (_playback?.supportsBackgroundPlayback != true) {
+      closeTransport(_request);
     } else {
-      hideVideo(_videoRequest);
+      _checkpoint();
     }
   }
 
   void _preferencesChanged() {
+    if (!preferences.listenHistory) _forgetSession();
     if (_lastNetwork != _networkSettings) {
       _lastNetwork = _networkSettings;
       _configureCache();
@@ -231,7 +240,16 @@ class MusicController extends ChangeNotifier {
       _pauseOnDisconnect = preferences.pauseOnDisconnect;
       if (_nativeFocus != null) unawaited(_acquireNative(_intent));
     }
-    if (_videoReady) _applyVideoSpeed();
+    if (_ready) _applySpeed();
+  }
+
+  void _forgetSession() {
+    _sample = null;
+    _radioHistory.clear();
+  }
+
+  void _tasteChanged() {
+    if (!taste.useLibrary) _forgetSession();
   }
 
   void _configureCache() {
@@ -246,45 +264,44 @@ class MusicController extends ChangeNotifier {
 
   Future<void> clearMusicCache() async {
     repository.clearCache();
+    _radioHistory.clear();
     notifyListeners();
   }
 
-  List<double> get speeds => _videoSpeeds;
-  double get speed => _videoSpeed;
+  List<double> get speeds => _availableSpeeds;
+  double get speed => _playbackSpeed;
 
   void setSpeed(double rate) {
     if (!speeds.contains(rate)) return;
     preferences.speed = rate;
   }
 
-  void videoRates(YouTubePlayback player, List<double> rates) {
-    if (!identical(player, _video) || _disposed) return;
+  void transportRates(MusicTransport player, List<double> rates) {
+    if (!identical(player, _transport) || _disposed) return;
     final available = rates.where((v) => v >= .25 && v <= 2).toSet().toList()
       ..sort();
-    if (listEquals(_videoSpeeds, available)) return;
-    _videoSpeeds = List.unmodifiable(available);
-    if (_videoReady) _applyVideoSpeed();
+    if (listEquals(_availableSpeeds, available)) return;
+    _availableSpeeds = List.unmodifiable(available);
+    if (_ready) _applySpeed();
     notifyListeners();
   }
 
-  void videoRateChanged(YouTubePlayback player, double rate) {
-    if (!identical(player, _video) ||
-        !_videoReady ||
-        !_videoSpeeds.contains(rate))
+  void transportRateChanged(MusicTransport player, double rate) {
+    if (!identical(player, _transport) ||
+        !_ready ||
+        !_availableSpeeds.contains(rate))
       return;
-    _videoSpeed = rate;
+    _playbackSpeed = rate;
     preferences.speed = rate;
     notifyListeners();
   }
 
-  void _applyVideoSpeed() {
+  void _applySpeed() {
     final rate = preferences.speed;
-    if (!_videoSpeeds.contains(rate) || _videoSpeed == rate) return;
-    final player = _video;
+    if (!_availableSpeeds.contains(rate) || _playbackSpeed == rate) return;
+    final player = _transport;
     if (player is MusicRatePlayback) {
-      unawaited(
-        _videoCommand((_) => (player as MusicRatePlayback).setRate(rate)),
-      );
+      unawaited(_send((_) => (player as MusicRatePlayback).setRate(rate)));
     }
   }
 
@@ -400,19 +417,27 @@ class MusicController extends ChangeNotifier {
     }
   }
 
-  int get videoRequest => _videoRequest;
-  bool get videoCanAttach => _videoCanAttach;
-  bool get needsVideoPresentation =>
-      _videoCanAttach && _presentedRequest != _videoRequest;
-  bool get videoExternal => _videoExternal;
-  void videoPresented() => _presentedRequest = _videoRequest;
+  int get playbackRequest => _request;
+  bool get canAttachTransport => _canAttach;
+  bool get needsPlayerPresentation => _showPlayer;
+  bool get hasPlaybackSession => _ready && _transport != null;
+  bool get playbackCompleted => _ended;
+  bool get canSeek =>
+      !failed &&
+      !loading &&
+      duration > 0 &&
+      switch (_transport) {
+        YouTubeMusicTransport remote => remote.seekable,
+        _ => true,
+      };
+  void playerPresented() => _showPlayer = false;
 
-  void _transition(_PlaybackState state, {Duration timeout = _loadLimit}) {
+  void _transition(_PlaybackState state) {
     _watchdog?.cancel();
     if (state != _PlaybackState.playing) _badges.interrupt();
     _state = state;
     if (loading) {
-      _watchdog = Timer(timeout, _failure);
+      _watchdog = Timer(_loadLimit, _failure);
     } else if (playing) {
       var last = position.value;
       _watchdog = Timer.periodic(_loadLimit, (_) {
@@ -426,23 +451,21 @@ class MusicController extends ChangeNotifier {
   }
 
   bool get _active =>
-      !_disposed && _foreground && _focus.isMusicClient(_pauseForFocus);
+      !_disposed &&
+      (_foreground || _playback?.supportsBackgroundPlayback == true) &&
+      _focus.isMusicClient(_pauseForFocus);
   bool get _ownsFocus => _active && _focus.activeOwner == MediaAudioOwner.music;
   bool _valid(int intent) => _active && _intent == intent && _wantsPlay;
 
   void _failure() {
     if (_disposed || current == null || failed) return;
     _recoverOnReconnect =
-        _offline &&
-        !_videoExternal &&
-        _wantsPlay &&
-        _ownsFocus &&
-        _video != null;
+        _offline && _wantsPlay && _ownsFocus && _transport != null;
     _intent++;
     _waitingForRelated = false;
     _transition(_PlaybackState.failed);
     _checkpoint();
-    unawaited(_closeVideo());
+    unawaited(_close());
     _releaseFocus();
     notifyListeners();
   }
@@ -454,11 +477,11 @@ class MusicController extends ChangeNotifier {
   Future<void> _acquireNative(int intent) async {
     final bridge = _playback;
     if (bridge == null) return;
-    _nativeFocus = _videoRequest;
+    _nativeFocus = _request;
     try {
       await bridge
           .send('acquireFocus', {
-            'request': _videoRequest,
+            'request': _request,
             'pauseOnDisconnect': _pauseOnDisconnect,
           })
           .timeout(_loadLimit);
@@ -468,8 +491,8 @@ class MusicController extends ChangeNotifier {
   }
 
   void _releaseFocus() {
-    _frameStart = null;
-    _frameAllowed = _playingFrame = false;
+    _resumeSample = null;
+    _canPlay = _confirmed = false;
     if (_focus.isMusicClient(_pauseForFocus))
       _focus.release(MediaAudioOwner.music);
     final request = _nativeFocus;
@@ -500,9 +523,16 @@ class MusicController extends ChangeNotifier {
       if (online && _recoverOnReconnect) {
         _recoverOnReconnect = false;
         if (_active && failed && _focus.activeOwner == MediaAudioOwner.none) {
-          unawaited(toggle());
+          unawaited(_begin(userInitiated: false));
         }
       }
+    }
+    final remote = _transport;
+    if (remote is YouTubeMusicTransport &&
+        event['request'] == remote.request &&
+        event['musicState'] is String) {
+      _remoteUpdate(remote, event);
+      return;
     }
     if (_nativeFocus == null || event['request'] != _nativeFocus) return;
     final command = event['youtubeCommand'];
@@ -512,117 +542,146 @@ class MusicController extends ChangeNotifier {
     }
   }
 
-  Future<void> _videoCommand(
-    Future<void> Function(YouTubePlayback) send,
-  ) async {
-    final player = _video;
-    if (player == null || !_videoReady) return;
+  void _remoteUpdate(YouTubeMusicTransport player, Map event) {
+    final state = switch (event['musicState']) {
+      'ended' => 0,
+      'playing' => 1,
+      'paused' => 2,
+      'buffering' => 3,
+      'unavailable' => -1,
+      _ => null,
+    };
+    if (state == null) return;
+    if (state == -1) {
+      transportUnavailable(player.request);
+      return;
+    }
+    final wasSeekable = player.seekable;
+    player.seekable = event['seekable'] == true;
+    final offset = event['position'] as int? ?? -1;
+    final total = event['duration'] as int? ?? -1;
+    final resume = state == 1 && _canPlay && _ownsFocus
+        ? player.takeResumePosition()
+        : null;
+    final restoring = resume != null && (total <= 0 || resume < total);
+    if (restoring) unawaited(_send((remote) => remote.seek(resume)));
+    transportUpdate(
+      player,
+      state,
+      restoring || offset < 0 ? position.value : offset,
+      total,
+    );
+    if (wasSeekable != player.seekable && identical(_transport, player)) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _send(Future<void> Function(MusicTransport) send) async {
+    final player = _transport;
+    if (player == null || !_ready) return;
     final intent = _intent;
     try {
       await send(player).timeout(_loadLimit);
     } on Exception {
-      if (identical(player, _video) && _intent == intent) _failure();
+      if (identical(player, _transport) && _intent == intent) {
+        transportUnavailable(_request);
+      }
     }
   }
 
-  Future<void>? _closeVideo() {
-    _videoCanAttach = _videoReady = _playingFrame = false;
-    _videoSpeeds = const [];
-    _videoSpeed = 1;
-    final player = _video;
-    if (player == null) return _closingVideo;
-    _video = null;
-    return _closingVideo = _detach(player)
-        .whenComplete(() => _closingVideo = null);
+  Future<void>? _close() {
+    _canAttach = _ready = _confirmed = false;
+    _availableSpeeds = const [];
+    _playbackSpeed = 1;
+    final player = _transport;
+    if (player == null) return _closing;
+    _transport = null;
+    return _closing = _detach(player).whenComplete(() => _closing = null);
   }
 
-  Future<void> _detach(YouTubePlayback player) async {
+  Future<void> _detach(MusicTransport player) async {
     try {
       await player.close();
     } on Exception catch (error) {
-      // Closing an already-destroyed platform view cannot revive its document.
-      debugPrint('Music frame detached: ${error.runtimeType}');
+      debugPrint('Music session closed: ${error.runtimeType}');
     }
   }
 
-  bool attachVideo(int request, YouTubePlayback player) {
+  bool attachTransport(int request, MusicTransport player) {
     if (!_ownsFocus ||
-        !_videoCanAttach ||
+        !_canAttach ||
         !_wantsPlay ||
-        request != _videoRequest ||
-        _video != null)
+        request != _request ||
+        _transport != null)
       return false;
-    _video = player;
-    _transition(_PlaybackState.loading, timeout: const Duration(seconds: 40));
-    videoPresented();
+    _transport = player;
+    _transition(_PlaybackState.loading);
     return true;
   }
 
-  void videoUnavailable(int request, {bool external = false}) {
-    if (request != _videoRequest || !_videoCanAttach || _disposed) return;
-    _videoExternal = external;
+  void transportUnavailable(int request) {
+    if (request != _request || !_canAttach || _disposed) return;
     _failure();
   }
 
-  /// Route exit, screen lock and backgrounding are terminal for this frame,
-  /// including reconnect and delayed related-track continuation.
-  void hideVideo(int request, {YouTubePlayback? player}) {
-    if (_disposed ||
-        request != _videoRequest ||
-        current == null ||
-        (player != null && !identical(player, _video)))
-      return;
+  /// A retired request cannot reconnect or append delayed radio results.
+  void closeTransport(int request) {
+    if (_disposed || request != _request || current == null) return;
     _intent++;
+    _showPlayer = false;
     _recoverOnReconnect = _waitingForRelated = false;
     if (_wantsPlay) _transition(_PlaybackState.paused);
     if (_focus.isMusicClient(_pauseForFocus)) _checkpoint();
-    unawaited(_closeVideo());
+    unawaited(_close());
     _releaseFocus();
     notifyListeners();
   }
 
-  void videoReady(YouTubePlayback player) {
-    if (!identical(player, _video) || !_active || _videoReady) return;
-    _videoReady = true;
-    if (!_wantsPlay || !_ownsFocus || !_frameAllowed) return;
-    _applyVideoSpeed();
+  void transportReady(MusicTransport player) {
+    if (!identical(player, _transport) || !_active || _ready) return;
+    _ready = true;
+    if (!_wantsPlay || !_ownsFocus || !_canPlay) return;
+    _applySpeed();
     if (sleepTimer.value.windDownFactor > 0) {
       _applyFade(sleepTimer.value.windDownFactor);
     }
     _transition(_PlaybackState.loading);
     if (position.value > 0) {
       final target = position.value;
-      unawaited(_videoCommand((video) => video.seek(target)));
+      unawaited(_send((video) => video.seek(target)));
     }
-    unawaited(_videoCommand((video) => video.play()));
+    unawaited(_send((video) => video.play()));
   }
 
-  void videoUpdate(YouTubePlayback player, int state, int offset, int total) {
-    if (!identical(player, _video) || !_videoReady || _disposed || failed)
+  void transportUpdate(
+    MusicTransport player,
+    int state,
+    int offset,
+    int total,
+  ) {
+    if (!identical(player, _transport) || !_ready || _disposed || failed)
       return;
     if (!_active ||
         _focus.musicBlocked ||
         _interrupted ||
         _ended ||
         _awaitingPause) {
-      if (state == 1) unawaited(_videoCommand((video) => video.pause()));
+      if (state == 1) unawaited(_send((video) => video.pause()));
       if (state == 2) _awaitingPause = false;
       return;
     }
     if (!_wantsPlay) {
       if (state == 1) {
-        // The official player has its own controls. Reclaim audio only after
-        // a confirmed pause, never after an interruption or a route exit.
-        unawaited(_resumeFromFrame(player, offset, total));
+        // Only a confirmed pause permits a new provider-initiated resume.
+        unawaited(_resumeFromTransport(player, offset, total));
       } else if (state == 2 && duration > 0) {
         position.value = offset.clamp(0, duration);
       }
       return;
     }
-    if (_frameStart != null) {
-      // A visible iframe can report PLAYING repeatedly before the platform
-      // confirms audio focus. Commit only its latest, still-playing sample.
-      if (state == 1 || state == 3) _frameStart = (state, offset, total);
+    if (_resumeSample != null) {
+      // Keep only the latest active sample while audio focus is pending.
+      if (state == 1 || state == 3) _resumeSample = (state, offset, total);
       if (state == 0 || state == 2) {
         _intent++;
         _transition(_PlaybackState.paused);
@@ -631,15 +690,16 @@ class MusicController extends ChangeNotifier {
       }
       return;
     }
-    if (!_ownsFocus || !_frameAllowed) {
-      if (state == 1) unawaited(_videoCommand((video) => video.pause()));
-      if (state == 2 && !_frameAllowed) unawaited(pause());
+    if (!_ownsFocus || !_canPlay) {
+      if (state == 1) unawaited(_send((video) => video.pause()));
+      if (state == 2 && !_canPlay) unawaited(pause());
       return;
     }
     final was = (_state, duration);
     if (total > 0) duration = total;
     if (state == 0) {
-      if (!_playingFrame) return;
+      if (!_confirmed) return;
+      _countHeard(duration);
       _finish();
       return;
     }
@@ -651,14 +711,32 @@ class MusicController extends ChangeNotifier {
     } else {
       _badges.interrupt();
     }
-    // A cold IFrame reports zero while buffering even with a saved start time.
+    // Never count a seek, paused interval or an unconfirmed buffer as listening.
+    if (state == 1 &&
+        (_confirmed || (!_started && player is! YouTubeMusicTransport))) {
+      _countHeard(next);
+    }
     if (state != 3 || progressed) position.value = next;
     if (state == 1 && !playing) {
-      _playingFrame = true;
+      _confirmed = true;
       _transition(_PlaybackState.playing);
       if (!_started) {
         _started = true;
-        if (_canRecord(current!)) _listening.record(current!);
+        if (_canRecord(current!)) {
+          if (taste.useLibrary) {
+            if (!_qualified && !playCounts.containsKey(current!.id)) {
+              taste.started(current!);
+            }
+            _sample = MusicAffinity(
+              taste: taste,
+              history: history,
+              favorites: favorites,
+              playlists: playlists.values,
+              playCounts: playCounts,
+            ).listeningSample(current!);
+          }
+          _listening.record(current!);
+        }
       }
       _maybeTriggerAutoplay();
     } else if (state == 2) {
@@ -673,21 +751,31 @@ class MusicController extends ChangeNotifier {
     if (was != (_state, duration)) notifyListeners();
   }
 
-  Future<void> _resumeFromFrame(
-    YouTubePlayback player,
+  Future<void> _resumeFromTransport(
+    MusicTransport player,
     int offset,
     int total,
   ) async {
     final intent = ++_intent;
-    _frameStart = (1, offset, total);
+    _resumeSample = (1, offset, total);
     _transition(_PlaybackState.loading);
     final claim = _claim(intent);
     notifyListeners();
     if (!await claim || !_valid(intent) || !_ownsFocus) return;
-    final sample = _frameStart!;
-    _frameStart = null;
-    _frameAllowed = true;
-    videoUpdate(player, sample.$1, sample.$2, sample.$3);
+    final sample = _resumeSample!;
+    _resumeSample = null;
+    _canPlay = true;
+    transportUpdate(player, sample.$1, sample.$2, sample.$3);
+  }
+
+  void _countHeard(int offset) {
+    final delta = offset - position.value;
+    if (delta <= 0 || !_canRecord(current!)) return;
+    _heard += delta;
+    if (!_qualified && _heard >= 10000) {
+      _qualified = true;
+      taste.listened(current!);
+    }
   }
 
   bool _canRecord(MusicTrack track) =>
@@ -722,11 +810,12 @@ class MusicController extends ChangeNotifier {
           .fetchRelatedSongs(track, refresh: refresh)
           .timeout(_loadLimit);
       if (_disposed || _contextId != context) return;
-      relatedNotifier.value = tracks;
+      _radioBatch = tracks;
+      relatedNotifier.value = _recommendations(tracks, [track]);
       if (_queue.clearedUpcoming || !_active) return;
       if (_waitingForRelated &&
           _ended &&
-          _video != null &&
+          _transport != null &&
           _autoplay &&
           repeat == 0 &&
           _focus.activeOwner == MediaAudioOwner.none) {
@@ -751,20 +840,40 @@ class MusicController extends ChangeNotifier {
       !_queue.clearedUpcoming &&
       repeat == 0 &&
       !sleepTimer.value.endOfTrack &&
-      !hasUpcoming;
+      (!hasUpcoming || (!shuffle && queue.length - index - 1 <= 3));
 
   void _maybeTriggerAutoplay() {
     if (_mayAutoplay && playing && _ownsFocus) _extendQueue(8, automatic: true);
   }
 
+  List<MusicTrack> _recommendations(
+    List<MusicTrack> related,
+    List<MusicTrack> excluded,
+  ) => MusicRecommendationEngine.queueRecommendations(
+    current: current!,
+    queue: excluded,
+    related: related,
+    taste: taste,
+    history: history,
+    favorites: favorites,
+    playCounts: playCounts,
+  );
+
   bool _extendQueue(int limit, {required bool automatic}) {
-    if (relatedNotifier.value.isEmpty) return false;
-    final tracks = MusicRecommendationEngine.queueRecommendations(
-      current: current!,
-      queue: queue,
-      related: relatedNotifier.value,
-      taste: taste,
-    );
+    final seed = current!;
+    final candidates = _radioBatch.isEmpty
+        ? relatedNotifier.value
+        : _radioBatch;
+    final batches = <List<MusicTrack>>[candidates];
+    if (_canRecord(seed) && taste.useLibrary && _radioHistory.isNotEmpty) {
+      final active = MusicTrendingService.artistKey(seed);
+      for (final artist in _radioHistory.keys.toList().reversed) {
+        if (artist != active) batches.add(_radioHistory[artist]!);
+        if (batches.length == 3) break;
+      }
+    }
+    final picks = MusicRecommendationEngine.blendRadio(batches, queue);
+    final tracks = _recommendations(picks, queue);
     if (!_queue.appendAll(tracks.take(limit), automatic: automatic))
       return false;
     _queueChanged();
@@ -789,13 +898,21 @@ class MusicController extends ChangeNotifier {
     await _select(replaced: true, radio: true);
   }
 
-  Future<void> _select({bool replaced = false, bool radio = false}) async {
+  Future<void> _select({
+    bool replaced = false,
+    bool radio = false,
+    bool userInitiated = true,
+  }) async {
     _contextId++;
-    _started = false;
+    _sample = null;
+    if (replaced) _radioHistory.clear();
+    _radioBatch = const [];
+    _started = _qualified = false;
+    _heard = 0;
     _radio = radio;
     _transition(_PlaybackState.paused);
     _releaseFocus();
-    unawaited(_closeVideo());
+    unawaited(_close());
     duration = current!.seconds * 1000;
     _lastCheckpoint = 0;
     position.value = 0;
@@ -811,38 +928,76 @@ class MusicController extends ChangeNotifier {
       _checkpoint();
     }
     _loadMetadata();
-    await _begin();
+    await _begin(expand: replaced, userInitiated: userInitiated);
   }
 
-  Future<void> _begin() async {
+  Future<void> _begin({bool expand = true, required bool userInitiated}) async {
     final intent = ++_intent;
     _recoverOnReconnect = _waitingForRelated = false;
-    _interrupted = _awaitingPause = _videoExternal = false;
+    _interrupted = _awaitingPause = false;
     if (!_active || _focus.activeOwner == MediaAudioOwner.interrupted) {
       _transition(_PlaybackState.paused);
       _interrupted = true;
       notifyListeners();
       return;
     }
-    if (_video == null) _videoRequest++;
+    if (_transport == null) _request++;
+    _showPlayer = false;
     _transition(_PlaybackState.loading);
     final claim = _claim(intent);
     notifyListeners();
     if (!await claim || !_valid(intent) || !_ownsFocus) return;
-    _frameAllowed = true;
-    if (_video == null) {
-      _videoCanAttach = true;
+    _canPlay = true;
+    if (_transport == null) {
+      _showPlayer = expand && _foreground;
+      _canAttach = true;
       notifyListeners();
-    } else if (_videoReady) {
-      await _videoCommand((video) => video.play());
+      unawaited(_openTransport(_request, current!));
+    } else if (_ready) {
+      await _send((video) => video.play());
+    }
+  }
+
+  Future<void> _openTransport(int request, MusicTrack track) async {
+    try {
+      final pending = _playback?.connect(request, track.id);
+      if (pending == null) {
+        transportUnavailable(request);
+        return;
+      }
+      var expired = false;
+      final player = await pending
+          .then((player) async {
+            if (expired && player != null) {
+              await _detach(player);
+              return null;
+            }
+            return player;
+          })
+          .timeout(
+            _loadLimit,
+            onTimeout: () {
+              expired = true;
+              throw TimeoutException('Music provider connection timed out');
+            },
+          );
+      if (player == null) {
+        if (_transport == null) transportUnavailable(request);
+      } else if (attachTransport(request, player)) {
+        transportReady(player);
+      } else {
+        await _detach(player);
+      }
+    } on Exception {
+      if (_transport == null) transportUnavailable(request);
     }
   }
 
   Future<bool> _claim(int intent) async {
     try {
       await _focus.claimForMusic().timeout(_loadLimit);
-      await _pausingVideo;
-      await _closingVideo?.timeout(_loadLimit);
+      await _pausing;
+      await _closing?.timeout(_loadLimit);
     } on TimeoutException {
       if (_valid(intent)) _failure();
       return false;
@@ -865,9 +1020,11 @@ class MusicController extends ChangeNotifier {
     _intent++;
     _contextId++;
     _recoverOnReconnect = _waitingForRelated = _needsMetadata = false;
-    _videoExternal = false;
+    _showPlayer = false;
+    _forgetSession();
+    _radioBatch = const [];
     _transition(_PlaybackState.paused);
-    final closing = _closeVideo();
+    final closing = _close();
     _releaseFocus();
     _queue.clear();
     cancelSleepTimer();
@@ -882,43 +1039,46 @@ class MusicController extends ChangeNotifier {
 
   Future<void> pause() => _pause(interrupted: false);
 
+  Future<void> interrupt() => _pause(interrupted: true);
+
   Future<void> _retire() async {
-    hideVideo(_videoRequest);
-    await _closingVideo;
+    closeTransport(_request);
+    await _closing;
   }
 
   Future<void> _pauseForFocus() async {
     await _pause(interrupted: true);
-    await _closingVideo;
+    await _closing;
   }
 
   Future<void> _pause({required bool interrupted}) async {
     if (_disposed) return;
     _intent++;
+    _showPlayer = false;
     _recoverOnReconnect = _waitingForRelated = false;
     if (interrupted) _interrupted = true;
     if (!_wantsPlay) {
-      await _pausingVideo;
+      await _pausing;
       return;
     }
     _awaitingPause = true;
     _transition(_PlaybackState.paused);
-    if (!_videoReady) unawaited(_closeVideo());
+    if (!_ready) unawaited(_close());
     _checkpoint();
-    final pausing = _pausingVideo = _silenceFrame();
+    final pausing = _pausing = _pauseTransport();
     _releaseFocus();
     notifyListeners();
     await pausing;
-    if (identical(_pausingVideo, pausing)) _pausingVideo = null;
+    if (identical(_pausing, pausing)) _pausing = null;
   }
 
-  Future<void> _silenceFrame() async {
-    final player = _video;
-    if (player == null || !_videoReady) return;
+  Future<void> _pauseTransport() async {
+    final player = _transport;
+    if (player == null || !_ready) return;
     try {
       await player.pause().timeout(const Duration(seconds: 3));
     } on Exception {
-      if (identical(player, _video)) _failure();
+      if (identical(player, _transport)) _failure();
     }
   }
 
@@ -927,13 +1087,29 @@ class MusicController extends ChangeNotifier {
     if (_wantsPlay) return pause();
     if (_ended) return _select();
     if (_needsMetadata) _loadMetadata();
-    await _begin();
+    await _begin(userInitiated: true);
+  }
+
+  void _rememberRadio(MusicTrack track) {
+    if (!_qualified ||
+        !_canRecord(track) ||
+        !taste.useLibrary ||
+        _radioBatch.isEmpty)
+      return;
+    final artist = MusicTrendingService.artistKey(track);
+    _radioHistory.remove(artist);
+    _radioHistory[artist] = _radioBatch;
+    if (_radioHistory.length > 12)
+      _radioHistory.remove(_radioHistory.keys.first);
   }
 
   void _finish() {
-    if (_started && _canRecord(current!)) taste.complete(current!);
+    if (_started && _canRecord(current!)) {
+      _rememberRadio(current!);
+      taste.complete(current!, sample: _sample);
+    }
     _transition(_PlaybackState.ended);
-    _playingFrame = false;
+    _confirmed = false;
     position.value = duration;
     _checkpoint();
     _releaseFocus();
@@ -942,7 +1118,7 @@ class MusicController extends ChangeNotifier {
       return;
     }
     if (repeat == 1) {
-      unawaited(_select());
+      unawaited(_select(userInitiated: false));
       return;
     }
     if (_mayAutoplay) {
@@ -959,12 +1135,12 @@ class MusicController extends ChangeNotifier {
   void _advance() {
     if (!_active ||
         !_ended ||
-        _video == null ||
+        _transport == null ||
         _interrupted ||
         _focus.activeOwner != MediaAudioOwner.none)
       return;
     _queue.next();
-    unawaited(_select());
+    unawaited(_select(userInitiated: false));
   }
 
   void _recordSkip(MusicTrack previous) {
@@ -972,7 +1148,13 @@ class MusicController extends ChangeNotifier {
         !_ended &&
         _canRecord(previous) &&
         !identical(previous, current)) {
-      taste.skip(previous);
+      if (duration > 0 && _heard >= duration * .8) {
+        taste.complete(previous, sample: _sample);
+      } else if (_heard < 30000) {
+        taste.skip(previous, sample: _sample);
+        return;
+      }
+      _rememberRadio(previous);
     }
   }
 
@@ -987,7 +1169,7 @@ class MusicController extends ChangeNotifier {
   Future<void> previous() async {
     final track = current;
     if (_disposed || track == null) return;
-    if (!failed && !_ended && position.value > 3500) return seek(0);
+    if (canSeek && !_ended && position.value > 3500) return seek(0);
     _queue.previous();
     _recordSkip(track);
     await _select();
@@ -1002,6 +1184,7 @@ class MusicController extends ChangeNotifier {
 
   Future<void> seek(int ms) async {
     if (_disposed || current == null || failed || duration <= 0) return;
+    if (_transport is YouTubeMusicTransport && !canSeek) return;
     final target = ms.clamp(0, duration);
     if (_ended) {
       _transition(_PlaybackState.paused);
@@ -1011,7 +1194,7 @@ class MusicController extends ChangeNotifier {
     _badges.interrupt();
     position.value = target;
     _checkpoint();
-    if (_videoReady) await _videoCommand((video) => video.seek(target));
+    if (_ready) await _send((video) => video.seek(target));
   }
 
   Future<void> toggleShuffle() async {
@@ -1037,7 +1220,7 @@ class MusicController extends ChangeNotifier {
   }
 
   Future<void> playNext(MusicTrack track) async {
-    if (current == null) return start([track], 0);
+    if (current == null) return appendAll([track]);
     if (_queue.playNext(track)) _queueChanged();
   }
 
@@ -1051,7 +1234,10 @@ class MusicController extends ChangeNotifier {
         for (final track in tracks)
           if (track.isYouTube && ids.add(track.id)) track,
       ];
-      return playCollection(playable);
+      if (_queue.replace(playable)) {
+        await _select(replaced: true, userInitiated: false);
+      }
+      return;
     }
     if (_queue.appendAll(tracks)) _queueChanged();
   }
@@ -1152,8 +1338,12 @@ class MusicController extends ChangeNotifier {
     }
   }
 
-  Future<void> _setVolume(double gain) =>
-      _videoCommand((video) => video.setVolume(gain));
+  Future<void> _setVolume(double gain) async {
+    final player = _transport;
+    if (player is MusicGainPlayback) {
+      await _send((_) => (player as MusicGainPlayback).setVolume(gain));
+    }
+  }
 
   void setSleepTimer(Duration total) {
     cancelSleepTimer();
@@ -1261,6 +1451,7 @@ class MusicController extends ChangeNotifier {
       return false;
     }
     if (!_disposed) {
+      _forgetSession();
       taste.clearHistory();
       repository.clearCache();
       notifyListeners();
@@ -1414,7 +1605,7 @@ class MusicController extends ChangeNotifier {
     playlistDetails.dispose();
     _watchdog?.cancel();
     _sleepTicker?.cancel();
-    final closing = _closeVideo();
+    final closing = _close();
     _releaseFocus();
     _focus.unregisterMusicPauser(_pauseForFocus, closing: closing);
     unawaited(_subscription?.cancel());

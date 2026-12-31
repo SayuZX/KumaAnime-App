@@ -32,18 +32,12 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_actions.d
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/chat_room/controllers/reactions.dart';
 import 'package:kumaanime/features/nchat/chat_room/services/room_delivery.dart';
-import 'package:kumaanime/features/nchat/media/preparation.dart';
-import 'package:kumaanime/features/nchat/media/camera.dart';
+import 'package:kumaanime/features/nchat/media/nchat_media.dart';
 import 'package:kumaanime/features/nchat/permissions/permission_sheet.dart';
-import 'package:kumaanime/features/nchat/media/reference.dart';
-import 'package:kumaanime/features/nchat/media/gateway.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/attachments/attachment_menu.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/composer/composer.dart';
 import 'package:kumaanime/features/nchat/stickers/stickers.dart';
-import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart'
-    show NChatMediaThumbnail;
 import 'package:kumaanime/features/nchat/settings/security/device_protection.dart';
-import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_review.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/message_list.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart'
     show NChatVoiceQueue;
@@ -69,6 +63,10 @@ import 'package:kumaanime/features/chat/conversation.dart';
 import 'package:kumaanime/features/nchat/communities/space_board.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart'
     show canModerateMember;
+import 'package:kumaanime/features/nchat/moderation/policy.dart';
+import 'package:kumaanime/features/nchat/moderation/repository.dart';
+import 'package:kumaanime/features/nchat/moderation/room_reason.dart';
+import 'package:kumaanime/features/nchat/moderation/tools.dart';
 import 'package:kumaanime/features/nchat/moderation/space_actions.dart'
     show spaceMemberMenu;
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
@@ -1861,6 +1859,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     String caption = '',
     String album = '',
     String? quality,
+    Map<String, dynamic>? mediaEdits,
+    bool viewOnce = false,
     bool original = false,
     int durationMs = 0,
     List<int> waveform = const [],
@@ -1900,6 +1900,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           'fileName': fileName.isNotEmpty
               ? fileName
               : File(path).uri.pathSegments.last,
+        ...?mediaEdits,
+        if (viewOnce) 'viewOnce': true,
         if (fileSize > 0) 'fileSize': fileSize,
       },
     );
@@ -2074,6 +2076,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         path: item.path,
         original: review.original,
         quality: review.quality,
+        mediaEdits: review.edits[item.path],
+        viewOnce: review.viewOnce,
         caption: index == 0 ? review.caption : '',
         album: id,
         includeReply: index == 0,
@@ -2855,11 +2859,24 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     final canModerate =
         _conversation.isSpace &&
         canModerateMember(_conversation, _myUid, message.senderId);
+    bool permitted() {
+      if (!_current || mine || SocialService.instance.memberUid != _myUid ||
+          !canModerateNova(SocialService.instance.profile) ||
+          !const {'group', 'channel', 'community'}.contains(_conversation.kind) ||
+          !canModerateMember(_conversation, _myUid, message.senderId)) {
+        return false;
+      }
+      final current = _timeline?.find(message.id);
+      return current != null && !current.deleted && current.text == message.text;
+    }
+    final showTools = !message.deleted && permitted();
     final attach = nchatAttachSubtypeOf(message);
     final plainText = message.type == MessageType.text && attach.isEmpty;
     final canCopy = plainText && !message.deleted;
     final canForward = canForwardMessage(message, _myUid);
     final saved = SavedMessages.contains(widget.conversationId, message.id);
+    final persistent = !message.deleted && message.expiresAt == null &&
+        message.extras['viewOnce'] != true;
     final poll = nchatPollOf(message);
     final myReactions = <String>{};
     (_reactions[message.id]?.visible(message.reactions) ?? message.reactions)
@@ -2880,6 +2897,24 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           label: loc.ncProfile,
           onTap: () => _openSenderProfile(message.senderId),
         ),
+      if (showTools)
+        FluentMenuEntry(
+          icon: AppIcons.shieldUser,
+          label: loc.modLabel('tools'),
+          onTap: () {
+            if (permitted()) {
+              showModerationTools(
+                context,
+                ModerationRepository.member(_myUid),
+                targetUid: message.senderId,
+                roomId: widget.conversationId,
+                messageId: message.id,
+                preview: messagePreview(loc, message),
+                permitted: permitted,
+              );
+            }
+          },
+        ),
       if (canModerate)
         FluentMenuEntry(
           icon: AppIcons.shield01,
@@ -2896,16 +2931,15 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
           label: loc.ncForward,
           onTap: () => _forwardMessages([message]),
         ),
-      if (!message.deleted && message.expiresAt == null)
+      if (persistent)
         FluentMenuEntry(
           icon: saved ? AppIcons.bookmarkCheck01 : AppIcons.bookmarkAdd01,
           label: saved ? loc.homeUnsaveMessage : loc.homeSaveMessage,
           onTap: () =>
               SavedMessages.toggle(context, widget.conversationId, message.id),
         ),
-      if (!message.deleted &&
+      if (persistent &&
           canSaveNChatMedia &&
-          message.expiresAt == null &&
           (message.type == MessageType.image ||
               message.type == MessageType.video ||
               message.type == MessageType.gif))
@@ -3012,9 +3046,12 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         anchor: origin & object.size,
         mine: mine,
         actions: entries,
-        changes: Listenable.merge([_room, _messagesChanged]),
+        changes: Listenable.merge([
+          _room, _messagesChanged, SocialService.instance.profileNotifier,
+        ]),
         stillAllowed: () =>
             _current &&
+            showTools == (!message.deleted && permitted()) &&
             _canPin == canPin &&
             _canPost == canPost &&
             _muted == muted &&
@@ -3228,6 +3265,10 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       return;
     }
 
+    final targetsPeer = canEveryone && res.option &&
+        ids.any((id) => _timeline?.find(id)?.senderId != _myUid);
+    final reason = targetsPeer ? await roomModerationReason(context) : '';
+    if (reason == null || !_current || !mounted) return;
     final delay = roomMotion(context);
     if (delay != Duration.zero) {
       _removing.addAll(ids);
@@ -3237,7 +3278,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     }
     final changed = await _change(
       () => canEveryone && res.option
-          ? _chat.deleteMessagesForEveryone(widget.conversationId, ids)
+          ? _chat.deleteMessagesForEveryone(widget.conversationId, ids, reason: reason)
           : _chat.hideMessagesForMe(widget.conversationId, ids),
     );
     if (!_current) return;
@@ -3710,8 +3751,8 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
                     item.type == MessageType.gif),
           )
           .toList();
-      await _resolveMediaSenderProfiles(media);
-      if (!mounted || !_current || _timeline?.find(message.id) == null) return;
+      if (_timeline?.find(message.id) == null) return;
+      unawaited(_resolveMediaSenderProfiles(media));
       await NChatMediaViewer.open(
         context,
         messages: media,
@@ -3729,6 +3770,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         },
         tagFor: (item) => 'media:${widget.conversationId}:${item.id}',
         onJump: _jumpToMessage,
+        onReply: _canPost ? _startReply : null,
         onSenderInfo: _openSenderProfile,
         onForward: (item) => _forwardMessages([item]),
         onDelete: (item) => _confirmDeleteMessages([item.id]),

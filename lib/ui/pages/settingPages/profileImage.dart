@@ -24,23 +24,32 @@ class ProfileImage {
   late final preview = 'data:$_type;base64,${base64Encode(bytes)}';
   ({String owner, Reference ref})? _stored;
   UploadTask? _task;
- 
+
   static Future<ProfileImage?> pick(
     BuildContext context, {
     required bool banner,
   }) async {
-    if (!await NChatPermissionSheet.choosePhotos(context) || !context.mounted) {
-      return null;
-    }
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      requestFullMetadata: false,
-    );
+    final file = await pickFile(context);
     if (file == null || !context.mounted) return null;
     return Navigator.of(context).push<ProfileImage>(
       MaterialPageRoute(
         builder: (_) => ProfileCropPage(file: file, banner: banner),
       ),
+    );
+  }
+
+  static Future<XFile?> pickFile(
+    BuildContext context, {
+    bool Function()? canEdit,
+  }) async {
+    if (!await NChatPermissionSheet.choosePhotos(context) ||
+        !context.mounted ||
+        canEdit?.call() == false) {
+      return null;
+    }
+    return ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      requestFullMetadata: false,
     );
   }
 
@@ -64,7 +73,10 @@ class ProfileImage {
 
   /// Resolving the download URL can fail after Storage has accepted the bytes.
   /// Retrying that step must neither upload a second copy nor cross accounts.
-  Future<Reference> uploadObject(String uid, ValueChanged<double> progress) async {
+  Future<Reference> uploadObject(
+    String uid,
+    ValueChanged<double> progress,
+  ) async {
     final prefix = 'avatars/${uid}_${banner ? 'banner' : 'avatar'}_';
     if (_stored case final stored?) {
       if (stored.owner != uid) throw const FormatException('account_changed');
@@ -100,14 +112,22 @@ class ProfileImage {
 
   /// Only delete objects created by this editor, after the profile write was
   /// acknowledged. Legacy provider pictures and shared URLs are not ours.
-  static Future<void> removeOwned(String uid, String url, {required bool banner}) async {
+  static Future<void> removeOwned(
+    String uid,
+    String url, {
+    required bool banner,
+  }) async {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'https' ||
-        uri.host != 'firebasestorage.googleapis.com') return;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host != 'firebasestorage.googleapis.com')
+      return;
     if (uri.pathSegments case ['v0', 'b', final bucket, 'o', final path]) {
       final prefix = 'avatars/${uid}_${banner ? 'banner' : 'avatar'}_';
       if (!path.startsWith(prefix) ||
-          !RegExp(r'^[0-9]+[.](jpg|png)$').hasMatch(path.substring(prefix.length))) return;
+          !RegExp(r'^[0-9]+[.](jpg|png)$')
+              .hasMatch(path.substring(prefix.length)))
+        return;
       final storage = FirebaseStorage.instance;
       if (storage.bucket != bucket) return;
       try {
@@ -120,10 +140,16 @@ class ProfileImage {
 }
 
 class ProfileCropPage extends StatefulWidget {
-  const ProfileCropPage({super.key, required this.file, required this.banner});
+  const ProfileCropPage({
+    super.key,
+    required this.file,
+    required this.banner,
+    this.aspect,
+  }) : assert(aspect == null || aspect > 0);
 
   final XFile file;
   final bool banner;
+  final double? aspect;
 
   @override
   State<ProfileCropPage> createState() => _ProfileCropPageState();
@@ -136,10 +162,13 @@ class _ProfileCropPageState extends State<ProfileCropPage> {
   double _initialZoom = 1;
   Offset _center = Offset.zero;
   Offset _anchor = Offset.zero;
-  double get _aspect => widget.banner ? 3 : 1;
+  double get _aspect => widget.aspect ?? (widget.banner ? 3.0 : 1.0);
+  // Space images can be opened again as crop sources after upload.
+  int get _minHeight =>
+      widget.aspect == null ? 32 : ImageCompressor.minSourceSide;
   double get _baseWidth =>
       math.min(_image!.width.toDouble(), _image!.height * _aspect);
-  double get _maxZoom => (_baseWidth / (_aspect * 32)).clamp(1.0, 5.0);
+  double get _maxZoom => (_baseWidth / (_aspect * _minHeight)).clamp(1.0, 5.0);
   Rect get _crop => Rect.fromCenter(
     center: _center,
     width: _baseWidth / _zoom,
@@ -165,7 +194,9 @@ class _ProfileCropPageState extends State<ProfileCropPage> {
         return;
       }
       _image = image;
-      if (_baseWidth / _aspect < 32) throw const FormatException('too_small');
+      if (_baseWidth / _aspect < _minHeight) {
+        throw const FormatException('too_small');
+      }
       _reset();
     } on Exception {
       if (!mounted) return;
@@ -211,6 +242,7 @@ class _ProfileCropPageState extends State<ProfileCropPage> {
         _image!,
         _crop,
         banner: widget.banner,
+        aspect: widget.aspect,
       );
       if (mounted) Navigator.pop(context, ProfileImage(data, widget.banner));
     } on Exception {
@@ -242,6 +274,8 @@ class _ProfileCropPageState extends State<ProfileCropPage> {
         height: height,
         child: Stack(
           children: [
+            if (widget.aspect != null)
+              const Positioned.fill(child: ColoredBox(color: Colors.black)),
             Positioned(
               left: -crop.left * scale,
               top: -crop.top * scale,
@@ -253,12 +287,12 @@ class _ProfileCropPageState extends State<ProfileCropPage> {
         ),
       ),
     );
-    return widget.banner
-        ? ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            child: frame,
-          )
-        : ClipOval(child: frame);
+    if (!widget.banner) return ClipOval(child: frame);
+    if (widget.aspect != null) return frame;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: frame,
+    );
   }
 
   @override

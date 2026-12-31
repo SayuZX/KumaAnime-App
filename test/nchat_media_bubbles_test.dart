@@ -5,6 +5,7 @@ import 'package:kumaanime/core/data/types.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/media/media_bubble.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/message_list.dart';
@@ -207,6 +208,13 @@ void main() {
     final caption = find.text('Satu sore', findRichText: true);
     final original = tester.getRect(frame);
     expect(find.byType(MediaUploadIndicator), findsNWidgets(2));
+    final uploads = find.byType(NChatMediaBubble);
+    final firstFrame = tester.getRect(uploads.first);
+    final secondFrame = tester.getRect(uploads.last);
+    expect(firstFrame.width / firstFrame.height, closeTo(16 / 9, .001));
+    expect(firstFrame.bottom, lessThan(secondFrame.top));
+    expect(firstFrame.left, secondFrame.left);
+    expect(firstFrame.right, secondFrame.right);
     expect(find.descendant(of: frame, matching: caption), findsOneWidget);
     expect(tester.getRect(find.byType(NChatAlbum)).bottom, lessThan(tester.getTopLeft(caption).dy));
     await tester.pumpWidget(timeline([publishedFirst]));
@@ -239,6 +247,148 @@ void main() {
     expect(reacted, ['two']);
     expect(opened, ['one']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('only an unconsumed recipient can open view-once media and no state previews it', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.reset);
+    var opened = 0;
+    for (final (mine, viewedBy) in [
+      (false, ['somebody-else']),
+      (false, ['me']),
+      (true, <String>[]),
+    ]) {
+      final message = ChatMessage(
+        id: 'protected',
+        senderId: mine ? 'me' : 'peer',
+        type: MessageType.video,
+        mediaUrl: marker,
+        text: 'Private caption',
+        extras: {
+          ...movie.extras,
+          'fileName': 'private.mp4',
+          'viewOnce': true,
+          'viewedBy': viewedBy,
+        },
+      );
+      await tester.pumpWidget(app(NChatBubble(
+        message: message,
+        mine: mine,
+        myUid: 'me',
+        conversationId: 'room',
+        delivery: NChatDelivery.sent,
+        onTapImage: () => opened++,
+      ), reduced: true));
+      await tester.pumpAndSettle();
+      final card = find.byType(NChatViewOnceCard);
+      final l = AppLocalizations.of(tester.element(card));
+      expect(find.text(viewedBy.contains('me') ? l.ncmViewed : l.ncmViewOnce), findsOneWidget);
+      expect(find.text('Private caption', findRichText: true), findsNothing);
+      expect(find.textContaining('private.mp4'), findsNothing);
+      expect(find.textContaining('1:23'), findsNothing);
+      expect(find.byType(NChatMediaThumbnail), findsNothing);
+      expect(find.byType(NChatTransferControl), findsNothing);
+      expect(find.byType(Image), findsNothing);
+      await tester.tap(card);
+      expect(opened, 1);
+    }
+  });
+
+  testWidgets('a pending private upload keeps recovery controls but not the local photo', (tester) async {
+    final pending = PendingText(
+      sender: 'me', text: 'private', type: MessageType.image,
+      localPath: 'lib/assets/images/mitsuha.jpg', reply: null, replyName: '',
+      extras: const {'viewOnce': true, 'fileName': 'mitsuha.jpg'},
+    )
+      ..saving = false
+      ..failed = true;
+    await tester.pumpWidget(app(NChatBubble(
+      message: pending.message,
+      pending: [pending],
+      canRetry: true,
+      mine: true,
+      delivery: NChatDelivery.sending,
+      conversationId: 'room',
+    )));
+    final l = AppLocalizations.of(tester.element(find.byType(NChatViewOnceCard)));
+    expect(find.byTooltip(l.nxRetry), findsOneWidget);
+    expect(find.byTooltip(l.ncCancel), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+    expect(find.textContaining('mitsuha'), findsNothing);
+    expect(find.text('private', findRichText: true), findsNothing);
+  });
+
+  testWidgets('the central play button opens the viewer before a local copy exists', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(app(NChatBubble(
+      message: movie,
+      mine: false,
+      delivery: NChatDelivery.sent,
+      conversationId: 'room',
+      onTapImage: () => opened++,
+    )));
+    await tester.pumpAndSettle();
+    final tile = find.byType(NChatMediaBubble);
+    final l = AppLocalizations.of(tester.element(tile));
+    expect(tester.getCenter(find.byTooltip(l.ncmPlay)), tester.getCenter(tile));
+    await tester.tap(tile);
+    expect(opened, 1);
+  });
+
+  testWidgets('joined media corners follow the sender and never add an inset', (tester) async {
+    for (final mine in [true, false]) {
+      await tester.pumpWidget(app(NChatBubble(
+        message: ChatMessage(
+          id: 'photo', senderId: mine ? 'me' : 'peer', type: MessageType.image,
+          mediaUrl: marker, extras: const {'width': 640, 'height': 480},
+        ),
+        mine: mine,
+        joinedAbove: true,
+        showTail: false,
+        delivery: NChatDelivery.sent,
+        conversationId: 'room',
+      )));
+      final surface = find.byType(MessageBubbleSurface);
+      final media = find.byType(NChatMediaBubble);
+      expect(tester.getRect(media), tester.getRect(surface));
+      final box = tester.widget<Container>(find.descendant(
+        of: surface,
+        matching: find.byWidgetPredicate((w) => w is Container && w.clipBehavior == Clip.antiAlias),
+      ).first);
+      final decoration = box.decoration! as BoxDecoration;
+      final radius = decoration.borderRadius! as BorderRadius;
+      expect(decoration.border, isNull);
+      expect(mine ? radius.topRight.x : radius.topLeft.x,
+          lessThan(mine ? radius.topLeft.x : radius.topRight.x));
+      expect(radius.topLeft, radius.bottomLeft);
+      expect(radius.topRight, radius.bottomRight);
+    }
+  });
+
+  testWidgets('a portrait lead spans both landscape cells and their actions remain separate', (tester) async {
+    final items = [
+      movie,
+      for (final id in ['upper', 'lower'])
+        ChatMessage(id: id, senderId: 'peer', type: MessageType.image,
+            mediaUrl: marker, extras: const {'width': 1280, 'height': 720}),
+    ];
+    final opened = <ChatMessage>[];
+    await tester.pumpWidget(app(NChatAlbum(
+      items: items, room: 'room', width: 300, open: opened.add,
+    )));
+    await tester.pumpAndSettle();
+    Rect bounds(String id) => tester.getRect(find.byKey(ValueKey(id)));
+    final lead = bounds(movie.id);
+    final upper = bounds('upper');
+    final lower = bounds('lower');
+    expect(lead.top, upper.top);
+    expect(lead.bottom, closeTo(lower.bottom, .01));
+    expect(lead.right, lessThan(upper.left));
+    expect(upper.left, lower.left);
+    expect(upper.bottom, lessThan(lower.top));
+    await tester.tapAt(lower.topLeft + const Offset(8, 12));
+    expect(opened.single, items.last);
   });
 
   testWidgets('portrait video keeps caption, HD, duration and file size before download, with motion opt-out', (tester) async {

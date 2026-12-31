@@ -41,7 +41,8 @@ class HistoryIndex {
     for (final message in messages) {
       final time = message.createdAt;
       final id = message.id;
-      if (message.isHiddenFor(owner) ||
+      if (message.extras['viewOnce'] == true ||
+          message.isHiddenFor(owner) ||
           message.deleted ||
           time == null ||
           id.isEmpty ||
@@ -68,7 +69,7 @@ class HistoryIndex {
       if (time == null) continue;
       final key = '$prefix${_timestamp(time)}:${row.id}';
       if (!box.containsKey(key)) continue;
-      if (row.isHiddenFor(owner) || row.deleted) {
+      if (row.extras['viewOnce'] == true || row.isHiddenFor(owner) || row.deleted) {
         deleted.add(key);
       } else {
         updated[key] = jsonEncode({
@@ -106,7 +107,11 @@ class HistoryIndex {
       if (raw == null) continue;
       final row = jsonDecode(raw) as Map<String, dynamic>;
       final message = ChatMessage.fromMap(row, row['id'] as String);
-      if (!message.deleted && !message.isHiddenFor(owner)) result.add(message);
+      if (message.extras['viewOnce'] != true &&
+          !message.deleted &&
+          !message.isHiddenFor(owner)) {
+        result.add(message);
+      }
     }
     return result;
   }

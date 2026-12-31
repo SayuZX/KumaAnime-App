@@ -5,7 +5,7 @@ typedef MusicRequestMetadata = ({
 });
 
 /// A saved title is not a playback authorization. Only an explicit, validated
-/// YouTube identity can reach the iframe or a shared profile.
+/// YouTube identity can reach a music session or a shared profile.
 class MusicTrack {
   const MusicTrack._({
     required this.id,

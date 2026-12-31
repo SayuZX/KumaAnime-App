@@ -9,6 +9,7 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    NChatVideoExport.register(flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

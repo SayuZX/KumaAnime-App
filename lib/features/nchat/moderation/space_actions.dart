@@ -9,6 +9,8 @@ import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/android/pages/messages/androidUserProfileSheet.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'room_reason.dart';
+
 Future<void> reportSpace(
   BuildContext context,
   Conversation room, {
@@ -246,6 +248,11 @@ Future<void> spaceMemberMenu(
         danger: true,
       ))
         return;
+  }
+  if (context.mounted && const {'mute', 'unmute', 'ban', 'kick'}.contains(action)) {
+    final reason = await roomModerationReason(context);
+    if (reason == null) return;
+    if (reason.isNotEmpty) data['reason'] = reason;
   }
   if (context.mounted && me == ChatService.instance.uid)
     await applySpaceAction(context, room, action, data: data);
