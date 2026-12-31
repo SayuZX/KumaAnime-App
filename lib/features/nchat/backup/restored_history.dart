@@ -174,7 +174,7 @@ abstract final class RestoredHistory {
     String? beforeId,
     int limit = 30,
   }) async {
-    if (owner != storageOwner || !await Hive.boxExists(_name(owner)))
+    if (owner != storageOwner || !Hive.isBoxOpen(_name(owner)) && !await Hive.boxExists(_name(owner)))
       return const [];
     final index = await _open(owner);
     final rows = await index.older(
@@ -193,7 +193,7 @@ abstract final class RestoredHistory {
   ) async {
     if (rows.isEmpty ||
         owner != storageOwner ||
-        !await Hive.boxExists(_name(owner)))
+        !Hive.isBoxOpen(_name(owner)) && !await Hive.boxExists(_name(owner)))
       return;
     final index = await _open(owner);
     if (owner == storageOwner) await index.refresh(room, rows);

@@ -1559,19 +1559,6 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
     });
   }
 
-  List<String> _missingQuotes(ChatTimeline timeline) {
-    final ids = <String>{};
-    for (final row in timeline.messages) {
-      final id = row.replyToId;
-      if (id.isNotEmpty &&
-          !row.deleted &&
-          !timeline.hidden(id) &&
-          timeline.indexOf(id) == null)
-        ids.add(id);
-    }
-    return ids.toList(growable: false);
-  }
-
   ChatMessage? _quote(String id) {
     if (id.isEmpty) return null;
     final local = _timeline?.find(id);
@@ -1594,7 +1581,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
         if (_current && _timeline == timeline && timeline.messages.isEmpty) timeline.loadMore();
       });
     }
-    _quoteIds = _missingQuotes(timeline);
+    _quoteIds = timeline.missingReplyIds;
     _quotes.sync(
       _quoteIds,
       timeline.clearedAt,
@@ -1642,19 +1629,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       setState(() => _failed = offline);
     }
     if (_unreadAnchorId.isEmpty && _initialUnread > 0) {
-      final anchor = ConversationLayout.firstUnread(
-        timeline.messages,
-        _myUid,
-        _initialUnread,
-      );
-      if (!timeline.hasMore ||
-          timeline.messages
-                  .where((m) => m.senderId != _myUid)
-                  .take(_initialUnread)
-                  .length ==
-              _initialUnread) {
-        _unreadAnchorId = anchor;
-      }
+      _unreadAnchorId = timeline.firstUnread(_initialUnread);
     }
     _messagesChanged.value++;
     if (_failed) return;
@@ -4387,6 +4362,7 @@ class _AndroidChatRoomPageState extends State<AndroidChatRoomPage>
       removing: _removing,
       unread: unread,
       indexOf: (id) => _timeline?.indexOf(id),
+      onViewport: _timeline?.watchViewport,
       pendingBuilder: (item, album, continuesSender) =>
           _pendingBubble(loc, item, album, continuesSender),
       signature: (index, last) {

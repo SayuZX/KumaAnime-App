@@ -773,15 +773,23 @@ class ChatService {
           query = query.startAfter([Timestamp.fromDate(after.time), after.id]);
         query = through == null
             ? query.limit(ChatTimeline.pageSize)
-            : query.endAt([Timestamp.fromDate(through.time), through.id]);
+            : query.endAt([Timestamp.fromDate(through.time), through.id]).limit(ChatTimeline.windowLimit);
+        var parsed = <Map<String, dynamic>, ChatMessage>{};
         return query.snapshots().where((_) => uid == me).map((snap) {
-          final rows = snap.docs
-              .map((doc) => ChatMessage.fromMap(doc.data(), doc.id))
-              .toList(growable: false);
-          if (hydrateSenders) _hydrateSenders(rows, me);
+          final next = <Map<String, dynamic>, ChatMessage>{};
+          final changed = <ChatMessage>[];
+          final rows = snap.docs.map((doc) {
+            final data = doc.data();
+            final existing = parsed[data];
+            final row = existing ?? ChatMessage.fromMap(data, doc.id);
+            if (existing == null) changed.add(row);
+            return next[data] = row;
+          }).toList(growable: false);
+          if (hydrateSenders && changed.isNotEmpty) _hydrateSenders(changed, me);
+          parsed = next;
           if (!snap.fromCache) {
             if (after == null) unawaited(_cacheMessages(convId, me, rows));
-            unawaited(_refreshHistory(me, convId, rows));
+            if (changed.isNotEmpty) unawaited(_refreshHistory(me, convId, changed));
           }
           return ChatPage(rows, fromCache: snap.fromCache);
         });
@@ -830,16 +838,21 @@ class ChatService {
         .where((message) => !message.isHiddenFor(me))
         .toList();
     try {
-      final last = rows.lastOrNull;
-      final restored = await RestoredHistory.older(
-        me,
-        convId,
-        before: last?.createdAt,
-        beforeId: last?.id,
-      );
-      if (me != uid) return const [];
-      final known = rows.map((r) => r.id).toSet();
-      rows.addAll(restored.where((r) => known.add(r.id)));
+      if (rows.length < ChatTimeline.pageSize) {
+        final last = rows.lastOrNull;
+        final restored = await RestoredHistory.older(
+          me,
+          convId,
+          before: last?.createdAt,
+          beforeId: last?.id,
+          limit: ChatTimeline.pageSize - rows.length,
+        );
+        if (me != uid) return const [];
+        if (restored.isNotEmpty) {
+          final known = rows.map((r) => r.id).toSet();
+          rows.addAll(restored.where((r) => known.add(r.id)));
+        }
+      }
       if (raw != null && raw.isEmpty && rows.isEmpty) onEmpty?.call();
     } on HiveError {
       Logs.messages.log('Restored history unavailable');

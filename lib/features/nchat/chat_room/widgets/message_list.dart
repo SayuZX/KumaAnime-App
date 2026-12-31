@@ -4,6 +4,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/chat/controllers/conversation_layout.dart';
 import 'package:kumaanime/features/nchat/chat_room/animations/message_animation.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/widgets/room_outbox.dart';
 
 /// Album members remain distinct messages for actions, receipts and jumps.
@@ -79,6 +80,7 @@ class NChatMessageList extends StatefulWidget {
     required this.signature,
     required this.removing,
     required this.anchors,
+    this.onViewport,
     required this.unread,
     required this.selecting,
   });
@@ -97,6 +99,7 @@ class NChatMessageList extends StatefulWidget {
   final Object Function(int, ChatMessage) signature;
   final Set<String> removing;
   final Map<String, BuildContext> anchors;
+  final void Function(Iterable<String> ids)? onViewport;
 
   @override
   State<NChatMessageList> createState() => _MessageListState();
@@ -105,25 +108,56 @@ class NChatMessageList extends StatefulWidget {
 class _MessageListState extends State<NChatMessageList> {
   String? _enter;
   int _revision = 0;
+  bool _viewportScheduled = false;
+  Map<String, List<ChatMessage>>? _mountedAlbums;
+
+  void _reportViewport() {
+    if (widget.onViewport == null || _viewportScheduled) return;
+    _viewportScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _viewportScheduled = false;
+      if (mounted) widget.onViewport?.call(_mountedIds());
+    });
+  }
+
+  Iterable<String> _mountedIds() sync* {
+    final anchors = widget.anchors;
+    final albums = _mountedAlbums;
+    albums?.removeWhere((id, _) => !anchors.containsKey(id));
+    for (final entry in anchors.entries) {
+      // Slivers can lay out and discard intermediate rows during a long jump.
+      if (!entry.value.mounted) continue;
+      final id = entry.key;
+      yield id;
+      // A collapsed member has no anchor of its own but can cross a page edge.
+      final album = albums?[id];
+      if (album == null) continue;
+      for (var i = 1; i < album.length; i++) {
+        yield album[i].id;
+      }
+    }
+  }
 
   @override
   void didUpdateWidget(NChatMessageList oldWidget) {
     super.didUpdateWidget(oldWidget);
     final controller = widget.controller;
     final first = widget.messages.firstOrNull;
-    final inserted =
-        first != null &&
-        oldWidget.messages.isNotEmpty &&
-        first.id != oldWidget.messages.first.id &&
-        widget.indexOf(oldWidget.messages.first.id) != null;
-    _enter = inserted ? widget.messages.first.id : null;
-    if (!controller.hasClients || controller.offset <= 32 || !inserted) return;
+    final previous = oldWidget.messages.firstOrNull;
+    final inserted = first != null && previous != null &&
+        first.id != previous.id && widget.indexOf(previous.id) != null;
+    _enter = inserted ? first.id : null;
+    if (!controller.hasClients || controller.offset <= 32 ||
+        widget.controller != oldWidget.controller ||
+        widget.room != oldWidget.room ||
+        !inserted && widget.messages.length == oldWidget.messages.length &&
+            widget.pending.length == oldWidget.pending.length) return;
     // Measure one visible row before layout, not maxScrollExtent (an estimate
     // for variable-height lazy lists, especially when older pages arrive).
     final viewport = context.findRenderObject() as RenderBox?;
     if (viewport == null || !viewport.hasSize) return;
     for (final entry in widget.anchors.entries) {
-      if (!entry.value.mounted) continue;
+      if (!entry.value.mounted || widget.indexOf(entry.key) == null) continue;
       final row = entry.value.findRenderObject() as RenderBox?;
       if (row == null || !row.attached || !row.hasSize) continue;
       final y = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
@@ -156,12 +190,18 @@ class _MessageListState extends State<NChatMessageList> {
   Widget build(BuildContext context) {
     final rows = widget.messages;
     final pending = widget.pending;
+    _reportViewport();
     return NChatVoiceQueue(
       conversationId: widget.room,
       messages: rows,
       child: ListView.builder(
         controller: widget.controller,
         reverse: true,
+        scrollCacheExtent: switch (NChatPerformance.watch(context)) {
+          NChatTier.lite => const ScrollCacheExtent.pixels(96),
+          NChatTier.balanced => const ScrollCacheExtent.pixels(180),
+          NChatTier.high => null,
+        },
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         itemCount: rows.length + pending.length + (widget.loading ? 1 : 0),
@@ -175,6 +215,7 @@ class _MessageListState extends State<NChatMessageList> {
           return staged < 0 ? null : staged;
         },
         itemBuilder: (context, position) {
+          _reportViewport();
           final index = position - pending.length;
           if (index < 0) {
             final item = pending[position];
@@ -219,8 +260,14 @@ class _MessageListState extends State<NChatMessageList> {
           final album = widget.selecting
               ? const <ChatMessage>[]
               : roomAlbum(rows, index, widget.unread, pending: pending);
-          if (album.isNotEmpty && album.first != row)
+          if (album.isNotEmpty && album.first != row) {
             return SizedBox.shrink(key: ValueKey(row.id));
+          }
+          if (widget.onViewport != null && album.isNotEmpty) {
+            (_mountedAlbums ??= {})[row.id] = album;
+          } else {
+            _mountedAlbums?.remove(row.id);
+          }
           return _VisibleMessage(
             key: ValueKey(row.id),
             // Outbox controls can change without changing the message objects.
@@ -264,6 +311,8 @@ class _VisibleMessage extends StatefulWidget {
 
 class _VisibleMessageState extends State<_VisibleMessage> {
   Widget? _row;
+  late final bool _animateIn = widget.enter;
+
   @override
   void didUpdateWidget(_VisibleMessage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -273,10 +322,14 @@ class _VisibleMessageState extends State<_VisibleMessage> {
   }
 
   @override
-  Widget build(BuildContext context) => NChatMessageAnimation(
-    mine: widget.mine,
-    enter: widget.enter,
-    removing: widget.removing,
-    child: _row ??= widget.builder(),
-  );
+  Widget build(BuildContext context) {
+    final row = _row ??= widget.builder();
+    if (!_animateIn && !widget.removing) return row;
+    return NChatMessageAnimation(
+      mine: widget.mine,
+      enter: _animateIn,
+      removing: widget.removing,
+      child: row,
+    );
+  }
 }
