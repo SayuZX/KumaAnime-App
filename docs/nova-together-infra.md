@@ -102,6 +102,38 @@ Aktivasi mencetak lokasi rilis sebelumnya tanpa secret. Bila pemeriksaan lokal s
 - Lulus: `node --check` untuk alat `.cjs`, tiga kasus `node --test tool/together/capacity.test.cjs`, baseline singkat macOS, dan rendering guard tanpa menerapkan aturan.
 - Image `tool/together/Containerfile` berhasil dibangun di Linux terisolasi. Janus 1.4.7 (`48798c2b`) berjalan non-root dengan filesystem baca-saja dan tanpa capability tambahan. Dua penerbit dan dua subscription multistream WebRTC tersambung. Penerima pertama mendekode 144 frame audio dan 21 video, penerima kedua 132 audio dan 28 video. Moderasi mikrofon berhasil. Probe yang sama dengan alat operasi melihat satu ruang berisi dua publisher, serta nol ruang pada pemeriksaan kosong. Angka ini membuktikan aliran media, bukan FPS, latensi, atau kapasitas.
 - Coturn lab menerima alokasi terautentikasi melalui UDP dan TCP. Ini belum membuktikan jalur relay-only melalui NAT publik, firewall VPS atau listener coturn dalam image produksi.
-- **Gateway aktif, media belum aktif.** Rilis gateway `together-D1oAp29k` lulus pemeriksaan dependensi, manifest, health dan otorisasi. Salinan sebelumnya `nova-library-5Srz0Yai` dipertahankan untuk rollback. Jangan memulihkan snapshot lama di atas rilis operator lain. Sebelum rollback, pegang lock `/run/lock/nova-updates.lock`, cocokkan symlink dan direktori proses dengan rilis target, lalu uji ulang health, registrasi, manifest dan billing. Penggantian gateway tidak memerlukan perubahan nginx atau migrasi manual.
+- **Sebelum aktivasi media**, rilis gateway `together-D1oAp29k` lulus pemeriksaan dependensi, manifest, health dan otorisasi. Jangan memulihkan snapshot lama di atas rilis operator lain. Sebelum rollback, pegang lock `/run/lock/nova-updates.lock`, cocokkan symlink dan direktori proses dengan rilis target, lalu uji ulang health, registrasi, manifest dan billing. Penggantian gateway tidak memerlukan perubahan nginx atau migrasi manual.
 - `deploy.cjs preflight` pada VPS menolak aktivasi media: 2 vCPU, 500,38 MiB tersedia, swap 99,999% terpakai dan 16.172 MiB ruang disk tersedia. Sampel berikutnya selama 60,08 detik di `eth0` (60 interval, tanpa beban sintetis) menunjukkan 484,05–497,38 MiB tersedia, swap minimal 99,996%, CPU p95 7,61% dan puncak 21,21%, RX/TX p95 0,120/0,078 Mbps serta nol drop. Ini penggunaan aktual, bukan kapasitas sambungan.
-- `nft --check` menerima sintaks aturan pada VPS. Tidak ada aturan yang diterapkan, port yang dibuka, atau layanan Janus/TURN yang diaktifkan. Kapasitas peserta, kualitas dan jumlah ruang bersamaan belum disertifikasi. Uji systemd/Podman, beban serentak, relay eksternal, alarm dan pemulihan pada staging dengan kapasitas setara sebelum promosi. Jangan menurunkan batas penerimaan agar pengujian lolos.
+- Pemeriksaan pertama hanya memvalidasi sintaks `nft`. Batas penerimaan tidak diturunkan saat aktivasi berikutnya.
+
+### Aktivasi terbatas — 31 Desember 2026
+
+**Produksi:** `nova-janus`, `nova-turn`, `nova-media-guard` dan `nova-together-check.timer` aktif. Batas server: satu ruang Together, dua peserta termasuk host, profil 0 (360p15, batas video 450 kbit/s per penerbit). Jangan menaikkan profil berdasarkan jumlah RAM kosong. Dua klien WebRTC pada satu jaringan luar bukan pengujian semua operator seluler atau dua ponsel fisik.
+
+- Host tetap 2 vCPU dan RAM 1.963 MiB. Sebelum optimasi: 481 MiB tersedia, zRAM 981,6/981,8 MiB, memori fisik zRAM 311,6 MiB. `fwupd` sekarang berhenti setelah 60 detik idle; timer penyegaran dan aktivasi D-Bus dipertahankan. Staging Bakudapa tidak dihentikan.
+- `nova-swap-reserve.service` membuat pemetaan dm-crypt dengan kunci acak setiap boot untuk berkas khusus 2 GiB `/var/lib/nova-reserve/emergency` (root 0600). Prioritas disk 10, zRAM 100. `vm.page-cluster=0` membatasi pembacaan swap tambahan. Tidak ada reboot, `swapoff` atau perubahan partisi. Persentase swap turun karena kapasitas cadangan bertambah, bukan karena isi zRAM hilang. Pantau `swapon --show`, `zramctl`, `vmstat 1 5`, `/proc/pressure/memory` dan `oom_kill`, bukan hanya persentase.
+- Lab Linux terisolasi: 2 vCPU, 1.713 MiB RAM, Podman, ruang jaringan klien terpisah dan NAT 1:1. Modul ruang dan image media identik dengan produksi. Dua peer menerbitkan audio dan video bergerak 640×360 dan mendekode keduanya. Satu peer menandai presentasi; uji ini bukan pengambilan layar lewat OS. Tiga interval masing-masing 65 sampel penuh, tanpa drop NIC. `rollback off` di lab menutup listener dan mempertahankan health gateway.
+
+| Jalur lab | CPU puncak | RX puncak (Mbps) | TX puncak (Mbps) |
+| --- | ---: | ---: | ---: |
+| Langsung | 33,33% | 1,632 | 1,629 |
+| TURN/UDP | 45,98% | 1,608 | 1,610 |
+| TURN/TCP | 32,09% | 1,648 | 1,621 |
+
+- `iperf3` lab sekitar 5,5 Mbps tiap arah dengan pembatas 6 Mbps. Anggaran uji 3 Mbps. Pada VPS, transfer image masuk 51.064.643 byte dalam 105 detik termasuk verifikasi, TX antarmuka rata-rata 3,84 Mbps selama 60 detik ekspor dan laju berkas keluar 2,61 Mbps sepanjang ekspor. Ini sampel, bukan jaminan bandwidth provider. Jangan jalankan transfer besar bersamaan dengan ruang aktif tanpa memeriksa kualitas.
+- Hanya UDP 24000–27999 serta UDP dan TCP 3478 dibuka melalui UFW pada antarmuka eksternal IPv4. STUN Binding berhasil dan TURN Allocate tanpa kredensial menerima 401 melalui kedua protokol. WebSocket Janus 8188 dan HTTP 3087 tetap loopback; port relay 28000–31999 tidak menerima paket eksternal. Tidak ada perubahan pada nginx, billing, berkas gateway, atau aturan IPv6. Checksum moderasi dan impor stiker tetap cocok.
+- Di VPS, dua klien eksternal berkomunikasi lewat tiga jalur dengan SQLite uji terpisah; monitor menghitung dua penerbit lalu kembali ke nol. Uji konektivitas singkat menunjukkan kehilangan paket audio pada UDP. Sampel TURN/TCP tidak mencatat kehilangan audio. Ada penolakan `CHANNEL_BIND` ganda pada klien uji ketika kandidat NAT menunjuk peer yang sama; jalur relay terpilih tetap menerima audio dan video. Uji ulang dari jaringan seluler dan perangkat fisik sebelum memperluas akses.
+- Baseline 60 detik tanpa panggilan setelah aktivasi: RAM tersedia 673,18–678,38 MiB, CPU p95 9,14%, swap gabungan maksimum 36,06%, nol drop NIC. Pengukuran saat dua penerbit aktif menunjukkan 653 MiB tersedia. Tidak ada OOM baru selama perubahan. Belum ada uji reboot atau pemantauan jam sibuk jangka panjang.
+
+### Pemeliharaan host ini
+
+Alat root di `/opt/nova-together-ops`; laporan kapasitas, checksum, aturan UFW awal dan konfigurasi `fwupd` awal di `/var/backups/nova-ram`. Jangan menyalin `gateway.env` ke tiket atau log. Untuk memeriksa layanan, jalankan sebagai root:
+
+```sh
+NODE=$(readlink -f /proc/$(systemctl show nova-nchat -p MainPID --value)/exe)
+"$NODE" /opt/nova-together-ops/monitor.cjs health
+systemctl list-timers nova-together-check.timer
+systemctl show -p Result -p NRestarts nova-janus nova-turn nova-together-check
+```
+
+Untuk membatalkan aktivasi awal, tutup tiga izin media cloud/UFW saja, pastikan rilis media belum diganti dan gunakan `deploy.cjs rollback off` di direktori alat seperti di atas. Jangan pulihkan seluruh ruleset UFW atau rilis NChat lama. Rollback media tidak menghapus swap. Untuk mengembalikan kebijakan memori, cocokkan checksum konfigurasi terlebih dahulu. Pulihkan `fwupd.conf.before` ke `/etc/fwupd/fwupd.conf` hanya saat firmware idle. Pulihkan nilai `vm.page-cluster` dari `read-ahead.before` dan lepaskan `90-nova-zram.conf`. Nonaktifkan `nova-swap-reserve.service` untuk boot berikutnya, tanpa `--now`. Jadwalkan reboot hanya setelah cukup headroom tanpa cadangan; jangan menghapus berkas selama pemetaan masih aktif. Verifikasi `swapon --show` dan `cryptsetup status novacold` sebelum membersihkan berkas khusus cadangan.

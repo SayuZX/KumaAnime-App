@@ -21,11 +21,11 @@ Gunakan pemilih sistem setiap kali mulai berbagi. Android menawarkan satu aplika
 | Pemutaran | Jam bersama berbasis revisi di `nchat_together`; status lengkap, histori, antrean dan batas waktu disimpan dengan transaksi NovaStore. Tidak ada migrasi SQL manual atau tabel client-writable. Sumber `media_kit` diperiksa per akun dan diputar lokal tanpa meneruskan film ke SFU. Hak audio panggilan menahan musik; volume lokal turun ketika ada pembicara. |
 | Aktivitas | Notifikasi hanya untuk teman timbal balik yang berizin, dengan privasi aktivitas dan preferensi notifikasi. Penghargaan menghitung irisan waktu server dari dua peserta siap yang tetap terhubung, bukan selisih hasil seek. Pencapaian lima menit dan quest mingguan sepuluh menit terpisah dari hadiah episode. |
 
-[Operasi SFU/TURN, pengukuran kapasitas dan rollback](nova-together-infra.md). Jangan aktifkan produksi sebelum semua batas telah diukur. Jangan mengganti rilis gateway berjalan dengan salinan seluruh checkout: ada pekerjaan lain pada katalog, profil dan musik. Rilis melalui snapshot yang disetujui, pertahankan kredensial dan proyeksi billing, lalu uji kesehatan dan regresi personal.
+[Operasi SFU/TURN, pengukuran kapasitas dan rollback](nova-together-infra.md). Jangan menaikkan batas tanpa pengukuran ulang. Rilis melalui snapshot yang disetujui, pertahankan konfigurasi media dan proyeksi billing, lalu uji kesehatan dan regresi personal.
 
 ## Hasil pengujian dan batas rilis
 
-**Gateway NChat sudah aktif di produksi. Media multipengguna belum aktif.** Backend memeriksa Premium dan izin, tetapi tidak menerima pembuatan atau sambungan room grup/klan tanpa konfigurasi SFU dan batas yang sudah diukur. Klien Android belum didistribusikan. Angka pada baris berbeda mencakup pengujian ulang; jangan dijumlahkan sebagai jumlah skenario unik.
+**Gateway NChat, Janus dan Coturn aktif di produksi untuk satu ruang Together pada satu waktu, dua peserta termasuk host.** Batas video ruang dan berbagi layar adalah Data Saver (360p, hingga 15 fps). Batas ini tidak mengubah kualitas film yang diputar secara lokal. Aktivasi server tidak mendistribusikan APK baru. Angka pada baris berbeda mencakup pengujian ulang; jangan dijumlahkan sebagai jumlah skenario unik.
 
 | Area | Hasil teramati | Yang belum dibuktikan |
 | --- | --- | --- |
@@ -61,12 +61,12 @@ Kandidat disusun dari rilis aktif `nova-library-5Srz0Yai` dengan 15 berkas gatew
 
 Checkout bersama sempat gagal di `DirectYoutubeMusicSession.kt:33` dan tipe angka pada `media_action_bar.dart`/`media_album.dart`. Pengukuran memakai sumber Dart yang sudah di-commit, berkas lokal yang diperlukan, versi `novaSummary.dart` dan `general.dart` yang cocok dengan layar bantuan, `MusicChannel.kt` dari Git serta registrasi plugin tanpa `integration_test` khusus debug. Tidak ada perubahan pada modul musik, media lain atau penandatanganan produksi untuk mengatasi kegagalan tersebut. Build rilis final tetap perlu diuji dari snapshot yang konsisten.
 
-### Gerbang sebelum publikasi klien dan pembukaan media
+### Gerbang sebelum publikasi klien dan peningkatan kapasitas
 
 1. Gunakan dua perangkat fisik dan dua akun uji Premium pada staging. Pastikan akun gratis ditolak, panggilan personal tetap bisa digunakan, dan kedaluwarsa serta penghapusan keanggotaan membatalkan akses aktif.
 2. Tolak izin, lalu izinkan berbagi melalui dialog sistem. Pastikan penerima benar-benar melihat frame baru, indikator aktif, audio yang diizinkan, transisi orientasi, pause/resume dan penghentian dari OS. Periksa proteksi layar sensitif serta DRM. Jangan mengotomatisasi persetujuan pada ponsel pribadi.
 3. Jalankan tiga judul di dua pemutar lokal. Ukur drift setelah seek, pergantian episode, buffering, pergantian host dan Wi-Fi ke seluler. Uji headset, speaker dan Bluetooth dengan percakapan dua arah; catat gema pada penerima dan pastikan musik tidak kembali sebelum panggilan usai.
-4. Penuhi syarat RAM, swap, bandwidth dan beban staging dalam [panduan operasi](nova-together-infra.md) sebelum membuka media. Periksa metrik, pencabutan token, penerusan TURN dan rollback.
+4. Ulangi uji RAM, swap, bandwidth dan beban staging dalam [panduan operasi](nova-together-infra.md) sebelum menambah peserta, ruang atau resolusi. Periksa metrik, pencabutan token, penerusan TURN dan rollback.
 
 ## Reproduksi pengujian lab sebelumnya
 
