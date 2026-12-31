@@ -184,7 +184,8 @@ class _RoomMentionsState extends State<RoomMentions> {
                       itemCount: matches.length,
                       itemBuilder: (context, i) {
                         final member = matches[i];
-                        final option = Semantics(
+                        return Semantics(
+                          key: ValueKey(member.uid),
                           selected: i == _selected,
                           button: true,
                           child: InkWell(
@@ -208,11 +209,14 @@ class _RoomMentionsState extends State<RoomMentions> {
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
                                   Flexible(
-                                    child: Text(
-                                      member.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: colors.typography.body,
+                                    child: NovaNameplate(
+                                      uid: member.uid,
+                                      child: Text(
+                                        member.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: colors.typography.body,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
@@ -228,12 +232,6 @@ class _RoomMentionsState extends State<RoomMentions> {
                               ),
                             ),
                           ),
-                        );
-                        return NovaNameplate(
-                          key: ValueKey(member.uid),
-                          uid: member.uid,
-                          inChat: false,
-                          child: option,
                         );
                       },
                     ),

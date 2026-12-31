@@ -158,7 +158,6 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
     final decoration =
         widget.selection?.call(DecorationSlot.avatar) ??
         profile.avatarDecorationId;
-    final plate = widget.selection?.call(DecorationSlot.nameplate);
     final until = nchatOnlineUntil(doc);
     final online = until?.isAfter(DateTime.now()) == true;
     _schedulePresence(online && active ? until : null);
@@ -337,23 +336,7 @@ class _NChatProfileHeaderState extends State<NChatProfileHeader> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (preview)
-            NovaNameplate.preview(
-              previewId: prefs.enabled ? plate : 'none',
-              playId: (plate, widget.previewPlayId),
-              animate: motion,
-              loadingIndicator: const AppLoading(size: 18),
-              child: identity,
-            )
-          else if (doc.isEmpty)
-            identity
-          else
-            NovaNameplate(
-              uid: widget.uid,
-              inChat: false,
-              animate: animate,
-              child: identity,
-            ),
+          identity,
           if (statusText != null && !inlineStatus)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 import 'package:kumaanime/core/social/profile_effect.dart';
+import 'package:kumaanime/core/ui/spacing/nova_spacing.dart';
 import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/profile_customization/animations/entrance.dart';
 import 'package:kumaanime/core/ui/animations/app_animations.dart';
@@ -31,6 +32,9 @@ class CosmeticArt extends StatefulWidget {
     this.onFinished,
     this.claimEntrance,
   });
+
+  // Both the 384×72 still and the 352×66 animation share this canvas.
+  static const nameplateAspect = 16 / 3;
 
   final CosmeticItem item;
   final bool animate, showStill, thumbnail, maskNameplate;
@@ -106,6 +110,12 @@ class _CosmeticArtState extends State<CosmeticArt>
   }
 
   void _sync() {
+    // Scroll cache rows must not fetch even a still until first painted.
+    if (widget.item.slot == DecorationSlot.nameplate &&
+        Scrollable.maybeOf(context) != null) {
+      _visibilityKey ??= UniqueKey();
+      if (!_inView) return;
+    }
     if (!widget.animate || widget.thumbnail) {
       _stop();
       return;
@@ -125,7 +135,7 @@ class _CosmeticArtState extends State<CosmeticArt>
     }
     if (_played) return;
     // The avatar wrapper also gates its local Wraith renderer and interactions.
-    if (widget.item.slot != DecorationSlot.avatar &&
+    if (widget.item.slot == DecorationSlot.effect &&
         Scrollable.maybeOf(context) != null && !_inView) {
       _visibilityKey ??= UniqueKey();
       return;
@@ -161,11 +171,14 @@ class _CosmeticArtState extends State<CosmeticArt>
       if (!mounted || info.key != _visibilityKey) return;
       if (_inView) {
         _sync();
-        if (_visibilityKey == null || widget.loadingIndicator != null) {
+        if (widget.item.slot == DecorationSlot.nameplate ||
+            _visibilityKey == null || widget.loadingIndicator != null) {
           setState(() {});
         }
-      } else if (_played) {
+      } else if (_request != null) {
         _finish();
+      } else if (widget.item.slot == DecorationSlot.nameplate) {
+        setState(() {});
       }
     });
   }
@@ -290,9 +303,9 @@ class _CosmeticArtState extends State<CosmeticArt>
     tilt.value = delta.distanceSquared < .01 ? target : tilt.value + delta * .15;
   }
 
-  void _stop() {
+  void _stop({bool disposing = false}) {
     final key = _visibilityKey;
-    if (key != null) {
+    if (key != null && (disposing || widget.item.slot != DecorationSlot.nameplate)) {
       VisibilityDetectorController.instance.forget(key);
       _visibilityKey = null;
       _inView = false;
@@ -319,7 +332,7 @@ class _CosmeticArtState extends State<CosmeticArt>
 
   @override
   void dispose() {
-    _stop();
+    _stop(disposing: true);
     _clock?.dispose();
     super.dispose();
   }
@@ -327,6 +340,18 @@ class _CosmeticArtState extends State<CosmeticArt>
   @override
   Widget build(BuildContext context) {
     final slot = widget.item.slot;
+    final key = _visibilityKey;
+    if (key == null) return _art(slot);
+    return VisibilityDetector(
+      key: key,
+      onVisibilityChanged: _visibilityChanged,
+      child: slot == DecorationSlot.nameplate && !_inView
+          ? const SizedBox.expand()
+          : _art(slot),
+    );
+  }
+
+  Widget _art(DecorationSlot slot) {
     const fit = BoxFit.contain;
     final alignment = slot == DecorationSlot.nameplate
         ? Alignment.centerRight
@@ -400,12 +425,18 @@ class _CosmeticArtState extends State<CosmeticArt>
         ],
       );
     }
-    final key = _visibilityKey;
-    if (key == null) return art;
-    return VisibilityDetector(
-      key: key,
-      onVisibilityChanged: _visibilityChanged,
-      child: art,
+    if (slot != DecorationSlot.nameplate) return art;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: AspectRatio(
+        aspectRatio: CosmeticArt.nameplateAspect,
+        child: ClipRRect(
+          borderRadius: const BorderRadius.horizontal(
+            right: Radius.circular(AppRadius.sm),
+          ),
+          child: art,
+        ),
+      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:kumaanime/core/ui/animations/app_animations.dart';
 import '../../avatar_decoration/models/decoration_model.dart';
 import '../../profile_customization/renderers/nameplate_renderer.dart';
 import '../../profile_customization/widgets/nameplate_container.dart';
+import '../animation/cosmetic_art.dart';
 import '../controllers/decoration_controller.dart';
 import '../providers/cosmetic_provider.dart';
 
@@ -20,6 +21,7 @@ class NovaNameplate extends StatefulWidget {
     this.inChat = false,
     this.animate = false,
     this.chatEntryId,
+    this.stripHeight = 0,
   }) : previewId = null,
        loadingIndicator = null,
        playId = null;
@@ -31,6 +33,7 @@ class NovaNameplate extends StatefulWidget {
     this.animate = true,
     this.playId,
     this.loadingIndicator,
+    this.stripHeight = 0,
   }) : uid = null,
        chatEntryId = null,
        inChat = false;
@@ -40,6 +43,7 @@ class NovaNameplate extends StatefulWidget {
   final Object? playId;
   final Widget child;
   final bool inChat, animate;
+  final double stripHeight;
 
   @override
   State<NovaNameplate> createState() => _NovaNameplateState();
@@ -48,8 +52,6 @@ class NovaNameplate extends StatefulWidget {
 class _NovaNameplateState extends State<NovaNameplate> {
   final _controller = DecorationController.instance;
   ValueListenable<String?>? _selection;
-  String? _openingPlate;
-  bool _suppressed = false;
   int _replay = 0;
 
   bool _claimEntrance() {
@@ -62,13 +64,13 @@ class _NovaNameplateState extends State<NovaNameplate> {
     final bucket = PageStorage.maybeOf(context);
     if (bucket == null) return true;
     const key = ValueKey('nova.chat.nameplate.entrances');
-    var seen =
-        bucket.readState(context, identifier: key) as Set<(String?, String)>?;
+    var seen = bucket.readState(context, identifier: key)
+        as Set<(String?, String?, String)>?;
     if (seen == null) {
-      seen = <(String?, String)>{};
+      seen = <(String?, String?, String)>{};
       bucket.writeState(context, seen, identifier: key);
     }
-    if (!seen.add((widget.uid, id))) return false;
+    if (!seen.add((widget.uid, _selection?.value, id))) return false;
     if (seen.length > 1024) seen.remove(seen.first);
     return true;
   }
@@ -102,7 +104,7 @@ class _NovaNameplateState extends State<NovaNameplate> {
     _selection = null;
   }
 
-  void _changed() => setState(() {});
+  void _changed() => setState(() => _replay = 0);
   void _preferencesChanged() => setState(_bind);
 
   @override
@@ -110,7 +112,7 @@ class _NovaNameplateState extends State<NovaNameplate> {
     super.initState();
     _bind();
     _controller.settings.addListener(_preferencesChanged);
-    ProfileDecorationFlags.effects.addListener(_preferencesChanged);
+    ProfileDecorationFlags.nameplates.addListener(_preferencesChanged);
   }
 
   @override
@@ -122,8 +124,6 @@ class _NovaNameplateState extends State<NovaNameplate> {
     }
     if (oldWidget.uid != widget.uid) {
       _unbind(oldWidget.uid);
-      _openingPlate = null;
-      _suppressed = false;
     }
     if (oldWidget.uid != widget.uid || oldWidget.inChat != widget.inChat) {
       _bind();
@@ -134,8 +134,31 @@ class _NovaNameplateState extends State<NovaNameplate> {
   void dispose() {
     _unbind(widget.uid);
     _controller.settings.removeListener(_preferencesChanged);
-    ProfileDecorationFlags.effects.removeListener(_preferencesChanged);
+    ProfileDecorationFlags.nameplates.removeListener(_preferencesChanged);
     super.dispose();
+  }
+
+  Widget _identity(BuildContext context, BoxConstraints bounds) {
+    final height = widget.stripHeight;
+    final width = (height * CosmeticArt.nameplateAspect).clamp(0.0, bounds.maxWidth);
+    final inset = height == 0
+        ? (bounds.maxWidth * .22).clamp(0.0, 36.0)
+        : width * .34;
+    final content = Padding(
+      // Nameplate art is physically right-aligned, including in RTL locales.
+      padding: EdgeInsets.only(right: inset),
+      child: widget.child,
+    );
+    if (height == 0) return content;
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: width, minHeight: height),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: content,
+      ),
+    );
   }
 
   @override
@@ -144,12 +167,8 @@ class _NovaNameplateState extends State<NovaNameplate> {
     final id = widget.previewId ?? _selection?.value;
     final flags = NChatSettings.instance;
     final visible = _visible;
-    final profile = !widget.inChat && widget.uid != null;
-    if (profile && id != null && id.startsWith('nameplate_')) {
-      _openingPlate ??= id;
-    }
     final decorated = visible && id != null && id.startsWith('nameplate_');
-    final motion =
+    final play =
         decorated &&
         widget.animate &&
         NChatPerformance.effectsTier(context) != NChatTier.lite &&
@@ -157,18 +176,11 @@ class _NovaNameplateState extends State<NovaNameplate> {
         !flags.flag('simplifiedChat') &&
         !flags.flag('disableAnimations') &&
         flags.number('motionPercent') > 0 &&
-        !flags.flag('disableProfileEffects') &&
         NChatPerformance.active(context) &&
         ModalRoute.isCurrentOf(context) != false &&
         !prefs.batterySaver &&
         !prefs.reduceMotion &&
         !AppAnimations.disabled(context);
-    if (profile &&
-        _openingPlate != null &&
-        (!visible || !motion || id != _openingPlate)) {
-      _suppressed = true;
-    }
-    final play = motion && !_suppressed;
     return NameplateContainer(
       onReplay: decorated && play && widget.inChat
           ? () => setState(() => _replay++)
@@ -192,7 +204,7 @@ class _NovaNameplateState extends State<NovaNameplate> {
                 );
               },
             ),
-      child: widget.child,
+      child: !decorated ? widget.child : LayoutBuilder(builder: _identity),
     );
   }
 }

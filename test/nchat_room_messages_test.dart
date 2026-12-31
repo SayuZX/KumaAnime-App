@@ -294,7 +294,7 @@ void main() {
     },
   );
 
-  testWidgets('own clan sender stays above a run through outbox handoff, never in DMs', (tester) async {
+  testWidgets('clan and DM senders stay above a run through outbox handoff', (tester) async {
     final scroll = ScrollController();
     addTearDown(scroll.dispose);
     const room = Conversation(
@@ -328,8 +328,13 @@ void main() {
             message: message,
             mine: mine,
             senderName: mine ? 'Arum' : 'Bayu',
-            roomSender: group ? RoomSender.resolve(room, message.senderId, mine ? card : const {}, AppLocalizations.of(context)) : null,
-            showSender: group && !continues,
+            roomSender: RoomSender.resolve(
+              group ? room : const Conversation(id: 'dm', participants: ['a', 'b']),
+              message.senderId,
+              mine ? card : const {},
+              AppLocalizations.of(context),
+            ),
+            showSender: !continues,
             delivery: NChatDelivery.sent,
           );
         }
@@ -368,14 +373,21 @@ void main() {
       final own = find.ancestor(of: find.text('Arum'), matching: find.byType(NovaNameplate));
       final surface = find.ancestor(of: find.text('First', findRichText: true), matching: find.byType(MessageBubbleSurface));
       expect(tester.getRect(own).bottom, lessThanOrEqualTo(tester.getRect(surface).top));
-      expect(tester.getRect(own).right, tester.getRect(surface).right);
+      expect(tester.getRect(own).right, lessThanOrEqualTo(tester.getRect(surface).right));
+      expect(tester.getRect(own).overlaps(tester.getRect(find.text('LUN'))), isFalse);
       expect(find.byType(MessageBubbleSurface), findsNWidgets(4));
     }
-    await tester.pumpWidget(timeline(group: false, acknowledged: true));
-    await tester.pumpAndSettle();
-    expect(find.byType(NovaNameplate), findsNothing);
-    expect(find.text('Arum'), findsNothing);
-    expect(find.byType(MessageBubbleSurface), findsNWidgets(4));
+    for (final acknowledged in [false, true]) {
+      await tester.pumpWidget(timeline(group: false, acknowledged: acknowledged));
+      await tester.pumpAndSettle();
+      final plates = tester.widgetList<NovaNameplate>(find.byType(NovaNameplate));
+      expect(plates.map((p) => (p.uid, p.chatEntryId)), unorderedEquals([('a', 'first'), ('b', 'peer')]));
+      expect(find.text('Arum'), findsOneWidget);
+      expect(find.text('Bayu'), findsOneWidget);
+      expect(find.byType(MessageBubbleSurface), findsNWidgets(4));
+      final loc = AppLocalizations.of(tester.element(find.byType(NChatMessageList)));
+      expect(find.byTooltip(loc.clanRoleLeader), findsNothing);
+    }
   });
 
   testWidgets('rank identity decorates players, never aggregate clan IDs', (tester) async {

@@ -398,9 +398,6 @@ class _CallsHomeState extends State<CallsHome> {
     ].join(' · ');
     final color = row.missed ? colors.danger : colors.textSub;
     return NChatInboxRow(
-      userId: _history.decorations && !row.group && row.peer.isNotEmpty
-          ? row.peer
-          : null,
       avatar: CallAvatar(
         name: name,
         card: card,
@@ -428,11 +425,14 @@ class _CallsHomeState extends State<CallsHome> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        name,
-                        style: colors.typography.bodyStrong,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: NChatInboxName(
+                        uid: _history.decorations && !row.group ? row.peer : null,
+                        child: Text(
+                          name,
+                          style: colors.typography.bodyStrong,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     if (group.length > 1)

@@ -129,9 +129,16 @@ class MemberIdentity extends StatelessWidget {
 
   Widget _plate(Widget child) {
     final preview = _preview;
+    final chat = chatEntryId != null ||
+        preview?.placement == MemberPlacement.groupChat ||
+        preview?.placement == MemberPlacement.clanChat;
+    final height = chat
+        ? AppSpacing.buttonCompact - AppSpacing.xs * 2
+        : AppSpacing.largeGap;
     if (preview != null) {
       return NovaNameplate.preview(
         previewId: preview.plate,
+        stripHeight: height,
         animate: preview.animate,
         playId: preview.playId,
         loadingIndicator: const SizedBox.square(
@@ -141,9 +148,9 @@ class MemberIdentity extends StatelessWidget {
         child: child,
       );
     }
-    final chat = chatEntryId != null;
     return NovaNameplate(
       uid: uid,
+      stripHeight: height,
       inChat: chat,
       animate: chat,
       chatEntryId: chatEntryId,
@@ -156,7 +163,7 @@ class MemberIdentity extends StatelessWidget {
     final preview = _preview;
     if (preview == null) {
       final row = _row;
-      return row == null ? _header(context) : _plate(_member(context, row));
+      return row == null ? _header(context) : _member(context, row);
     }
     final chat =
         preview.placement == MemberPlacement.groupChat ||
@@ -180,19 +187,16 @@ class MemberIdentity extends StatelessWidget {
         ],
       );
     }
-    return _plate(
-      _member(context, (
-        avatar: avatar,
-        subtitle: preview.contribution != null
-            ? AppLocalizations.of(context)
-                  .clanContribution(preview.contribution!)
-            : profile.username.isEmpty
-            ? ''
-            : '@${profile.username}',
-        level: preview.level,
-        rank: preview.rank,
-      )),
-    );
+    return _member(context, (
+      avatar: avatar,
+      subtitle: preview.contribution != null
+          ? AppLocalizations.of(context).clanContribution(preview.contribution!)
+          : profile.username.isEmpty
+          ? ''
+          : '@${profile.username}',
+      level: preview.level,
+      rank: preview.rank,
+    ));
   }
 
   Widget _header(BuildContext context) {
@@ -207,27 +211,27 @@ class MemberIdentity extends StatelessWidget {
     final a = surface.computeLuminance() + .05;
     final b = ink.computeLuminance() + .05;
     final contrast = math.max(a, b) / math.min(a, b);
-    final title = NovaIdentityName(
-      uid: uid,
-      verified: verified,
-      size: 16,
-      child: Text(
-        name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: look.colors.typography.caption.copyWith(
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          color: contrast >= (look.highContrast ? 7 : 4.5)
-              ? ink
-              : AppColors.foreground(surface),
+    final title = _plate(
+      NovaIdentityName(
+        uid: uid,
+        verified: verified,
+        size: 16,
+        child: Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: look.colors.typography.caption.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: contrast >= (look.highContrast ? 7 : 4.5)
+                ? ink
+                : AppColors.foreground(surface),
+          ),
         ),
       ),
     );
-    final strip = _plate(
-      ConstrainedBox(
+    final strip = ConstrainedBox(
         constraints: const BoxConstraints(
-          minWidth: double.infinity,
           minHeight: AppSpacing.buttonCompact,
         ),
         child: Padding(
@@ -252,7 +256,7 @@ class MemberIdentity extends StatelessWidget {
                   ),
                 ),
               };
-              final content = narrow && (mark != null || tag != null)
+              return narrow && (mark != null || tag != null)
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: mine
@@ -270,6 +274,7 @@ class MemberIdentity extends StatelessWidget {
                       ],
                     )
                   : Row(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: mine
                           ? MainAxisAlignment.end
                           : MainAxisAlignment.start,
@@ -292,17 +297,9 @@ class MemberIdentity extends StatelessWidget {
                           ),
                       ],
                     );
-              // Artwork is physically right-aligned even in an RTL room.
-              return Padding(
-                padding: EdgeInsets.only(
-                  right: math.min(box.maxWidth * .16, AppSpacing.buttonHeight),
-                ),
-                child: content,
-              );
             },
           ),
         ),
-      ),
     );
     if (plain) return strip;
     return DecoratedBox(
@@ -347,6 +344,7 @@ class MemberIdentity extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: MemberLabel(
+              decorateName: _plate,
               uid: uid,
               name: name,
               verified: verified,
@@ -389,6 +387,7 @@ class MemberLabel extends StatelessWidget {
     required this.verified,
     required this.clanTag,
     required this.subtitle,
+    this.decorateName,
     this.ranked = false,
     this.level = 0,
     this.role,
@@ -396,27 +395,33 @@ class MemberLabel extends StatelessWidget {
 
   final String uid, name, clanTag, subtitle;
   final bool verified, ranked;
+  final Widget Function(Widget name)? decorateName;
   final int level;
   final Widget? role;
 
   @override
   Widget build(BuildContext context) {
     final type = context.appColors.typography;
+    final label = NovaIdentityName(
+      uid: uid,
+      verified: verified,
+      size: ranked ? 24 : 18,
+      child: Text(
+        name,
+        style: type.bodyStrong,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: AppSpacing.xs,
       children: [
-        NovaIdentityName(
+        decorateName?.call(label) ?? NovaNameplate(
           uid: uid,
-          verified: verified,
-          size: ranked ? 24 : 18,
-          child: Text(
-            name,
-            style: type.bodyStrong,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
+          stripHeight: AppSpacing.largeGap,
+          child: label,
         ),
         if (subtitle.isNotEmpty ||
             clanTag.isNotEmpty ||

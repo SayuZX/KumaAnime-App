@@ -139,29 +139,28 @@ class _FriendsState extends State<_Friends> {
                       }
                       final friend = visible[i];
                       final sending = _pending.contains(friend.uid);
-                      return NovaNameplate(
-                        uid: friend.uid,
-                        inChat: false,
-                        child: FluentTile(
-                          title: friend.nickname,
-                          titleBuilder: (title) => NovaIdentityName(uid: friend.uid, child: title),
-                          description: friend.username.isNotEmpty
-                              ? '@${friend.username}'
-                              : friend.uid,
-                          leading: NChatSettingsPhoto(
-                            name: friend.nickname,
-                            url: friend.avatar,
-                            userId: friend.uid,
-                            size: AppSpacing.buttonCompact,
-                          ),
-                          trailing: sending
-                              ? const AppLoading()
-                              : AppIcon(
-                                  AppIcons.userAdd01,
-                                  color: context.appColors.accent,
-                                ),
-                          onTap: sending ? null : () => _add(friend),
+                      return FluentTile(
+                        title: friend.nickname,
+                        titleBuilder: (title) => NovaIdentityName(
+                          uid: friend.uid,
+                          child: NovaNameplate(uid: friend.uid, child: title),
                         ),
+                        description: friend.username.isNotEmpty
+                            ? '@${friend.username}'
+                            : friend.uid,
+                        leading: NChatSettingsPhoto(
+                          name: friend.nickname,
+                          url: friend.avatar,
+                          userId: friend.uid,
+                          size: AppSpacing.buttonCompact,
+                        ),
+                        trailing: sending
+                            ? const AppLoading()
+                            : AppIcon(
+                                AppIcons.userAdd01,
+                                color: context.appColors.accent,
+                              ),
+                        onTap: sending ? null : () => _add(friend),
                       );
                     },
                   );

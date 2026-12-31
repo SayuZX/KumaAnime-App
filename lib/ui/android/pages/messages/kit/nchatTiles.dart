@@ -296,12 +296,30 @@ class _NChatSwipeTileState extends State<NChatSwipeTile>
   }
 }
 
+class NChatInboxName extends StatelessWidget {
+  const NChatInboxName({super.key, required this.uid, required this.child});
+
+  final String? uid;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (uid == null || uid!.isEmpty) return child;
+    final settings = NChatSettings.instance;
+    return ListenableBuilder(
+      listenable: settings.changes('dataSaver'),
+      builder: (_, _) => settings.flag('dataSaver')
+          ? child
+          : NovaNameplate(uid: uid, child: child),
+    );
+  }
+}
+
 class NChatInboxRow extends StatelessWidget {
   const NChatInboxRow({
     super.key,
     required this.avatar,
     required this.avatarSize,
-    this.userId,
     required this.child,
     required this.onTap,
     this.onLongPressAt,
@@ -310,7 +328,6 @@ class NChatInboxRow extends StatelessWidget {
 
   final Widget avatar;
   final double avatarSize;
-  final String? userId;
   final Widget child;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onLongPressAt;
@@ -327,9 +344,6 @@ class NChatInboxRow extends StatelessWidget {
     }
 
     final look = NChatLook.of(context);
-    final settings = NChatSettings.instance;
-    final decorate =
-        !settings.flag('disableDecorations') && !settings.flag('dataSaver');
     final identity = Padding(
       padding: EdgeInsets.symmetric(
         horizontal: gutter,
@@ -361,10 +375,7 @@ class NChatInboxRow extends StatelessWidget {
         clipBehavior: Clip.none,
         child: Stack(
           children: [
-            if (userId == null || !decorate)
-              identity
-            else
-              NovaNameplate(uid: userId, inChat: false, child: identity),
+            identity,
             PositionedDirectional(
               start: gutter + avatarSize + AppSpacing.md,
               end: 0,
@@ -544,7 +555,6 @@ class NChatConversationTile extends StatelessWidget {
       size: avatarSize,
     );
     return NChatInboxRow(
-      userId: kind == NChatKind.direct ? userId : null,
       onTap: onTap,
       onLongPressAt: onLongPressAt,
       selected: selected || active,
@@ -563,11 +573,14 @@ class NChatConversationTile extends StatelessWidget {
                   uid: kind == NChatKind.direct ? userId : null,
                   verified: verified,
                   clanTag: clanTag,
-                  child: HomeHighlight(
-                    name,
-                    term: highlight,
-                    style: palette.typography.subtitle.copyWith(
-                      fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
+                  child: NChatInboxName(
+                    uid: kind == NChatKind.direct ? userId : null,
+                    child: HomeHighlight(
+                      name,
+                      term: highlight,
+                      style: palette.typography.subtitle.copyWith(
+                        fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -758,7 +771,6 @@ class NChatContactTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.appColors;
     return NChatInboxRow(
-      userId: userId,
       onTap: onTap,
       avatarSize: AppSpacing.touchTarget,
       avatar: _InboxAvatar(
@@ -778,10 +790,13 @@ class NChatContactTile extends StatelessWidget {
             uid: userId,
             verified: verified,
             clanTag: clanTag,
-            child: HomeHighlight(
-              name,
-              term: highlight,
-              style: palette.typography.subtitle,
+            child: NChatInboxName(
+              uid: userId,
+              child: HomeHighlight(
+                name,
+                term: highlight,
+                style: palette.typography.subtitle,
+              ),
             ),
           ),
           if (subtitle.isNotEmpty)

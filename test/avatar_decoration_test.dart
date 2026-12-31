@@ -928,6 +928,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.watches, 1);
     expect(find.byType(CosmeticArt), findsNWidgets(3));
+    for (final element in find.byType(CosmeticArt).evaluate()) {
+      final art = find.byWidget(element.widget);
+      final edge = find.descendant(of: art, matching: find.byType(ClipRRect));
+      final frame = tester.getRect(edge);
+      expect(frame.width, greaterThanOrEqualTo(140));
+      expect(frame.height, greaterThanOrEqualTo(26));
+      final radii = tester.widget<ClipRRect>(edge).borderRadius.resolve(TextDirection.ltr);
+      expect(radii.topRight.x, greaterThan(0));
+      expect(radii.bottomRight, radii.topRight);
+      expect(radii.topLeft, Radius.zero);
+      for (final tag in find.text('LUN').evaluate()) {
+        expect(frame.overlaps(tester.getRect(find.byWidget(tag.widget))), isFalse);
+      }
+    }
     expect(find.text('#3'), findsOneWidget);
     expect(find.text('LUN'), findsNWidgets(3));
     final loc = AppLocalizations.of(tester.element(find.byType(NovaMemberTile)));
@@ -960,6 +974,43 @@ void main() {
     api.publish('none');
     await tester.pumpAndSettle();
     expect(find.byType(CosmeticArt), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('nameplate stills load only in the visible part of a cached list', (tester) async {
+    await _start(tester);
+    final plate = _primeNameplates();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(_host(SizedBox(
+      height: 80,
+      child: ListView.builder(
+        controller: scroll,
+        itemCount: 3,
+        itemExtent: 80,
+        itemBuilder: (_, index) => NovaNameplate.preview(
+          previewId: plate.id,
+          animate: false,
+          child: Text('Member $index'),
+        ),
+      ),
+    )));
+    Finder still(int index) => find.descendant(
+      of: find.ancestor(
+        of: find.text('Member $index', skipOffstage: false),
+        matching: find.byType(NovaNameplate, skipOffstage: false),
+      ),
+      matching: find.byType(Image, skipOffstage: false),
+      skipOffstage: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Member 1', skipOffstage: false), findsOneWidget);
+    expect(still(0), findsOneWidget);
+    expect(still(1), findsNothing);
+    scroll.jumpTo(80);
+    await tester.pumpAndSettle();
+    expect(still(0), findsNothing);
+    expect(still(1), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1077,14 +1128,10 @@ void main() {
         expect(art.animate, isFalse);
       }
       final background = tester.getRect(plates.first);
-      expect(
-        background.width,
-        tester.getSize(find.byType(NChatConversationTile).first).width,
-      );
-      expect(
-        background.contains(tester.getCenter(find.text('Latest episode'))),
-        isTrue,
-      );
+      expect(background.contains(tester.getCenter(find.text('Arum', findRichText: true).first)), isTrue);
+      expect(background.overlaps(tester.getRect(find.text('Latest episode'))), isFalse);
+      expect(background.overlaps(tester.getRect(find.text('21:40'))), isFalse);
+      expect(background.overlaps(tester.getRect(find.byType(FluentAvatar).first)), isFalse);
       await tester.tap(find.text('Latest episode'));
       expect(opened, isTrue);
       api.plate = 'none';
@@ -1231,6 +1278,9 @@ void main() {
     (tester) async {
       await _start(tester, size: const Size(320, 640));
       final plate = _primeNameplates();
+      final settings = NChatSettings.instance..attach(Hive.box(HiveBox.kumaanime.boxName), null);
+      addTearDown(settings.detach);
+      await settings.update({'disableProfileEffects': true, 'disableAvatarAnimation': true});
       api.premium = true;
       String? result;
       await tester.pumpWidget(
@@ -1361,8 +1411,30 @@ void main() {
         expect(tester.widget<MemberIdentity>(identity).name, 'Ray');
         expect(tester.widget<NovaNameplate>(plateArt).previewId, plate.id);
         expect(tester.widget<NovaNameplate>(plateArt).animate, isFalse);
-        expect(find.byType(MessageBubbleSurface), label.endsWith('chat') ? findsOneWidget : findsNothing);
-        if (label == 'Group chat') await captureNova(tester, 'nameplate-chat');
+        if (label.endsWith('chat')) {
+          expect(find.byType(MessageBubbleSurface), findsNWidgets(2));
+          final bounds = tester.getRect(plateArt);
+          for (final surface in find.byType(MessageBubbleSurface).evaluate()) {
+            expect(bounds.overlaps(tester.getRect(find.byWidget(surface.widget))), isFalse);
+          }
+        } else {
+          expect(find.byType(MessageBubbleSurface), findsNothing);
+          if (label.endsWith('members')) {
+            final roster = find.byType(NameplatePreview);
+            final avatars = find.descendant(of: roster, matching: find.byType(FluentAvatar));
+            expect(avatars, findsNWidgets(2));
+            expect(tester.getRect(plateArt).overlaps(tester.getRect(avatars.first)), isFalse);
+          }
+        }
+        if (const String.fromEnvironment('NOVA_CAPTURE_DIR').isNotEmpty) {
+          for (final element in find.descendant(of: plateArt, matching: find.byType(Image)).evaluate().toList()) {
+            final image = (element.widget as Image).image;
+            await tester.runAsync(() => precacheImage(image, element));
+          }
+          await tester.pumpAndSettle();
+          final suffix = label == 'Group chat' ? 'chat' : label.toLowerCase().replaceAll(' ', '-');
+          await captureNova(tester, 'nameplate-$suffix');
+        }
       }
       if (render) await _shot(tester, key, 'nameplate-detail');
       await tap(find.byTooltip('Fullscreen preview'));
@@ -1429,6 +1501,7 @@ void main() {
       );
       final first = tester.widget<NovaProfileEffectOverlay>(preview);
       expect(first.effectId, sweetheartEffect);
+      expect(find.byType(NovaNameplate), findsNothing);
       final banner = tester.getRect(find.byType(NovaProfileBanner));
       final avatar = tester.getCenter(find.byType(NovaProfileAvatar));
       expect(avatar.dx, lessThan(banner.center.dx));

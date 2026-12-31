@@ -41,6 +41,8 @@ class RoomSender {
   final int? color;
   final ClanMemberRole? clanRole;
 
+  const RoomSender.direct(Map<String, String> card) : this(card, '', '', null);
+
   factory RoomSender.resolve(
     Conversation room,
     String uid,
@@ -49,6 +51,9 @@ class RoomSender {
   ) {
     if (!room.participants.contains(uid)) {
       return const RoomSender({}, '', '', null);
+    }
+    if (room.kind == 'direct' && !room.isClanChat) {
+      return RoomSender.direct(card);
     }
     final role = room.customRoles[room.memberRoles[uid]];
     final hex = role?['color']?.toString() ?? '';
