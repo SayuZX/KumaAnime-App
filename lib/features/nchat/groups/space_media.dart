@@ -11,6 +11,8 @@ import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_feed.dart
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_grid.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_toolbar.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_viewport.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/chat_room/widgets/voice_notes/voice_notes.dart';
 import 'package:kumaanime/features/nchat/forward/forward.dart';
 import 'package:kumaanime/features/nchat/forward/forward_models.dart'
@@ -459,7 +461,6 @@ class _SpaceMediaState extends State<SpaceMedia> {
     void open() => openNChatLink(context, item.uri, m);
     void toggle() => _toggle(item);
     return Padding(
-      key: ValueKey((m.id, item.uri)),
       padding: const EdgeInsets.only(top: AppSpacing.itemTight),
       child: _links
           ? NChatLinkPreview(
@@ -507,7 +508,12 @@ class _SpaceMediaState extends State<SpaceMedia> {
 
   Widget _footer(bool empty) {
     final l = _loc;
-    final active = TickerMode.valuesOf(context).enabled;
+    final active = NChatPerformance.active(context);
+    final limit = switch (NChatPerformance.watch(context)) {
+      NChatTier.lite => 1,
+      NChatTier.balanced => 2,
+      NChatTier.high => 4,
+    };
     return SliverLayoutBuilder(
       builder: (_, constraints) {
         final feed = _feed;
@@ -516,14 +522,14 @@ class _SpaceMediaState extends State<SpaceMedia> {
             !_scheduled &&
             active &&
             constraints.remainingCacheExtent > 0 &&
-            _automaticPages < 4) {
+            _automaticPages < limit) {
           _scheduled = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _scheduled = false;
             if (!mounted ||
                 feed != _feed ||
                 !feed.current ||
-                !TickerMode.valuesOf(context).enabled)
+                !NChatPerformance.active(context))
               return;
             _automaticPages = empty ? _automaticPages + 1 : 0;
             feed.next();
@@ -615,7 +621,14 @@ class _SpaceMediaState extends State<SpaceMedia> {
                   )
                 : SliverList.builder(
                     itemCount: items.length,
-                    itemBuilder: (_, index) => _row(items[index]),
+                    itemBuilder: (_, index) {
+                      final item = items[index];
+                      return MediaViewportItem(
+                        key: ValueKey((item.message.id, item.uri)),
+                        id: item.message.id,
+                        child: _row(item),
+                      );
+                    },
                   ),
           ),
         _footer(items.isEmpty),
@@ -628,7 +641,7 @@ class _SpaceMediaState extends State<SpaceMedia> {
         newestFirst: !_feed.ascending,
         child: sliver,
       );
-    return sliver;
+    return MediaViewport(onChanged: _feed.watchViewport, child: sliver);
   }
 
   final _pointers = <int, Offset>{};

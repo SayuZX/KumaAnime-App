@@ -6,6 +6,8 @@ import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/messages/nchatModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_index.dart';
+import 'package:kumaanime/features/nchat/chat_info/widgets/media/media_viewport.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/media/preparation.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
 import 'package:kumaanime/features/nchat/settings/storage/downloads.dart';
@@ -128,8 +130,10 @@ class NovaMediaGrid extends StatelessWidget {
         final elapsed = duration > 0 ? nchatElapsedLabel(duration * 1000) : '';
         final thumbnail = NChatMediaThumbnail(room: roomId, message: message);
         final showDuration = elapsed.isNotEmpty && scaler.scale(12) < 16;
-        return Semantics(
+        return MediaViewportItem(
           key: ValueKey(message.id),
+          id: message.id,
+          child: Semantics(
           button: true,
           selected: checked,
           label: [
@@ -225,6 +229,7 @@ class NovaMediaGrid extends StatelessWidget {
               ],
             ),
           ),
+          ),
         );
       },
     );
@@ -311,7 +316,7 @@ class _NChatMediaThumbnailState extends State<NChatMediaThumbnail> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.valuesOf(context).enabled;
+    final active = NChatPerformance.active(context);
     if (_active == active) return;
     _active = active;
     if (active) _load(_thumb, _full);

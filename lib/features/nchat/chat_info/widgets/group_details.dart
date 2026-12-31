@@ -3,6 +3,7 @@ import 'package:kumaanime/core/database/nova_store.dart';
 import 'package:kumaanime/core/messages/chatService.dart';
 import 'package:kumaanime/core/messages/messageModels.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/profile/immersive.dart';
 import 'package:kumaanime/features/nchat/repositories/board_reads.dart';
 import 'package:kumaanime/features/nchat/widgets/space_controls.dart';
@@ -192,7 +193,7 @@ class _GroupDetailsState extends State<GroupDetails> {
   }
 
   void _sync() {
-    if (!TickerMode.valuesOf(context).enabled) {
+    if (!NChatPerformance.active(context)) {
       _pins = null;
       _owner = null;
       return;
@@ -303,7 +304,10 @@ class _GroupDetailsState extends State<GroupDetails> {
           ),
           AppAnimatedSize(
             alignment: Alignment.topCenter,
-            duration: NChatTokens.normal,
+            duration: NChatTokens.reduceMotion || AppAnimations.disabled(context) ||
+                    NChatPerformance.watch(context) == NChatTier.lite
+                ? Duration.zero
+                : NChatTokens.normal,
             child: !_open
                 ? const SizedBox.shrink()
                 : Column(

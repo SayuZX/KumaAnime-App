@@ -368,15 +368,16 @@ class _AndroidClanDetailPageState extends State<AndroidClanDetailPage> {
             _ => ValueListenableBuilder<List<ClanMember>>(
               valueListenable: _roster,
               builder: (context, members, _) => _directory(members.map((m) => m.uid), () {
-                final rows = tab == _ClanTab.ranking
-                    ? members
-                    : ([...members]..sort((a, b) {
-                        final byRole = b.role.rank.compareTo(a.role.rank);
-                        if (byRole != 0) return byRole;
-                        return _nameOf(a.uid)
-                            .toLowerCase()
-                            .compareTo(_nameOf(b.uid).toLowerCase());
-                      }));
+                final rows = tab == _ClanTab.ranking ? members : [...members];
+                if (tab == _ClanTab.members) {
+                  final names = {
+                    for (final member in members) member.uid: _nameOf(member.uid).toLowerCase(),
+                  };
+                  rows.sort((a, b) {
+                    final rank = b.role.rank.compareTo(a.role.rank);
+                    return rank == 0 ? names[a.uid]!.compareTo(names[b.uid]!) : rank;
+                  });
+                }
                 return SliverList.builder(
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
@@ -1089,6 +1090,13 @@ class _UserPicker extends StatefulWidget {
 
 class _UserPickerState extends State<_UserPicker> {
   List<Map<String, String>> _results = const [];
+  final _searchText = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchText.dispose();
+    super.dispose();
+  }
   bool _loading = false;
   int _generation = 0;
 
@@ -1103,7 +1111,7 @@ class _UserPickerState extends State<_UserPicker> {
     }
     setState(() => _loading = true);
     final results = await ChatService.instance.searchUsers(query);
-    if (!mounted || generation != _generation) return;
+    if (!mounted || generation != _generation || _searchText.text != query) return;
     setState(() {
       _results = results;
       _loading = false;
@@ -1118,6 +1126,7 @@ class _UserPickerState extends State<_UserPicker> {
       children: [
         AppSearchField(
           hint: loc.clanAddMemberHint,
+          controller: _searchText,
           autofocus: true,
           margin: EdgeInsets.zero,
           onChanged: _search,

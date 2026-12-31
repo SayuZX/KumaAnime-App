@@ -11,6 +11,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_nameplate.dart';
 import 'package:kumaanime/features/nchat/members/space_roles.dart';
 import 'package:kumaanime/features/nchat/moderation/space_actions.dart';
+import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/widgets/space_identity.dart';
 import 'package:kumaanime/features/profile_customization/widgets/member_identity.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -353,13 +354,15 @@ class _SpaceMembersState extends State<SpaceMembers> {
   Timer? _clock;
   bool _active = false;
   bool _nextScheduled = false;
-  String get _query =>
-      widget.query.trim().toLowerCase().replaceFirst(RegExp('^@'), '');
+  String get _query {
+    final text = widget.query.trim().toLowerCase();
+    return text.startsWith('@') ? text.substring(1) : text;
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.valuesOf(context).enabled;
+    final active = NChatPerformance.active(context);
     if (_active == active) return;
     _active = active;
     if (active) {
@@ -387,7 +390,9 @@ class _SpaceMembersState extends State<SpaceMembers> {
     super.didUpdateWidget(oldWidget);
     if (widget.role != oldWidget.role ||
         widget.room.ownerId != oldWidget.room.ownerId ||
-        widget.role != 'all' && widget.room != oldWidget.room ||
+        widget.role != 'all' &&
+            widget.room != oldWidget.room &&
+            _roleFilterChanged(oldWidget.room) ||
         !const ListEquality<String>().equals(
           widget.room.participants,
           oldWidget.room.participants,
@@ -399,12 +404,31 @@ class _SpaceMembersState extends State<SpaceMembers> {
     if (oldWidget.room.restrictedUntil != widget.room.restrictedUntil)
       _scheduleExpiry();
     if (oldWidget.query != widget.query) {
-      if (_query.isEmpty && _subscriptions.length * _pageSize > _limit) {
-        _reset();
-      } else {
-        _subscribe();
+      if (_query.isEmpty) {
+        while (_subscriptions.length * _pageSize > _limit) {
+          unawaited(_subscriptions.removeLast().cancel());
+        }
+        for (final id in _ids.skip(_limit)) {
+          _loaded.remove(id);
+          _failed.remove(id);
+          _cards.remove(id);
+          _expires.remove(id);
+        }
+        _scheduleExpiry();
       }
+      _subscribe();
     }
+  }
+
+  bool _roleFilterChanged(Conversation previous) {
+    final room = widget.room;
+    const deep = DeepCollectionEquality();
+    if (widget.role == 'restricted') {
+      return !deep.equals(room.restrictedUntil, previous.restrictedUntil) ||
+          !deep.equals(room.mutedMembers, previous.mutedMembers);
+    }
+    return !deep.equals(room.admins, previous.admins) ||
+        !deep.equals(room.moderators, previous.moderators);
   }
 
   void _cancel() {
@@ -458,11 +482,15 @@ class _SpaceMembersState extends State<SpaceMembers> {
         stream.listen(
           (cards) {
             if (!mounted || ChatService.instance.uid != _me) return;
-            _failed.remove(batch.first);
+            var changed = _failed.remove(batch.first) != null;
+            final now = DateTime.now();
             for (final uid in batch) {
+              final old = _cards[uid];
+              final online = _expires.containsKey(uid);
               _expires.remove(uid);
               final member = cards[uid];
               if (member == null) {
+                changed |= old != null || !_loaded.contains(uid);
                 _cards.remove(uid);
                 continue;
               }
@@ -470,11 +498,18 @@ class _SpaceMembersState extends State<SpaceMembers> {
               final expires = member['onlineUntil'];
               if (expires != null && expires.isNotEmpty) {
                 final until = DateTime.tryParse(expires);
-                if (until != null) _expires[uid] = until;
+                if (until != null && until.isAfter(now)) _expires[uid] = until;
               }
+              changed |= old == null || old.length != member.length ||
+                  online != _expires.containsKey(uid) ||
+                  member.keys.any((key) => key != 'onlineUntil' && member[key] != old[key]);
             }
             _loaded.addAll(batch);
-            _expire();
+            if (changed || _expires.values.any((until) => !until.isAfter(now))) {
+              _expire();
+            } else {
+              _scheduleExpiry();
+            }
           },
           onError: (Object error) {
             if (!mounted || ChatService.instance.uid != _me) return;
