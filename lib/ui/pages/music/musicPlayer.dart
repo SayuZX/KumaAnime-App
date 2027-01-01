@@ -90,7 +90,8 @@ class _MusicMiniPlayerState extends State<MusicMiniPlayer> {
         }
         if (WidgetsBinding.instance.lifecycleState !=
             AppLifecycleState.resumed) {
-          music.closeTransport(request);
+          // A background transition cancels presentation, not playback.
+          music.playerPresented();
           return;
         }
         _openPlayer(0);

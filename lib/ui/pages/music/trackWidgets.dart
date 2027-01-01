@@ -1,4 +1,6 @@
 import 'package:kumaanime/core/music/catalog.dart';
+import 'package:kumaanime/core/music/models/music_models.dart';
+import 'package:kumaanime/core/music/services/artwork_palette_service.dart';
 import 'package:kumaanime/core/music/musicController.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
@@ -11,6 +13,39 @@ import 'package:url_launcher/url_launcher.dart';
 
 String musicTime(int seconds) =>
     '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+String musicSourceLabel(AppLocalizations loc, MusicTrack track) =>
+    switch (track.provider) {
+      'device' => loc.musicDeviceAudio,
+      'stream' => loc.musicDirectAudio,
+      'youtube' => 'YouTube',
+      _ => loc.plUnavailable,
+    };
+
+String musicArtistLabel(AppLocalizations loc, MusicTrack track) =>
+    track.artist.isNotEmpty ? track.artist : musicSourceLabel(loc, track);
+
+String musicByline(AppLocalizations loc, MusicTrack track) {
+  final source = musicSourceLabel(loc, track);
+  final artist = track.artist;
+  if (artist.isEmpty || artist == source) return source;
+  return track.playable ? '$artist · $source' : '$source · $artist';
+}
+
+/// Give recordings without embedded artwork the same visual identity on the
+/// shelf, in the dock and behind the player, without requesting a remote cover.
+MusicArtworkPalette musicCoverColors(AppColors colors, MusicTrack track) {
+  final seed = track.id.hashCode;
+  final primary = switch (seed % 3) {
+    0 => colors.iris,
+    1 => colors.sky,
+    _ => colors.peach,
+  };
+  final secondary = seed.isEven || primary == colors.iris
+      ? colors.accent
+      : colors.iris;
+  return MusicArtworkPalette(primary: primary, secondary: secondary);
+}
 
 class TrackCover extends StatelessWidget {
   const TrackCover(this.track, {super.key, required this.size, this.radius});
@@ -35,6 +70,38 @@ class TrackCover extends StatelessWidget {
         radius: effectiveRadius,
       );
     }
+    if (track.isNative) {
+      final colors = context.appColors;
+      final palette = musicCoverColors(colors, track);
+      final sleeve = CustomPaint(
+        painter: _RecordSleeve(
+          Color.lerp(colors.layer, palette.primary, .78)!,
+          Color.lerp(colors.layer, palette.secondary, .28)!,
+          colors.text,
+        ),
+      );
+      final image = track.art.isEmpty
+          ? null
+          : ArtworkPaletteService.coverProvider(track.art);
+      final pixels = size * MediaQuery.devicePixelRatioOf(context);
+      final decodeWidth = ((pixels / 32).ceil() * 32).clamp(32, 2048);
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(effectiveRadius),
+        child: SizedBox.square(
+          dimension: size,
+          child: image == null
+              ? sleeve
+              : Image(
+                  image: ResizeImage(image, width: decodeWidth),
+                  fit: BoxFit.cover,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) => sleeve,
+                  frameBuilder: (_, child, frame, _) =>
+                      frame == null ? sleeve : child,
+                ),
+        ),
+      );
+    }
     return Container(
       width: size,
       height: size,
@@ -52,6 +119,51 @@ class TrackCover extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RecordSleeve extends CustomPainter {
+  const _RecordSleeve(this.primary, this.secondary, this.ink);
+  final Color primary;
+  final Color secondary;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final brush = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [primary, secondary],
+      ).createShader(rect);
+    canvas.drawRect(rect, brush);
+    final center = rect.center;
+    final radius = size.shortestSide * .36;
+    brush
+      ..shader = null
+      ..color = ink.withValues(alpha: .16);
+    canvas.drawCircle(center, radius, brush);
+    brush
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = radius * .012
+      ..color = ink.withValues(alpha: .38);
+    for (var i = 0; i < (radius < 30 ? 4 : 14); i++) {
+      canvas.drawCircle(
+        center,
+        radius * (.95 - i * (radius < 30 ? .14 : .04)),
+        brush,
+      );
+    }
+    brush
+      ..style = PaintingStyle.fill
+      ..color = ink;
+    canvas.drawCircle(center, radius * .32, brush);
+    canvas.drawCircle(center, radius * .075, brush..color = secondary);
+  }
+
+  @override
+  bool shouldRepaint(_RecordSleeve old) =>
+      primary != old.primary || secondary != old.secondary || ink != old.ink;
 }
 
 class TrackFavorite extends StatelessWidget {
@@ -84,13 +196,7 @@ class TrackFavorite extends StatelessWidget {
 }
 
 Future<void> openTrackSource(BuildContext context, MusicTrack track) async {
-  if (!track.isYouTube) {
-    return chooseMusicReplacement(
-      context,
-      context.read<MusicController>(),
-      track,
-    );
-  }
+  if (!track.isYouTube) return;
   try {
     if (await launchUrl(track.source, mode: LaunchMode.externalApplication)) {
       return;
@@ -164,7 +270,7 @@ class MusicTrackRow extends StatelessWidget {
       transparentSurface: true,
       selectedColor: context.appColors.accentSoft,
       borderRadius: BorderRadius.circular(AppRadius.sm),
-      onTap: track.isYouTube
+      onTap: track.playable
           ? onTap
           : () => chooseMusicReplacement(
               context,
@@ -179,7 +285,7 @@ class MusicTrackRow extends StatelessWidget {
         playlistIndex: playlistIndex,
       ),
       selected: active,
-      semanticsLabel: !track.isYouTube
+      semanticsLabel: !track.playable
           ? '${loc.plUnavailable} · ${track.title} · ${loc.plReplace}'
           : '${active ? loc.musicNow : loc.musicPlay} · ${track.title}',
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.itemTight),
@@ -242,11 +348,11 @@ class MusicTrackRow extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  !track.isYouTube
-                      ? '${loc.plUnavailable} · ${track.artist}'
+                  !track.playable
+                      ? musicByline(loc, track)
                       : seconds > 0
-                      ? '${track.artist} · ${musicTime(seconds)}'
-                      : track.artist,
+                      ? '${musicArtistLabel(loc, track)} · ${musicTime(seconds)}'
+                      : musicArtistLabel(loc, track),
                   style: context.appColors.typography.caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -257,7 +363,7 @@ class MusicTrackRow extends StatelessWidget {
           if (trailing != null)
             trailing!
           else ...[
-            if (!track.isYouTube)
+            if (!track.playable)
               AppIconButton(
                 icon: Icons.find_replace_rounded,
                 tooltip: loc.plReplace,

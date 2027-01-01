@@ -12,6 +12,8 @@ import 'package:kumaanime/features/music/widgets/music_theme.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:kumaanime/ui/pages/music/musicAmbient.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
+import 'package:kumaanime/ui/pages/settingPages/audio.dart'
+    show openEqualizerPage;
 import 'package:material_ui/material_ui.dart';
 
 part 'appearance_preview.dart';
@@ -181,6 +183,16 @@ class _SettingsPageState extends State<_SettingsPage> {
     );
   }
 
+  Widget _equalizer() {
+    final loc = AppLocalizations.of(context);
+    return FluentNavTile(
+      icon: AppIcons.slidersHorizontal,
+      title: loc.audioFxEqualizer,
+      description: '${loc.audioFxProfiles} · ${loc.audioFxPreamp}',
+      onTap: () => openEqualizerPage(context, android: true),
+    );
+  }
+
   Widget _spatial(bool id) {
     final text = AudioText(id);
     return FluentNavTile(
@@ -217,7 +229,11 @@ class _SettingsPageState extends State<_SettingsPage> {
         FluentOverline(id ? 'Perangkat' : 'Device'),
         FluentTileGroup(
           margin: EdgeInsets.zero,
-          children: [_spatial(id), link(_Category.data)],
+          children: [
+            if (_android) _equalizer(),
+            _spatial(id),
+            link(_Category.data),
+          ],
         ),
       ],
     );
@@ -249,11 +265,21 @@ class _SettingsPageState extends State<_SettingsPage> {
           group.title.matches(_query) ||
           group.category.title.matches(_query);
       final rows = <Widget>[
+        if (group == _Group.playback && _android) ...[
+          if (all || loc.musicNativeSources.toLowerCase().contains(_query))
+            FluentTile(
+              icon: AppIcons.audioWave01,
+              title: loc.musicAudioLibrary,
+              description: loc.musicNativeSources,
+            ),
+          if (all || loc.audioFxEqualizer.toLowerCase().contains(_query))
+            _equalizer(),
+        ],
         if (group == _Group.playback &&
             (all || loc.musicAudioSources.toLowerCase().contains(_query)))
           FluentTile(
             icon: AppIcons.headphones,
-            title: 'Nova Music',
+            title: 'YouTube Music',
             description: loc.musicAudioSources,
           ),
         if (group == _Group.playback &&

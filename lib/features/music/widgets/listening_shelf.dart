@@ -12,7 +12,7 @@ class _ListeningShelf extends StatelessWidget {
           track != null &&
           !m.playing &&
           !m.loading &&
-          track.isYouTube &&
+          track.playable &&
           !m.failed &&
           m.duration > 0;
       return resumable ? (track, m.duration) : (null, 0);
@@ -50,12 +50,19 @@ class _ListeningShelf extends StatelessWidget {
                           padding: const EdgeInsets.all(10),
                           child: Row(
                             children: [
-                              FluentPoster(
-                                url: current.art,
-                                width: 120,
-                                height: 70,
-                                radius: AppRadius.sm,
-                              ),
+                              if (current.isNative)
+                                TrackCover(
+                                  current,
+                                  size: 70,
+                                  radius: AppRadius.sm,
+                                )
+                              else
+                                FluentPoster(
+                                  url: current.art,
+                                  width: 120,
+                                  height: 70,
+                                  radius: AppRadius.sm,
+                                ),
                               const SizedBox(width: AppSpacing.md),
                               Expanded(
                                 child: Column(
@@ -121,7 +128,11 @@ class _RecentlyPlayed extends StatelessWidget {
     final recent = context
         .read<MusicController>()
         .history
-        .where((t) => t.isYouTube && current?.id != t.id)
+        .where(
+          (t) =>
+              t.playable &&
+              (current?.id != t.id || current?.provider != t.provider),
+        )
         .take(10)
         .toList(growable: false);
     if (recent.isEmpty) return const SizedBox.shrink();

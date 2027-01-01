@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
@@ -12,6 +14,7 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/music/controllers/music_discovery.dart';
 import 'package:kumaanime/features/music/services/daily_mixes.dart';
 import 'package:kumaanime/features/music/services/music_trending.dart';
+import 'package:kumaanime/features/music/services/playlist_view.dart';
 import 'package:kumaanime/features/music/widgets/playlist_tools.dart';
 import 'package:kumaanime/features/music/settings/music_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
@@ -25,6 +28,7 @@ import 'package:provider/provider.dart';
 part '../../../features/music/widgets/quick_picks.dart';
 part '../../../features/music/widgets/listening_shelf.dart';
 part '../../../features/music/widgets/library_shelf.dart';
+part '../../../features/music/widgets/audio_library.dart';
 part '../../../features/music/widgets/discovery_shelves.dart';
 part '../../../features/music/widgets/discovery_preferences.dart';
 
@@ -135,21 +139,32 @@ class _MusicPageState extends State<MusicPage> {
               final wide = width >= 680;
               final inline =
                   wide && MediaQuery.textScalerOf(context).scale(14) <= 20;
-              final search = AppSearchField(
-                compact: true,
-                hint:
-                    width <
-                        MediaQuery.textScalerOf(context).scale(14) * 13 +
-                            AppSpacing.touchTarget +
-                            AppSpacing.md
-                    ? loc.searchTitle
-                    : loc.musicFindContent,
-                controller: _search,
-                margin: EdgeInsets.zero,
-                debounce: Duration.zero,
-                onChanged: _selection.edit,
-                onSubmitted: (value) =>
-                    _selection.select(MusicSection.search, value),
+              final search = ValueListenableBuilder<MusicSelection>(
+                valueListenable: _selection,
+                builder: (context, selection, _) {
+                  final local = selection.shelf == MusicSection.audio;
+                  final narrow =
+                      width <
+                      MediaQuery.textScalerOf(context).scale(14) * 13 +
+                          AppSpacing.touchTarget +
+                          AppSpacing.md;
+                  return AppSearchField(
+                    compact: true,
+                    hint: local
+                        ? loc.musicAudioSearch
+                        : narrow
+                        ? loc.searchTitle
+                        : loc.musicFindContent,
+                    controller: _search,
+                    margin: EdgeInsets.zero,
+                    debounce: Duration.zero,
+                    onChanged: local ? null : _selection.edit,
+                    onSubmitted: local
+                        ? (_) => FocusScope.of(context).unfocus()
+                        : (value) =>
+                              _selection.select(MusicSection.search, value),
+                  );
+                },
               );
               final scroll = CustomScrollView(
                 controller: _scroll,
@@ -330,6 +345,8 @@ class _MusicPageState extends State<MusicPage> {
                                     onRetry: _refresh,
                                     onSelect: _openLibrary,
                                   )
+                                else if (selection.shelf == MusicSection.audio)
+                                  _AudioLibrary(search: _search, wide: wide)
                                 else
                                   _Library(
                                     shelf: selection.shelf,
@@ -385,6 +402,8 @@ class _ShelfPicker extends StatelessWidget {
       values: [
         if (selected == MusicSection.search) MusicSection.search,
         MusicSection.trending,
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          MusicSection.audio,
         MusicSection.explore,
         MusicSection.playlists,
         MusicSection.favorites,
@@ -395,6 +414,7 @@ class _ShelfPicker extends StatelessWidget {
       ],
       labelOf: (section) => switch (section) {
         MusicSection.trending => loc.cbRecommended,
+        MusicSection.audio => loc.musicAudioLibrary,
         MusicSection.explore => loc.musicExplore,
         MusicSection.playlists => loc.musicPlaylists,
         MusicSection.favorites => loc.msgStickerFavorites,
@@ -669,6 +689,13 @@ class _RichSearchSliver extends StatelessWidget {
 
             return SliverMainAxisGroup(
               slivers: [
+                if (local)
+                  _LocalMatches(
+                    query: query,
+                    wide: wide,
+                    filter: filter,
+                    privateOnly: true,
+                  ),
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -820,10 +847,7 @@ class _Spotlight extends StatelessWidget {
                     if (!tight && wide) actions,
                   ],
                 ),
-                if (tight) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  actions,
-                ],
+                if (tight) ...[const SizedBox(height: AppSpacing.sm), actions],
               ],
             ),
           ),
@@ -943,9 +967,7 @@ class _Tracks extends StatelessWidget {
       final row = MusicTrackRow(
         track,
         key: ValueKey((track.provider, track.id)),
-        onTap: () => track.isYouTube
-            ? music.start(tracks, index)
-            : showTrackContextSheet(context, music, track),
+        onTap: () => music.start(tracks, index),
       );
       return index < 6 ? AppEntrance(index: index, child: row) : row;
     }

@@ -81,6 +81,12 @@ class _LibraryShelf extends StatelessWidget {
                 ),
               ),
             ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              AppIconButton(
+                icon: Icons.audio_file_outlined,
+                tooltip: loc.musicAudioLibrary,
+                onPressed: () => onSelect(MusicSection.audio),
+              ),
             if (music.playlists.isNotEmpty)
               AppIconButton(
                 tooltip: loc.musicNew,
@@ -270,7 +276,9 @@ class _PlaylistRow extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  tracks.isEmpty ? count : '$count · ${tracks.first.artist}',
+                  tracks.isEmpty
+                      ? count
+                      : '$count · ${musicArtistLabel(loc, tracks.first)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: colors.typography.caption,
@@ -298,7 +306,9 @@ class _LocalMatches extends StatelessWidget {
     required this.query,
     required this.wide,
     required this.filter,
+    this.privateOnly = false,
   });
+  final bool privateOnly;
   final String query;
   final bool wide;
   final MusicSearchFilter filter;
@@ -309,6 +319,7 @@ class _LocalMatches extends StatelessWidget {
       (MusicController m) => (m.tasteRevision, m.playlistsRevision),
     );
     final music = context.read<MusicController>();
+    final audio = context.select((MusicController m) => m.audioLibrary);
     final terms = query.toLowerCase().split(RegExp(r'\s+'));
     bool matches(String name) {
       final lower = name.toLowerCase();
@@ -323,11 +334,13 @@ class _LocalMatches extends StatelessWidget {
     final seen = <(String, String)>{};
     final songs = <MusicTrack>[];
     if (filter != MusicSearchFilter.playlists) {
-      final library = music.favorites
+      final library = audio
+          .followedBy(music.favorites)
           .followedBy(music.history)
           .followedBy(music.playlists.values.expand((list) => list));
       for (final track in library) {
-        if (!seen.add((track.provider, track.id)) ||
+        if ((privateOnly && !track.isNative) ||
+            !seen.add((track.provider, track.id)) ||
             !matches('${track.title} ${track.artist}'))
           continue;
         songs.add(track);

@@ -1,19 +1,20 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/services/artwork_palette_service.dart';
 import 'package:kumaanime/core/ui/ui.dart';
+import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
 
-/// The backdrop is a separate paint layer; video is never sampled or filtered.
+/// The backdrop is painted independently from the cover and player controls.
 class MeshAmbientBackground extends StatelessWidget {
   const MeshAmbientBackground({
     super.key,
     required this.style,
     required this.artUrl,
+    this.fallback,
     this.animate = true,
     this.playing = false,
     this.blur = 20,
@@ -21,6 +22,7 @@ class MeshAmbientBackground extends StatelessWidget {
 
   final MusicBackgroundStyle style;
   final String artUrl;
+  final MusicArtworkPalette? fallback;
   final bool animate;
   final bool playing;
   final double blur;
@@ -31,14 +33,16 @@ class MeshAmbientBackground extends StatelessWidget {
     if (colors.isAmoled || style == MusicBackgroundStyle.amoled) {
       return const ColoredBox(color: Colors.black);
     }
-    if (artUrl.isEmpty || MediaQuery.highContrastOf(context)) {
+    if ((artUrl.isEmpty && fallback == null) ||
+        MediaQuery.highContrastOf(context)) {
       return ColoredBox(color: colors.background);
     }
     final motion = animate && !AppAnimations.disabled(context);
     return RepaintBoundary(
       child: _ArtworkWash(
         url: artUrl,
-        builder: (palette) {
+        builder: (extracted) {
+          final palette = extracted ?? fallback;
           final dark = colors.isDark;
           final background = colors.background;
           final duration = motion
@@ -63,7 +67,9 @@ class MeshAmbientBackground extends StatelessWidget {
               ? background
               : tone(palette.primary, dark ? .45 : .18);
           final mesh = style != MusicBackgroundStyle.gradient;
-          final blurred = style == MusicBackgroundStyle.blur;
+          final image = style == MusicBackgroundStyle.blur && artUrl.isNotEmpty
+              ? ArtworkPaletteService.coverProvider(artUrl)
+              : null;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -79,7 +85,7 @@ class MeshAmbientBackground extends StatelessWidget {
                   ),
                 ),
               ),
-              if (blurred)
+              if (image != null)
                 ClipRect(
                   child: Opacity(
                     opacity: dark ? .44 : .23,
@@ -90,15 +96,18 @@ class MeshAmbientBackground extends StatelessWidget {
                         sigmaY: blur,
                         tileMode: ui.TileMode.clamp,
                       ),
-                      child: CachedNetworkImage(
-                        imageUrl: artUrl,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 128,
-                        filterQuality: FilterQuality.low,
-                        fadeInDuration: duration,
-                        fadeOutDuration: duration,
-                        useOldImageOnUrlChange: true,
-                        errorWidget: (_, _, _) => const SizedBox.shrink(),
+                      child: AnimatedSwitcher(
+                        duration: duration,
+                        child: Image(
+                          key: ValueKey(artUrl),
+                          image: ResizeImage(image, width: 128),
+                          width: double.infinity,
+                          height: double.infinity,
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true,
+                          filterQuality: FilterQuality.low,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ),
@@ -111,7 +120,7 @@ class MeshAmbientBackground extends StatelessWidget {
                   duration: duration,
                   spread: .88,
                 ),
-              if (blurred)
+              if (image != null)
                 AnimatedContainer(
                   duration: duration,
                   curve: AppAnimations.curve,
@@ -144,22 +153,25 @@ class _ArtworkWash extends StatefulWidget {
 }
 
 class _ArtworkWashState extends State<_ArtworkWash> {
-  late Future<MusicArtworkPalette?> _palette = ArtworkPaletteService.instance
-      .extract(widget.url);
+  Future<MusicArtworkPalette?>? _load() => widget.url.isEmpty
+      ? null
+      : ArtworkPaletteService.instance.extract(widget.url);
+  late Future<MusicArtworkPalette?>? _palette = _load();
 
   @override
   void didUpdateWidget(_ArtworkWash oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.url != oldWidget.url) {
       // FutureBuilder keeps the last palette while the next cover loads.
-      _palette = ArtworkPaletteService.instance.extract(widget.url);
+      _palette = _load();
     }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<MusicArtworkPalette?>(
     future: _palette,
-    builder: (context, snapshot) => widget.builder(snapshot.data),
+    builder: (context, snapshot) =>
+        widget.builder(_palette == null ? null : snapshot.data),
   );
 }
 
@@ -293,9 +305,13 @@ class PlaylistCollageCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final arts = <String>{};
+    final arts = <String, MusicTrack>{};
     for (final track in tracks) {
-      if (track.art.isNotEmpty) arts.add(track.art);
+      if (track.art.isNotEmpty) {
+        arts[track.art] = track;
+      } else if (track.isNative) {
+        arts[track.id] = track;
+      }
       if (arts.length == 4) break;
     }
     final grid = arts.length == 4;
@@ -321,13 +337,8 @@ class PlaylistCollageCover extends StatelessWidget {
                 )
               : Wrap(
                   children: [
-                    for (final url in arts.take(grid ? 4 : 1))
-                      FluentPoster(
-                        url: url,
-                        width: side,
-                        height: side,
-                        radius: 0,
-                      ),
+                    for (final track in arts.values.take(grid ? 4 : 1))
+                      TrackCover(track, size: side, radius: 0),
                   ],
                 ),
         ),

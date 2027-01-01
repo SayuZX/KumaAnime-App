@@ -44,8 +44,8 @@ class _LocalPlaylistState extends State<_LocalPlaylist> {
         final box = context.findRenderObject() as RenderBox?;
         final text = StringBuffer(_title);
         for (final track in tracks) {
-          text.write('\n\n${track.title} — ${track.artist}\n');
-          text.write(track.isYouTube ? track.source : loc.plUnavailable);
+          if (!track.isYouTube) continue;
+          text.write('\n\n${track.title} — ${track.artist}\n${track.source}');
         }
         try {
           final result = await SharePlus.instance.share(
@@ -235,7 +235,7 @@ class _LocalPlaylistState extends State<_LocalPlaylist> {
                   value: _Action.duplicate,
                   child: Text(loc.plCopy),
                 ),
-                if (tracks.isNotEmpty)
+                if (tracks.any((track) => track.isYouTube))
                   PopupMenuItem(value: _Action.share, child: Text(loc.plShare)),
                 PopupMenuItem(
                   value: _Action.delete,

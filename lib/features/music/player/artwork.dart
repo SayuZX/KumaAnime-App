@@ -23,7 +23,8 @@ class _Artwork extends StatelessWidget {
           style: style,
           playing:
               playing &&
-              (track.art.isNotEmpty ||
+              (track.isNative ||
+                  track.art.isNotEmpty ||
                   style == MusicPlayerStyle.vinyl ||
                   style == MusicPlayerStyle.halo ||
                   style == MusicPlayerStyle.cassette),
@@ -32,7 +33,7 @@ class _Artwork extends StatelessWidget {
           position: music.position,
           duration: duration,
           title: track.title,
-          artist: track.artist,
+          artist: musicArtistLabel(AppLocalizations.of(context), track),
           fullBleed: edge,
           child: TrackCover(track, size: dimension, radius: 0),
         );

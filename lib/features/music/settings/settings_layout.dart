@@ -20,8 +20,8 @@ enum _Category {
   playback(
     ('Audio & playback', 'Audio & pemutaran'),
     (
-      'YouTube, autoplay and last session',
-      'YouTube, putar otomatis, dan sesi terakhir',
+      'Audio sources, autoplay and last session',
+      'Sumber audio, putar otomatis, dan sesi terakhir',
     ),
     AppIcons.playCircle,
   ),
@@ -191,8 +191,8 @@ enum _Setting {
   autoplay(
     ('Autoplay', 'Putar otomatis'),
     (
-      'Play related songs when the queue runs out.',
-      'Putar lagu terkait saat antrean habis.',
+      'Play related YouTube songs when the YouTube queue ends.',
+      'Putar lagu terkait dari YouTube saat antrean YouTube habis.',
     ),
   ),
   resumeSession(

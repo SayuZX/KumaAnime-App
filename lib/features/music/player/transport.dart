@@ -25,7 +25,7 @@ class _Transport extends StatelessWidget {
             minimumSize: const Size.square(48),
             padding: EdgeInsets.zero,
           ),
-          icon: Icon(icon, size: 46, color: colors.text),
+          icon: Icon(icon, size: compact ? 36 : 40, color: colors.text),
         );
     Widget mode(
       IconData icon,
@@ -68,15 +68,26 @@ class _Transport extends StatelessWidget {
                     ? loc.dlPause
                     : loc.musicPlay,
                 style: IconButton.styleFrom(
-                  minimumSize: Size.square(compact ? 64 : 80),
+                  minimumSize: Size.square(compact ? 64 : 76),
+                  backgroundColor: colors.text,
+                  foregroundColor: colors.background,
+                  shape: const CircleBorder(),
                   padding: EdgeInsets.zero,
                 ),
                 onPressed: tap(music.toggle),
                 icon: failed
-                    ? const AppIcon(Icons.refresh_rounded, size: 32)
+                    ? Icon(
+                        Icons.refresh_rounded,
+                        size: 32,
+                        color: colors.background,
+                      )
                     : loading
-                    ? const AppLoading(size: 28)
-                    : MusicPlayGlyph(pausing: playing, size: compact ? 54 : 64),
+                    ? AppLoading(size: 28, color: colors.background)
+                    : MusicPlayGlyph(
+                        pausing: playing,
+                        size: compact ? 36 : 44,
+                        color: colors.background,
+                      ),
               ),
               skip(Icons.skip_next_rounded, loc.musicNext, music.next),
               if (modes)

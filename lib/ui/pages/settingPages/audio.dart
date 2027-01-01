@@ -76,7 +76,7 @@ class AudioSetting extends StatelessWidget {
               tone: colors.sky,
               title: l.audioFxEqualizer,
               detail: '${l.audioFxProfiles} · ${l.audioFxPreamp}',
-              onTap: () => open(_Section.equalizer),
+              onTap: () => openEqualizerPage(context, android: android),
             ),
             SettingsRow(
               icon: AppIcons.audioWave01,
@@ -171,6 +171,9 @@ class _SystemOutput extends StatelessWidget {
     );
   }
 }
+
+Future<void> openEqualizerPage(BuildContext context, {required bool android}) =>
+    openAudioPage(context, _FxSettings(_Section.equalizer, android));
 
 enum _Section { equalizer, effects, advanced }
 

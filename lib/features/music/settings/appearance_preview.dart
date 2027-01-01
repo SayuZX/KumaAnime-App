@@ -28,7 +28,8 @@ class _AppearancePreview extends StatelessWidget {
       final scale = current(_Setting.artworkScale, prefs.artworkScale);
       final blur = current(_Setting.blur, prefs.blur);
       final track = music.current;
-      final hasArtwork = track != null && track.art.isNotEmpty;
+      final hasArtwork =
+          track != null && (track.art.isNotEmpty || track.isNative);
       final title = track?.title ?? 'Nova';
       final colors = context.appColors;
       final lyrics = style == MusicPlayerStyle.lyricsFirst;
@@ -79,6 +80,12 @@ class _AppearancePreview extends StatelessWidget {
                           artUrl: hasArtwork && prefs.dynamicColors
                               ? track.art
                               : '',
+                          fallback:
+                              prefs.dynamicColors &&
+                                  track != null &&
+                                  track.isNative
+                              ? musicCoverColors(colors, track)
+                              : null,
                           blur: blur,
                           animate: prefs.animatedBackground,
                           playing: true,
@@ -189,7 +196,10 @@ class _AppearancePreview extends StatelessWidget {
                                       lyrics
                                           ? (id ? 'Lirik' : 'Lyrics')
                                           : track != null
-                                          ? track.artist
+                                          ? musicArtistLabel(
+                                              AppLocalizations.of(context),
+                                              track,
+                                            )
                                           : (id ? 'Pratinjau' : 'Preview'),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,

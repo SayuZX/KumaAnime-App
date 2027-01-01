@@ -25,7 +25,9 @@ class _MiniControls extends StatelessWidget {
     );
     final colors = context.appColors;
     final loc = AppLocalizations.of(context);
-    final subtitle = failed ? loc.musicUnavailable : track.artist;
+    final subtitle = failed
+        ? loc.musicUnavailable
+        : musicArtistLabel(loc, track);
     final reduced = AppAnimations.disabled(context);
     final minHeight = compact ? 52.0 : 64.0;
     final baseSize = compact ? 40.0 : 48.0;

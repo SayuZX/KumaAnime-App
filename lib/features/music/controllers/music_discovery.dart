@@ -11,6 +11,7 @@ enum MusicSection {
   opening('anime opening'),
   ending('anime ending'),
   explore,
+  audio,
   favorites,
   history,
   playlists,

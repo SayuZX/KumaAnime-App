@@ -1553,6 +1553,85 @@ class AppLocalizationsEn extends AppLocalizations {
   String get musicLocalLibrary => 'Your library';
 
   @override
+  String get musicAudioLibrary => 'Audio library';
+
+  @override
+  String get musicAudioSearch => 'Search your audio';
+
+  @override
+  String get musicAudioEmpty =>
+      'Add audio from this device or a direct link. Tap a song to play it in Nova, even with the screen off.';
+
+  @override
+  String get musicAudioNoMatches =>
+      'No songs match your search. Try another title or artist.';
+
+  @override
+  String get musicDeviceAudio => 'On this device';
+
+  @override
+  String get musicDirectAudio => 'Audio stream';
+
+  @override
+  String get musicPickAudio => 'Add files';
+
+  @override
+  String get musicAddStream => 'Add audio link';
+
+  @override
+  String get musicStreamUrl => 'Direct HTTPS audio link';
+
+  @override
+  String get musicStreamHint =>
+      'Use a direct link to audio you have permission to play, such as an MP3 or FLAC file. Web pages and signed links aren’t supported.';
+
+  @override
+  String get musicStreamInvalid =>
+      'Enter a direct HTTPS audio file link without sign-in details, query parameters or a fragment.';
+
+  @override
+  String get musicPickFailed =>
+      'Couldn’t open those files. Choose audio you can access on this device.';
+
+  @override
+  String get musicForgetAudio => 'Remove from library';
+
+  @override
+  String get musicForgetHint =>
+      'The original file, favorites, playlists and queue won’t change.';
+
+  @override
+  String get musicAudioNetwork =>
+      'No connection to the audio source. Check your network and retry.';
+
+  @override
+  String get musicAudioExpired =>
+      'This link has expired. Add a new link in your audio library.';
+
+  @override
+  String get musicAudioPermission =>
+      'Nova can’t access this file. Choose it again in your audio library.';
+
+  @override
+  String get musicAudioUnsupported =>
+      'Nova can’t play this format. Try a different audio file.';
+
+  @override
+  String get musicAudioUnavailable =>
+      'Couldn’t open this audio. Check the file or link and retry.';
+
+  @override
+  String get musicFindLyrics => 'Find lyrics';
+
+  @override
+  String get musicLyricsPrivacy =>
+      'Searching sends song details, including the title and artist, to LRCLIB. The audio stays private.';
+
+  @override
+  String get musicNativeSources =>
+      'Nova plays your files and direct audio links in the background. Equalizer and Spatial Audio apply to supported audio in Nova, not to other apps.';
+
+  @override
   String get musicAddLocalTracks => 'Add songs from your library.';
 
   @override
@@ -9577,7 +9656,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioFxStatusWaitingPlayer =>
-      'Start playing an episode to apply these effects.';
+      'Play a supported song or episode in Nova to apply these effects.';
 
   @override
   String get audioFxStatusUnsupported =>

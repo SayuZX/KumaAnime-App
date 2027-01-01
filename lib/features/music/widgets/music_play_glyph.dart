@@ -2,10 +2,16 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MusicPlayGlyph extends StatefulWidget {
-  const MusicPlayGlyph({super.key, required this.pausing, required this.size});
+  const MusicPlayGlyph({
+    super.key,
+    required this.pausing,
+    required this.size,
+    this.color,
+  });
 
   final bool pausing;
   final double size;
+  final Color? color;
 
   @override
   State<MusicPlayGlyph> createState() => _MusicPlayGlyphState();
@@ -39,7 +45,7 @@ class _MusicPlayGlyphState extends State<MusicPlayGlyph>
   Widget build(BuildContext context) => AnimatedIcon(
     icon: AnimatedIcons.play_pause,
     progress: _progress,
-    color: context.appColors.text,
+    color: widget.color ?? context.appColors.text,
     size: widget.size,
   );
 }

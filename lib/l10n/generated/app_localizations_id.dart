@@ -1562,6 +1562,85 @@ class AppLocalizationsId extends AppLocalizations {
   String get musicLocalLibrary => 'Koleksimu';
 
   @override
+  String get musicAudioLibrary => 'Koleksi audio';
+
+  @override
+  String get musicAudioSearch => 'Cari audio di koleksi';
+
+  @override
+  String get musicAudioEmpty =>
+      'Tambahkan audio dari perangkat ini atau tautan langsung. Ketuk lagu untuk memutarnya di Nova, bahkan saat layar mati.';
+
+  @override
+  String get musicAudioNoMatches =>
+      'Tidak ada lagu yang cocok. Coba judul atau artis lain.';
+
+  @override
+  String get musicDeviceAudio => 'Di perangkat ini';
+
+  @override
+  String get musicDirectAudio => 'Streaming audio';
+
+  @override
+  String get musicPickAudio => 'Tambah file';
+
+  @override
+  String get musicAddStream => 'Tambah tautan audio';
+
+  @override
+  String get musicStreamUrl => 'Tautan HTTPS langsung ke audio';
+
+  @override
+  String get musicStreamHint =>
+      'Gunakan tautan langsung ke audio yang boleh kamu putar, misalnya file MP3 atau FLAC. Halaman web dan tautan bertanda tangan tidak didukung.';
+
+  @override
+  String get musicStreamInvalid =>
+      'Masukkan tautan HTTPS langsung ke file audio tanpa info login, parameter kueri, atau fragmen.';
+
+  @override
+  String get musicPickFailed =>
+      'File tidak dapat dibuka. Pilih file audio yang bisa kamu akses di perangkat ini.';
+
+  @override
+  String get musicForgetAudio => 'Hapus dari koleksi';
+
+  @override
+  String get musicForgetHint =>
+      'File asli, favorit, playlist, dan antrean tidak akan berubah.';
+
+  @override
+  String get musicAudioNetwork =>
+      'Tidak dapat terhubung ke sumber audio. Periksa jaringan lalu coba lagi.';
+
+  @override
+  String get musicAudioExpired =>
+      'Tautan ini kedaluwarsa. Tambahkan tautan baru di Koleksi audio.';
+
+  @override
+  String get musicAudioPermission =>
+      'Nova tidak bisa mengakses file ini. Pilih kembali file di Koleksi audio.';
+
+  @override
+  String get musicAudioUnsupported =>
+      'Nova tidak bisa memutar format ini. Coba file audio lain.';
+
+  @override
+  String get musicAudioUnavailable =>
+      'Audio tidak dapat dibuka. Periksa file atau tautan lalu coba lagi.';
+
+  @override
+  String get musicFindLyrics => 'Cari lirik';
+
+  @override
+  String get musicLyricsPrivacy =>
+      'Pencarian mengirim detail lagu, termasuk judul dan artis, ke LRCLIB. File audio tidak dikirim.';
+
+  @override
+  String get musicNativeSources =>
+      'Nova memutar file dan tautan audio langsung di latar belakang. Equalizer dan Audio Spasial hanya berlaku untuk audio yang didukung di Nova, bukan di aplikasi lain.';
+
+  @override
   String get musicAddLocalTracks => 'Tambahkan lagu dari koleksimu.';
 
   @override
@@ -9494,7 +9573,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get audioFxStatusWaitingPlayer =>
-      'Putar episode dulu supaya efek ini bisa diterapkan.';
+      'Putar lagu atau episode yang didukung di Nova untuk menggunakan efek ini.';
 
   @override
   String get audioFxStatusUnsupported =>

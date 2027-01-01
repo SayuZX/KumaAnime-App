@@ -265,12 +265,12 @@ class _MusicDetail extends StatelessWidget {
     final byline = [
       if (subtitle != null && subtitle!.isNotEmpty && subtitle != 'YouTube')
         subtitle!,
-      'YouTube',
+      if (tracks.isEmpty || tracks.any((t) => t.isYouTube)) 'YouTube',
     ].join(' · ');
     final shown = view?.tracks ?? tracks;
-    final playable = shown.every((track) => track.isYouTube)
+    final playable = shown.every((track) => track.playable)
         ? shown
-        : shown.where((track) => track.isYouTube).toList(growable: false);
+        : shown.where((track) => track.playable).toList(growable: false);
     final seconds = tracks.fold<int>(
       0,
       (total, track) => total + track.seconds,
@@ -357,7 +357,7 @@ class _MusicDetail extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    if (!local)
+                    if (!local && byline.isNotEmpty)
                       Text(
                         byline,
                         style: type.bodySub,
@@ -420,13 +420,13 @@ class _MusicDetail extends StatelessWidget {
                                         CrossAxisAlignment.stretch,
                                     spacing: AppSpacing.sm,
                                     children: [
-                                      _CollectionPlay(playable),
+                                      MusicCollectionPlay(playable),
                                       shuffle,
                                     ],
                                   ),
                                 )
                               else ...[
-                                Expanded(child: _CollectionPlay(playable)),
+                                Expanded(child: MusicCollectionPlay(playable)),
                                 Expanded(child: shuffle),
                               ],
                               AppIconButton(
@@ -546,8 +546,8 @@ class _MusicDetail extends StatelessWidget {
   }
 }
 
-class _CollectionPlay extends StatelessWidget {
-  const _CollectionPlay(this.tracks);
+class MusicCollectionPlay extends StatelessWidget {
+  const MusicCollectionPlay(this.tracks, {super.key});
   final List<MusicTrack> tracks;
 
   @override

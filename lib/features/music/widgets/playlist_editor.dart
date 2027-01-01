@@ -29,7 +29,7 @@ class _PlaylistEditor extends StatelessWidget {
               onPressed: () => music.removePlaylistTrack(name, index),
             ),
             Expanded(
-              child: track.isYouTube
+              child: track.playable
                   ? _SongLabel(track)
                   : InkWell(
                       onTap: () =>
@@ -105,7 +105,7 @@ class _SongPickerState extends State<_SongPicker> {
   late final _music = context.read<MusicController>();
   late final _library = _libraryTracks();
   final _input = TextEditingController();
-  final _selected = <String, MusicTrack>{};
+  final _selected = <(String, String), MusicTrack>{};
   final _remote = <String, MusicTrack>{};
   String _query = '';
   String? _next;
@@ -130,10 +130,11 @@ class _SongPickerState extends State<_SongPicker> {
   }
 
   List<MusicTrack> _libraryTracks() {
-    final seen = <String>{};
+    final seen = <(String, String)>{};
     return [
       for (final song
-          in _music.favorites
+          in _music.audioLibrary
+              .followedBy(_music.favorites)
               .followedBy(_music.history)
               .followedBy(_music.queue)
               .followedBy(
@@ -141,7 +142,7 @@ class _SongPickerState extends State<_SongPicker> {
                     .where((entry) => entry.key != widget.name)
                     .expand((entry) => entry.value),
               ))
-        if (song.isYouTube && seen.add(song.id)) song,
+        if (song.playable && seen.add((song.provider, song.id))) song,
     ];
   }
 
@@ -161,9 +162,11 @@ class _SongPickerState extends State<_SongPicker> {
         _next = null;
         _remote.clear();
       }
-      _request = query.isEmpty ? null : request;
+      _request = query.isEmpty || !_music.repository.youtubeConfigured
+          ? null
+          : request;
     });
-    if (query.isEmpty) return;
+    if (_request == null) return;
     try {
       final page = await _music.repository.searchAll(
         query,
@@ -199,7 +202,7 @@ class _SongPickerState extends State<_SongPicker> {
       context,
       title: loc.plReplaceQuestion,
       body:
-          '${old.title} — ${old.artist}\n→ ${next.title} — ${next.artist} · YouTube\n\n${loc.plReplaceHint}',
+          '${old.title} — ${old.artist}\n→ ${next.title} — ${musicByline(loc, next)}\n\n${loc.plReplaceHint}',
       confirmLabel: loc.plReplaceAction,
     );
     if (!mounted || !confirmed) return;
@@ -214,23 +217,30 @@ class _SongPickerState extends State<_SongPicker> {
     context.select((MusicController m) => m.playlistsRevision);
     final saved = {
       for (final track in _music.playlists[widget.name] ?? const <MusicTrack>[])
-        if (track.isYouTube) track.id,
+        if (track.playable) (track.provider, track.id),
     };
     final loading = _request != null;
     final fallback = _query.isNotEmpty && _remote.isEmpty && !loading;
     final songs = _query.isEmpty
         ? _library
-        : fallback
-        ? PlaylistView(_library, query: _query).tracks
-        : _remote.values.toList(growable: false);
+        : [
+            for (final track in PlaylistView(_library, query: _query).tracks)
+              if (fallback || track.isNative) track,
+            ..._remote.values,
+          ];
+    final noMatches = _music.repository.youtubeConfigured
+        ? loc.musicEmpty
+        : loc.musicAudioNoMatches;
     final hasMore = _next != null && _next!.isNotEmpty;
     final canSelect =
-        old == null && songs.any((track) => !saved.contains(track.id));
+        old == null &&
+        songs.any((track) => !saved.contains((track.provider, track.id)));
     final allSelected =
         canSelect &&
         songs.every(
           (track) =>
-              saved.contains(track.id) || _selected.containsKey(track.id),
+              saved.contains((track.provider, track.id)) ||
+              _selected.containsKey((track.provider, track.id)),
         );
     return Scaffold(
       appBar: FluentAppBar(
@@ -247,10 +257,11 @@ class _SongPickerState extends State<_SongPicker> {
                   : Icons.select_all_rounded,
               onPressed: () => setState(() {
                 for (final track in songs) {
+                  final key = (track.provider, track.id);
                   if (allSelected) {
-                    _selected.remove(track.id);
-                  } else if (!saved.contains(track.id)) {
-                    _selected[track.id] = track;
+                    _selected.remove(key);
+                  } else if (!saved.contains(key)) {
+                    _selected[key] = track;
                   }
                 }
               }),
@@ -268,7 +279,9 @@ class _SongPickerState extends State<_SongPicker> {
               children: [
                 AppSearchField(
                   controller: _input,
-                  hint: loc.musicSearch,
+                  hint: _music.repository.youtubeConfigured
+                      ? loc.musicSearch
+                      : loc.musicAudioSearch,
                   onChanged: _search,
                   onSubmitted: _search,
                 ),
@@ -297,7 +310,7 @@ class _SongPickerState extends State<_SongPicker> {
                                   : _query.isEmpty
                                   ? loc.musicFindForPlaylist
                                   : songs.isEmpty
-                                  ? loc.musicEmpty
+                                  ? noMatches
                                   : loc.musicAddLocalTracks,
                               actionLabel: _error == null ? null : loc.retry,
                               onAction: _error == null
@@ -316,9 +329,10 @@ class _SongPickerState extends State<_SongPicker> {
                           itemCount: songs.length,
                           itemBuilder: (context, index) {
                             final track = songs[index];
-                            final inList = saved.contains(track.id);
+                            final key = (track.provider, track.id);
+                            final inList = saved.contains(key);
                             final selected =
-                                inList || _selected.containsKey(track.id);
+                                inList || _selected.containsKey(key);
                             void choose() {
                               _music.preferences.feedback();
                               if (old != null) {
@@ -332,9 +346,9 @@ class _SongPickerState extends State<_SongPicker> {
                               } else {
                                 setState(() {
                                   if (selected) {
-                                    _selected.remove(track.id);
+                                    _selected.remove(key);
                                   } else {
-                                    _selected[track.id] = track;
+                                    _selected[key] = track;
                                   }
                                 });
                               }
@@ -417,9 +431,7 @@ class _SongLabel extends StatelessWidget {
                   style: type.bodyStrong,
                 ),
                 Text(
-                  track.isYouTube
-                      ? '${track.artist} · YouTube'
-                      : '${AppLocalizations.of(context).plUnavailable} · ${track.artist}',
+                  musicByline(AppLocalizations.of(context), track),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: type.caption,

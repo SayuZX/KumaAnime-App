@@ -49,7 +49,11 @@ class MusicShelfRail extends StatelessWidget {
           final album = shelf.albums[index];
           final tag = (shelf, index);
           return _ShelfItem(
-            title: album.tracks.isEmpty ? album.title : album.artist,
+            title: album.tracks.isEmpty
+                ? album.title
+                : album.artist.isEmpty
+                ? loc.musicSongCount(album.tracks.length)
+                : album.artist,
             subtitle: album.tracks.isEmpty
                 ? [
                     if (album.artist.isNotEmpty)
@@ -123,7 +127,9 @@ class MusicShelfRail extends StatelessWidget {
         final music = context.read<MusicController>();
         return _ShelfItem(
           title: track.title,
-          subtitle: track.isYouTube ? track.artist : loc.plUnavailable,
+          subtitle: track.playable
+              ? musicArtistLabel(loc, track)
+              : loc.plUnavailable,
           side: side,
           titleStyle: title,
           captionStyle: caption,
@@ -135,7 +141,7 @@ class MusicShelfRail extends StatelessWidget {
                   radius: AppRadius.sm,
                 )
               : TrackCover(track, size: side, radius: AppRadius.sm),
-          onTap: () => track.isYouTube
+          onTap: () => track.playable
               ? music.start(shelf.tracks, index)
               : chooseMusicReplacement(context, music, track),
           onLongPress: () => showTrackContextSheet(context, music, track),

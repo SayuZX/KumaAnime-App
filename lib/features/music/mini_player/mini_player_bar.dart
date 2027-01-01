@@ -229,6 +229,9 @@ class _MiniPlayerBarState extends State<MiniPlayerBar>
                     ),
                     child: _ArtworkTint(
                       url: tint ? track.art : '',
+                      fallback: tint && track.isNative
+                          ? musicCoverColors(context.appColors, track)
+                          : null,
                       animate: !reduced && prefs.animatedBackground,
                       child: Material(
                         type: MaterialType.transparency,
@@ -259,10 +262,12 @@ class _MiniPlayerBarState extends State<MiniPlayerBar>
 class _ArtworkTint extends StatefulWidget {
   const _ArtworkTint({
     required this.url,
+    required this.fallback,
     required this.animate,
     required this.child,
   });
   final String url;
+  final MusicArtworkPalette? fallback;
   final bool animate;
   final Widget child;
 
@@ -290,7 +295,8 @@ class _ArtworkTintState extends State<_ArtworkTint> {
     return FutureBuilder<MusicArtworkPalette?>(
       future: _palette,
       builder: (context, snapshot) {
-        final palette = _palette == null ? null : snapshot.data;
+        final palette =
+            (_palette == null ? null : snapshot.data) ?? widget.fallback;
         return AnimatedContainer(
           duration: widget.animate
               ? NovaMotion.duration(context, NovaMotion.complex)

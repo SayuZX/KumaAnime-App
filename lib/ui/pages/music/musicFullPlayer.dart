@@ -11,6 +11,8 @@ import 'package:kumaanime/core/music/playback.dart';
 import 'package:kumaanime/core/ui/notifications/app_notification.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/core/update/storage/resource_assets.dart';
+import 'package:kumaanime/features/audio/audio_text.dart';
+import 'package:kumaanime/features/audio/spatial_settings.dart';
 import 'package:kumaanime/features/music/animations/music_player_route.dart';
 import 'package:kumaanime/features/music/audio/music_volume_bar.dart';
 import 'package:kumaanime/features/music/player/music_art_design.dart';
@@ -23,6 +25,8 @@ import 'package:kumaanime/ui/pages/music/musicAmbient.dart';
 import 'package:kumaanime/ui/pages/music/musicDetailPages.dart';
 import 'package:kumaanime/ui/pages/music/musicSheets.dart';
 import 'package:kumaanime/ui/pages/music/trackWidgets.dart';
+import 'package:kumaanime/ui/pages/settingPages/audio.dart'
+    show openEqualizerPage;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -48,6 +52,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
     with WidgetsBindingObserver {
   _Pane _pane = _Pane.player;
   MusicPlayerStyle? _lastStyle;
+  bool _wasFailed = false;
   bool _foreground =
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   Animation<double>? _routeAnimation;
@@ -101,8 +106,9 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
   @override
   Widget build(BuildContext context) {
     final music = _music;
-    final (track, style, background) = context.select(
-      (MusicController m) => (m.current, m.playerStyle, m.backgroundStyle),
+    final (track, style, background, failed) = context.select(
+      (MusicController m) =>
+          (m.current, m.playerStyle, m.backgroundStyle, m.failed),
     );
     final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
     if (track == null) {
@@ -125,6 +131,8 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
       }
       _lastStyle = style;
     }
+    if (failed && !_wasFailed) _pane = _Pane.player;
+    _wasFailed = failed;
     final visible =
         _foreground &&
         isCurrent &&
@@ -196,7 +204,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
                             _PlayerGestures(
                               music: music,
                               openQueue: _openQueue,
-                              child: const _TopBar(),
+                              child: _TopBar(track),
                             ),
                             Expanded(
                               child: ListenableBuilder(
@@ -245,7 +253,7 @@ class _MusicFullPlayerState extends State<MusicFullPlayer>
         track: track,
         onCover: () => _select(_Pane.player),
       ),
-      _Pane.queue => _QueuePane(_music),
+      _Pane.queue => _QueuePane(_music, key: ValueKey(track.isYouTube)),
     };
     final reduce = AppAnimations.disabled(context);
     return Center(
@@ -298,6 +306,9 @@ class _Backdrop extends StatelessWidget {
       builder: (context, _) => MeshAmbientBackground(
         style: music.backgroundStyle,
         artUrl: prefs.dynamicColors ? track.art : '',
+        fallback: prefs.dynamicColors && track.isNative
+            ? musicCoverColors(context.appColors, track)
+            : null,
         animate: prefs.animatedBackground,
         playing: visible && playing,
         blur: prefs.blur,

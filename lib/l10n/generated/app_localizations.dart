@@ -2921,6 +2921,138 @@ abstract class AppLocalizations {
   /// **'Your library'**
   String get musicLocalLibrary;
 
+  /// No description provided for @musicAudioLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio library'**
+  String get musicAudioLibrary;
+
+  /// No description provided for @musicAudioSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search your audio'**
+  String get musicAudioSearch;
+
+  /// No description provided for @musicAudioEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Add audio from this device or a direct link. Tap a song to play it in Nova, even with the screen off.'**
+  String get musicAudioEmpty;
+
+  /// No description provided for @musicAudioNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No songs match your search. Try another title or artist.'**
+  String get musicAudioNoMatches;
+
+  /// No description provided for @musicDeviceAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'On this device'**
+  String get musicDeviceAudio;
+
+  /// No description provided for @musicDirectAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio stream'**
+  String get musicDirectAudio;
+
+  /// No description provided for @musicPickAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Add files'**
+  String get musicPickAudio;
+
+  /// No description provided for @musicAddStream.
+  ///
+  /// In en, this message translates to:
+  /// **'Add audio link'**
+  String get musicAddStream;
+
+  /// No description provided for @musicStreamUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct HTTPS audio link'**
+  String get musicStreamUrl;
+
+  /// No description provided for @musicStreamHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a direct link to audio you have permission to play, such as an MP3 or FLAC file. Web pages and signed links aren’t supported.'**
+  String get musicStreamHint;
+
+  /// No description provided for @musicStreamInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a direct HTTPS audio file link without sign-in details, query parameters or a fragment.'**
+  String get musicStreamInvalid;
+
+  /// No description provided for @musicPickFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open those files. Choose audio you can access on this device.'**
+  String get musicPickFailed;
+
+  /// No description provided for @musicForgetAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from library'**
+  String get musicForgetAudio;
+
+  /// No description provided for @musicForgetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The original file, favorites, playlists and queue won’t change.'**
+  String get musicForgetHint;
+
+  /// No description provided for @musicAudioNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection to the audio source. Check your network and retry.'**
+  String get musicAudioNetwork;
+
+  /// No description provided for @musicAudioExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This link has expired. Add a new link in your audio library.'**
+  String get musicAudioExpired;
+
+  /// No description provided for @musicAudioPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova can’t access this file. Choose it again in your audio library.'**
+  String get musicAudioPermission;
+
+  /// No description provided for @musicAudioUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova can’t play this format. Try a different audio file.'**
+  String get musicAudioUnsupported;
+
+  /// No description provided for @musicAudioUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open this audio. Check the file or link and retry.'**
+  String get musicAudioUnavailable;
+
+  /// No description provided for @musicFindLyrics.
+  ///
+  /// In en, this message translates to:
+  /// **'Find lyrics'**
+  String get musicFindLyrics;
+
+  /// No description provided for @musicLyricsPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching sends song details, including the title and artist, to LRCLIB. The audio stays private.'**
+  String get musicLyricsPrivacy;
+
+  /// No description provided for @musicNativeSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Nova plays your files and direct audio links in the background. Equalizer and Spatial Audio apply to supported audio in Nova, not to other apps.'**
+  String get musicNativeSources;
+
   /// No description provided for @musicAddLocalTracks.
   ///
   /// In en, this message translates to:
@@ -17402,7 +17534,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioFxStatusWaitingPlayer.
   ///
   /// In en, this message translates to:
-  /// **'Start playing an episode to apply these effects.'**
+  /// **'Play a supported song or episode in Nova to apply these effects.'**
   String get audioFxStatusWaitingPlayer;
 
   /// No description provided for @audioFxStatusUnsupported.

@@ -1,7 +1,7 @@
 part of '../../../ui/pages/music/musicFullPlayer.dart';
 
 class _QueuePane extends StatefulWidget {
-  const _QueuePane(this.music);
+  const _QueuePane(this.music, {super.key});
   final MusicController music;
 
   @override
@@ -21,6 +21,7 @@ class _QueuePaneState extends State<_QueuePane> {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
     final id = Localizations.localeOf(context).languageCode == 'id';
+    final youtube = music.current?.isYouTube == true;
     return Column(
       children: [
         SingleChildScrollView(
@@ -28,21 +29,32 @@ class _QueuePaneState extends State<_QueuePane> {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
             children: [
-              for (final related in [false, true])
-                Semantics(
-                  selected: _related == related,
-                  child: TextButton(
-                    onPressed: () => setState(() => _related = related),
-                    child: Text(
-                      related ? loc.imRelated : loc.musicQueue,
-                      style: context.appColors.typography.bodyStrong.copyWith(
-                        color: _related == related
-                            ? colors.accent
-                            : colors.textSub,
+              if (!youtube)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                  ),
+                  child: Text(
+                    loc.musicQueue,
+                    style: colors.typography.bodyStrong,
+                  ),
+                ),
+              if (youtube)
+                for (final related in [false, true])
+                  Semantics(
+                    selected: _related == related,
+                    child: TextButton(
+                      onPressed: () => setState(() => _related = related),
+                      child: Text(
+                        related ? loc.imRelated : loc.musicQueue,
+                        style: context.appColors.typography.bodyStrong.copyWith(
+                          color: _related == related
+                              ? colors.accent
+                              : colors.textSub,
+                        ),
                       ),
                     ),
                   ),
-                ),
               if (!_related) ...[
                 if (music.shuffle)
                   IconButton(
@@ -137,8 +149,8 @@ class _QueuePaneState extends State<_QueuePane> {
                           ),
                           subtitle: Text(
                             item.seconds > 0
-                                ? '${item.artist} · ${musicTime(item.seconds)}'
-                                : item.artist,
+                                ? '${musicArtistLabel(loc, item)} · ${musicTime(item.seconds)}'
+                                : musicArtistLabel(loc, item),
                             style: context.appColors.typography.caption,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -156,17 +168,37 @@ class _QueuePaneState extends State<_QueuePane> {
                                   tooltip: loc.musicRemove,
                                   onPressed: () => music.remove(i),
                                 ),
-                              if (!music.shuffle)
+                              if (!music.shuffle && music.queue.length > 1)
                                 ReorderableDragStartListener(
                                   index: i,
-                                  child: SizedBox.square(
-                                    dimension: 48,
-                                    child: Center(
-                                      child: AppIcon(
-                                        Icons.drag_handle_rounded,
-                                        color: colors.textSub,
-                                      ),
+                                  child: PopupMenuButton<int>(
+                                    tooltip: loc.musicMoveSong,
+                                    icon: Icon(
+                                      Icons.drag_handle_rounded,
+                                      color: colors.textSub,
                                     ),
+                                    onSelected: (direction) {
+                                      if (music.shuffle) return;
+                                      final at = music.queue.indexOf(item);
+                                      if (at < 0) return;
+                                      final target = at + direction;
+                                      music.reorderQueue(
+                                        at,
+                                        target > at ? target + 1 : target,
+                                      );
+                                    },
+                                    itemBuilder: (_) => [
+                                      if (i > 0)
+                                        PopupMenuItem(
+                                          value: -1,
+                                          child: Text(loc.musicMoveUp),
+                                        ),
+                                      if (i + 1 < music.queue.length)
+                                        PopupMenuItem(
+                                          value: 1,
+                                          child: Text(loc.musicMoveDown),
+                                        ),
+                                    ],
                                   ),
                                 ),
                             ],
@@ -220,7 +252,9 @@ class _QueueAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final queued = music.queue.any((t) => t.id == item.id);
+    final queued = music.queue.any(
+      (t) => t.id == item.id && t.provider == item.provider,
+    );
     return AppIconButton(
       icon: queued
           ? Icons.playlist_add_check_rounded

@@ -20,7 +20,7 @@ class _Listening extends StatelessWidget {
       final current = music.current;
       return [
         ...music.history
-            .where((t) => t.isYouTube && !_isTrack(current, t))
+            .where((t) => t.playable && !_isTrack(current, t))
             .take(10),
       ];
     });
@@ -84,7 +84,7 @@ class _TrackCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  track.artist,
+                  musicArtistLabel(loc, track),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: palette.typography.caption,
@@ -105,6 +105,37 @@ class _TrackCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _HomeAudioLibrary extends StatelessWidget {
+  const _HomeAudioLibrary({required this.gutter});
+  final double gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    final tracks = context.select((MusicController m) => m.audioLibrary);
+    final music = context.read<MusicController>();
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: gutter),
+      child: tracks.isEmpty
+          ? NovaFeedback(
+              compact: true,
+              icon: Icons.audio_file_outlined,
+              message: AppLocalizations.of(context).musicAudioEmpty,
+            )
+          : Column(
+              children: [
+                for (final (index, track) in tracks.take(3).indexed)
+                  MusicTrackRow(
+                    track,
+                    onTap: () => _isTrack(music.current, track)
+                        ? music.toggle()
+                        : music.start(tracks, index),
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -173,6 +204,9 @@ class _MusicDiscoveryState extends State<_MusicDiscovery>
           builder: (context, snapshot) {
             final candidates = snapshot.data;
             if (candidates == null || candidates.isEmpty) {
+              if (!music.repository.youtubeConfigured && snapshot.hasError) {
+                return _HomeAudioLibrary(gutter: gutter);
+              }
               if (snapshot.connectionState != ConnectionState.done) {
                 return Padding(
                   padding: EdgeInsets.symmetric(horizontal: gutter),

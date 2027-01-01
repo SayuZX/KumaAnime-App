@@ -19,7 +19,7 @@ class _PaneBar extends StatelessWidget {
         queue && m.autoplay,
       ),
     );
-    final id = loc.localeName.startsWith('id');
+    final youtube = music.current?.isYouTube == true;
     final motion = !AppAnimations.disabled(context);
     final fill = colors.text.withValues(alpha: .14);
     Widget icon(
@@ -100,14 +100,15 @@ class _PaneBar extends StatelessWidget {
                                       music.toggleShuffle,
                                       active: shuffle,
                                     ),
-                                    icon(
-                                      Icons.all_inclusive_rounded,
-                                      autoplay
-                                          ? loc.musicAutoplay
-                                          : loc.musicAutoplayOff,
-                                      () => music.setAutoplay(!autoplay),
-                                      active: autoplay,
-                                    ),
+                                    if (youtube)
+                                      icon(
+                                        Icons.all_inclusive_rounded,
+                                        autoplay
+                                            ? loc.musicAutoplay
+                                            : loc.musicAutoplayOff,
+                                        () => music.setAutoplay(!autoplay),
+                                        active: autoplay,
+                                      ),
                                     icon(
                                       repeat == 1
                                           ? Icons.repeat_one_rounded
@@ -134,9 +135,7 @@ class _PaneBar extends StatelessWidget {
                                     if (!narrow) _divider(colors),
                                     icon(
                                       Icons.tune_rounded,
-                                      id
-                                          ? 'Pengaturan musik'
-                                          : 'Music settings',
+                                      loc.musicPreferencesTitle,
                                       () => openMusicSettings(context, music),
                                     ),
                                     if (!narrow) _divider(colors),
@@ -184,20 +183,17 @@ class _PaneBar extends StatelessWidget {
 }
 
 class _LyricPreview extends StatelessWidget {
-  const _LyricPreview(this.music, this.open);
+  const _LyricPreview(this.music, this.open, this.lyrics);
   final MusicController music;
   final VoidCallback open;
+  final LyricsData lyrics;
 
   @override
   Widget build(BuildContext context) {
     final offset = context.select((MusicController m) => m.lyricsOffsetMs);
     return ListenableBuilder(
-      listenable: Listenable.merge([music.lyricsNotifier, music.preferences]),
+      listenable: music.preferences,
       builder: (context, _) {
-        final lyrics = music.lyricsNotifier.value;
-        if (lyrics == null || lyrics.isEmpty || lyrics.instrumental) {
-          return const SizedBox.shrink();
-        }
         final prefs = music.preferences;
         final style = context.appColors.typography.bodySub.copyWith(
           fontSize: 16,
@@ -251,12 +247,21 @@ class _LyricPreview extends StatelessWidget {
   }
 }
 
-class _LyricsPane extends StatelessWidget {
+class _LyricsPane extends StatefulWidget {
   const _LyricsPane(this.music, {super.key});
   final MusicController music;
 
   @override
+  State<_LyricsPane> createState() => _LyricsPaneState();
+}
+
+class _LyricsPaneState extends State<_LyricsPane> {
+  bool _lookedUp = false;
+
+  @override
   Widget build(BuildContext context) {
+    final music = widget.music;
+    final native = music.current?.isNative == true;
     final loc = AppLocalizations.of(context);
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -276,15 +281,40 @@ class _LyricsPane extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    loc.musicNoLyrics,
-                    textAlign: TextAlign.center,
-                    style: context.appColors.typography.bodySub,
-                  ),
+                  if (!native || _lookedUp)
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        loc.musicNoLyrics,
+                        textAlign: TextAlign.center,
+                        style: context.appColors.typography.bodyStrong,
+                      ),
+                    ),
+                  if (native)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.sm,
+                      ),
+                      child: Text(
+                        loc.musicLyricsPrivacy,
+                        textAlign: TextAlign.center,
+                        style: context.appColors.typography.bodySub,
+                      ),
+                    ),
                   TextButton.icon(
-                    onPressed: music.refreshLyrics,
-                    icon: const AppIcon(Icons.refresh_rounded),
-                    label: Text(loc.retry),
+                    onPressed: () {
+                      if (music.lyricsLoadingNotifier.value) return;
+                      setState(() => _lookedUp = true);
+                      music.refreshLyrics();
+                    },
+                    icon: AppIcon(
+                      native && !_lookedUp
+                          ? Icons.search_rounded
+                          : Icons.refresh_rounded,
+                    ),
+                    label: Text(
+                      native && !_lookedUp ? loc.musicFindLyrics : loc.retry,
+                    ),
                   ),
                 ],
               ),
