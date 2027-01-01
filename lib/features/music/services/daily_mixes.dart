@@ -20,7 +20,7 @@ abstract final class DailyMixes {
     final seen = <String>{};
     return [
       for (final track in tracks)
-        if (track.isYouTube && seen.add(track.id)) track,
+        if (track.playable && seen.add(track.id)) track,
     ];
   }
 
@@ -80,7 +80,7 @@ abstract final class DailyMixes {
     final added =
         playlists
             .expand((tracks) => tracks)
-            .where((track) => track.addedAt != null && track.isYouTube)
+            .where((track) => track.addedAt != null && track.playable)
             .toList()
           ..sort((a, b) => b.addedAt!.compareTo(a.addedAt!));
     final library = _unique(

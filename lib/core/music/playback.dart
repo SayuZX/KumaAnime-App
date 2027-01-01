@@ -28,18 +28,12 @@ abstract interface class MusicPlayback {
   void dispose();
 }
 
-/// The official app owns decoding, OS audio focus and available actions.
-final class YouTubeMusicTransport implements MusicTransport {
-  YouTubeMusicTransport(this._bridge, this.request);
+sealed class ChannelMusicTransport implements MusicTransport {
+  ChannelMusicTransport(this._bridge, this.request);
 
   final MusicPlayback _bridge;
   final int request;
   bool seekable = false;
-  bool _started = false;
-  int? _resumeAt;
-
-  Future<void> connect(String videoId) =>
-      _bridge.send('connectMusic', {'request': request, 'videoId': videoId});
 
   @override
   Future<void> play() => _bridge.send('playMusic', {'request': request});
@@ -51,14 +45,43 @@ final class YouTubeMusicTransport implements MusicTransport {
   Future<void> close() => _bridge.send('closeMusic', {'request': request});
 
   @override
+  Future<void> seek(int milliseconds) => _bridge.send('seekMusic', {
+    'request': request,
+    'milliseconds': milliseconds,
+  });
+}
+
+final class NativeAudioTransport extends ChannelMusicTransport
+    implements MusicRatePlayback, MusicGainPlayback {
+  NativeAudioTransport(super.bridge, super.request);
+
+  static const rates = [.25, .5, .75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  @override
+  Future<void> setVolume(double volume) =>
+      _bridge.send('volumeMusic', {'request': request, 'volume': volume});
+
+  @override
+  Future<void> setRate(double rate) =>
+      _bridge.send('rateMusic', {'request': request, 'rate': rate});
+}
+
+/// A remote session never receives a seek before confirming the selected ID.
+final class YouTubeMusicTransport extends ChannelMusicTransport {
+  YouTubeMusicTransport(super.bridge, super.request);
+
+  bool _started = false;
+  int? _resumeAt;
+
+  Future<void> connect(String videoId) =>
+      _bridge.send('connectMusic', {'request': request, 'videoId': videoId});
+
+  @override
   Future<void> seek(int milliseconds) async {
     if (!_started) {
       _resumeAt = milliseconds;
     } else if (seekable) {
-      await _bridge.send('seekMusic', {
-        'request': request,
-        'milliseconds': milliseconds,
-      });
+      await super.seek(milliseconds);
     }
   }
 

@@ -114,7 +114,11 @@ class SpatialAudioEngine {
       return SpatialSource.unsupported;
     if (preview != null) return preview;
     final owner = MediaAudioCoordinator.instance.activeOwner;
-    if (owner == MediaAudioOwner.music) return SpatialSource.youtube;
+    if (owner == MediaAudioOwner.music) {
+      return nativeSource == SpatialSource.localAudio
+          ? SpatialSource.localAudio
+          : SpatialSource.youtube;
+    }
     if (owner == MediaAudioOwner.interrupted) return SpatialSource.unsupported;
     if (nativeSource == SpatialSource.localVideo)
       return SpatialSource.localVideo;

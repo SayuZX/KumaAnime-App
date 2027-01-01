@@ -32,9 +32,10 @@ class AudioFxService extends ChangeNotifier {
   List<AudioFxProfile> _customProfiles = [];
   Map<String, AudioFxSettings> _deviceMemory = {};
   VideoController? _controller;
+  Object? _musicOwner;
   Timer? _persistDebounce;
   Future<void>? _initializing;
-  bool _binauralVideo = false;
+  bool _binauralPlayback = false;
   int _revision = 0;
   late var _saved = _snapshot();
 
@@ -109,20 +110,38 @@ class AudioFxService extends ChangeNotifier {
       spatial.addListener(_syncOutput);
       _syncOutput();
     }
-    if (_controller != null) _applyToController();
+    if (playerAttached) _applyToController();
     notifyListeners();
   }
 
   void _syncOutput() {
     final spatial = SpatialAudioService.instance;
-    final changed = _binauralVideo != spatial.spatialVideo;
-    _binauralVideo = spatial.spatialVideo;
+    final changed = _binauralPlayback != spatial.spatialPlayback;
+    _binauralPlayback = spatial.spatialPlayback;
     if (spatial.deviceKey != _activeDeviceKey) {
       onOutputDeviceChanged(spatial.deviceKey);
     } else if (changed && playerAttached) {
       _applyToController();
       notifyListeners();
     }
+  }
+
+  Future<void> attachMusic(Object owner, int sessionId) async {
+    _musicOwner = owner;
+    final attached = await AndroidFxChannel.attach(sessionId, musicOwner: owner);
+    if (!attached || !identical(_musicOwner, owner)) return;
+    _applyToController();
+    notifyListeners();
+  }
+
+  void detachMusic(Object owner) {
+    if (!identical(_musicOwner, owner)) return;
+    _musicOwner = null;
+    _engineMode = 'idle';
+    _engineError = null;
+    unawaited(AndroidFxChannel.detach(musicOwner: owner));
+    if (_controller != null) _applyToController();
+    notifyListeners();
   }
 
   void attachPlayer(VideoController controller) {
@@ -133,6 +152,7 @@ class AudioFxService extends ChangeNotifier {
   void detachPlayer(VideoController controller) {
     if (identical(_controller, controller)) {
       _controller = null;
+      if (_musicOwner != null) return;
       _engineMode = 'idle';
       _engineError = null;
     }
@@ -294,8 +314,7 @@ class AudioFxService extends ChangeNotifier {
   /// Human readable reason the engine could not apply, if any
   String? get engineError => _engineError;
 
-  /// True when no player is bound, so nothing can be processed yet
-  bool get playerAttached => _controller != null;
+  bool get playerAttached => _controller != null || _musicOwner != null;
 
   bool get _androidFx =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -314,7 +333,7 @@ class AudioFxService extends ChangeNotifier {
   bool supportsEffect(String effect) =>
       effectsSupported &&
       (!_androidFx ||
-          (playerAttached && !(effect == 'virtualizer' && _binauralVideo) &&
+          (playerAttached && !(effect == 'virtualizer' && _binauralPlayback) &&
               AndroidFxChannel.status.value[effect] == true));
 
   void _onEngineStatusChanged() {
@@ -325,6 +344,13 @@ class AudioFxService extends ChangeNotifier {
   }
 
   void _applyToController() {
+    final settings = _binauralPlayback && _current.virtualizerStrength > 0
+        ? _current.copyWith(virtualizerStrength: 0)
+        : _current;
+    if (_musicOwner case final owner?) {
+      unawaited(AndroidFxChannel.applyFx(settings, musicOwner: owner));
+      return;
+    }
     final controller = _controller;
     if (controller == null) {
       _engineMode = 'idle';
@@ -333,9 +359,7 @@ class AudioFxService extends ChangeNotifier {
       return;
     }
     try {
-      controller.applyAudioFx(_binauralVideo && _current.virtualizerStrength > 0
-          ? _current.copyWith(virtualizerStrength: 0)
-          : _current);
+      controller.applyAudioFx(settings);
       if (!_androidFx) _engineMode = effectsSupported ? 'software' : 'off';
     } catch (e) {
       _engineMode = 'off';

@@ -185,7 +185,7 @@ void main() {
   });
 
   test(
-    'calls and voice notes block late callbacks until explicit play',
+    'calls and voice notes resume only the interrupted track at its retained position',
     () async {
       final sessions = AudioSessionManager.instance;
       await controller.playCollection(soundtracks());
@@ -196,9 +196,9 @@ void main() {
       controller.transportUpdate(frame, 1, 12400, 192000);
       expect(frame.calls.last, 'pause');
       await call.release();
-      expect(controller.playing, isFalse);
+      expect(controller.loading, isTrue);
+      expect(frame.calls.last, 'play');
       expect(controller.position.value, 12000);
-      await controller.toggle();
       controller.transportUpdate(frame, 1, 13000, 192000);
       expect(controller.playing, isTrue);
       final note = (await sessions.acquire(
@@ -207,15 +207,19 @@ void main() {
       ))!;
       addTearDown(note.release);
       await controller.seek(16000);
-      await note.release();
       expect(frame.calls.last, 'seek:16000');
-      expect(controller.playing, isFalse);
-      expect(frame.calls.where((c) => c == 'play'), hasLength(2));
+      await note.release();
+      expect(frame.calls.last, 'play');
+      expect(controller.position.value, 16000);
+      controller.transportUpdate(frame, 1, 16500, 192000);
+      expect(controller.playing, isTrue);
+      expect(frame.calls.where((c) => c == 'play'), hasLength(3));
+      expect(controller.playCounts[controller.current!.id], 1);
     },
   );
 
   test(
-    'Watch handoff rejects late play and requires an explicit resume',
+    'Watch exit resumes confirmed playback unless explicitly paused',
     () async {
       final focus = MediaAudioCoordinator.instance;
       Future<void> watch() async {}
@@ -230,8 +234,7 @@ void main() {
       expect(focus.activeOwner, MediaAudioOwner.video);
       await focus.finishPlayback(watch);
       expect(controller.position.value, 23000);
-      expect(controller.playing, isFalse);
-      await controller.toggle();
+      expect(controller.loading, isTrue);
       expect(frame.calls.last, 'play');
       controller.transportUpdate(frame, 1, 24000, 192000);
       await focus.claimForPlayback(watch);

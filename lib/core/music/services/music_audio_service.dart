@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/music/musicController.dart';
+import 'package:kumaanime/core/music/services/music_session_focus.dart';
 
 /// Engine lifetime, independent of routes, activity recreation and account UI.
 final class MusicAudioService {
@@ -17,23 +18,25 @@ final class MusicAudioService {
       });
 
   static Future<MusicController> _initialize() async {
-    // No public in-app YouTube Music transport exists on the other platforms.
     if (!Platform.isAndroid) return MusicController();
     final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
+    await session.configure(
+      const AudioSessionConfiguration.music().copyWith(
+        androidWillPauseWhenDucked: true,
+      ),
+    );
     MusicAudioHandler? created;
     try {
       final handler = await AudioService.init(
         builder: () => created = MusicAudioHandler(
-          MusicController(),
+          MusicController(sessionFocus: MusicSessionFocus(session)),
           interruptions: session.interruptionEventStream,
           becomingNoisy: session.becomingNoisyEventStream,
         ),
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'app.kumaanime.music.playback',
           androidNotificationChannelName: 'Nova Music',
-          androidNotificationIcon: 'drawable/ic_launcher_foreground',
-          androidNotificationOngoing: true,
+          androidNotificationIcon: 'drawable/ic_launcher_monochrome',
           androidStopForegroundOnPause: true,
           artDownscaleWidth: 512,
           artDownscaleHeight: 512,
@@ -47,9 +50,8 @@ final class MusicAudioService {
   }
 }
 
-/// Relays only provider-confirmed playback; never extracts or decodes YouTube.
-/// The official app owns OS audio focus. Activating another music focus request
-/// here would pause that very provider. In-app owners use MediaAudioCoordinator.
+/// One media session for the app. A provider transport never acquires a second
+/// OS audio focus request on behalf of the official YouTube Music application.
 final class MusicAudioHandler extends BaseAudioHandler {
   MusicAudioHandler(
     this.controller, {
@@ -59,10 +61,16 @@ final class MusicAudioHandler extends BaseAudioHandler {
     controller.addListener(_schedulePublish);
     controller.position.addListener(_schedulePublish);
     _interruptions = interruptions?.listen((event) {
-      if (event.begin) _interrupt();
+      unawaited(
+        controller.systemInterruption(
+          begin: event.begin,
+          transient: event.type != AudioInterruptionType.unknown,
+        ),
+      );
     });
     _noisy = becomingNoisy?.listen((_) {
-      if (controller.preferences.pauseOnDisconnect) _interrupt();
+      if (controller.preferences.pauseOnDisconnect)
+        unawaited(controller.interrupt());
     });
     _publish();
   }
@@ -77,12 +85,6 @@ final class MusicAudioHandler extends BaseAudioHandler {
   Object? _snapshot;
   (MusicTrack?, int)? _metadata;
   Future<void> _modes = Future.value();
-
-  void _interrupt() {
-    if (!_disposed && (controller.playing || controller.loading)) {
-      unawaited(controller.interrupt());
-    }
-  }
 
   void _schedulePublish() {
     if (_disposed || _scheduled) return;
@@ -100,9 +102,14 @@ final class MusicAudioHandler extends BaseAudioHandler {
       id: track.id,
       title: track.title,
       artist: track.artist,
-      album: 'YouTube Music',
+      album:
+          track.albumTitle ??
+          (track.isYouTube ? 'YouTube Music' : 'Nova Music'),
       duration: duration > 0 ? Duration(milliseconds: duration) : null,
-      artUri: art?.scheme == 'https' ? art : null,
+      artUri:
+          art?.scheme == 'https' || (track.isNative && art?.scheme == 'file')
+          ? art
+          : null,
     );
   }
 
@@ -112,7 +119,8 @@ final class MusicAudioHandler extends BaseAudioHandler {
     if (music.playing) _confirmedSession = true;
     if (track == null || music.failed) _confirmedSession = false;
     final active =
-        _confirmedSession && (music.hasPlaybackSession || music.loading);
+        (music.loading && track?.isNative == true) ||
+        (_confirmedSession && (music.hasPlaybackSession || music.loading));
     final processing = !active
         ? AudioProcessingState.idle
         : music.loading
@@ -243,9 +251,12 @@ final class MusicAudioHandler extends BaseAudioHandler {
   @override
   Future<void> onNotificationDeleted() => stop();
 
-  /// Removing the activity is not a stop request. The engine/service owns music.
   @override
-  Future<void> onTaskRemoved() async {}
+  Future<void> onTaskRemoved() async {
+    if (!controller.playing && !controller.loading) {
+      controller.closeTransport(controller.playbackRequest);
+    }
+  }
 
   Future<void> dispose() async {
     if (_disposed) return;

@@ -31,7 +31,7 @@ class MusicLibraryStore {
     return [
       for (final item in value.whereType<Map>())
         if (MusicTrack.fromStorage(item) case final track?)
-          if (!playableOnly || track.isYouTube) track,
+          if (!playableOnly || track.playable) track,
     ];
   }
 
@@ -110,6 +110,7 @@ class MusicLibraryStore {
 
   Future<void> save(String key, Object value) {
     final storageKey = switch (key) {
+      'audio' ||
       'session' ||
       'queue' ||
       'playlists' ||

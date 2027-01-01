@@ -69,6 +69,29 @@ void main() {
     service.detachPlayer(player);
   });
 
+  test('tearing down a video cannot detach the active music equalizer', () async {
+    final commands = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      commands.add(call.method);
+      if (call.method == 'attach') return true;
+      if (call.method == 'applyFx') return {'sessionId': 23, 'mode': 'dynamics', 'equalizer': true};
+      return null;
+    });
+    final fx = AudioFxService.instance;
+    final owner = Object();
+    addTearDown(() => fx.detachMusic(owner));
+    await fx.attachMusic(owner, 23);
+    await pumpEventQueue();
+    await AndroidFxChannel.detach();
+    expect(await AndroidFxChannel.attach(7), isFalse);
+    expect(fx.supportsEffect('equalizer'), isTrue);
+    expect(commands, ['attach', 'applyFx']);
+    fx.detachMusic(owner);
+    await pumpEventQueue();
+    expect(commands.last, 'detach');
+    expect(await AndroidFxChannel.attach(7), isTrue);
+  });
+
   test('player PCM status exposes decoded format capabilities', () {
     final service = AudioFxService.instance;
     final player = _Player();

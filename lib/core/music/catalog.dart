@@ -1,11 +1,12 @@
+import 'package:kumaanime/core/music/providers/audio_source.dart';
+
 typedef MusicRequestMetadata = ({
   int? releaseYear,
   String? genre,
   String? description,
 });
 
-/// A saved title is not a playback authorization. Only an explicit, validated
-/// YouTube identity can reach a music session or a shared profile.
+/// Catalog IDs and private audio references never substitute for each other.
 class MusicTrack {
   const MusicTrack._({
     required this.id,
@@ -13,6 +14,7 @@ class MusicTrack {
     required this.artist,
     required this.seconds,
     required this.isYouTube,
+    AudioSource? audio,
     this.art = '',
     this.artistId,
     this.albumId,
@@ -26,7 +28,12 @@ class MusicTrack {
     this.fetchedAt,
     this.official = false,
     this.madeForKids = false,
-  });
+  }) : _audio = audio;
+
+  final AudioSource? _audio;
+  bool get isNative => _audio != null;
+  bool get playable => isNative || isYouTube;
+  Uri? get audioUri => _audio?.uri;
 
   final String id, title, artist, art, description, language;
   final int seconds;
@@ -39,7 +46,8 @@ class MusicTrack {
   static final _controls = RegExp(r'[\x00-\x1F\x7F-\x9F]');
   static const metadataLifetime = Duration(days: 30);
 
-  String get provider => isYouTube ? 'youtube' : 'unavailable';
+  String get provider =>
+      _audio?.provider ?? (isYouTube ? 'youtube' : 'unavailable');
   Uri get source =>
       isYouTube ? Uri.https('www.youtube.com', '/watch', {'v': id}) : Uri();
 
@@ -52,6 +60,35 @@ class MusicTrack {
             art.userInfo.isEmpty
         ? raw
         : '';
+  }
+
+  factory MusicTrack.audio({
+    required Uri uri,
+    required String title,
+    String artist = '',
+    String art = '',
+    int seconds = 0,
+    String? albumTitle,
+  }) {
+    final audio = AudioSource.parse(uri);
+    final name = title.replaceAll(_controls, ' ').trim();
+    final performer = artist.replaceAll(_controls, ' ').trim();
+    if (audio == null ||
+        name.isEmpty ||
+        name.length > 512 ||
+        performer.length > 512) {
+      throw const FormatException('Invalid audio source');
+    }
+    return MusicTrack._(
+      id: audio.id,
+      isYouTube: false,
+      audio: audio,
+      title: name,
+      artist: performer,
+      art: audio.artwork(art),
+      seconds: seconds > 0 ? seconds : 0,
+      albumTitle: albumTitle?.replaceAll(_controls, ' ').trim(),
+    );
   }
 
   static MusicTrack? youtube({
@@ -111,6 +148,7 @@ class MusicTrack {
   MusicTrack withAddedAt(DateTime? value) => MusicTrack._(
     id: id,
     isYouTube: isYouTube,
+    audio: _audio,
     title: title,
     artist: artist,
     art: art,
@@ -151,6 +189,23 @@ class MusicTrack {
         ? duration.toInt()
         : 0;
     final added = _date(data['addedAt']);
+    if (data['provider'] == 'device' || data['provider'] == 'stream') {
+      final raw = data['audioUri'];
+      final audio = raw is String ? AudioSource.parse(Uri.tryParse(raw)) : null;
+      if (audio == null || audio.provider != data['provider'] || audio.id != id)
+        return null;
+      return MusicTrack._(
+        id: audio.id,
+        isYouTube: false,
+        audio: audio,
+        title: title.replaceAll(_controls, ' ').trim(),
+        artist: artist.replaceAll(_controls, ' ').trim(),
+        art: audio.artwork(data['art']?.toString() ?? ''),
+        seconds: seconds,
+        albumTitle: data['albumTitle']?.toString(),
+        addedAt: added,
+      );
+    }
     if (data['provider'] == 'youtube' && _youtubeId.hasMatch(id)) {
       final fetched = _date(data['fetchedAt']);
       // An upgrade from unversioned metadata should schedule a refresh without
@@ -197,6 +252,7 @@ class MusicTrack {
     'artist': artist,
     'seconds': seconds,
     'provider': provider,
+    if (_audio case final audio?) 'audioUri': audio.uri.toString(),
     if (art.isNotEmpty) 'art': art,
     if (artistId != null) 'artistId': artistId,
     if (albumId != null) 'albumId': albumId,

@@ -79,8 +79,8 @@ PERFORMANCE OF THIS SOFTWARE.''',
   String? get error => _error;
   int get videoSession => _engine.session;
   String get deviceKey => _engine.deviceKey;
-  bool get spatialVideo =>
-      source == SpatialSource.localVideo &&
+  bool get spatialPlayback =>
+      (source == SpatialSource.localVideo || source == SpatialSource.localAudio) &&
       settings.enabled &&
       capabilities.available &&
       !_engine.failed &&

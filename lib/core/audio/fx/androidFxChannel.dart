@@ -9,6 +9,8 @@ class AndroidFxChannel {
   static final status =
       ValueNotifier<Map<dynamic, dynamic>>(const {'mode': 'idle'});
   static int _sessionId = 0;
+  static Object? _musicOwner;
+  static bool get musicAttached => _musicOwner != null;
   static int _generation = 0;
 
   static void _updateStatus(Map<dynamic, dynamic> value) {
@@ -45,7 +47,9 @@ class AndroidFxChannel {
 
   static String get lastMode => status.value['mode'] as String? ?? 'idle';
   static String? get lastError => status.value['error'] as String?;
-  static Future<bool> attach(int sessionId) async {
+  static Future<bool> attach(int sessionId, {Object? musicOwner}) async {
+    if (musicAttached && musicOwner == null) return false;
+    _musicOwner = musicOwner;
     final generation = ++_generation;
     _sessionId = sessionId;
     _installHandler();
@@ -67,7 +71,9 @@ class AndroidFxChannel {
     }
   }
 
-  static Future<void> detach() async {
+  static Future<void> detach({Object? musicOwner}) async {
+    if (!identical(musicOwner, _musicOwner)) return;
+    _musicOwner = null;
     ++_generation;
     _sessionId = 0;
     _updateStatus(const {'mode': 'idle'});
@@ -78,7 +84,8 @@ class AndroidFxChannel {
     }
   }
 
-  static Future<String> applyFx(AudioFxSettings s) async {
+  static Future<String> applyFx(AudioFxSettings s, {Object? musicOwner}) async {
+    if (!identical(musicOwner, _musicOwner)) return lastMode;
     final generation = _generation;
     try {
       final res = await _channel.invokeMethod('applyFx', arguments(s));

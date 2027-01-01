@@ -197,6 +197,24 @@ void main() {
     expect(sessions.activeUse, isNull);
   });
 
+  test('the native music route reports active only when stereo processing is live', () async {
+    await service.init();
+    service.select(SpatialAudioPreset.music);
+    await settle();
+    await media.claimForMusic();
+    addTearDown(() => media.release(MediaAudioOwner.music));
+    bridge.report.addAll({
+      'source': 'localAudio', 'playing': true, 'processing': true,
+      'rate': 48000, 'channels': 2,
+    });
+    await service.refresh();
+    expect(service.source, SpatialSource.localAudio);
+    expect(service.status, SpatialAudioStatus.active);
+    bridge.report['playing'] = false;
+    await service.refresh();
+    expect(service.status, SpatialAudioStatus.inactive);
+  });
+
   test(
     'YouTube, streams, playlist and unsupported media never start a preview',
     () async {

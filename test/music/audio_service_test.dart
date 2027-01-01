@@ -258,7 +258,7 @@ void main() {
     AudioUse.call,
   ]) {
     test(
-      '${use.name} silences music and rejects delayed provider playback',
+      '${use.name} silences music and resumes once after releasing its lease',
       () async {
         await start();
         final lease = (await AudioSessionManager.instance.acquire(
@@ -271,16 +271,16 @@ void main() {
         expect(music.position.value, 12000);
         expect(provider.commands.last.$1, 'pauseMusic');
         await lease.release();
+        expect(provider.commands.last.$1, 'playMusic');
         provider.report(music, 'playing', 14000);
-        expect(music.playing, isFalse);
-        await handler.play();
-        provider.report(music, 'playing', 15000);
         expect(music.playing, isTrue);
+        expect(music.position.value, 14000);
+        expect(music.playCounts[music.current!.id], 1);
       },
     );
   }
 
-  for (final label in ['anime', 'film']) {
+  for (final label in ['anime', 'drama', 'film']) {
     test('$label Watch takes focus before its engine starts', () async {
       await start();
       final focus = MediaAudioCoordinator.instance;
@@ -291,35 +291,74 @@ void main() {
         expect(music.playing, isFalse);
         expect(provider.commands.map((c) => c.$1), contains('pauseMusic'));
         await focus.finishPlayback(video);
-        expect(music.playing, isFalse);
+        expect(provider.commands.last.$1, 'playMusic');
+        provider.report(music, 'playing', 13000);
+        expect(music.playing, isTrue);
+        expect(music.needsPlayerPresentation, isFalse);
       } finally {
         focus.unregisterVideoPauser(video);
       }
     });
   }
 
-  test('system call interruption and noisy route never auto-resume', () async {
+  test(
+    'transient focus gain resumes; a noisy route requires user action',
+    () async {
+      await start();
+      interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      await pumpEventQueue();
+      expect(music.playing, isFalse);
+      interruptions.add(
+        AudioInterruptionEvent(false, AudioInterruptionType.pause),
+      );
+      await pumpEventQueue();
+      expect(provider.commands.last.$1, 'playMusic');
+      provider.report(music, 'playing', 14000);
+      expect(music.playing, isTrue);
+      provider.report(music, 'playing', 15000);
+      music.preferences.pauseOnDisconnect = false;
+      noisy.add(null);
+      await pumpEventQueue();
+      expect(music.playing, isTrue);
+      music.preferences.pauseOnDisconnect = true;
+      noisy.add(null);
+      await pumpEventQueue();
+      expect(music.playing, isFalse);
+    },
+  );
+
+  test(
+    'manual pause cancels a system resume even after transient focus returns',
+    () async {
+      await start();
+      interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.duck),
+      );
+      await handler.pause();
+      interruptions.add(
+        AudioInterruptionEvent(false, AudioInterruptionType.duck),
+      );
+      await pumpEventQueue();
+      expect(music.loading, isFalse);
+      expect(music.playing, isFalse);
+      expect(provider.commands.where((c) => c.$1 == 'playMusic'), hasLength(1));
+    },
+  );
+
+  test('permanent loss cannot be resumed by an unrelated gain', () async {
     await start();
     interruptions.add(
-      AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      AudioInterruptionEvent(true, AudioInterruptionType.unknown),
     );
     await pumpEventQueue();
-    expect(music.playing, isFalse);
     interruptions.add(
       AudioInterruptionEvent(false, AudioInterruptionType.pause),
     );
-    provider.report(music, 'playing', 14000);
-    expect(music.playing, isFalse);
-    await handler.play();
-    provider.report(music, 'playing', 15000);
-    music.preferences.pauseOnDisconnect = false;
-    noisy.add(null);
     await pumpEventQueue();
-    expect(music.playing, isTrue);
-    music.preferences.pauseOnDisconnect = true;
-    noisy.add(null);
-    await pumpEventQueue();
-    expect(music.playing, isFalse);
+    expect(provider.commands.where((c) => c.$1 == 'playMusic'), hasLength(1));
+    expect(handler.playbackState.value.playing, isFalse);
   });
 
   testWidgets(

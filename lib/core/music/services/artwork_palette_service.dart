@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -14,11 +15,28 @@ class ArtworkPaletteService {
   static final instance = ArtworkPaletteService._();
   final _cache = ResponseCache(maxEntries: 64);
 
-  Future<MusicArtworkPalette?> extract(String url) => _cache.getOrLoad(
-    url,
-    () => extractImage(CachedNetworkImageProvider(url)),
-    shouldCache: (value) => value != null,
-  );
+  static ImageProvider? coverProvider(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    if (uri.isScheme('https') && uri.host.isNotEmpty && uri.userInfo.isEmpty) {
+      return CachedNetworkImageProvider(url);
+    }
+    if (uri.isScheme('file') &&
+        uri.authority.isEmpty &&
+        uri.hasAbsolutePath &&
+        !uri.hasQuery &&
+        !uri.hasFragment) {
+      return FileImage(File.fromUri(uri));
+    }
+    return null;
+  }
+
+  Future<MusicArtworkPalette?> extract(String url) =>
+      _cache.getOrLoad(url, () async {
+        final provider = coverProvider(url);
+        if (provider == null) return null;
+        return extractImage(provider);
+      }, shouldCache: (value) => value != null);
 
   /// Local photo drafts must not become persistent cache keys. A preview
   /// can be disposed or switch photos before the first frame arrives.

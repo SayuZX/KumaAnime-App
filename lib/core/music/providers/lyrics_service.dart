@@ -100,15 +100,21 @@ class LyricsService {
           if (title.toLowerCase().startsWith('${artist.toLowerCase()} - ')) {
             title = title.substring(artist.length + 3).trim();
           }
-          if (title.isEmpty || artist.isEmpty) return null;
-          final params = {'track_name': title, 'artist_name': artist};
-          final exact = await _get('/api/get', {
-            ...params,
-            if (track.seconds > 0 && track.seconds <= 3600)
-              'duration': '${track.seconds}',
-            if (track.albumTitle case final String album when album.isNotEmpty)
-              'album_name': album,
-          });
+          if (title.isEmpty || (artist.isEmpty && !track.isNative)) return null;
+          final params = {
+            'track_name': title,
+            if (artist.isNotEmpty) 'artist_name': artist,
+          };
+          final exact = artist.isEmpty
+              ? null
+              : await _get('/api/get', {
+                  ...params,
+                  if (track.seconds > 0 && track.seconds <= 3600)
+                    'duration': '${track.seconds}',
+                  if (track.albumTitle case final String album
+                      when album.isNotEmpty)
+                    'album_name': album,
+                });
           if (exact is Map) {
             final lyrics = _fromLrcLibItem(track.id, exact);
             if (lyrics != null) return lyrics;
@@ -121,6 +127,11 @@ class LyricsService {
           LyricsData? best;
           var score = -1;
           for (final item in matches.whereType<Map>()) {
+            if (artist.isEmpty &&
+                item['trackName']?.toString().toLowerCase() !=
+                    title.toLowerCase()) {
+              continue;
+            }
             final seconds = item['duration'];
             final diff = seconds is num && track.seconds > 0
                 ? (seconds - track.seconds).abs()

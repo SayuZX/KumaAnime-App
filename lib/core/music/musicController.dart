@@ -6,16 +6,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart'
     show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:hive/hive.dart';
+import 'package:kumaanime/core/audio/fx/audioFxService.dart';
 import 'package:kumaanime/core/commons/enums/hiveEnums.dart';
 import 'package:kumaanime/core/music/catalog.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/music/models/music_models.dart';
 import 'package:kumaanime/core/music/playback.dart';
+import 'package:kumaanime/core/music/providers/playback_provider.dart';
+import 'package:kumaanime/core/music/repositories/audio_library.dart';
 import 'package:kumaanime/core/music/repositories/music_library_store.dart';
 import 'package:kumaanime/core/music/repositories/music_repository.dart';
 import 'package:kumaanime/core/music/services/media_audio_coordinator.dart';
 import 'package:kumaanime/core/music/services/music_badge_tracker.dart';
 import 'package:kumaanime/core/music/services/music_history_service.dart';
+import 'package:kumaanime/core/music/services/music_session_focus.dart';
+import 'package:kumaanime/core/music/services/playback_recovery.dart';
 import 'package:kumaanime/core/music/services/recommendation_engine.dart';
 import 'package:kumaanime/features/music/controllers/music_preferences.dart';
 import 'package:kumaanime/features/music/controllers/music_queue_controller.dart';
@@ -31,9 +36,11 @@ enum _PlaybackState { paused, loading, playing, failed, ended }
 class MusicController extends ChangeNotifier {
   MusicController({
     MusicPlayback? playback,
+    MusicSessionFocus? sessionFocus,
     Box? storage,
     MusicRepository? repository,
-  }) : _storage = storage ?? Hive.box(HiveBox.kumaanime.boxName),
+  }) : _sessionFocus = sessionFocus,
+       _storage = storage ?? Hive.box(HiveBox.kumaanime.boxName),
        repository = repository ?? MusicRepository(),
        _playback =
            playback ??
@@ -46,6 +53,8 @@ class MusicController extends ChangeNotifier {
     _badges = MusicBadgeTracker(_storage);
     _listening = MusicHistoryService(_library, _save);
     _playlists = _library.readPlaylists();
+    _sources = _playback == null ? null : PlaybackProvider(_playback);
+    _audio = AudioLibrary(_library, _sources, _references, notifyListeners);
     taste = MusicTaste(_storage)..addListener(_tasteChanged);
     playlistDetails = MusicPlaylistDetails(_storage);
     preferences = MusicPreferences(_storage, _library.save);
@@ -75,7 +84,7 @@ class MusicController extends ChangeNotifier {
     position.addListener(_trackProgress);
     _focus
       ..registerMusicPauser(_pauseForFocus, onReplace: _retire)
-      ..registerMusicResume(null);
+      ..registerMusicResume(_captureResume);
     if (_playback != null || Platform.isMacOS) {
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -98,6 +107,28 @@ class MusicController extends ChangeNotifier {
   final _queue = MusicQueueController();
   final _focus = MediaAudioCoordinator.instance;
   final MusicPlayback? _playback;
+  final MusicSessionFocus? _sessionFocus;
+  final _recovery = PlaybackRecovery();
+  late final PlaybackProvider? _sources;
+  late final AudioLibrary _audio;
+  Future<void> Function()? _resumeAfterSystem;
+  int? _heldSession;
+  bool _systemInterrupted = false;
+  String? _playbackError;
+  String? get playbackError => _playbackError;
+
+  Iterable<MusicTrack> _references() sync* {
+    yield* queue;
+    yield* favorites;
+    yield* history;
+    yield* playlists.values.expand((tracks) => tracks);
+  }
+
+  List<MusicTrack> get audioLibrary => _audio.items;
+  Future<List<MusicTrack>> pickAudio() => _audio.pick();
+  Future<MusicTrack> addAudioStream(String url, String title) =>
+      _audio.addStream(url, title);
+  Future<void> forgetAudio(MusicTrack track) => _audio.forget(track);
   StreamSubscription<Map>? _subscription;
   AppLifecycleListener? _lifecycle;
   bool _foreground = true;
@@ -186,7 +217,9 @@ class MusicController extends ChangeNotifier {
     final track = current;
     SocialService.instance.setActivity(
       'listening',
-      playing && track != null && !track.madeForKids ? track.title : null,
+      playing && track != null && track.isYouTube && !track.madeForKids
+          ? track.title
+          : null,
     );
   }
 
@@ -347,6 +380,7 @@ class MusicController extends ChangeNotifier {
 
   void _saveQueue() {
     _queueRevision++;
+    _audio.referencesChanged();
     if (!_resumeEnabled) return;
     _save('queue', [
       for (final track in queue)
@@ -427,7 +461,7 @@ class MusicController extends ChangeNotifier {
       !loading &&
       duration > 0 &&
       switch (_transport) {
-        YouTubeMusicTransport remote => remote.seekable,
+        ChannelMusicTransport player => player.seekable,
         _ => true,
       };
   void playerPresented() => _showPlayer = false;
@@ -437,12 +471,12 @@ class MusicController extends ChangeNotifier {
     if (state != _PlaybackState.playing) _badges.interrupt();
     _state = state;
     if (loading) {
-      _watchdog = Timer(_loadLimit, _failure);
+      _watchdog = Timer(_loadLimit, _stalled);
     } else if (playing) {
       var last = position.value;
       _watchdog = Timer.periodic(_loadLimit, (_) {
         if (last == position.value) {
-          _failure();
+          _stalled();
         } else {
           last = position.value;
         }
@@ -457,10 +491,41 @@ class MusicController extends ChangeNotifier {
   bool get _ownsFocus => _active && _focus.activeOwner == MediaAudioOwner.music;
   bool _valid(int intent) => _active && _intent == intent && _wantsPlay;
 
-  void _failure() {
+  void _stalled() => _failure(
+    current?.audioUri?.scheme == 'https' ? 'network' : 'unavailable',
+  );
+
+  void _failure([String reason = 'unavailable']) {
     if (_disposed || current == null || failed) return;
+    final stream = current!.audioUri?.scheme == 'https';
+    if (stream && !_offline && _ownsFocus && _wantsPlay) {
+      final selection = _contextId;
+      if (_recovery.schedule(reason, position.value, () {
+        if (_disposed || !_wantsPlay || !_ownsFocus || selection != _contextId)
+          return;
+        if (_offline) {
+          _failure('network');
+        } else {
+          unawaited(_begin(expand: false, userInitiated: false));
+        }
+      })) {
+        _intent++;
+        _checkpoint();
+        unawaited(_close());
+        _transition(_PlaybackState.loading);
+        notifyListeners();
+        return;
+      }
+    }
+    _playbackError = reason;
+    _recovery.reset();
     _recoverOnReconnect =
-        _offline && _wantsPlay && _ownsFocus && _transport != null;
+        _offline &&
+        _wantsPlay &&
+        _ownsFocus &&
+        (stream
+            ? reason == 'network'
+            : current!.isYouTube && _transport != null);
     _intent++;
     _waitingForRelated = false;
     _transition(_PlaybackState.failed);
@@ -477,20 +542,36 @@ class MusicController extends ChangeNotifier {
   Future<void> _acquireNative(int intent) async {
     final bridge = _playback;
     if (bridge == null) return;
-    _nativeFocus = _request;
+    final request = _nativeFocus = _request;
+    final native = current?.isNative == true;
     try {
       await bridge
           .send('acquireFocus', {
-            'request': _request,
+            'request': request,
+            'native': native,
             'pauseOnDisconnect': _pauseOnDisconnect,
           })
           .timeout(_loadLimit);
+      final session = _sessionFocus;
+      if (!native || session == null || !_valid(intent) || !_ownsFocus) return;
+      _heldSession = request;
+      final granted = await session.acquire(request).timeout(_loadLimit);
+      if (!granted && _valid(intent)) _failure();
     } on Exception {
       if (_valid(intent)) _failure();
     }
   }
 
+  void _abandonSession() {
+    final session = _heldSession;
+    if (session == null) return;
+    _heldSession = null;
+    unawaited(_sessionFocus!.release(session));
+  }
+
   void _releaseFocus() {
+    if (!_systemInterrupted) _abandonSession();
+    if (_transport is NativeAudioTransport) _unbindEffects();
     _resumeSample = null;
     _canPlay = _confirmed = false;
     if (_focus.isMusicClient(_pauseForFocus))
@@ -523,12 +604,12 @@ class MusicController extends ChangeNotifier {
       if (online && _recoverOnReconnect) {
         _recoverOnReconnect = false;
         if (_active && failed && _focus.activeOwner == MediaAudioOwner.none) {
-          unawaited(_begin(userInitiated: false));
+          unawaited(_begin(expand: false, userInitiated: false));
         }
       }
     }
     final remote = _transport;
-    if (remote is YouTubeMusicTransport &&
+    if (remote is ChannelMusicTransport &&
         event['request'] == remote.request &&
         event['musicState'] is String) {
       _remoteUpdate(remote, event);
@@ -542,7 +623,7 @@ class MusicController extends ChangeNotifier {
     }
   }
 
-  void _remoteUpdate(YouTubeMusicTransport player, Map event) {
+  void _remoteUpdate(ChannelMusicTransport player, Map event) {
     final state = switch (event['musicState']) {
       'ended' => 0,
       'playing' => 1,
@@ -553,14 +634,32 @@ class MusicController extends ChangeNotifier {
     };
     if (state == null) return;
     if (state == -1) {
-      transportUnavailable(player.request);
+      final error = event['error'];
+      final offset = event['position'];
+      if (player is NativeAudioTransport &&
+          _confirmed &&
+          offset is int &&
+          offset > position.value) {
+        position.value = duration > 0 ? offset.clamp(0, duration) : offset;
+      }
+      _failure(error is String ? error : 'unavailable');
       return;
+    }
+    if (player is NativeAudioTransport && _wantsPlay && _ownsFocus) {
+      if (event['sessionId'] case final int id when id > 0) {
+        if (state == 1 || state == 3) _bindEffects(id);
+      }
+      if (event['rate'] case final num rate
+          when rate != _playbackSpeed && rate == preferences.speed) {
+        transportRateChanged(player, rate.toDouble());
+      }
     }
     final wasSeekable = player.seekable;
     player.seekable = event['seekable'] == true;
     final offset = event['position'] as int? ?? -1;
     final total = event['duration'] as int? ?? -1;
-    final resume = state == 1 && _canPlay && _ownsFocus
+    final resume =
+        player is YouTubeMusicTransport && state == 1 && _canPlay && _ownsFocus
         ? player.takeResumePosition()
         : null;
     final restoring = resume != null && (total <= 0 || resume < total);
@@ -589,7 +688,22 @@ class MusicController extends ChangeNotifier {
     }
   }
 
+  int? _audioSessionId;
+
+  void _bindEffects(int id) {
+    if (_audioSessionId == id || !Platform.isAndroid) return;
+    _audioSessionId = id;
+    unawaited(AudioFxService.instance.attachMusic(this, id));
+  }
+
+  void _unbindEffects() {
+    if (_audioSessionId == null) return;
+    _audioSessionId = null;
+    AudioFxService.instance.detachMusic(this);
+  }
+
   Future<void>? _close() {
+    _unbindEffects();
     _canAttach = _ready = _confirmed = false;
     _availableSpeeds = const [];
     _playbackSpeed = 1;
@@ -627,6 +741,7 @@ class MusicController extends ChangeNotifier {
   /// A retired request cannot reconnect or append delayed radio results.
   void closeTransport(int request) {
     if (_disposed || request != _request || current == null) return;
+    _cancelRecovery();
     _intent++;
     _showPlayer = false;
     _recoverOnReconnect = _waitingForRelated = false;
@@ -706,14 +821,15 @@ class MusicController extends ChangeNotifier {
     if (state != 1 && state != 2 && state != 3) return;
     final next = duration > 0 ? offset.clamp(0, duration) : max(0, offset);
     final progressed = next > position.value;
-    if (state == 1 && _canRecord(current!)) {
+    if (state == 1) _recovery.progressed(next);
+    if (state == 1 && current!.isYouTube && _canRecord(current!)) {
       _badges.sample(current, _contextId, next, speed);
     } else {
       _badges.interrupt();
     }
     // Never count a seek, paused interval or an unconfirmed buffer as listening.
     if (state == 1 &&
-        (_confirmed || (!_started && player is! YouTubeMusicTransport))) {
+        (_confirmed || (!_started && player is! ChannelMusicTransport))) {
       _countHeard(next);
     }
     if (state != 3 || progressed) position.value = next;
@@ -723,7 +839,7 @@ class MusicController extends ChangeNotifier {
       if (!_started) {
         _started = true;
         if (_canRecord(current!)) {
-          if (taste.useLibrary) {
+          if (current!.isYouTube && taste.useLibrary) {
             if (!_qualified && !playCounts.containsKey(current!.id)) {
               taste.started(current!);
             }
@@ -736,6 +852,7 @@ class MusicController extends ChangeNotifier {
             ).listeningSample(current!);
           }
           _listening.record(current!);
+          _audio.referencesChanged();
         }
       }
       _maybeTriggerAutoplay();
@@ -770,7 +887,7 @@ class MusicController extends ChangeNotifier {
 
   void _countHeard(int offset) {
     final delta = offset - position.value;
-    if (delta <= 0 || !_canRecord(current!)) return;
+    if (delta <= 0 || !current!.isYouTube || !_canRecord(current!)) return;
     _heard += delta;
     if (!_qualified && _heard >= 10000) {
       _qualified = true;
@@ -789,6 +906,10 @@ class MusicController extends ChangeNotifier {
 
   void _loadMetadata() {
     _needsMetadata = false;
+    if (current!.isNative) {
+      lyricsLoadingNotifier.value = relatedLoadingNotifier.value = false;
+      return;
+    }
     unawaited(_loadLyrics(forceRefresh: false));
     unawaited(_loadRelated(_contextId, current!));
   }
@@ -836,6 +957,7 @@ class MusicController extends ChangeNotifier {
   }
 
   bool get _mayAutoplay =>
+      current?.isYouTube == true &&
       _autoplay &&
       !_queue.clearedUpcoming &&
       repeat == 0 &&
@@ -903,6 +1025,7 @@ class MusicController extends ChangeNotifier {
     bool radio = false,
     bool userInitiated = true,
   }) async {
+    _cancelRecovery();
     _contextId++;
     _sample = null;
     if (replaced) _radioHistory.clear();
@@ -932,10 +1055,14 @@ class MusicController extends ChangeNotifier {
   }
 
   Future<void> _begin({bool expand = true, required bool userInitiated}) async {
+    if (userInitiated) _recovery.reset();
+    _playbackError = null;
     final intent = ++_intent;
     _recoverOnReconnect = _waitingForRelated = false;
     _interrupted = _awaitingPause = false;
-    if (!_active || _focus.activeOwner == MediaAudioOwner.interrupted) {
+    if (!_active ||
+        _systemInterrupted ||
+        _focus.activeOwner == MediaAudioOwner.interrupted) {
       _transition(_PlaybackState.paused);
       _interrupted = true;
       notifyListeners();
@@ -960,7 +1087,7 @@ class MusicController extends ChangeNotifier {
 
   Future<void> _openTransport(int request, MusicTrack track) async {
     try {
-      final pending = _playback?.connect(request, track.id);
+      final pending = _sources?.connect(request, track);
       if (pending == null) {
         transportUnavailable(request);
         return;
@@ -984,6 +1111,8 @@ class MusicController extends ChangeNotifier {
       if (player == null) {
         if (_transport == null) transportUnavailable(request);
       } else if (attachTransport(request, player)) {
+        if (player is NativeAudioTransport)
+          transportRates(player, NativeAudioTransport.rates);
         transportReady(player);
       } else {
         await _detach(player);
@@ -1017,6 +1146,7 @@ class MusicController extends ChangeNotifier {
 
   Future<void> stop() async {
     if (_disposed) return;
+    _cancelRecovery();
     _intent++;
     _contextId++;
     _recoverOnReconnect = _waitingForRelated = _needsMetadata = false;
@@ -1037,9 +1167,68 @@ class MusicController extends ChangeNotifier {
     await closing;
   }
 
-  Future<void> pause() => _pause(interrupted: false);
+  Future<void> Function()? _captureResume() {
+    if (_systemInterrupted) return _resumeAfterSystem;
+    if (!playing || !_confirmed || !_active) return null;
+    final selection = _contextId;
+    final player = _transport;
+    return () async {
+      if (!_active ||
+          !_interrupted ||
+          _contextId != selection ||
+          _transport != player ||
+          failed ||
+          _ended ||
+          _wantsPlay)
+        return;
+      if (!_systemInterrupted && !_focus.musicBlocked) {
+        await _begin(expand: false, userInitiated: false);
+      }
+    };
+  }
 
-  Future<void> interrupt() => _pause(interrupted: true);
+  void _cancelRecovery() {
+    if (_focus.isMusicClient(_pauseForFocus)) _focus.cancelMusicResume();
+    _resumeAfterSystem = null;
+    _systemInterrupted = false;
+    _recovery.reset();
+    _abandonSession();
+  }
+
+  Future<void> pause() {
+    _cancelRecovery();
+    return _pause(interrupted: false);
+  }
+
+  Future<void> interrupt() {
+    _cancelRecovery();
+    return _pause(interrupted: true);
+  }
+
+  /// A transient system loss must keep the OS request alive for the gain event.
+  /// Permanent loss and noisy routes require explicit user playback instead.
+  Future<void> systemInterruption({
+    required bool begin,
+    required bool transient,
+  }) async {
+    if (_disposed) return;
+    if (!transient) {
+      if (begin) await interrupt();
+      return;
+    }
+    if (begin) {
+      if (_systemInterrupted || !_wantsPlay) return;
+      _resumeAfterSystem = _captureResume();
+      _systemInterrupted = _resumeAfterSystem != null;
+      await _pause(interrupted: true);
+    } else if (_systemInterrupted) {
+      _systemInterrupted = false;
+      final resume = _resumeAfterSystem;
+      _resumeAfterSystem = null;
+      if (!_focus.musicBlocked) await resume?.call();
+      if (!_ownsFocus) _abandonSession();
+    }
+  }
 
   Future<void> _retire() async {
     closeTransport(_request);
@@ -1047,12 +1236,15 @@ class MusicController extends ChangeNotifier {
   }
 
   Future<void> _pauseForFocus() async {
+    final owned = _wantsPlay && _ready;
     await _pause(interrupted: true);
     await _closing;
+    if (owned && failed) throw StateError('Music pause was not confirmed');
   }
 
   Future<void> _pause({required bool interrupted}) async {
     if (_disposed) return;
+    _recovery.reset();
     _intent++;
     _showPlayer = false;
     _recoverOnReconnect = _waitingForRelated = false;
@@ -1085,6 +1277,7 @@ class MusicController extends ChangeNotifier {
   Future<void> toggle() async {
     if (_disposed || current == null) return;
     if (_wantsPlay) return pause();
+    if (_systemInterrupted) return;
     if (_ended) return _select();
     if (_needsMetadata) _loadMetadata();
     await _begin(userInitiated: true);
@@ -1104,7 +1297,7 @@ class MusicController extends ChangeNotifier {
   }
 
   void _finish() {
-    if (_started && _canRecord(current!)) {
+    if (_started && current!.isYouTube && _canRecord(current!)) {
       _rememberRadio(current!);
       taste.complete(current!, sample: _sample);
     }
@@ -1146,6 +1339,7 @@ class MusicController extends ChangeNotifier {
   void _recordSkip(MusicTrack previous) {
     if (_started &&
         !_ended &&
+        previous.isYouTube &&
         _canRecord(previous) &&
         !identical(previous, current)) {
       if (duration > 0 && _heard >= duration * .8) {
@@ -1184,12 +1378,14 @@ class MusicController extends ChangeNotifier {
 
   Future<void> seek(int ms) async {
     if (_disposed || current == null || failed || duration <= 0) return;
-    if (_transport is YouTubeMusicTransport && !canSeek) return;
+    if (_transport is ChannelMusicTransport && !canSeek) return;
     final target = ms.clamp(0, duration);
     if (_ended) {
       _transition(_PlaybackState.paused);
       _waitingForRelated = false;
       _interrupted = true;
+      if (_transport is ChannelMusicTransport) unawaited(_close());
+      notifyListeners();
     }
     _badges.interrupt();
     position.value = target;
@@ -1232,7 +1428,7 @@ class MusicController extends ChangeNotifier {
       final ids = <String>{};
       final playable = [
         for (final track in tracks)
-          if (track.isYouTube && ids.add(track.id)) track,
+          if (track.playable && ids.add(track.id)) track,
       ];
       if (_queue.replace(playable)) {
         await _select(replaced: true, userInitiated: false);
@@ -1433,6 +1629,7 @@ class MusicController extends ChangeNotifier {
 
   void favorite(MusicTrack track) {
     _listening.favorite(track);
+    _audio.referencesChanged();
     if (_listening.liked(track)) _badges.favorite(track);
     notifyListeners();
   }
@@ -1443,6 +1640,7 @@ class MusicController extends ChangeNotifier {
   Future<bool> _clearHistory() async {
     try {
       await _listening.clear();
+      _audio.referencesChanged();
     } on HiveError {
       _storageError();
       return false;
@@ -1460,7 +1658,7 @@ class MusicController extends ChangeNotifier {
   }
 
   void replaceUnavailable(MusicTrack old, MusicTrack replacement) {
-    if (old.isYouTube || !replacement.isYouTube) return;
+    if (old.playable || !replacement.playable) return;
     _listening.replaceUnavailable(old, replacement);
     var changed = false;
     for (final playlist in playlists.values) {
@@ -1581,6 +1779,7 @@ class MusicController extends ChangeNotifier {
 
   void _savePlaylists() {
     _playlistsRevision++;
+    _audio.referencesChanged();
     _save(
       'playlists',
       playlists.map(
@@ -1592,6 +1791,8 @@ class MusicController extends ChangeNotifier {
   @override
   void dispose() {
     removeListener(_publishListening);
+    _cancelRecovery();
+    _audio.dispose();
     _badges.dispose();
     if (_focus.isMusicClient(_pauseForFocus)) {
       SocialService.instance.setActivity('listening', null);

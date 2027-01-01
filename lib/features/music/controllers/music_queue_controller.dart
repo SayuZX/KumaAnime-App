@@ -83,8 +83,7 @@ final class MusicQueueController {
   /// An explicit, unavailable selection must not silently play its neighbour.
   /// Play-all instead chooses from the playable entries only.
   bool replace(List<MusicTrack> tracks, {int? at, bool shuffled = false}) {
-    if (at != null &&
-        (at < 0 || at >= tracks.length || !tracks[at].isYouTube)) {
+    if (at != null && (at < 0 || at >= tracks.length || !tracks[at].playable)) {
       return false;
     }
     final selected = <MusicTrack>[];
@@ -92,7 +91,7 @@ final class MusicQueueController {
     var first = 0;
     for (var i = 0; i < tracks.length; i++) {
       final track = tracks[i];
-      if (!track.isYouTube) continue;
+      if (!track.playable) continue;
       if (i == at) first = selected.length;
       selected.add(seen.add(track) ? track : track.withAddedAt(track.addedAt));
     }
@@ -187,7 +186,7 @@ final class MusicQueueController {
     final ids = {for (final t in _items) t.id};
     var changed = false;
     for (final track in tracks) {
-      if (!track.isYouTube) continue;
+      if (!track.playable) continue;
       if (!ids.add(track.id)) {
         if (!automatic && _automatic.isNotEmpty) {
           final item = _items.firstWhere((t) => t.id == track.id);
@@ -207,7 +206,7 @@ final class MusicQueueController {
   }
 
   bool playNext(MusicTrack track) {
-    if (!track.isYouTube || current?.id == track.id) return false;
+    if (!track.playable || current?.id == track.id) return false;
     final existing = _items.indexWhere((t) => t.id == track.id);
     final item = existing < 0 ? track : _items.removeAt(existing);
     if (existing >= 0 && existing < index) _index--;

@@ -43,7 +43,7 @@ final class MusicHistoryService {
     if (history.length > 100) {
       // An unresolved legacy item must stay available for manual repair.
       var playable = 0;
-      history.removeWhere((item) => item.isYouTube && ++playable > 100);
+      history.removeWhere((item) => item.playable && ++playable > 100);
     }
     playCounts[track.id] = (playCounts[track.id] ?? 0) + 1;
     _saveHistory();

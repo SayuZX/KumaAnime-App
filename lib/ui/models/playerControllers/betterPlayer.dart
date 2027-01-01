@@ -177,14 +177,14 @@ class BetterPlayerWrapper implements VideoController {
   }
 
   Future<void> _checkFxSession(int generation, int attempt) async {
-    if (_disposed || generation != _fxAttachGeneration) return;
+    if (_disposed || generation != _fxAttachGeneration || AndroidFxChannel.musicAttached) return;
     int sessionId = 0;
     try {
       sessionId = await controller.getAudioSessionId();
     } catch (e) {
       Logs.player.log('[FX] Audio session lookup failed: $e');
     }
-    if (_disposed || generation != _fxAttachGeneration) return;
+    if (_disposed || generation != _fxAttachGeneration || AndroidFxChannel.musicAttached) return;
     if (_fxSessionId != sessionId) {
       _fxSessionId = null;
       await AndroidFxChannel.detach();
@@ -218,7 +218,9 @@ class BetterPlayerWrapper implements VideoController {
     if (_disposed) return;
     _pendingFx = settings;
     if (controller.videoPlayerController == null || _loading) return;
-    if (_fxSessionId == null) {
+    if (_fxSessionId == null || AndroidFxChannel.musicAttached ||
+        AndroidFxChannel.status.value['sessionId'] != _fxSessionId) {
+      _fxSessionId = null;
       _startFxWatch();
     } else {
       unawaited(AndroidFxChannel.applyFx(settings));
