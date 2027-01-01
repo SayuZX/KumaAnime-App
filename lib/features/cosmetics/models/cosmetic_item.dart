@@ -54,6 +54,9 @@ class CosmeticLayer {
   ({int cycle, int offset})? position(int elapsedMs) {
     final time = elapsedMs - start;
     if (time < 0 || (!loop && time >= duration)) return null;
+    // With no delay the gallery keeps the image mounted. Its APNG play count
+    // controls the loop, including one-shot intros with a persistent last frame.
+    if (loop && loopDelay == 0) return (cycle: 0, offset: time);
     final period = duration + loopDelay;
     final local = time % period;
     return local < duration ? (cycle: time ~/ period, offset: local) : null;

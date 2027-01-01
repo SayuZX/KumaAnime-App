@@ -70,14 +70,20 @@ class DecorationProduct {
     return indonesian ? id : en;
   }
 
-  bool matches(String query) =>
-      query.isEmpty ||
-      title.toLowerCase().contains(query) ||
-      collectionTitle.toLowerCase().contains(query) ||
-      description.toLowerCase().contains(query) ||
-      descriptionEn.toLowerCase().contains(query) ||
-      summary(true).toLowerCase().contains(query) ||
-      summary(false).toLowerCase().contains(query);
+  bool matches(String query) {
+    if (query.isEmpty) return true;
+    final name = title.toLowerCase();
+    if (name.contains(query) || collectionTitle.toLowerCase().contains(query)) return true;
+    if (slot == DecorationSlot.effect &&
+        (id.contains(query) ||
+            (name.contains('(') && name.replaceAll('(', '').replaceAll(')', '').contains(query)))) {
+      return true;
+    }
+    return description.toLowerCase().contains(query) ||
+        descriptionEn.toLowerCase().contains(query) ||
+        summary(true).toLowerCase().contains(query) ||
+        summary(false).toLowerCase().contains(query);
+  }
 }
 
 @immutable

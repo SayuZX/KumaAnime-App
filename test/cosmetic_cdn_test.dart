@@ -102,6 +102,38 @@ void main() {
     ]);
   });
 
+  test('app bootstrap and the old Nova cache open originals without overriding account pins', () async {
+    const production = 'https://ai.axiomcreative.xyz';
+    const old = 'cfa582329d45fe342be0f8007743e6cfcf6f319cd1f0c607f435f546adf3b255';
+    const originals = '1f6b9a60d25a6e387fa277068fe1fa6ae0905274d7216bed302f99e5123ec02b';
+    final requests = <Uri>[];
+    final cdn = NovaCosmeticCdnService(
+      client: MockClient((request) async {
+        requests.add(request.url);
+        return http.Response('', 404);
+      }),
+      cache: NovaCosmeticCacheManager(directory: dir),
+    )..useAppDefaults();
+    addTearDown(cdn.dispose);
+    await cdn.refresh();
+    expect(requests.single.toString(), '$production/cosmetics/manifests/$originals.json');
+    cdn.configure({'cdnBaseUrl': '$production/', 'catalogSha256': old});
+    await cdn.refresh(force: true);
+    expect(requests.last, requests.first);
+    final pin = hash(motion);
+    cdn.configure({'catalogSha256': old, 'originalsSha256': pin});
+    await cdn.refresh();
+    expect(requests.last.toString(), '$production/cosmetics/manifests/$pin.json');
+    cdn.configure({...config, 'catalogSha256': old});
+    await cdn.refresh();
+    expect(requests.last.toString(), 'https://cdn.example.test/media/cosmetics/manifests/catalog-v3.1.json');
+    final count = requests.length;
+    cdn.configure({'enabled': false});
+    await cdn.refresh();
+    expect(cdn.configured, isFalse);
+    expect(requests.length, count);
+  });
+
   test('manifest pin, lazy media, concurrent retry, corrupt disk repair and offline fallback', () async {
     var online = true;
     var requests = 0;

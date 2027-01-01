@@ -15,8 +15,10 @@ import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/avatar_decoration/widgets/decoration_details.dart';
 import 'package:kumaanime/features/nchat/profile/header.dart';
 import 'package:kumaanime/features/cosmetics/cosmetics.dart';
+import 'package:kumaanime/features/profile_customization/animations/entrance.dart';
 import 'package:kumaanime/features/profile_customization/renderers/original_motion.dart';
 import 'package:kumaanime/features/profile_customization/services/apng_decoder.dart';
+import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -69,6 +71,15 @@ void main() {
     }
   });
 
+  test('zero-delay gallery tracks stay mounted across the nominal duration', () {
+    final item = CosmeticItem.decode(manifest([
+      {...effect, 'layers': [{...layer, 'start': 4080, 'duration': 20000, 'loopDelay': 0}]},
+    ])).values.single;
+    final particles = item.layers.single;
+    expect(particles.position(4079), isNull);
+    expect(particles.position(24081), (cycle: 0, offset: 20001));
+  });
+
   test('new release uses a hash path, keeps the previous verified catalog during outage', () async {
     final dir = await Directory.systemTemp.createTemp('nova-originals');
     addTearDown(() => dir.delete(recursive: true));
@@ -88,6 +99,9 @@ void main() {
     await Future.wait([cdn.refresh(), cdn.refresh()]);
     expect(paths, ['/cosmetics/manifests/$pin.json']);
     expect(cdn.catalog.value['effect_bats']!.layers.length, 3);
+    final shown = cdn.catalog.value;
+    await cdn.refresh(force: true);
+    expect(cdn.catalog.value, same(shown));
     cdn.configure({...config, 'originalsSha256': sha256.convert(thumb).toString()});
     await cdn.refresh();
     expect(cdn.failed, isTrue);
@@ -141,10 +155,99 @@ void main() {
     await tester.pump();
     expect(tester.binding.transientCallbackCount, 0);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.byType(OriginalMotion), findsNothing);
     prefs.value = const DecorationPreferences(dataSaver: true);
     await tester.pump();
     expect(find.byType(OriginalMotion), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a corrupt original falls back briefly without covering the profile permanently', (tester) async {
+    final cdn = NovaCosmeticCdnService.instance;
+    final previous = cdn.catalog.value;
+    final priorSettings = currentUserSettings;
+    currentUserSettings = SettingsModal(darkMode: true);
+    addTearDown(() {
+      cdn.catalog.value = previous;
+      currentUserSettings = priorSettings;
+    });
+    final corrupt = Uint8List(48);
+    final item = CosmeticItem.decode(manifest([
+      {...effect, 'layers': [{...layer, 'start': 0, 'motion': ref('profile-effects', corrupt)}]},
+    ])).values.single;
+    cdn.catalog.value = {item.id: item};
+    cdn.primeForTest(item.motion, corrupt);
+    cdn.primeForTest(item.thumbnail, thumb);
+    await tester.pumpWidget(MaterialApp(home: NovaProfileEffectOverlay(
+      effectId: item.id,
+      child: const SizedBox.expand(),
+    )));
+    await tester.pump();
+    await tester.pump();
+    final still = find.descendant(of: find.byType(OriginalMotion), matching: find.byType(Image));
+    expect(still, findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byType(OriginalMotion), findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an overrun while preparing a visible profile defers rather than losing its entrance', (tester) async {
+    final cdn = NovaCosmeticCdnService.instance;
+    final previous = cdn.catalog.value;
+    final priorSettings = currentUserSettings;
+    currentUserSettings = SettingsModal(darkMode: true);
+    addTearDown(() {
+      cdn.catalog.value = previous;
+      currentUserSettings = priorSettings;
+    });
+    final item = CosmeticItem.decode(manifest([effect])).values.single;
+    cdn.catalog.value = {item.id: item};
+    cdn.primeForTest(item.motion, png);
+    await tester.pumpWidget(MaterialApp(home: NovaProfileEffectOverlay(
+      effectId: item.id,
+      child: const SizedBox.expand(),
+    )));
+    final slow = ui.FrameTiming(vsyncStart: 0, buildStart: 0, buildFinish: 24000,
+        rasterStart: 24000, rasterFinish: 25000, rasterFinishWallTime: 25000);
+    tester.binding.platformDispatcher.onReportTimings!(List.filled(3, slow));
+    final painted = find.descendant(of: find.byType(OriginalMotion), matching: find.byType(CustomPaint));
+    await tester.pump(const Duration(seconds: 1));
+    expect(painted, findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    for (var i = 0; i < 100 && painted.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(painted, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a waiting profile starts when its extra slot frees up behind a looping avatar', (tester) async {
+    final started = <String>[];
+    void avatar() => started.add('avatar');
+    void first() => started.add('first');
+    void row() => started.add('row');
+    void second() => started.add('second');
+    void request(VoidCallback start, {bool profile = false}) {
+      CosmeticBudget.request(start, () => CosmeticBudget.release(start), limit: 1, priority: profile);
+    }
+    try {
+      request(avatar);
+      request(first, profile: true);
+      request(row);
+      request(second, profile: true);
+      expect(started, ['avatar', 'first']);
+      CosmeticBudget.release(first);
+      await tester.pump();
+      expect(started, ['avatar', 'first', 'second']);
+    } finally {
+      for (final start in [row, second, first, avatar]) {
+        CosmeticBudget.release(start);
+      }
+      await tester.pump();
+    }
   });
 
   testWidgets('a profile opened during a stall starts once after cooldown unless closed', (tester) async {
@@ -218,6 +321,105 @@ void main() {
   });
 
   if (const bool.fromEnvironment('NOVA_ORIGINALS')) {
+    testWidgets('Lava Lamp Pink and Slime paint distinct moving colors from the original layers', (tester) async {
+      final items = _catalog();
+      final cdn = NovaCosmeticCdnService.instance;
+      final previous = cdn.catalog.value;
+      final priorSettings = currentUserSettings;
+      currentUserSettings = SettingsModal(darkMode: true);
+      final controller = DecorationController.instance;
+      final oldProducts = controller.items;
+      final visibility = VisibilityDetectorController.instance;
+      final interval = visibility.updateInterval;
+      visibility.updateInterval = Duration.zero;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 812);
+      addTearDown(() {
+        cdn.catalog.value = previous;
+        controller.items = oldProducts;
+        currentUserSettings = priorSettings;
+        visibility.updateInterval = interval;
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.runAsync(loadNovaFonts);
+      cdn.catalog.value = items;
+      controller.items = DecorationRepository().merge(const [], items);
+      final profile = UserProfile(displayName: 'Alya Rose', username: 'alyarose',
+          bio: 'Reading a new chapter', bannerSeed: 73, themeId: 3);
+      final overlay = find.descendant(
+        of: find.byType(NovaProfileEffectLayer),
+        matching: find.byWidgetPredicate((w) => w is RepaintBoundary && w.child is CosmeticProvider),
+      );
+      Future<int> visiblePixels(bool pink) async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(overlay);
+        final image = await boundary.toImage();
+        try {
+          final rgba = (await image.toByteData())!;
+          var count = 0;
+          for (var offset = 0; offset < rgba.lengthInBytes; offset += 4) {
+            final red = rgba.getUint8(offset), green = rgba.getUint8(offset + 1);
+            if ((pink ? red - green : green - red) > 40) count++;
+          }
+          return count;
+        } finally {
+          image.dispose();
+        }
+      }
+      for (final (name, id, pink) in [
+        ('Pink', 'effect_1343751620886007848', true),
+        ('Slime', 'effect_1343751620906848297', false),
+      ]) {
+        final group = controller.groupsFor(DecorationSlot.effect, query: 'lava lamp ${name.toLowerCase()}');
+        final product = group.single.single;
+        expect(product.title, 'Lava Lamp ($name)');
+        expect(product.id, id);
+        final item = product.remote!;
+        for (final layer in item.layers) {
+          cdn.primeForTest(layer.motion, File('$_base/${layer.motion.path}').readAsBytesSync());
+        }
+        String selection(DecorationSlot slot) => slot == DecorationSlot.effect ? id : 'none';
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.build(AppColors.dark),
+          locale: const Locale('id'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(body: SingleChildScrollView(
+            child: DraftEffectViewport(
+              effectId: id,
+              settings: profile.profileEffect,
+              replay: 0,
+              complete: true,
+              child: DraftProfileHeader(profile: profile, selection: selection, replay: 0),
+            ),
+          )),
+        ));
+        final canvas = find.descendant(of: find.byType(OriginalMotion), matching: find.byType(CustomPaint));
+        for (var i = 0; i < 150; i++) {
+          if (canvas.evaluate().isNotEmpty && find.byType(AppLoading).evaluate().isEmpty) break;
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump();
+        }
+        expect(find.byType(AppLoading), findsNothing);
+        expect(canvas, findsOneWidget);
+        final counts = <int>{};
+        for (var i = 0; i < 35; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 18)));
+          await tester.pump(const Duration(milliseconds: 84));
+          if (i == 23) await captureNova(tester, 'profile-lava-$name');
+          if (i.isOdd) {
+            final count = (await tester.runAsync(() => visiblePixels(pink)))!;
+            if (count > 100) counts.add(count);
+          }
+        }
+        expect(counts.length, greaterThan(2), reason: name);
+        await tester.pump(const Duration(milliseconds: 2300));
+        expect(await tester.runAsync(() => visiblePixels(pink)), 0);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
     test('all original avatars, layers, timing records and stable IDs resolve', () async {
       final items = _catalog();
       final originals = jsonDecode(File('$_base/inventory.json').readAsStringSync());

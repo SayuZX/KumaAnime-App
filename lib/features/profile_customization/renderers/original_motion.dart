@@ -36,10 +36,12 @@ class _OriginalMotionState extends State<OriginalMotion>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _visibility = UniqueKey();
   final _settings = DecorationController.instance.settings;
-  late final Ticker _ticker = createTicker(_tick);
+  late final Ticker _ticker;
+  Timer? _fallbackExpiry;
   _Scene? _scene;
   VoidCallback? _ticket;
-  bool _visible = false, _foreground = true, _failed = false;
+  bool _visible = false, _foreground = true, _finished = false;
+  bool _deferred = false;
   bool get _avatar => widget.item.slot == DecorationSlot.avatar;
   bool get _tracked => !_avatar && Scrollable.maybeOf(context) != null;
   int _resolution = 0;
@@ -47,6 +49,7 @@ class _OriginalMotionState extends State<OriginalMotion>
   @override
   void initState() {
     super.initState();
+    _ticker = createTicker(_tick);
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
@@ -62,9 +65,11 @@ class _OriginalMotionState extends State<OriginalMotion>
   @override
   void didUpdateWidget(OriginalMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item != widget.item) {
+    if (oldWidget.item.id != widget.item.id ||
+        (_avatar && oldWidget.item.motion.sha256 != widget.item.motion.sha256)) {
       _stop();
-      _failed = false;
+      _finished = false;
+      _deferred = false;
     }
     _sync();
   }
@@ -93,7 +98,11 @@ class _OriginalMotionState extends State<OriginalMotion>
     if (!_foreground || (_tracked && !_visible) || !NChatPerformance.active(context) ||
         ModalRoute.isCurrentOf(context) == false || AppAnimations.disabled(context) ||
         disabled) {
-      _stop();
+      if (!_avatar && (_ticker.isActive || _fallbackExpiry != null)) {
+        _interrupt();
+      } else {
+        _stop();
+      }
       return;
     }
     final balanced = prefs.quality == AnimationQuality.balanced ||
@@ -103,8 +112,16 @@ class _OriginalMotionState extends State<OriginalMotion>
       _ when balanced => _avatar ? 240 : 576,
       _ => _avatar ? 1000 : 1760,
     };
-    if (_resolution != resolution) _stop();
-    if (_ticket != null || _failed) return;
+    if (_finished) return;
+    if (_ticket != null) {
+      if (_resolution == resolution || (!_avatar && _resolution < resolution)) return;
+      // A lower memory ceiling must not restart an already playing intro.
+      if (!_avatar && _ticker.isActive) {
+        _fallback();
+        return;
+      }
+      _stop();
+    }
     _resolution = resolution;
     final limit = switch (tier) {
       NChatTier.lite => 1,
@@ -119,7 +136,7 @@ class _OriginalMotionState extends State<OriginalMotion>
       });
       SchedulerBinding.instance.ensureVisualUpdate();
     };
-    if (!CosmeticBudget.request(ticket, _cancel, limit: limit, priority: !_avatar)) {
+    if (!CosmeticBudget.request(ticket, _overBudget, limit: limit, priority: !_avatar)) {
       _ticket = null;
     }
   }
@@ -127,54 +144,78 @@ class _OriginalMotionState extends State<OriginalMotion>
   Future<void> _start() async {
     final size = context.size;
     if (size == null || size.isEmpty) {
-      _cancel();
+      setState(_stop);
       return;
     }
     final dimension = math.min(_resolution, (size.longestSide * View.of(context).devicePixelRatio).ceil());
-    final scene = _scene = _Scene(widget.item, math.max(1, dimension));
-    try {
-      await scene.prepare();
-      if (_scene != scene) return;
-      if (scene.error case final failure?) {
-        _fail(failure);
-        return;
-      }
-      scene.paintAt(Duration.zero, Offset.zero);
-      _ticker.start();
-      setState(() {});
-    } on Object catch (error) {
-      if (_scene == scene) _fail(error);
+    final scene = _scene = _Scene(widget.item, math.max(1, dimension), widget.limit);
+    await scene.prepare();
+    if (_scene != scene) return;
+    if (scene.tracks.isEmpty) {
+      setState(_fallback);
+      return;
     }
+    scene.paintAt(Duration.zero, Offset.zero);
+    _ticker.start();
+    setState(() {});
   }
 
   void _tick(Duration elapsed) {
     final scene = _scene!;
-    if (scene.error != null) {
-      _fail(scene.error!);
+    if (scene.tracks.isEmpty) {
+      setState(_fallback);
       return;
     }
     if ((widget.limit != null && elapsed >= widget.limit!) || scene.finished(elapsed)) {
-      _cancel();
-      widget.onFinished?.call();
+      _finish();
       return;
     }
     scene.paintAt(elapsed, widget.parallax?.call() ?? Offset.zero);
   }
 
-  void _fail(Object error) {
-    debugPrint('Original cosmetic ${widget.item.id}: ${error.runtimeType}');
-    _failed = true;
-    _cancel();
+  void _overBudget() {
+    if (_avatar) {
+      _finish();
+    } else if (!_ticker.isActive && !_deferred) {
+      // Route construction and pending downloads can coincide with a burst of
+      // slow frames. Defer once; repeated pressure falls back to a finite still.
+      _deferred = true;
+      _stop();
+      _changed();
+    } else {
+      setState(_fallback);
+    }
+  }
+
+  void _interrupt() {
+    _finished = true;
+    _stop();
+    // Visibility and quality can change during layout.
+    scheduleMicrotask(() {
+      if (mounted && _finished) widget.onFinished?.call();
+    });
+  }
+
+  void _fallback() {
+    _finished = true;
+    _stop();
+    if (!_avatar) {
+      const fallback = Duration(seconds: 2);
+      final limit = widget.limit;
+      _fallbackExpiry = Timer(limit != null && limit < fallback ? limit : fallback, _finish);
+    }
+  }
+
+  void _finish() {
+    if (!mounted) return;
+    _finished = true;
+    setState(_stop);
     widget.onFinished?.call();
   }
 
-  void _cancel() {
-    if (!mounted) return;
-    _failed = true;
-    setState(_stop);
-  }
-
   void _stop() {
+    _fallbackExpiry?.cancel();
+    _fallbackExpiry = null;
     final ticket = _ticket;
     if (ticket == null) return;
     _ticket = null;
@@ -200,7 +241,8 @@ class _OriginalMotionState extends State<OriginalMotion>
     final art = scene != null && _ticker.isActive
         ? CustomPaint(painter: _ScenePainter(scene), size: Size.infinite)
         : Stack(fit: StackFit.expand, children: [
-            if (_avatar) CosmeticArt(item: widget.item, thumbnail: true),
+            if (_avatar || _fallbackExpiry != null)
+              CosmeticArt(item: widget.item, thumbnail: true),
             if (_ticket != null && widget.loadingIndicator != null)
               Center(child: widget.loadingIndicator),
           ]);
@@ -210,27 +252,35 @@ class _OriginalMotionState extends State<OriginalMotion>
 }
 
 class _Scene extends ChangeNotifier {
-  _Scene(CosmeticItem item, int dimension)
+  _Scene(CosmeticItem item, int dimension, Duration? limit)
       : avatar = item.slot == DecorationSlot.avatar,
         tracks = [
           if (item.layers.isEmpty) _Track(item.motion, null, dimension),
-          for (final layer in item.layers) _Track(layer.motion, layer, dimension),
+          for (final layer in item.layers)
+            if (limit == null || layer.start < limit.inMilliseconds)
+              _Track(layer.motion, layer, dimension),
         ];
 
   final bool avatar;
   final List<_Track> tracks;
   Offset offset = Offset.zero;
-  Object? error;
 
   Future<void> prepare() async {
     // Keep the transient isolate copies of large PNGs bounded.
     for (var i = 0; i < tracks.length; i += 2) {
       await Future.wait([tracks[i].open(), if (i + 1 < tracks.length) tracks[i + 1].open()]);
       if (tracks.first.disposed) return;
-      error ??= tracks[i].error;
-      if (i + 1 < tracks.length) error ??= tracks[i + 1].error;
-      if (error != null) return;
     }
+    tracks.removeWhere(_discardFailed);
+  }
+
+  // A missing particle layer must not take the working intro and border with it.
+  bool _discardFailed(_Track track) {
+    final error = track.error;
+    if (error == null) return false;
+    debugPrint('Original cosmetic ${track.asset.path}: ${error.runtimeType}');
+    track.dispose();
+    return true;
   }
 
   bool finished(Duration elapsed) => !avatar && tracks.every((track) {
@@ -245,9 +295,14 @@ class _Scene extends ChangeNotifier {
       offset = delta.distanceSquared < .01 ? target : offset + delta * .15;
       changed = true;
     }
-    for (final track in tracks) {
-      changed = track.advance(elapsed) || changed;
-      error ??= track.error;
+    for (var i = tracks.length - 1; i >= 0; i--) {
+      final track = tracks[i];
+      if (_discardFailed(track)) {
+        tracks.removeAt(i);
+        changed = true;
+      } else {
+        changed = track.advance(elapsed) || changed;
+      }
     }
     if (changed) notifyListeners();
   }
@@ -276,9 +331,15 @@ class _Track {
 
   Future<void> open() async {
     if (disposed) return;
-    final bytes = await NovaCosmeticCdnService.instance.load(asset);
-    if (disposed) return;
-    final decoder = await ApngDecoder.open(bytes, maxDimension: dimension);
+    final ApngDecoder decoder;
+    try {
+      final bytes = await NovaCosmeticCdnService.instance.load(asset);
+      if (disposed) return;
+      decoder = await ApngDecoder.open(bytes, maxDimension: dimension);
+    } on Exception catch (failure) {
+      if (!disposed) error = failure;
+      return;
+    }
     if (disposed) {
       decoder.dispose();
       return;
@@ -367,14 +428,17 @@ class _ScenePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final alignment = scene.avatar ? Alignment.center : Alignment.topCenter;
+    final stage = scene.offset & size;
     for (final track in scene.tracks) {
       final image = track.image;
       if (image == null) continue;
       final source = Size(image.width.toDouble(), image.height.toDouble());
-      final fitted = applyBoxFit(BoxFit.contain, source, size).destination;
-      canvas.drawImageRect(image, Offset.zero & source,
-          alignment.inscribe(fitted, scene.offset & size), _paint);
+      // The gallery maps every effect texture onto the same portrait stage,
+      // including narrower 400×880 layers. Avatars retain their own aspect.
+      final target = scene.avatar
+          ? Alignment.center.inscribe(applyBoxFit(BoxFit.contain, source, size).destination, stage)
+          : stage;
+      canvas.drawImageRect(image, Offset.zero & source, target, _paint);
     }
   }
 

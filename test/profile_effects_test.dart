@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,8 @@ import 'package:kumaanime/features/avatar_decoration/models/decoration_model.dar
 import 'package:kumaanime/features/avatar_decoration/services/decoration_cache.dart';
 import 'package:kumaanime/features/avatar_decoration/services/decoration_service.dart';
 import 'package:kumaanime/features/cosmetics/controllers/decoration_controller.dart';
+import 'package:kumaanime/features/cosmetics/models/cosmetic_item.dart';
+import 'package:kumaanime/features/profile_customization/renderers/original_motion.dart';
 import 'package:kumaanime/features/cosmetics/widgets/nova_avatar_decoration.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_art.dart';
 import 'package:kumaanime/features/cosmetics/animation/cosmetic_frame.dart';
@@ -414,6 +417,58 @@ void main() {
       expect(service.streams['friend']!.hasListener, isFalse);
     },
   );
+
+  testWidgets('a live peer shows healthy APNG layers only after profile and publication arrive', (tester) async {
+    await _prepare(tester);
+    final cdn = NovaCosmeticCdnService.instance;
+    final legacy = cdn.catalog.value[aceEffect]!;
+    final bytes = File('test/fixtures/nova_avatar_v2/original/bats.png').readAsBytesSync();
+    final bad = Uint8List(32);
+    CosmeticAsset prime(Uint8List data) {
+      final hash = sha256.convert(data).toString();
+      final asset = CosmeticAsset('profile-effects/$hash.png', hash, data.length);
+      cdn.primeForTest(asset, data);
+      return asset;
+    }
+    final motion = prime(bytes);
+    final broken = prime(bad);
+    CosmeticLayer track(CosmeticAsset asset) => CosmeticLayer(
+      motion: asset, start: 0, duration: 1000, loop: true, loopDelay: 0, zIndex: 100,
+    );
+    final item = CosmeticItem(aceEffect, legacy.title, legacy.collection,
+        DecorationSlot.effect, legacy.thumbnail, motion, layers: [track(motion), track(broken)]);
+    cdn.catalog.value = const {};
+    final key = GlobalKey();
+    Widget page(Map<String, dynamic>? data) => _host(RepaintBoundary(
+      key: key,
+      child: ProfileEffectOverlay.peer(uid: 'friend', document: data, child: const SizedBox.expand()),
+    ));
+    await tester.pumpWidget(page(null));
+    service.choose('friend', aceEffect);
+    await tester.pump();
+    expect(find.byType(OriginalMotion), findsNothing);
+    final document = {'profileEffect': const ProfileEffectSettings(seconds: 2).toMap()};
+    await tester.pumpWidget(page(document));
+    await tester.pump(const Duration(seconds: 3));
+    cdn.catalog.value = {aceEffect: item};
+    final paint = find.descendant(of: find.byType(OriginalMotion), matching: find.byType(CustomPaint));
+    for (var i = 0; i < 70 && paint.evaluate().isEmpty; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    expect(paint, findsOneWidget);
+    await tester.pump();
+    expect((await _pixels(tester, key)).any((v) => v != 0), isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.byType(OriginalMotion), findsNothing);
+    await tester.pumpWidget(page(document));
+    cdn.catalog.value = {aceEffect: item};
+    await tester.pump();
+    expect(find.byType(OriginalMotion), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    expect(service.streams['friend']!.hasListener, isFalse);
+  });
 
   testWidgets('only live selection can equip a remote avatar on a public portrait', (
     tester,

@@ -57,8 +57,11 @@ class _CosmeticProviderState extends State<CosmeticProvider> {
   }
 
   void _load() {
-    _item = _cdn.catalog.value[widget.id];
-    if (widget.id != null && widget.id != 'none') unawaited(_cdn.refresh());
+    final id = widget.id;
+    _item = _cdn.catalog.value[id];
+    if (id != null && id != 'none') {
+      unawaited(_cdn.refresh(force: _cdn.failed && id.startsWith('effect_')));
+    }
   }
 
   @override

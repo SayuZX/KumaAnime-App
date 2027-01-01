@@ -66,6 +66,7 @@ class DraftEffectViewport extends StatelessWidget {
           AppAnimations.disabled(context);
       return NovaProfileEffectOverlay(
         effectId: effectId,
+        preview: true,
         playId: (effectId, replay),
         duration: reduced ? Duration.zero : Duration(seconds: settings.seconds),
         intensity: prefs.enabled ? settings.intensity : 0,
@@ -74,7 +75,8 @@ class DraftEffectViewport extends StatelessWidget {
         child: !complete ? child! : LayoutBuilder(
           builder: (context, bounds) => ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: bounds.maxWidth / NovaProfileMetrics.effectAspect,
+              minHeight: bounds.maxWidth.clamp(0.0, NovaProfileMetrics.contentWidth) /
+                  NovaProfileMetrics.effectAspect,
             ),
             child: child,
           ),

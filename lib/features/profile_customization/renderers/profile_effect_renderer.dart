@@ -48,6 +48,7 @@ class ProfileEffectRenderer extends StatelessWidget {
                   key: ValueKey((item.id, playId)),
                   item: item,
                   limit: duration < ProfileEffectSettings.maxDuration ? duration : null,
+                  onFinished: onFinished,
                   loadingIndicator: loadingIndicator,
                   parallax: parallax,
                 ),

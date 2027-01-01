@@ -1321,6 +1321,30 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the open effect shelf follows late catalog publication without granting access', (tester) async {
+    await _start(tester);
+    await tester.pumpWidget(_host(const NovaCosmeticPicker(initialSlot: DecorationSlot.effect), reduce: true));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey(aceEffect)), findsNothing);
+    primeProfileEffects();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey(aceEffect)), findsOneWidget);
+    expect(controller.canApply(aceEffect), isFalse);
+    await controller.refresh();
+    await tester.pumpAndSettle();
+    expect(controller.canApply(aceEffect), isTrue);
+    expect(controller.canApply(sweetheartEffect), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('a cached originals pin survives sign-in without a legacy manifest or an explicit host', () async {
+    final pin = sha256.convert([1, 2, 3]).toString();
+    await api.rememberCatalogConfig({'originalsSha256': pin});
+    expect(api.cachedCatalogConfig(), {'originalsSha256': pin});
+    await api.rememberCatalogConfig({'enabled': false, 'originalsSha256': pin});
+    expect(api.cachedCatalogConfig(), {'enabled': false});
+  });
+
   testWidgets('picker tracks catalog replacements, grants and draft overrides', (
     tester,
   ) async {

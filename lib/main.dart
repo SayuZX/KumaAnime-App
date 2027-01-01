@@ -18,6 +18,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:kumaanime/core/auth/providers/auth_provider.dart';
 import 'package:kumaanime/features/app_icons/controllers/app_icon_controller.dart';
 import 'package:kumaanime/features/badges/badges.dart' show BadgeController, NovaBadgeUnlock;
+import 'package:kumaanime/features/cosmetics/services/cosmetic_cdn_service.dart';
 import 'package:kumaanime/features/registration/checkpoint.dart';
 import 'package:kumaanime/features/registration/email_verification.dart';
 import 'package:kumaanime/features/registration/recovery.dart';
@@ -137,6 +138,7 @@ void main(List<String> args) {
     return true;
   };
   HttpOverrides.global = _HttpOverrides();
+  NovaCosmeticCdnService.instance.useAppDefaults();
   _applyEdgeToEdge();
 
   runApp(

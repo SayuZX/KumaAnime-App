@@ -68,6 +68,7 @@ class DecorationController extends ChangeNotifier {
   Set<String> get favorites => _favorites;
   final _repository = DecorationRepository();
   Map<String, CosmeticItem>? _catalogSnapshot;
+  List<DecorationProduct>? _builtIn;
   List<DecorationProduct> _items = const [];
   Map<String, DecorationProduct>? _byId;
   final _groups = <DecorationSlot, List<List<DecorationProduct>>>{};
@@ -205,6 +206,7 @@ class DecorationController extends ChangeNotifier {
   }
 
   void _startPicker() {
+    cdn.catalog.addListener(_catalogChanged);
     final uid = _session!.uid;
     if (uid != null) {
       _pickerSubscriptions.add(
@@ -245,6 +247,7 @@ class DecorationController extends ChangeNotifier {
   VoidCallback? _ownershipChanged;
 
   void _stopPicker() {
+    cdn.catalog.removeListener(_catalogChanged);
     if (_ownershipChanged != null) {
       SocialService.instance.profileNotifier.removeListener(_ownershipChanged!);
       _ownershipChanged = null;
@@ -271,6 +274,13 @@ class DecorationController extends ChangeNotifier {
     _refreshTimer = Timer(const Duration(milliseconds: 150), refresh);
   }
 
+  void _catalogChanged() {
+    final builtIn = _builtIn;
+    if (_open == 0 || builtIn == null || identical(_catalogSnapshot, cdn.catalog.value)) return;
+    _mergeCatalog(builtIn);
+    notifyListeners();
+  }
+
   void _mergeCatalog(List<DecorationProduct> builtIn) {
     final remote = cdn.catalog.value;
     if (identical(_catalogSnapshot, remote)) return;
@@ -287,6 +297,7 @@ class DecorationController extends ChangeNotifier {
     try {
       final catalog = await _repository.catalog();
       if (request != _request) return;
+      _builtIn = catalog;
       if (cdn.configured) {
         _mergeCatalog(catalog);
         notifyListeners();

@@ -1,4 +1,3 @@
-import 'package:kumaanime/core/messages/nchatPrefsService.dart';
 import 'package:kumaanime/core/monetization/subscriptionAccess.dart';
 import 'package:kumaanime/core/social/socialService.dart';
 import 'package:kumaanime/core/social/userProfile.dart';
@@ -52,7 +51,6 @@ class _DecorationDetailsState extends State<DecorationDetails> {
     ProfileDecorationFlags.avatar,
     ProfileDecorationFlags.effects,
     ProfileDecorationFlags.nameplates,
-    NChatPrefsService.instance,
     SubscriptionAccess.instance.state,
   ]);
   int _replay = 0;

@@ -1,9 +1,12 @@
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:kumaanime/core/app/runtimeDatas.dart';
 import 'package:kumaanime/core/data/types.dart';
+import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/features/seasonal/seasonal.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/avatar_decoration/services/decoration_cache.dart';
@@ -14,6 +17,8 @@ import 'package:kumaanime/features/nchat/performance/performance.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/appearance_look.dart';
 import 'package:kumaanime/features/nchat/settings/appearance/wallpaper.dart';
 import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/profile_customization/renderers/original_motion.dart';
+import 'package:kumaanime/features/profile_effects/profile_effect_settings.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -132,6 +137,59 @@ void main() {
     await settings.update({'performanceMode': 'high'});
     await tester.pump();
     expect(find.byType(CosmeticArt), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Lite previews retain the original portrait canvas and replay unless motion is disabled', (tester) async {
+    await settings.update({'performanceMode': 'lite'});
+    final cdn = NovaCosmeticCdnService.instance;
+    final previous = cdn.catalog.value;
+    addTearDown(() => cdn.catalog.value = previous);
+    primeProfileEffects();
+    final source = cdn.catalog.value[aceEffect]!;
+    final bytes = File('test/fixtures/nova_avatar_v2/original/bats.png').readAsBytesSync();
+    final hash = sha256.convert(bytes).toString();
+    final motion = CosmeticAsset('profile-effects/$hash.png', hash, bytes.length);
+    cdn.primeForTest(motion, bytes);
+    final item = CosmeticItem(aceEffect, source.title, source.collection,
+        DecorationSlot.effect, source.thumbnail, motion, layers: [
+      CosmeticLayer(motion: motion, start: 0, duration: 2000, loop: true, loopDelay: 0, zIndex: 100),
+    ]);
+    cdn.catalog.value = {aceEffect: item};
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_host(ProfileEffectPreview(
+      profile: UserProfile(displayName: 'Nova'), name: 'Nova', effectId: item.id,
+    )));
+    await tester.pump();
+    final viewport = find.byType(NovaProfileEffectOverlay);
+    final bounds = tester.getRect(viewport);
+    expect(bounds.height, greaterThanOrEqualTo(bounds.width * 880 / 450 - .01));
+    final loc = AppLocalizations.of(tester.element(viewport));
+    final replay = find.widgetWithText(AppButton, loc.epReplayPreview);
+    expect(tester.widget<AppButton>(replay).onPressed, isNotNull);
+    expect(find.byType(OriginalMotion), findsOneWidget);
+    await settings.update({'dataSaver': true});
+    await tester.pump();
+    expect(tester.widget<AppButton>(replay).onPressed, isNull);
+    expect(find.byType(OriginalMotion), findsNothing);
+    final preview = find.descendant(of: viewport, matching: find.byType(CosmeticArt));
+    expect(tester.widget<CosmeticArt>(preview).thumbnail, isTrue);
+    await settings.update({'disableProfileEffects': true, 'dataSaver': false});
+    await tester.pump();
+    expect(tester.widget<AppButton>(replay).onPressed, isNull);
+    expect(find.byType(OriginalMotion), findsNothing);
+    expect(preview, findsNothing);
+    await settings.update({'disableProfileEffects': false});
+    await tester.pump();
+    expect(find.byType(OriginalMotion), findsNothing);
+    await tester.ensureVisible(replay);
+    await tester.pump();
+    await tester.tap(replay);
+    await tester.pump();
+    expect(find.byType(OriginalMotion), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

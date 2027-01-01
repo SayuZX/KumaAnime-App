@@ -36,7 +36,8 @@ class DecorationCard extends StatelessWidget {
     final art = slot == DecorationSlot.nameplate
         ? width / CosmeticArt.nameplateAspect
         : width * .86;
-    final footer = scale.scale(14) * 1.4 + scale.scale(12) * 1.4 + AppSpacing.xs;
+    final lines = slot == DecorationSlot.effect ? 2 : 1;
+    final footer = scale.scale(14) * 1.4 * lines + scale.scale(12) * 1.4 + AppSpacing.xs;
     return art + math.max(AppSpacing.touchTarget, footer) + AppSpacing.md;
   }
 
@@ -56,13 +57,17 @@ class DecorationCard extends StatelessWidget {
         ? colors.success
         : status.premium ? colors.iris : colors.textSub;
     final standalone = collectionLabel != null;
+    final effectCard = !standalone && item.slot == DecorationSlot.effect;
     final horizontal = standalone && item.slot != DecorationSlot.nameplate;
     final art = RepaintBoundary(
       child: NovaCosmeticPreview(item: item, imageUrl: imageUrl, name: name),
     );
     final caption = Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(
-        AppSpacing.md, AppSpacing.xs, AppSpacing.touchTarget, AppSpacing.sm,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        AppSpacing.md,
+        AppSpacing.xs,
+        effectCard ? AppSpacing.md : AppSpacing.touchTarget,
+        AppSpacing.sm,
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
@@ -82,7 +87,7 @@ class DecorationCard extends StatelessWidget {
             ],
             Text(
               item.title,
-              maxLines: standalone ? 2 : 1,
+              maxLines: standalone || item.slot == DecorationSlot.effect ? 2 : 1,
               overflow: TextOverflow.ellipsis,
               style: colors.typography.bodyStrong,
             ),
@@ -152,7 +157,8 @@ class DecorationCard extends StatelessWidget {
         ),
         PositionedDirectional(
           end: 0,
-          bottom: AppSpacing.sm,
+          top: effectCard ? 0 : null,
+          bottom: effectCard ? null : AppSpacing.sm,
           child: _FavoriteButton(selected: status.favorite, onPressed: onFavorite),
         ),
       ],

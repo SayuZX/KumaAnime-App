@@ -35,7 +35,7 @@ Duration entranceDuration(
 /// Profile, avatar and nameplate entrances share one decoder budget. A waiting
 /// row keeps its still and withdraws its ticket as soon as it leaves the view.
 abstract final class CosmeticBudget {
-  static final _waiting = <void Function(), ({void Function() cancel, int limit})>{};
+  static final _waiting = <void Function(), ({void Function() cancel, int limit, bool priority})>{};
   static final _playing = <void Function(), void Function()>{};
   static final _clock = Stopwatch()..start();
   static int _overruns = 0, _cooldownUntil = 0;
@@ -53,7 +53,7 @@ abstract final class CosmeticBudget {
       // Lists keep their stills. A newly opened profile has no still, so keep
       // its cancellable ticket until the cooldown expires, not a running ticker.
       if (!priority) return false;
-      _waiting[start] = (cancel: cancel, limit: limit);
+      _waiting[start] = (cancel: cancel, limit: limit + 1, priority: true);
       _resumeTimer ??= Timer(Duration(milliseconds: remaining), () {
         _resumeTimer = null;
         _cooldownUntil = 0;
@@ -68,7 +68,11 @@ abstract final class CosmeticBudget {
         (priority && _playing.length <= limit)) {
       _start(start, cancel);
     } else {
-      _waiting[start] = (cancel: cancel, limit: limit);
+      _waiting[start] = (
+        cancel: cancel,
+        limit: priority ? limit + 1 : limit,
+        priority: priority,
+      );
     }
     return true;
   }
@@ -121,10 +125,19 @@ abstract final class CosmeticBudget {
   static void _startNext() {
     _scheduled = false;
     while (_resumeTimer == null && _waiting.isNotEmpty) {
-      final next = _waiting.entries.first;
-      if (_playing.length >= next.value.limit) break;
-      _waiting.remove(next.key);
-      _start(next.key, next.value.cancel);
+      // A queued profile has the same extra slot as a direct request. A list
+      // entry blocked behind a looping avatar must not starve the profile.
+      void Function()? start;
+      for (final entry in _waiting.entries) {
+        if (_playing.length >= entry.value.limit) continue;
+        start ??= entry.key;
+        if (entry.value.priority) {
+          start = entry.key;
+          break;
+        }
+      }
+      if (start == null) break;
+      _start(start, _waiting.remove(start)!.cancel);
     }
   }
 }

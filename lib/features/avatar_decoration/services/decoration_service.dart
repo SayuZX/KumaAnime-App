@@ -70,15 +70,17 @@ class DecorationService {
     final box = _box;
     if (box == null) return;
     final url = config?['cdnBaseUrl'];
-    final hash = config?['catalogSha256'] ?? config?['originalsSha256'];
+    final pin = config?['originalsSha256'];
+    final legacy = config?['catalogSha256'];
     try {
-      if (url is String && hash is String) {
+      if (config?['enabled'] == false) {
+        await box.put('cosmeticCatalogV31', {'enabled': false});
+      } else if ((url == null || url is String) && (pin ?? legacy) is String) {
         await box.put('cosmeticCatalogV31', {
-          'cdnBaseUrl': url,
-          'catalogSha256': hash,
-          if (config?['originalsSha256'] case final String pin) 'originalsSha256': pin,
+          if (url != null) 'cdnBaseUrl': url,
+          if (pin != null) 'originalsSha256': pin else 'catalogSha256': legacy,
         });
-      } else if (config != null) {
+      } else {
         await box.delete('cosmeticCatalogV31');
       }
     } on HiveError catch (error) {

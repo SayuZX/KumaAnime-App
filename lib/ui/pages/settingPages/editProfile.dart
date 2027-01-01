@@ -661,6 +661,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Widget _body(BuildContext context, AppLocalizations loc) {
+    final effect = _selected(DecorationSlot.effect);
     final preview = ValueListenableBuilder<int>(
       valueListenable: _preview,
       builder: (context, _, _) => DraftProfileHeader(
@@ -735,7 +736,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
         SliverToBoxAdapter(
           child: DraftEffectViewport(
-            effectId: _selected(DecorationSlot.effect),
+            effectId: effect,
+            complete: _cosmetics.cdn.catalog.value[effect]?.original == true,
             settings: _draft.profileEffect,
             replay: _replay,
             child: preview,

@@ -3,9 +3,9 @@ import 'package:kumaanime/core/social/userProfile.dart';
 import 'package:kumaanime/core/ui/ui.dart';
 import 'package:kumaanime/features/avatar_decoration/models/decoration_model.dart';
 import 'package:kumaanime/features/cosmetics/controllers/decoration_controller.dart';
-import 'package:kumaanime/features/nchat/profile/immersive.dart';
-import 'package:kumaanime/features/nchat/settings/controllers/settings.dart';
+import 'package:kumaanime/features/nchat/profile/decoration_flags.dart';
 import 'package:kumaanime/features/profile_customization/models/customization_strings.dart';
+import 'package:kumaanime/features/profile_customization/models/preview_motion.dart';
 import 'package:kumaanime/features/profile_customization/widgets/decoration_preview.dart';
 import 'package:kumaanime/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,6 +81,13 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
   late final _draft = widget.profile.copy()
     ..displayName = widget.name.isEmpty ? widget.profile.resolvedName : widget.name;
   final _scroll = ScrollController();
+  final _controller = DecorationController.instance;
+  late final _changes = Listenable.merge([
+    _controller,
+    _controller.settings,
+    _controller.cdn.catalog,
+    ProfileDecorationFlags.effects,
+  ]);
   int _replay = 0;
 
   @override
@@ -92,26 +99,20 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
   void _update(ProfileEffectSettings next) => setState(() => _draft.profileEffect = next);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _changes,
+    builder: (context, _) => _preview(context),
+  );
+
+  Widget _preview(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final colors = context.appColors;
     final s = _draft.profileEffect;
-    final id = activeDecorationId(widget.effectId);
-    final viewer = DecorationController.instance.preferences;
-    final flags = NChatSettings.instance;
-    final reduced =
-        !viewer.enabled ||
-        viewer.dataSaver ||
-        flags.flag('dataSaver') ||
-        flags.flag('disableAnimations') ||
-        flags.number('motionPercent') <= 0 ||
-        flags.flag('simplifiedChat') ||
-        flags.flag('disableDecorations') ||
-        flags.flag('disableProfileEffects') ||
-        s.reducedMotion ||
-        viewer.reduceMotion ||
-        viewer.batterySaver ||
-        NovaProfileMetrics.reduced(context);
+    final selection = widget.selection ?? _controller.selected;
+    final id = activeDecorationId(widget.selection == null
+        ? widget.effectId : selection(DecorationSlot.effect));
+    final reduced = s.reducedMotion || profileMotionDisabled(context, _controller.preferences);
+    final replay = canReplayPreview(context, s, (_) => id, slot: DecorationSlot.effect);
     return Scaffold(
       backgroundColor: colors.background,
       appBar: FluentAppBar(
@@ -134,10 +135,11 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
                   DraftEffectViewport(
                     effectId: id,
                     replay: _replay,
+                    complete: _controller.cdn.catalog.value[id]?.original == true,
                     settings: s,
                     child: DraftProfileHeader(
                       profile: _draft,
-                      selection: widget.selection ?? DecorationController.instance.selected,
+                      selection: selection,
                       replay: _replay,
                     ),
                   ),
@@ -147,7 +149,7 @@ class _ProfileEffectPreviewState extends State<ProfileEffectPreview> {
                       icon: AppIcons.refresh,
                       label: loc.epReplayPreview,
                       expand: true,
-                      onPressed: reduced || s.intensity == 0
+                      onPressed: !replay
                           ? null
                           : () {
                               _scroll.jumpTo(0);

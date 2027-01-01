@@ -22,11 +22,9 @@ class NovaCosmeticCdnService {
   static final instance = NovaCosmeticCdnService().._bindPacks();
   static const _defaultBase = String.fromEnvironment('NOVA_CDN_BASE_URL');
   static const _defaultPin = String.fromEnvironment('NOVA_CATALOG_SHA256');
-  // Cold-start guest catalog. Signed-in clients follow the NovaStore pin.
-  static const _bootstrap = {
-    'cdnBaseUrl': 'https://ai.axiomcreative.xyz',
-    'originalsSha256': '1f6b9a60d25a6e387fa277068fe1fa6ae0905274d7216bed302f99e5123ec02b',
-  };
+  static const _production = 'https://ai.axiomcreative.xyz';
+  static const _originalPin = '1f6b9a60d25a6e387fa277068fe1fa6ae0905274d7216bed302f99e5123ec02b';
+  static const _legacyPin = 'cfa582329d45fe342be0f8007743e6cfcf6f319cd1f0c607f435f546adf3b255';
   static const _manifest = 'manifests/catalog-v3.1.json';
   static const _maxCatalog = 4 << 20;
   static const _ttl = Duration(hours: 6);
@@ -81,24 +79,46 @@ class NovaCosmeticCdnService {
   void _publish(Map<String, CosmeticItem> items) {
     _remote = items;
     // V3 resource packs must not replace a signed original with flattened media.
-    catalog.value = _local.isEmpty || _originals ? items : Map.unmodifiable({..._local, ...items});
+    catalog.value = _disabled || _local.isEmpty || _originals
+        ? items : Map.unmodifiable({..._local, ...items});
   }
   Uri? _base;
   String _pin = '';
-  bool _originals = false;
+  bool _originals = false, _disabled = false;
+  String? _publishedPin;
   int _generation = 0;
   DateTime? _expires;
   Future<void>? _loading;
   bool failed = false;
   bool get configured => _base != null;
 
+  bool _appDefaults = false;
+
+  /// Install the public catalog at app startup, without starting a download.
+  /// Standalone clients remain unconfigured until an origin is supplied.
+  void useAppDefaults() {
+    _appDefaults = true;
+    configure();
+  }
+
   void configure([Map<String, dynamic>? config]) {
-    if (kReleaseMode && _defaultBase.isEmpty) config ??= _bootstrap;
-    final url = config?['cdnBaseUrl'] ?? _defaultBase;
-    final originals = config?['originalsSha256'] != null;
-    final hash = config?['originalsSha256'] ?? config?['catalogSha256'] ?? _defaultPin;
+    final url = config?['cdnBaseUrl'] ??
+        (_appDefaults && _defaultBase.isEmpty ? _production : _defaultBase);
     final uri = url is String ? Uri.tryParse(url) : null;
+    final explicit = config?['originalsSha256'];
+    final legacy = config?['catalogSha256'] ?? _defaultPin;
+    // Some installed clients cached only the flattened v3.1 pin. Migrate just
+    // that release on Nova's origin, never a custom CDN or a new server pin.
+    final path = uri?.path.replaceFirst(RegExp(r'/+$'), '');
+    final production = uri != null && uri.scheme == 'https' &&
+        uri.host.isNotEmpty && uri.origin == _production && path == '';
+    final migrate = production && explicit == null &&
+        (legacy == _legacyPin || (legacy == '' && config?['catalogSha256'] == null));
+    final hash = explicit ?? (migrate ? _originalPin : legacy);
+    final originals = explicit != null || hash == _originalPin;
+    final disabled = config?['enabled'] == false;
     final valid =
+        !disabled &&
         uri != null &&
         uri.host.isNotEmpty &&
         uri.userInfo.isEmpty &&
@@ -109,14 +129,12 @@ class NovaCosmeticCdnService {
                 uri.scheme == 'http' &&
                 (uri.host == 'localhost' || uri.host == '127.0.0.1'))) &&
         hash is String &&
-        (CosmeticAsset.digest.hasMatch(hash) || (!originals && kDebugMode && hash.isEmpty));
-    final base = valid
-        ? uri.replace(
-            path: '${uri.path.replaceFirst(RegExp(r'/+$'), '')}/cosmetics/',
-          )
-        : null;
-    if (base == _base && _pin == hash && originals == _originals) return;
+        (CosmeticAsset.digest.hasMatch(hash) ||
+            (!production && !originals && kDebugMode && hash.isEmpty));
+    final base = valid ? uri.replace(path: '$path/cosmetics/') : null;
+    if (base == _base && _pin == hash && originals == _originals && disabled == _disabled) return;
     final keep = valid && originals && _originals && base == _base;
+    _disabled = disabled;
     _originals = originals;
     _generation++;
     _base = base;
@@ -124,7 +142,10 @@ class NovaCosmeticCdnService {
     _loading = null;
     _expires = null;
     failed = false;
-    if (!keep) _publish(const {});
+    if (!keep) {
+      _publishedPin = null;
+      _publish(const {});
+    }
   }
 
   Future<void> refresh({bool force = false}) {
@@ -144,24 +165,33 @@ class NovaCosmeticCdnService {
     final uri = base.resolve(_originals ? 'manifests/$pin.json' : _manifest);
     final key = sha256.convert(utf8.encode('$uri#$pin')).toString();
     try {
-      final stored = await _cache.read(key, _maxCatalog);
+      final stored = _publishedPin == pin ? null : await _cache.read(key, _maxCatalog);
       if (stored != null && (pin.isEmpty || await _hash(stored.data) == pin)) {
         try {
           final items = await compute(CosmeticItem.decode, stored.data);
           if (generation != _generation) return;
+          if (pin.isNotEmpty) _publishedPin = pin;
           _publish(items);
+          failed = false;
           _expires = stored.stored.add(_ttl);
           if (!force && _expires!.isAfter(DateTime.now())) return;
         } on Object catch (error) {
           debugPrint('Invalid cached catalog: ${error.runtimeType}');
         }
       }
-      final data = await _download(uri, _maxCatalog, pin);
-      final items = await compute(CosmeticItem.decode, data);
       if (generation != _generation) return;
+      final data = await _download(uri, _maxCatalog, pin);
+      if (generation != _generation) return;
+      // A verified pin identifies the entire timeline. Republishing the same
+      // bytes after a stale-cache refresh must not reset running APNGs.
+      if (_publishedPin != pin) {
+        final items = await compute(CosmeticItem.decode, data);
+        if (generation != _generation) return;
+        if (pin.isNotEmpty) _publishedPin = pin;
+        _publish(items);
+      }
       failed = false;
       _expires = DateTime.now().add(_ttl);
-      _publish(items);
       await _cache.put(key, data);
     } catch (error) {
       if (generation != _generation) return;
@@ -188,10 +218,14 @@ class NovaCosmeticCdnService {
       try {
         for (final id in const ['avatar', 'effects', 'nameplates']) {
           if (_packs?.release(id)?.checksums[asset.path] != key) continue;
-          final bytes = await _packs!.read(id, asset.path);
-          if (bytes.length != asset.bytes || await _hash(bytes) != key) throw const FormatException('Invalid pack asset');
-          _cache.remember(key, bytes);
-          return bytes;
+          try {
+            final bytes = await _packs!.read(id, asset.path);
+            if (bytes.length != asset.bytes || await _hash(bytes) != key) continue;
+            _cache.remember(key, bytes);
+            return bytes;
+          } on Exception catch (error) {
+            debugPrint('Cosmetics pack unavailable: ${error.runtimeType}');
+          }
         }
         final stored = await _cache.read(key, asset.bytes);
         final valid =
