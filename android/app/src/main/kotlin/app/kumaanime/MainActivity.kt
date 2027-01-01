@@ -25,7 +25,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.kumaanime.spatial.SpatialChannel
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.embedding.engine.FlutterEngine
@@ -59,8 +58,6 @@ class MainActivity : AudioServiceFragmentActivity() {
     private lateinit var channel: MethodChannel
     private var novaWorldWindowChannel: MethodChannel? = null
     private var novaWorld: NovaWorldChannel? = null
-    private var audioFxManager: AudioFxManager? = null
-    private var spatial: SpatialChannel? = null
     private var voiceNoteAudio: VoiceNoteAudioChannel? = null
     private var readerBridge: NovaReaderBridge? = null
     private var launcherIconManager: LauncherIconManager? = null
@@ -425,10 +422,6 @@ class MainActivity : AudioServiceFragmentActivity() {
         novaWorld = NovaWorldChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
             if (pipAutoEnter) updatePipAutoEnter(false)
         }
-        spatial?.dispose()
-        spatial = SpatialChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        audioFxManager?.dispose()
-        audioFxManager = AudioFxManager(this, flutterEngine.dartExecutor.binaryMessenger)
         if (!flutterEngine.plugins.has(MusicChannel::class.java)) {
             flutterEngine.plugins.add(MusicChannel())
         }
@@ -682,10 +675,6 @@ class MainActivity : AudioServiceFragmentActivity() {
         novaWorld = null
         novaWorldWindowChannel?.setMethodCallHandler(null)
         novaWorldWindowChannel = null
-        spatial?.dispose()
-        spatial = null
-        audioFxManager?.dispose()
-        audioFxManager = null
         voiceNoteAudio?.dispose()
         voiceNoteAudio = null
         nchatLocation?.close()
@@ -709,10 +698,6 @@ class MainActivity : AudioServiceFragmentActivity() {
         nchatDevice?.close()
         nchatDevice = null
         stopCallSounds()
-        spatial?.dispose()
-        spatial = null
-        audioFxManager?.dispose()
-        audioFxManager = null
         launcherIconManager?.dispose()
         launcherIconManager = null
         super.onDestroy()

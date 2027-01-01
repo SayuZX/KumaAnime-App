@@ -12,9 +12,12 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import com.jhomlala.better_player.PlayerAudioPipeline
 import java.nio.ByteBuffer
 
@@ -133,6 +136,11 @@ internal class AudioProcessingPipeline(
     val rate get() = pcm.format.sampleRate.coerceAtLeast(0)
     val supported get() = local && pcm.active
     val session get() = player?.audioSessionId ?: 0
+
+    fun audioOnly(context: Context) = RenderersFactory { handler, _, events, _, _ ->
+        arrayOf(MediaCodecAudioRenderer(context, MediaCodecSelector.DEFAULT, true,
+            handler, events, buildAudioSink(context, false, false)))
+    }
 
     override fun bind(player: ExoPlayer) {
         this.player = player

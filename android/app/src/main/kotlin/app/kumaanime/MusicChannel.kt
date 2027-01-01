@@ -16,6 +16,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import app.kumaanime.spatial.SpatialChannel
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -40,27 +41,64 @@ internal class MusicChannel : FlutterPlugin, ActivityAware {
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
-        bridge?.activity = binding.activity
+        bridge?.attach(binding)
     }
 
     override fun onDetachedFromActivity() {
-        bridge?.activity = null
+        bridge?.attach(null)
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
         onAttachedToActivity(binding)
 
-    override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
+    override fun onDetachedFromActivityForConfigChanges() {
+        bridge?.attach(null, rotating = true)
+    }
 }
 
-/** YouTube Music owns decoding and OS focus. Nova only watches for interruptions. */
+/** Selections increase monotonically. Resuming the same live selection must preserve its decoder. */
+internal class MusicSelection {
+    private var latest = Long.MIN_VALUE
+    private var closed = true
+    private var uncertain = false
+    var native = false
+        private set
+
+    fun acquire(request: Long, local: Boolean): Boolean {
+        if (request <= latest) return owns(request) && native == local
+        latest = request
+        native = local
+        closed = false
+        return true
+    }
+
+    fun owns(request: Long) = request == latest && !closed
+    fun close() { closed = true }
+    fun handoffFailed() { uncertain = true }
+
+    fun confirm(request: Long): Boolean {
+        if (!owns(request)) return false
+        if (!uncertain) return true
+        uncertain = false
+        close()
+        return false
+    }
+}
+
 private class MusicBridge(private val context: Context, messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
-    var activity: Activity? = null
+    private var activity: Activity? = null
+    private val spatial = SpatialChannel(context, messenger)
+    private val effects = AudioFxManager(context, messenger)
     private val methods = MethodChannel(messenger, "app.kumaanime/music")
     private val events = EventChannel(messenger, "app.kumaanime/music/events")
     private val handler = Handler(Looper.getMainLooper())
+    private val documents = MusicDocuments(context, handler)
+    private val selection = MusicSelection()
+    private var local: MusicAudio? = null
+    private var retiring: YoutubeMusicSession? = null
+    private val afterRetirement = mutableListOf<() -> Unit>()
     private val volumeEvents = EventChannel(messenger, "app.kumaanime/music/volume")
     private val volume = MusicDeviceVolume(context, handler)
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -97,6 +135,12 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
         volumeEvents.setStreamHandler(volume)
     }
 
+    fun attach(binding: ActivityPluginBinding?, rotating: Boolean = false) {
+        activity = binding?.activity
+        spatial.attach((activity as? LifecycleOwner)?.lifecycle)
+        documents.attach(binding, rotating)
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "setDeviceVolume" -> {
@@ -110,8 +154,10 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
                     ?: return result.error("music_identity", "Signing certificate unavailable", null)
                 return result.success(fingerprint)
             }
-            "acquireFocus", "releaseFocus", "connectMusic", "playMusic", "pauseMusic",
-            "seekMusic", "closeMusic", "openMusic" -> return playbackCommand(call, result)
+            "pickAudio" -> return documents.pick(result)
+            "releaseAudio" -> return documents.release((call.arguments as? Map<*, *>)?.get("uri") as? String, result)
+            "acquireFocus", "releaseFocus", "connectMusic", "connectAudio", "playMusic", "pauseMusic",
+            "seekMusic", "volumeMusic", "rateMusic", "closeMusic", "openMusic" -> return playbackCommand(call, result)
             else -> return result.notImplemented()
         }
         result.success(null)
@@ -129,50 +175,90 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
         val request = integer(data["request"])
             ?: return result.error("music_invalid", "Missing playback request", null)
         val session = remote?.takeIf { it.request == request }
+        val player = local?.takeIf { it.request == request }
+        fun focused() = selection.owns(request) && focus?.request == request && canStartMusic()
+        fun denied() = result.error("music_focus", "Audio focus unavailable", null)
+        fun invalid() = result.error("music_invalid", "Invalid music request", null)
         when (call.method) {
             "acquireFocus" -> {
-                if (sink == null || !canStartMusic()) {
-                    return result.error("music_focus", "Audio focus unavailable", null)
-                }
-                if (session == null) closeRemote()
+                val native = data["native"] == true
+                if (sink == null || !canStartMusic() || !selection.acquire(request, native)) return denied()
                 if (focus?.request != request) {
                     releaseFocus()
-                    focus = MusicFocus(request)
+                    focus = MusicFocus(request, native)
+                }
+                if (player == null && session == null) closePlayer()
+                return whenClosed {
+                    if (focused() && selection.confirm(request)) result.success(null)
+                    else {
+                        if (focus?.request == request) releaseFocus()
+                        denied()
+                    }
                 }
             }
             "releaseFocus" -> if (focus?.request == request) {
                 session?.pause()
+                player?.pause()
                 releaseFocus()
             }
+            "closeMusic" -> {
+                if (selection.owns(request)) {
+                    selection.close()
+                    releaseFocus()
+                    closePlayer()
+                }
+                if (retiring?.request == request) return whenClosed { result.success(null) }
+            }
+            "connectAudio" -> {
+                if (!focused() || !selection.native || retiring != null) return denied()
+                if (player != null || session != null) return invalid()
+                val value = data["uri"] as? String ?: return invalid()
+                val source = musicSource(context, value) ?: return invalid()
+                val next = MusicAudio(request, handler, spatial.musicPipeline(), ::isVisible) {
+                    if (local?.request == request) sink?.success(it)
+                }
+                local = next
+                try {
+                    next.connect(context, source)
+                } catch (_: RuntimeException) {
+                    closePlayer()
+                    return result.error("music_unavailable", "Cannot initialize music playback", null)
+                }
+            }
             "connectMusic", "openMusic" -> {
+                if (!focused() || selection.native || retiring != null) return denied()
                 val videoId = data["videoId"] as? String
-                if (videoId == null || !videoIdPattern.matches(videoId)) {
-                    return result.error("music_invalid", "Invalid music video ID", null)
-                }
-                if (focus?.request != request || !canStartMusic()) {
-                    return result.error("music_focus", "Audio focus unavailable", null)
-                }
-                closeRemote()
+                if (videoId == null || !videoIdPattern.matches(videoId)) return invalid()
                 if (call.method == "openMusic") {
-                    if (!openMusic(videoId)) return result.error("music_unavailable", "No YouTube Music handler", null)
-                    return result.success(null)
+                    closePlayer()
+                    return whenClosed {
+                        if (!focused() || !selection.confirm(request)) denied()
+                        else if (openMusic(videoId)) result.success(null)
+                        else result.error("music_unavailable", "No YouTube Music handler", null)
+                    }
                 }
-                val next = YoutubeMusicSession(context, handler, request, videoId, ::isVisible) { sink?.success(it) }
+                if (session != null || player != null) return invalid()
+                val next = YoutubeMusicSession(context, handler, request, videoId, ::isVisible) {
+                    if (remote?.request == request) sink?.success(it)
+                }
                 remote = next
                 return next.connect(result)
             }
-            "closeMusic" -> if (session != null) closeRemote()
             else -> {
-                if (session == null) return result.error("music_invalid", "Inactive music request", null)
+                if (!selection.owns(request) || (session == null && player == null)) return invalid()
                 val accepted = when (call.method) {
-                    "playMusic" -> focus?.request == request && session.play()
-                    "pauseMusic" -> return session.pause(result)
+                    "playMusic" -> focused() && (player?.play() ?: session!!.play())
+                    "pauseMusic" -> {
+                        if (session != null) return session.pause(result)
+                        player!!.pause()
+                        true
+                    }
+                    "volumeMusic" -> player?.volume((data["volume"] as? Number)?.toDouble() ?: return invalid()) == true
+                    "rateMusic" -> player?.rate((data["rate"] as? Number)?.toDouble() ?: return invalid()) == true
                     else -> {
-                        val position = integer(data["milliseconds"])
-                        if (position == null || position < 0) {
-                            return result.error("music_invalid", "Invalid seek position", null)
-                        }
-                        session.seek(position)
+                        val position = integer(data["milliseconds"]) ?: return invalid()
+                        if (position < 0) return invalid()
+                        player?.seek(position) ?: session!!.seek(position)
                     }
                 }
                 if (!accepted) return result.error("music_unavailable", "Music control unavailable", null)
@@ -208,9 +294,23 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
         return launch()
     }
 
-    private fun closeRemote() {
-        remote?.close()
+    private fun whenClosed(action: () -> Unit) {
+        if (retiring == null) action() else afterRetirement.add(action)
+    }
+
+    private fun closePlayer() {
+        local?.close()
+        local = null
+        val session = remote ?: return
         remote = null
+        retiring = session
+        session.retire { confirmed ->
+            if (!confirmed) selection.handoffFailed()
+            retiring = null
+            val waiting = afterRetirement.toList()
+            afterRetirement.clear()
+            waiting.forEach { it() }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -227,11 +327,11 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
             .joinToString("") { "%02X".format(it) }
     }
 
-    private inner class MusicFocus(val request: Long) {
+    private inner class MusicFocus(val request: Long, native: Boolean) {
         private var stopModeListener: (() -> Unit)? = null
 
         init {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && audio != null) {
+            if (!native && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && audio != null) {
                 val listener = AudioManager.OnModeChangedListener { mode ->
                     if (mode != AudioManager.MODE_NORMAL) interrupt()
                 }
@@ -275,8 +375,9 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
     }
 
     override fun onCancel(arguments: Any?) {
-        closeRemote()
+        selection.close()
         releaseFocus()
+        closePlayer()
         if (sink != null) connectivity?.unregisterNetworkCallback(changes)
         sink = null
     }
@@ -284,6 +385,10 @@ private class MusicBridge(private val context: Context, messenger: BinaryMesseng
     fun dispose() {
         activity = null
         onCancel(null)
+        retiring?.close()
+        documents.dispose()
+        effects.dispose()
+        spatial.dispose()
         handler.removeCallbacksAndMessages(null)
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)

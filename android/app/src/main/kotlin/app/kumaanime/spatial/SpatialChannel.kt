@@ -14,16 +14,15 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import app.kumaanime.MainActivity
 import com.jhomlala.better_player.PlayerAudioPipeline
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-internal class SpatialChannel(activity: MainActivity, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
-    private val context = activity.applicationContext
-    private val lifecycle = activity.lifecycle
+internal class SpatialChannel(private val context: Context, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
+    private var lifecycle: Lifecycle? = null
+    private var musicPipeline: AudioProcessingPipeline? = null
     private val channel = MethodChannel(messenger, "app.kumaanime/spatial")
     private val pipelines = mutableSetOf<AudioProcessingPipeline>()
     private val main = Handler(Looper.getMainLooper())
@@ -42,12 +41,27 @@ internal class SpatialChannel(activity: MainActivity, messenger: BinaryMessenger
     init {
         PlayerAudioPipeline.create = factory
         channel.setMethodCallHandler(this)
-        lifecycle.addObserver(visibility)
+    }
+
+    fun attach(next: Lifecycle?) {
+        lifecycle?.removeObserver(visibility)
+        if (lifecycle !== next) finish(false)
+        lifecycle = next
+        next?.addObserver(visibility)
+    }
+
+    fun musicPipeline(): AudioProcessingPipeline {
+        check(musicPipeline == null)
+        return newPipeline(context).also {
+            musicPipeline = it
+            it.source(true)
+        }
     }
 
     private fun newPipeline(app: Context): AudioProcessingPipeline {
         val pipeline = AudioProcessingPipeline(app, ::changed) {
             pipelines.remove(it)
+            if (musicPipeline === it) musicPipeline = null
             changed()
         }
         pipelines.add(pipeline)
@@ -78,7 +92,7 @@ internal class SpatialChannel(activity: MainActivity, messenger: BinaryMessenger
                 if (path == null || !File(path).isAbsolute || id == null || (type != "localAudio" && type != "demo")) {
                     return result.error("source", "Local files only", null)
                 }
-                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !devices.playbackAllowed()) {
+                if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true || !devices.playbackAllowed()) {
                     return result.error("focus", "Audio session is busy", null)
                 }
                 try {
@@ -100,6 +114,7 @@ internal class SpatialChannel(activity: MainActivity, messenger: BinaryMessenger
         val type = when {
             previewPipeline != null -> source
             pipeline == null -> "none"
+            pipeline === musicPipeline -> "localAudio"
             pipeline.local -> "localVideo"
             else -> "unsupported"
         }
@@ -114,7 +129,7 @@ internal class SpatialChannel(activity: MainActivity, messenger: BinaryMessenger
             "unsupported" to (pipeline != null && (!pipeline.local ||
                 (pipeline.playing && !pipeline.supported && SpatialAudioProcessor.available))),
             "rate" to (pipeline?.rate ?: 0), "channels" to (pipeline?.channels ?: 0),
-            "session" to (pipelines.lastOrNull { it !== previewPipeline }?.session ?: 0),
+            "session" to (pipelines.lastOrNull { it !== previewPipeline && it !== musicPipeline }?.session ?: 0),
             "underruns" to (pipeline?.underruns ?: 0)
         )
     }
@@ -174,7 +189,7 @@ internal class SpatialChannel(activity: MainActivity, messenger: BinaryMessenger
         disposed = true
         if (PlayerAudioPipeline.create === factory) PlayerAudioPipeline.create = null
         channel.setMethodCallHandler(null)
-        lifecycle.removeObserver(visibility)
+        attach(null)
         devices.close()
         stop()
         main.removeCallbacksAndMessages(null)

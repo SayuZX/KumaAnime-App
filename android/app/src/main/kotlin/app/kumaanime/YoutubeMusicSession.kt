@@ -37,6 +37,8 @@ internal class YoutubeMusicSession(
     private var pausing = false
     private var pauseSent = false
     private val pauseResults = mutableListOf<MethodChannel.Result>()
+    private var retired: ((Boolean) -> Unit)? = null
+    private var unconfirmed = false
     private val deadline = Runnable { unavailable() }
     private var playingState: PlaybackState? = null
     private var playingDuration = -1L
@@ -268,6 +270,7 @@ internal class YoutubeMusicSession(
                 emit("paused", state.position, duration, seekable)
                 pauseResults.forEach { it.success(null) }
                 pauseResults.clear()
+                if (retired != null) disconnect()
             }
             true
         }
@@ -299,8 +302,26 @@ internal class YoutubeMusicSession(
     private fun unavailable() {
         if (phase == Phase.CLOSED) return
         val notify = connection == null
+        unconfirmed = pausing || phase == Phase.STARTING
         close()
         if (notify) emit("unavailable", -1L, -1L, false)
+    }
+
+    /** A playFromUri launch can still be resolving the previous song. Keep observing it until
+     * the exact item acknowledges pause, the provider disconnects, or its start deadline expires. */
+    fun retire(done: (Boolean) -> Unit) {
+        if (phase == Phase.CLOSED) return done(!unconfirmed)
+        retired = done
+        when (phase) {
+            Phase.ACTIVE, Phase.BUFFERING, Phase.STARTING -> {
+                pause()
+                if (phase == Phase.STARTING) {
+                    handler.removeCallbacks(deadline)
+                    handler.postDelayed(deadline, 8_000L)
+                }
+            }
+            else -> close()
+        }
     }
 
     fun close() {
@@ -334,6 +355,9 @@ internal class YoutubeMusicSession(
         connection = null
         pauseResults.forEach { it.error("music_unavailable", "YouTube Music pause not confirmed", null) }
         pauseResults.clear()
+        val done = retired
+        retired = null
+        done?.invoke(!unconfirmed)
     }
 
     private inline fun withProvider(block: () -> Boolean): Boolean = try {

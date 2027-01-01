@@ -171,7 +171,8 @@ functions/.secret*
 /android/app/src/nchat/*
 !/android/app/src/nchat/AndroidManifest.xml
 !/android/app/src/main/kotlin/app/kumaanime/CallForegroundService.kt
-!/android/app/src/main/kotlin/app/kumaanime/MusicPlaybackService.kt
+!/android/app/src/main/kotlin/app/kumaanime/MusicAudio.kt
+!/android/app/src/main/kotlin/app/kumaanime/MusicSource.kt
 !/android/app/src/main/kotlin/app/kumaanime/MusicDocuments.kt
 !/android/app/src/main/kotlin/app/kumaanime/AudioFxManager.kt
 !/android/app/src/main/kotlin/app/kumaanime/NChatDevice.kt
